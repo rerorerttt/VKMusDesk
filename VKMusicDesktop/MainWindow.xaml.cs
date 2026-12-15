@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace VKMusicDesktop;
 
@@ -36,6 +37,9 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
+    private VuMeterRenderer? _vuMeterRenderer;
+    private VuMeterAudioCapture? _vuMeterCapture;
+    private DispatcherTimer? _vuMeterTimer;
 
     private bool _youtubeFullscreen;
     private WindowState _preFullscreenWindowState;
@@ -85,8 +89,9 @@ public partial class MainWindow : Window
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
             SidebarBorder.Visibility = Visibility.Collapsed;
+            VuMeterHost.Visibility = Visibility.Collapsed;
             Grid.SetRow(MainContentGrid, 0);
-            Grid.SetRowSpan(MainContentGrid, 3);
+            Grid.SetRowSpan(MainContentGrid, 4);
             Grid.SetColumn(ContentHost, 0);
             Grid.SetColumnSpan(ContentHost, 2);
             WindowStyle = WindowStyle.None;
@@ -99,7 +104,7 @@ public partial class MainWindow : Window
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
             WindowState = _preFullscreenWindowState;
-            Grid.SetRow(MainContentGrid, 1);
+            Grid.SetRow(MainContentGrid, 2);
             Grid.SetRowSpan(MainContentGrid, 1);
             Grid.SetColumn(ContentHost, 1);
             Grid.SetColumnSpan(ContentHost, 1);
@@ -956,4 +961,65 @@ public partial class MainWindow : Window
     }
 
     private void Reload_Click(object sender, RoutedEventArgs e) => ActiveBrowser.Reload();
+
+    private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (VuMeterHost.Visibility == Visibility.Visible)
+        {
+            VuMeterHost.Visibility = Visibility.Collapsed;
+            VuMeterToggleButton.Background = Brushes.Transparent;
+            _vuMeterTimer?.Stop();
+            _vuMeterCapture?.Dispose();
+            _vuMeterCapture = null;
+            return;
+        }
+
+        try
+        {
+            string panelPath = Path.Combine(AppContext.BaseDirectory, "Assets", "VU meter", "bw.bin");
+            _vuMeterRenderer ??= new VuMeterRenderer(panelPath);
+            _vuMeterCapture ??= new VuMeterAudioCapture();
+            _vuMeterCapture.Start();
+            VuMeterHost.Visibility = Visibility.Visible;
+            VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
+            _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(33)
+            };
+            _vuMeterTimer.Tick -= VuMeterTimer_Tick;
+            _vuMeterTimer.Tick += VuMeterTimer_Tick;
+            _vuMeterTimer.Start();
+            VuMeterTimer_Tick(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            VuMeterHost.Visibility = Visibility.Collapsed;
+            _vuMeterCapture?.Dispose();
+            _vuMeterCapture = null;
+            StatusText.Text = "Ошибка VU meter";
+            MessageBox.Show("Не удалось запустить VU meter.\n\n" + ex.Message,
+                "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void VuMeterTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_vuMeterRenderer is null || _vuMeterCapture is null ||
+            VuMeterHost.Visibility != Visibility.Visible) return;
+        VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
+    }
+
+    private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        if (VuMeterHost.Visibility != Visibility.Visible) return;
+        VuMeterHost.Height = Math.Clamp(VuMeterHost.ActualHeight + e.VerticalChange, 90, Math.Max(90, ActualHeight - 150));
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _vuMeterTimer?.Stop();
+        _vuMeterCapture?.Dispose();
+        base.OnClosed(e);
+    }
+
 }
