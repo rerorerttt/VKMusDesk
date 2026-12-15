@@ -598,6 +598,23 @@ public partial class MainWindow : Window
       background: #272727 !important;
       color: #f1f1f1 !important;
     }
+    /* Selected filter buttons can retain a white surface, but their label must be dark. */
+    yt-chip-cloud-chip-renderer[aria-selected="true"],
+    yt-chip-cloud-chip-renderer[aria-pressed="true"],
+    yt-chip-cloud-chip-renderer[selected],
+    yt-chip-cloud-chip-renderer[aria-selected="true"] yt-button-shape,
+    yt-chip-cloud-chip-renderer[aria-selected="true"] button,
+    yt-chip-cloud-chip-renderer[aria-selected="true"] [role="button"] {
+      --yt-button-color: #0f0f0f !important;
+      --yt-spec-button-shape-next-text-color: #0f0f0f !important;
+      color: #0f0f0f !important;
+    }
+    yt-chip-cloud-chip-renderer[aria-selected="true"] yt-formatted-string,
+    yt-chip-cloud-chip-renderer[aria-pressed="true"] yt-formatted-string,
+    yt-chip-cloud-chip-renderer[selected] yt-formatted-string {
+      color: #0f0f0f !important;
+    }
+
     yt-icon, yt-icon-shape, iron-icon {
       color: #f1f1f1 !important;
       fill: currentColor !important;
