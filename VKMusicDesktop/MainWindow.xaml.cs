@@ -10,7 +10,7 @@ namespace VKMusicDesktop;
 
 public partial class MainWindow : Window
 {
-    private const string HomeUrl = "https://music.vk.com/";
+    private const string HomeUrl = "https://vk.com/";
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
 
@@ -211,9 +211,9 @@ public partial class MainWindow : Window
                     null, 204, "Blocked by VK Music Desktop", "Content-Length: 0");
             };
 
-            StatusText.Text = "VK Музыка · изолированный профиль";
+            StatusText.Text = "ВКонтакте · изолированный профиль";
             core.NavigationCompleted += (_, args) =>
-                StatusText.Text = args.IsSuccess ? "VK Музыка" : "Не удалось загрузить VK";
+                StatusText.Text = args.IsSuccess ? "ВКонтакте" : "Не удалось загрузить VK";
 
             Browser.Source = new Uri(HomeUrl);
         }
