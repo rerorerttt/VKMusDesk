@@ -50,11 +50,7 @@ public sealed class VuMeterWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
             Cursor = System.Windows.Input.Cursors.SizeNWSE,
-            ToolTip = "Изменить размер VU meter",
-            Template = new ControlTemplate(typeof(Thumb))
-            {
-                VisualTree = new FrameworkElementFactory(typeof(Border))
-            }
+            ToolTip = "Изменить размер VU meter"
         };
         var gripBorder = new FrameworkElementFactory(typeof(Border));
         gripBorder.SetValue(Border.BackgroundProperty, Brushes.Black);
@@ -75,15 +71,17 @@ public sealed class VuMeterWindow : Window
             double widthDelta = Math.Abs(_dragDeltaX) >= Math.Abs(_dragDeltaY) * _aspectRatio
                 ? _dragDeltaX
                 : _dragDeltaY * _aspectRatio;
-            double available = Math.Max(420, owner.Content is FrameworkElement root
-                ? root.ActualWidth - 40
-                : owner.ActualWidth - 40);
+            var contentHost = owner.FindName("ContentHost") as FrameworkElement;
+            double available = Math.Max(420, (contentHost?.ActualWidth ?? owner.ActualWidth) - 40);
             double maxWidth = Math.Min(available, SystemParameters.WorkArea.Width - 24);
             Width = Math.Clamp(_dragStartWidth + widthDelta, 420, Math.Max(420, maxWidth));
             Height = Width / _aspectRatio;
             if (owner.WindowState != WindowState.Minimized)
             {
-                Left = owner.Left + Math.Max(0, (owner.ActualWidth - Width) / 2);
+                double centerX = contentHost is null
+                    ? owner.ActualWidth / 2
+                    : contentHost.TranslatePoint(new Point(contentHost.ActualWidth / 2, 0), owner).X;
+                Left = owner.Left + centerX - Width / 2;
                 Top = owner.Top + 82;
             }
         };
