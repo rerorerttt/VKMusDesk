@@ -197,10 +197,15 @@ public partial class MainWindow : Window
     document.documentElement.appendChild(style);
   };
   installUnifiedScrollbarStyle();
-  new MutationObserver(installUnifiedScrollbarStyle).observe(document, { childList:true, subtree:true });
+  new MutationObserver(() => {
+    installUnifiedScrollbarStyle();
+    publish();
+  }).observe(document, { childList:true, subtree:true });
   const sizeObserver = new ResizeObserver(publish);
   if (document.documentElement) sizeObserver.observe(document.documentElement);
   if (document.body) sizeObserver.observe(document.body);
+  window.addEventListener('load', publish, { once:true });
+  window.addEventListener('resize', publish);
   publish();
 })();
 """;
