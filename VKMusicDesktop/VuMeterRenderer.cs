@@ -122,8 +122,10 @@ internal sealed class VuMeterRenderer
         int guard = 0;
         finalPosition = start;
 
-        while (cursor + 2 <= end && guard++ <= pixelBytes * 2)
+        while (cursor < end && guard++ <= pixelBytes * 2)
         {
+            // 0x80 is a one-byte end marker; test it before requiring the
+            // second byte used by ordinary offset/count commands.
             byte high = data[cursor++];
             if (high == 0x80)
             {
