@@ -17,6 +17,9 @@ internal sealed class VuMeterRenderer
     private readonly byte[][] _frameCache;
     private readonly int _deltaBase;
     private readonly int _pixelBytes;
+    private int _lastLeftFrame = -1;
+    private int _lastRightFrame = -1;
+    private BitmapSource? _lastBitmap;
 
     public int Width => _width;
     public int Height => _height;
@@ -117,6 +120,8 @@ internal sealed class VuMeterRenderer
     {
         int leftFrame = LevelToFrame(left);
         int rightFrame = LevelToFrame(right);
+        if (leftFrame == _lastLeftFrame && rightFrame == _lastRightFrame && _lastBitmap is not null)
+            return _lastBitmap;
         byte[] l = GetFrame(leftFrame);
         byte[] r = GetFrame(rightFrame);
         int outputWidth = _width * 2;
@@ -131,6 +136,9 @@ internal sealed class VuMeterRenderer
         var bitmap = BitmapSource.Create(outputWidth, _height, 96, 96,
             PixelFormats.Bgra32, null, combined, outputWidth * 4);
         bitmap.Freeze();
+        _lastLeftFrame = leftFrame;
+        _lastRightFrame = rightFrame;
+        _lastBitmap = bitmap;
         return bitmap;
     }
 
