@@ -78,29 +78,16 @@ public partial class MainWindow : Window
     window.chrome.webview.postMessage('VKMD_SCROLL:' + globalScroll + '|' + maximum);
   };
 
-  const renderScrollFrame = timestamp => {
-    const difference = targetScroll - globalScroll;
-    const elapsed = renderScrollFrame.lastTime ? Math.min(50, timestamp - renderScrollFrame.lastTime) : 16.7;
-    renderScrollFrame.lastTime = timestamp;
-    const amount = 1 - Math.exp(-elapsed / 42);
-    globalScroll = Math.abs(difference) < 0.35
-      ? targetScroll
-      : globalScroll + difference * amount;
-
+  const renderScrollFrame = () => {
+    // Coalesce all wheel deltas received during this frame, then move directly
+    // to the newest position. No easing tail, queued scroll calls, or catch-up.
+    animationFrame = 0;
+    globalScroll = clampScroll(targetScroll);
     const pageScroll = Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
     if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
       window.scrollTo({ top: pageScroll, behavior: 'instant' });
     publish();
-
-    if (Math.abs(targetScroll - globalScroll) >= 0.35) {
-      animationFrame = requestAnimationFrame(renderScrollFrame);
-    } else {
-      globalScroll = targetScroll;
-      animationFrame = 0;
-      renderScrollFrame.lastTime = 0;
-      publish();
-    }
   };
 
   const applyGlobalScroll = value => {
@@ -1217,10 +1204,12 @@ public partial class MainWindow : Window
     {
         double oldHeight = VuMeterHost.Height;
         double oldOffset = _vuScrollPositions[_activeSection];
-        double availableWidth = Math.Max(420, ContentHost.ActualWidth - 24);
+        double availableWidth = Math.Max(1, ContentHost.ActualWidth - 24);
+        double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
-        double maxHeightByWindow = Math.Max(90, ActualHeight - 170);
-        double height = Math.Clamp(requestedHeight, 90, Math.Max(90, Math.Min(maxHeightByWidth, maxHeightByWindow)));
+        double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
+        double height = Math.Clamp(requestedHeight, minimumHeight,
+            Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
 
         VuMeterHost.Height = height;
         VuMeterHost.Width = height * _vuMeterAspectRatio;
@@ -1287,7 +1276,8 @@ public partial class MainWindow : Window
         double clippedOffset = Math.Min(offset, height);
         Canvas.SetTop(VuMeterHost, -clippedOffset);
         Canvas.SetTop(ContentHost, height - clippedOffset);
-        Canvas.SetLeft(VuMeterHost, Math.Max(0, (ContentHost.ActualWidth - VuMeterHost.Width) / 2));
+        double visibleWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, (visibleWidth - VuMeterHost.Width) / 2));
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
@@ -1301,11 +1291,12 @@ public partial class MainWindow : Window
 
     private double ClampVuMeterHeight(double requestedHeight)
     {
-        double availableWidth = Math.Max(420, ContentHost.ActualWidth - 24);
+        double availableWidth = Math.Max(1, ContentHost.ActualWidth - 24);
+        double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
-        double maxHeightByWindow = Math.Max(90, ActualHeight - 170);
-        return Math.Clamp(requestedHeight, 90,
-            Math.Max(90, Math.Min(maxHeightByWidth, maxHeightByWindow)));
+        double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
+        return Math.Clamp(requestedHeight, minimumHeight,
+            Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
     }
 
     private void VuMeterResizeGrip_DragStarted(
@@ -1325,9 +1316,6 @@ public partial class MainWindow : Window
         // Use one stable drag axis. Switching between horizontal and vertical deltas
         // while the host recenters makes the resize grip jump under the pointer.
         double oldHeight = VuMeterHost.ActualHeight;
-        double oldWidth = VuMeterHost.ActualWidth;
-        double oldLeft = Canvas.GetLeft(VuMeterHost);
-        double fixedRightEdge = oldLeft + oldWidth;
         double newHeight = ClampVuMeterHeight(oldHeight + e.VerticalChange);
         double newWidth = newHeight * _vuMeterAspectRatio;
 
@@ -1339,8 +1327,9 @@ public partial class MainWindow : Window
         VuMeterImage.Width = Math.Max(1, newWidth - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
-        // Keep the right edge under the same screen coordinate while the left edge expands.
-        Canvas.SetLeft(VuMeterHost, Math.Max(0, fixedRightEdge - newWidth));
+        // Center the meter against the visible page area at every size.
+        double viewportWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, (viewportWidth - newWidth) / 2));
         ApplyVuMeterScrollPosition(_activeSection);
     }
 
