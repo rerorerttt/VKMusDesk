@@ -56,13 +56,30 @@ public partial class MainWindow : Window
       --vkui--color_accent: #a78bfa !important;
       --vkui--theme_name: dark !important;
     }
-    html, body, #app, #root, #page_wrap, #page_body, #page_layout,
-    #content, #page_content, .vkui__root, .vkuiAppRoot,
-    .CatalogPage, .audio_page_layout, .audio_page__content,
-    .im-page, .im-page--chat, .im-page--dialogs, .im-page--history {
+    html, body {
+      min-height: 100% !important;
       background: #0b0c10 !important;
       color: #e8e9ef !important;
       color-scheme: dark !important;
+    }
+    #app, #root, #page_wrap, #page_body, #page_layout, #page_header,
+    #page_footer, #content, #page_content, .page_layout, .page_block,
+    .page_block_inner, .vkui__root, .vkuiAppRoot, [class*="vkui"],
+    .CatalogPage, [class*="CatalogPage"], .audio_page_layout,
+    [class*="audio_page"], .im-page, [class*="im-page"] {
+      background-color: #0b0c10 !important;
+      color: #e8e9ef !important;
+      color-scheme: dark !important;
+      border-color: #292c37 !important;
+    }
+    /* VK frequently applies white backgrounds inline or through newly-created SPA nodes.
+       Override those surfaces too, while keeping media and artwork untouched. */
+    [style*="255, 255, 255"], [style*="background: white"],
+    [style*="background-color: white"], [style*="background:#fff"],
+    [style*="background: #fff"], [style*="background-color:#fff"],
+    [style*="background-color: #fff"] {
+      background-color: #12141b !important;
+      color: #e8e9ef !important;
     }
     .page_block, .page_block_header, .audio_page__header,
     .audio_page__sidebar, .audio_page__content, .im-page--chat-header,
