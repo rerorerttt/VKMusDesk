@@ -255,11 +255,11 @@ internal sealed class VuMeterRenderer : IDisposable
 
     private int LevelToFrame(float level)
     {
-        // Extend the useful low-level range and add moderate sensitivity gain so quiet passages
-        // still move the needle instead of being pinned at the first frame.
-        const double sensitivityGainDb = 15.0;
-        const double negativeRangeDb = 90.0;
-        double db = level <= 0.00000003f
+        // A small +3 dB lift gives quiet passages a little more movement without
+        // pushing low-level audio deep into the scale. Preserve the original -60 dB range.
+        const double sensitivityGainDb = 3.0;
+        const double negativeRangeDb = 60.0;
+        double db = level <= 0.000001f
             ? -negativeRangeDb
             : 20.0 * Math.Log10(level) + sensitivityGainDb;
         double framesPerDb = db >= 0
