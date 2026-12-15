@@ -87,7 +87,7 @@ def main() -> None:
     for index, offset in enumerate(offsets):
         struct.pack_into("<I", indexed_frames, index * 4, offset)
     uncompressed = bytes(indexed_frames + frame_data)
-    compressed = lzma.compress(uncompressed, format=lzma.FORMAT_ALONE, preset=9)
+    compressed = lzma.compress(uncompressed, format=lzma.FORMAT_ALONE, preset=6)
     # Python writes an unknown-size marker in the LZMA-alone header; the app decoder
     # uses the exact uncompressed length, so replace that marker with the known size.
     compressed = compressed[:5] + struct.pack("<Q", len(uncompressed)) + compressed[13:]
