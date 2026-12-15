@@ -38,15 +38,11 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
-    private readonly TranslateTransform _vuScrollTransform = new();
-    private readonly TranslateTransform _browserScrollTransform = new();
-    private readonly ScaleTransform _vuResizeScale = new(1, 1);
     private readonly double[] _vuScrollPositions = new double[3];
     private double _vuMeterAspectRatio = 5.0;
     private double _vuResizeStartHeight;
     private double _vuResizePreviewHeight;
     private double _vuResizeStartOffset;
-    private double _vuResizeStartBrowserOffset;
     private double _lastContentWidth;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
@@ -876,12 +872,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var vuTransform = new TransformGroup();
-        vuTransform.Children.Add(_vuResizeScale);
-        vuTransform.Children.Add(_vuScrollTransform);
-        VuMeterHost.RenderTransform = vuTransform;
-        VuMeterHost.RenderTransformOrigin = new Point(0.5, 0);
-        ContentHost.RenderTransform = _browserScrollTransform;
         ContentHost.SizeChanged += (_, _) =>
         {
             double width = ContentHost.ActualWidth;
@@ -890,6 +880,7 @@ public partial class MainWindow : Window
             if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible)
                 UpdateVuMeterSize(VuMeterHost.Height);
         };
+        Loaded += (_, _) => PageViewport_SizeChanged(PageViewport, SizeChangedEventArgs.Empty);
         Loaded += MainWindow_Loaded;
     }
 
@@ -1137,8 +1128,8 @@ public partial class MainWindow : Window
             _vuScrollPositions[_activeSection] = Math.Max(
                 0, _vuScrollPositions[_activeSection] - VuMeterHost.Height);
             VuMeterHost.Visibility = Visibility.Collapsed;
-            _vuScrollTransform.Y = 0;
-            _browserScrollTransform.Y = 0;
+            Canvas.SetTop(VuMeterHost, 0);
+            Canvas.SetTop(ContentHost, 0);
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
@@ -1173,8 +1164,8 @@ public partial class MainWindow : Window
         {
             _vuScrollPositions[_activeSection] = savedPageScroll;
             VuMeterHost.Visibility = Visibility.Collapsed;
-            _vuScrollTransform.Y = 0;
-            _browserScrollTransform.Y = 0;
+            Canvas.SetTop(VuMeterHost, 0);
+            Canvas.SetTop(ContentHost, 0);
             _vuMeterTimer?.Stop();
             ApplyVuMeterScrollState(ActiveBrowser);
             _vuMeterCapture?.Dispose();
@@ -1217,22 +1208,35 @@ public partial class MainWindow : Window
             ApplyVuMeterScrollState(ActiveBrowser);
     }
 
+    private void PageViewport_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double width = Math.Max(1, PageViewport.ActualWidth);
+        double height = Math.Max(1, PageViewport.ActualHeight);
+        ContentHost.Width = width;
+        ContentHost.Height = height;
+        Canvas.SetLeft(ContentHost, 0);
+        Canvas.SetTop(ContentHost, 0);
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, (width - VuMeterHost.Width) / 2));
+        ApplyVuMeterScrollPosition(_activeSection);
+    }
+
     private void ApplyVuMeterScrollPosition(
         int section, double? displayHeight = null, double? displayOffset = null)
     {
         if (section != _activeSection) return;
         if (VuMeterHost.Visibility != Visibility.Visible)
         {
-            _vuScrollTransform.Y = 0;
-            _browserScrollTransform.Y = 0;
+            Canvas.SetTop(VuMeterHost, 0);
+            Canvas.SetTop(ContentHost, 0);
             return;
         }
 
         double height = displayHeight ?? VuMeterHost.Height;
         double offset = displayOffset ?? _vuScrollPositions[section];
         double clippedOffset = Math.Min(offset, height);
-        _vuScrollTransform.Y = -clippedOffset;
-        _browserScrollTransform.Y = height - clippedOffset;
+        Canvas.SetTop(VuMeterHost, -clippedOffset);
+        Canvas.SetTop(ContentHost, height - clippedOffset);
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, (PageViewport.ActualWidth - VuMeterHost.Width) / 2));
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
@@ -1260,10 +1264,6 @@ public partial class MainWindow : Window
         _vuResizeStartHeight = VuMeterHost.Height;
         _vuResizePreviewHeight = _vuResizeStartHeight;
         _vuResizeStartOffset = _vuScrollPositions[_activeSection];
-        _vuResizeStartBrowserOffset = Math.Max(0,
-            _vuResizeStartHeight - Math.Min(_vuResizeStartOffset, _vuResizeStartHeight));
-        _vuResizeScale.ScaleX = 1;
-        _vuResizeScale.ScaleY = 1;
     }
 
     private void VuMeterResizeGrip_DragDelta(
@@ -1276,20 +1276,18 @@ public partial class MainWindow : Window
             ? e.VerticalChange : horizontalAsHeight;
         _vuResizePreviewHeight = ClampVuMeterHeight(_vuResizePreviewHeight + heightDelta);
 
-        // Preview uses only a render transform. No repeated layout pass or WebView2 script call.
-        double scale = _vuResizePreviewHeight / _vuResizeStartHeight;
-        _vuResizeScale.ScaleX = scale;
-        _vuResizeScale.ScaleY = scale;
-
         double resizeDelta = _vuResizePreviewHeight - _vuResizeStartHeight;
         double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
             ? _vuResizeStartOffset + resizeDelta
             : _vuResizeStartOffset;
 
-        // Keep both surfaces locked to the same live stack height on every drag frame.
-        // The browser's top edge follows the VU's visible bottom edge with no deferred layout.
+        // Change the real VU dimensions and reposition the native WebView2 surface in the same frame.
+        VuMeterHost.Height = _vuResizePreviewHeight;
+        VuMeterHost.Width = _vuResizePreviewHeight * _vuMeterAspectRatio;
+        VuMeterImage.Width = Math.Max(1, VuMeterHost.Width - 16);
+        VuMeterImage.Height = Math.Max(1, _vuResizePreviewHeight - 16);
+        _vuScrollPositions[_activeSection] = previewOffset;
         ApplyVuMeterScrollPosition(_activeSection, _vuResizePreviewHeight, previewOffset);
-        _browserScrollTransform.Y = Math.Max(0, _vuResizeStartBrowserOffset + resizeDelta);
     }
 
     private void VuMeterResizeGrip_DragCompleted(
@@ -1297,8 +1295,6 @@ public partial class MainWindow : Window
     {
         if (_vuResizeStartHeight <= 0) return;
         double finalHeight = _vuResizePreviewHeight;
-        _vuResizeScale.ScaleX = 1;
-        _vuResizeScale.ScaleY = 1;
         _vuResizeStartHeight = 0;
         UpdateVuMeterSize(finalHeight);
     }
