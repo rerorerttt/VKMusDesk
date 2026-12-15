@@ -301,6 +301,22 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       color-scheme: dark !important;
     }
+    /* Align the VK page slightly left without moving the fixed VU meter or app sidebar. */
+    body {
+      position: relative !important;
+      left: -24px !important;
+      width: calc(100% + 24px) !important;
+    }
+    /* Remove the thin horizontal divider visible at the left of the VK page header. */
+    html body hr,
+    html body [class*="separator"],
+    html body [class*="Separator"],
+    html body [class*="divider"],
+    html body [class*="Divider"] {
+      border-color: transparent !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+    }
     /* Force readable foreground colors even when VK injects inline black text styles. */
     body :is(div,span,p,a,h1,h2,h3,h4,h5,h6,label,button,strong,em,b,i,
              small,li,dt,dd,td,th,summary,time,blockquote,
