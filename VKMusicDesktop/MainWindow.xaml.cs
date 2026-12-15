@@ -1144,8 +1144,11 @@ public partial class MainWindow : Window
         var active = new SolidColorBrush(Color.FromRgb(41, 35, 58));
         var inactive = Brushes.Transparent;
         var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
-        ApplyVuMeterScrollPosition(section);
-        ApplyVuMeterScrollState(ActiveBrowser);
+        if (section < 4)
+        {
+            ApplyVuMeterScrollPosition(section);
+            ApplyVuMeterScrollState(ActiveBrowser);
+        }
         MusicButton.Background = section == 0 ? active : inactive;
         MusicButton.Foreground = section == 0 ? Brushes.White : muted;
         MessagesButton.Background = section == 1 ? active : inactive;
@@ -1299,9 +1302,8 @@ public partial class MainWindow : Window
         _internetTabs.Add(tab);
         ContentHost.Children.Add(browser);
         InternetTabsPanel.Children.Add(tabButton);
-        int tabIndex = _internetTabs.Count - 1;
-        tabButton.Click += (_, _) => ActivateInternetTab(tabIndex);
-        closeButton.Click += (_, args) => { args.Handled = true; CloseInternetTab(tabIndex); };
+        tabButton.Click += (_, _) => ActivateInternetTab(_internetTabs.IndexOf(tab));
+        closeButton.Click += (_, args) => { args.Handled = true; CloseInternetTab(_internetTabs.IndexOf(tab)); };
         ActivateInternetTab(tabIndex);
 
         try
@@ -1314,7 +1316,7 @@ public partial class MainWindow : Window
             });
             browser.SourceChanged += (_, _) => Dispatcher.Invoke(() =>
             {
-                if (_activeSection == 3 && _activeInternetTab == tabIndex)
+                if (_activeSection == 3 && _internetTabs.IndexOf(tab) == _activeInternetTab)
                     InternetAddressBox.Text = browser.Source?.ToString() ?? "";
             });
         }
@@ -1334,14 +1336,16 @@ public partial class MainWindow : Window
     {
         if (index < 0 || index >= _internetTabs.Count) return;
         var tab = _internetTabs[index];
+        var previouslyActive = _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count
+            ? _internetTabs[_activeInternetTab] : null;
         _internetTabs.RemoveAt(index);
         InternetTabsPanel.Children.Remove(tab.TabButton);
         ContentHost.Children.Remove(tab.Browser);
         tab.Browser.Dispose();
         if (_internetTabs.Count == 0) { _activeInternetTab = -1; _internetInitialized = false; InternetAddressBox.Text = ""; return; }
-        int next = index < _internetTabs.Count ? index : _internetTabs.Count - 1;
-        if (_activeInternetTab > index) _activeInternetTab--;
-        else if (_activeInternetTab == index) _activeInternetTab = -1;
+        int next = previouslyActive is not null && !ReferenceEquals(previouslyActive, tab)
+            ? _internetTabs.IndexOf(previouslyActive)
+            : Math.Min(index, _internetTabs.Count - 1);
         ActivateInternetTab(next);
     }
 
