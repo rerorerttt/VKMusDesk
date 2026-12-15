@@ -979,8 +979,7 @@ public partial class MainWindow : Window
 
         try
         {
-            string panelPath = Path.Combine(AppContext.BaseDirectory, "Assets", "VU meter", "bw.bin");
-            _vuMeterRenderer ??= new VuMeterRenderer(panelPath);
+            _vuMeterRenderer ??= new VuMeterRenderer();
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
@@ -1023,6 +1022,7 @@ public partial class MainWindow : Window
     {
         _vuMeterTimer?.Stop();
         _vuMeterCapture?.Dispose();
+        _vuMeterRenderer?.Dispose();
         base.OnClosed(e);
     }
 
