@@ -68,8 +68,19 @@ internal sealed class VuMeterAudioCapture : IDisposable
             }
         }
 
-        if (leftCount > 0) _left = Math.Max((float)Math.Sqrt(leftSum / leftCount), leftPeak * 0.22f);
-        if (rightCount > 0) _right = Math.Max((float)Math.Sqrt(rightSum / rightCount), rightPeak * 0.22f);
+        if (leftCount > 0)
+            _left = Smooth(_left, Math.Max((float)Math.Sqrt(leftSum / leftCount), leftPeak * 0.22f));
+        if (rightCount > 0)
+            _right = Smooth(_right, Math.Max((float)Math.Sqrt(rightSum / rightCount), rightPeak * 0.22f));
+    }
+
+    private static float Smooth(float current, float target)
+    {
+        // Fast attack, slower release: dampens frame-to-frame jitter without hiding quiet transients.
+        const float attack = 0.72f;
+        const float release = 0.24f;
+        float coefficient = target > current ? attack : release;
+        return current + (target - current) * coefficient;
     }
 
     public void Dispose()
