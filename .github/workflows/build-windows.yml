@@ -24,7 +24,7 @@ jobs:
           New-Item -ItemType Directory -Force .vu-inspect | Out-Null
           @'
           <Project Sdk="Microsoft.NET.Sdk">
-            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
             <ItemGroup><PackageReference Include="SharpCompress" Version="0.50.12" /></ItemGroup>
           </Project>
           '@ | Set-Content .vu-inspect/inspect.csproj
@@ -69,8 +69,6 @@ jobs:
           }
           '@ | Set-Content .vu-inspect/Program.cs
           dotnet run --project .vu-inspect/inspect.csproj -c Release
-      - name: Restore
-        run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
       - name: Build
         run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release --no-restore
       - name: Publish self-contained Windows app
