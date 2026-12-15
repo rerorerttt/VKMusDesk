@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     private int _activeSection;
     private bool _youtubeInitialized;
     private readonly TranslateTransform _vuScrollTransform = new();
+    private readonly TranslateTransform _browserScrollTransform = new();
     private readonly double[] _vuScrollPositions = new double[3];
     private double _vuMeterAspectRatio = 5.0;
     private double _lastContentWidth;
@@ -845,6 +846,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         VuMeterHost.RenderTransform = _vuScrollTransform;
+        ContentHost.RenderTransform = _browserScrollTransform;
         ContentHost.SizeChanged += (_, _) =>
         {
             double width = ContentHost.ActualWidth;
@@ -1097,8 +1099,8 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
             VuMeterHost.Visibility = Visibility.Collapsed;
-            VuMeterViewport.ClearValue(FrameworkElement.HeightProperty);
             _vuScrollTransform.Y = 0;
+            _browserScrollTransform.Y = 0;
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
@@ -1164,14 +1166,14 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility != Visibility.Visible)
         {
             _vuScrollTransform.Y = 0;
-            VuMeterViewport.ClearValue(FrameworkElement.HeightProperty);
+            _browserScrollTransform.Y = 0;
             return;
         }
 
         double offset = _vuScrollPositions[section];
         double clippedOffset = Math.Min(offset, VuMeterHost.Height);
         _vuScrollTransform.Y = -clippedOffset;
-        VuMeterViewport.Height = Math.Max(0, VuMeterHost.Height - clippedOffset);
+        _browserScrollTransform.Y = VuMeterHost.Height - clippedOffset;
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
