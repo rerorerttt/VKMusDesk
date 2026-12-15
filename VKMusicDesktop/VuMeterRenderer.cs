@@ -129,7 +129,7 @@ internal sealed class VuMeterRenderer
             byte low = data[cursor++];
             if ((high & 0x80) == 0)
             {
-                pixelOffset += (high << 8) | low;
+                pixelOffset += ((high << 8) | low) + 1;
                 if (pixelOffset > pixelBytes) return false;
                 continue;
             }
