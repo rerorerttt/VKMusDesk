@@ -89,35 +89,11 @@
                 </DockPanel>
             </Border>
 
-            <Grid Grid.Column="1" ClipToBounds="True">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                <Border x:Name="VuMeterHost" Grid.Row="0" Width="620" Height="190" Margin="0,8,0,8"
-                        HorizontalAlignment="Center" VerticalAlignment="Top" Background="#090A0E"
-                        Visibility="Collapsed" ClipToBounds="True">
-                    <Grid>
-                        <Image x:Name="VuMeterImage" Stretch="Fill" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                        <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
-                               HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                               Cursor="SizeNWSE" ToolTip="Изменить размер VU meter"
-                               DragStarted="VuMeterResizeGrip_DragStarted"
-                               DragDelta="VuMeterResizeGrip_DragDelta">
-                            <Thumb.Template>
-                                <ControlTemplate TargetType="Thumb">
-                                    <Border Background="#000000" BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="2"/>
-                                </ControlTemplate>
-                            </Thumb.Template>
-                        </Thumb>
-                    </Grid>
-                </Border>
-                <Grid x:Name="ContentHost" Grid.Row="1" Background="#0B0C10" ClipToBounds="True">
+            <Grid x:Name="ContentHost" Grid.Column="1" Background="#0B0C10" ClipToBounds="True">
                     <!-- Keep all three browser instances alive when switching sections. -->
                     <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Visible" IsHitTestVisible="True"/>
                     <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Hidden" IsHitTestVisible="False"/>
                     <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F" Visibility="Hidden" IsHitTestVisible="False"/>
-                </Grid>
             </Grid>
         </Grid>
 
