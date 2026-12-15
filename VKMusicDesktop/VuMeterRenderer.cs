@@ -145,7 +145,8 @@ internal sealed class VuMeterRenderer
     private int LevelToFrame(float level)
     {
         double db = level <= 0.000001f ? -60 : 20.0 * Math.Log10(level);
-        int frame = _zeroFrame + (int)Math.Round(db * (_frameCount - 1 - _zeroFrame) / 6.0);
+        double framesPerDb = db >= 0 ? (_frameCount - 1 - _zeroFrame) / 6.0 : _zeroFrame / 60.0;
+        int frame = _zeroFrame + (int)Math.Round(db * framesPerDb);
         return Math.Clamp(frame, 0, _frameCount - 1);
     }
 }
