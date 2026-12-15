@@ -16,60 +16,59 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
       - name: Inspect bundled VU panel format
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force .vu-inspect | Out-Null
           @'
-          import lzma, struct
-          from pathlib import Path
-
-          p = Path("VU meter/bw.bin")
-          src = p.read_bytes()
-          print("SOURCE_BYTES", len(src), "PREFIX", src[:16].hex(" "))
-          if src[0] == 0x61:
-              size = struct.unpack_from("<Q", src, 5)[0]
-              data = lzma.decompress(src, format=lzma.FORMAT_ALONE)
-              print("LZMA_OUTPUT", len(data), "HEADER_SIZE", size)
-          else:
-              data = src
-          w,h,n,z = struct.unpack_from("<HHHH", data, 0)
-          print("HEADER", {"width":w,"height":h,"frames":n,"zeroFlags":z})
-          offsets = list(struct.unpack_from("<" + "I"*n, data, 8))
-          pixel_start = 8 + n*4
-          after_bg = pixel_start + w*h*4
-          print("PIXEL_START",pixel_start,"AFTER_BACKGROUND",after_bg,"FILE_BYTES",len(data))
-          print("OFFSETS_FIRST",offsets[:12],"DISTINCT",len(set(offsets)),"MINMAX",(min(offsets),max(offsets)))
-
-          def check(base):
-              valid=[]; failures={}
-              for rel in set(offsets):
-                  if rel < 32 or base+rel >= len(data): continue
-                  nxt=min((x for x in offsets if x>rel),default=None)
-                  end=len(data) if nxt is None else min(len(data),base+nxt)
-                  cur=base+rel; pix=0; steps=0
-                  while cur<end and steps <= w*h*8:
-                      steps+=1
-                      hi=data[cur]; cur+=1
-                      if hi==0x80:
-                          valid.append(rel); break
-                      if cur>=end: failures[rel]="missing-low"; break
-                      lo=data[cur]; cur+=1
-                      if hi&0x80:
-                          count=((hi&0x7f)<<8)|lo
-                          if count==0: failures[rel]="zero-count"; break
-                          if pix<0 or count>w*h*4-pix or count>end-cur:
-                              failures[rel]=("bad-count",count,pix,end-cur); break
-                          cur+=count; pix+=count
-                      else:
-                          pix+=(hi<<8)|lo
-                          if pix>w*h*4: failures[rel]=("pixel-offset-overflow",pix); break
-                  else:
-                      failures[rel]="no-terminator"
-              print("BASE",base,"VALID",len(valid),"OF",len(set(offsets)),"FAILS",list(failures.items())[:12])
-          check(after_bg)
-          check(after_bg+n*4)
-          '@ | Set-Content -Encoding utf8 inspect_vu.py
-          python inspect_vu.py
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+            <ItemGroup><PackageReference Include="SharpCompress" Version="0.50.12" /></ItemGroup>
+          </Project>
+          '@ | Set-Content .vu-inspect/inspect.csproj
+          @'
+          using System.Buffers.Binary;
+          using SharpCompress.Compressors.LZMA;
+          var src = File.ReadAllBytes("VU meter/bw.bin");
+          Console.WriteLine($"SOURCE_BYTES {src.Length} PREFIX {Convert.ToHexString(src.AsSpan(0,16))}");
+          var size = BinaryPrimitives.ReadInt64LittleEndian(src.AsSpan(5,8));
+          using var input = new MemoryStream(src,13,src.Length-13,false);
+          using var decoder = LzmaStream.Create(src.AsSpan(0,5).ToArray(),input,src.Length-13,size,true);
+          using var output = new MemoryStream((int)size);
+          decoder.CopyTo(output);
+          var data=output.ToArray();
+          Console.WriteLine($"DECOMPRESSED {data.Length} HEADER_SIZE {size}");
+          int w=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(0,2));
+          int h=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(2,2));
+          int n=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(4,2));
+          int z=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6,2));
+          Console.WriteLine($"HEADER {w}x{h} FRAMES {n} ZEROFLAGS {z}");
+          var offsets=new uint[n];
+          for(int i=0;i<n;i++) offsets[i]=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8+i*4,4));
+          int afterBg=8+n*4+w*h*4;
+          Console.WriteLine($"PIXEL_START {8+n*4} AFTER_BACKGROUND {afterBg} DISTINCT {offsets.Distinct().Count()} OFFSETS {string.Join(',',offsets.Take(12))}");
+          bool Check(int baseOffset,uint rel) {
+            if(rel<32 || (long)baseOffset+rel>=data.Length) return false;
+            long next=offsets.Where(x=>x>rel).Select(x=>(long)x).DefaultIfEmpty(long.MaxValue).Min();
+            int cur=baseOffset+(int)rel, end=next==long.MaxValue?data.Length:(int)Math.Min(data.Length,baseOffset+next), pixel=0;
+            while(cur<end) {
+              byte hi=data[cur++];
+              if(hi==0x80) return true;
+              if(cur>=end) return false;
+              byte lo=data[cur++];
+              if((hi&0x80)==0) { pixel+=(hi<<8)|lo; if(pixel>w*h*4)return false; }
+              else { int count=((hi&0x7f)<<8)|lo; if(count==0||count>w*h*4-pixel||count>end-cur)return false; cur+=count;pixel+=count; }
+            }
+            return false;
+          }
+          foreach(int b in new[]{afterBg,afterBg+n*4}) {
+            int good=offsets.Distinct().Count(x=>Check(b,x));
+            Console.WriteLine($"BASE {b} VALID {good}/{offsets.Distinct().Count()}");
+          }
+          '@ | Set-Content .vu-inspect/Program.cs
+          dotnet run --project .vu-inspect/inspect.csproj -c Release
       - name: Restore
         run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
       - name: Build
