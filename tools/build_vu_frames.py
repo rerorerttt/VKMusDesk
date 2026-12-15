@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import io
+import lzma
 import re
 import struct
 import zipfile
@@ -61,9 +62,35 @@ def main() -> None:
     crop_width = max_x - min_x + 1
     crop_height = max_y - min_y + 1
 
+    offsets = []
+    frame_data = bytearray()
+    for path in frames:
+        offsets.append(len(frames) * 4 + len(frame_data))
+        with Image.open(path) as image:
+            pixels = np.asarray(image.convert("RGB"), dtype=np.uint8)
+        diff = np.max(np.abs(pixels.astype(np.int16) - background_i16), axis=2) > 2
+        packed = bytearray()
+        for y in range(min_y, max_y + 1):
+            row_mask = diff[y, min_x:max_x + 1]
+            edges = np.diff(np.pad(row_mask.astype(np.int8), (1, 1)))
+            starts = np.flatnonzero(edges == 1)
+            ends = np.flatnonzero(edges == -1)
+            packed.extend(struct.pack("<H", len(starts)))
+            for start, end in zip(starts, ends):
+                run_start = int(start)
+                run_length = int(end - start)
+                packed.extend(struct.pack("<HH", run_start, run_length))
+                packed.extend(pixels[y, min_x + run_start:min_x + run_start + run_length].tobytes())
+        frame_data.extend(packed)
+
+    indexed_frames = bytearray(len(offsets) * 4)
+    for index, offset in enumerate(offsets):
+        struct.pack_into("<I", indexed_frames, index * 4, offset)
+    uncompressed = bytes(indexed_frames + frame_data)
+    compressed = lzma.compress(uncompressed, format=lzma.FORMAT_ALONE, preset=9)
+
     args.output_zip.parent.mkdir(parents=True, exist_ok=True)
-    total_changed = 0
-    with zipfile.ZipFile(args.output_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+    with zipfile.ZipFile(args.output_zip, "w", compression=zipfile.ZIP_STORED) as archive:
         bg_buffer = io.BytesIO()
         Image.fromarray(background, "RGB").save(bg_buffer, format="PNG", optimize=True)
         archive.writestr("bg.png", bg_buffer.getvalue())
@@ -71,30 +98,12 @@ def main() -> None:
             "meta.txt",
             f"{width},{height},{min_x},{min_y},{crop_width},{crop_height},{len(frames)}",
         )
-
-        for index, path in enumerate(frames):
-            with Image.open(path) as image:
-                pixels = np.asarray(image.convert("RGB"), dtype=np.uint8)
-            diff = np.max(np.abs(pixels.astype(np.int16) - background_i16), axis=2) > 2
-            total_changed += int(diff.sum())
-            packed = bytearray()
-            for y in range(min_y, max_y + 1):
-                row_mask = diff[y, min_x:max_x + 1]
-                edges = np.diff(np.pad(row_mask.astype(np.int8), (1, 1)))
-                starts = np.flatnonzero(edges == 1)
-                ends = np.flatnonzero(edges == -1)
-                packed.extend(struct.pack("<H", len(starts)))
-                for start, end in zip(starts, ends):
-                    run_start = int(start)
-                    run_length = int(end - start)
-                    packed.extend(struct.pack("<HH", run_start, run_length))
-                    packed.extend(pixels[y, min_x + run_start:min_x + run_start + run_length].tobytes())
-            archive.writestr(f"f{index:04d}.bin", packed)
+        archive.writestr("frames.lzma", compressed)
 
     print(
         f"VU_FRAME_ARCHIVE {args.output_zip} FRAMES={len(frames)} "
-        f"SIZE={args.output_zip.stat().st_size} CROP={min_x},{min_y},{crop_width},{crop_height} "
-        f"AVG_CHANGED={total_changed / len(frames):.1f}"
+        f"UNCOMPRESSED={len(uncompressed)} LZMA={len(compressed)} "
+        f"TOTAL={args.output_zip.stat().st_size} CROP={min_x},{min_y},{crop_width},{crop_height}"
     )
 
 
