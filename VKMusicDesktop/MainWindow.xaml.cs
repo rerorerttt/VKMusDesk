@@ -1325,6 +1325,9 @@ public partial class MainWindow : Window
         // Use one stable drag axis. Switching between horizontal and vertical deltas
         // while the host recenters makes the resize grip jump under the pointer.
         double oldHeight = VuMeterHost.ActualHeight;
+        double oldWidth = VuMeterHost.ActualWidth;
+        double oldLeft = Canvas.GetLeft(VuMeterHost);
+        double fixedRightEdge = oldLeft + oldWidth;
         double newHeight = ClampVuMeterHeight(oldHeight + e.VerticalChange);
         double newWidth = newHeight * _vuMeterAspectRatio;
 
@@ -1336,7 +1339,8 @@ public partial class MainWindow : Window
         VuMeterImage.Width = Math.Max(1, newWidth - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
-        Canvas.SetLeft(VuMeterHost, Math.Max(0, (ContentHost.ActualWidth - newWidth) / 2));
+        // Keep the right edge under the same screen coordinate while the left edge expands.
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, fixedRightEdge - newWidth));
         ApplyVuMeterScrollPosition(_activeSection);
     }
 
