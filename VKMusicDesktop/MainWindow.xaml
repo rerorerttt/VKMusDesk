@@ -87,8 +87,8 @@
 
             <Grid x:Name="ContentHost" Grid.Column="1" Background="#0B0C10" ClipToBounds="True">
                 <!-- Both browser instances stay alive. Switching only changes which one is on top. -->
-                <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Opacity="1" IsHitTestVisible="True"/>
-                <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Opacity="0" IsHitTestVisible="False"/>
+                <wv2:WebView2CompositionControl x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Opacity="1" IsHitTestVisible="True"/>
+                <wv2:WebView2CompositionControl x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Opacity="0" IsHitTestVisible="False"/>
             </Grid>
         </Grid>
 

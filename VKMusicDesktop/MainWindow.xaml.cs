@@ -174,7 +174,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task ConfigureBrowserAsync(Microsoft.Web.WebView2.Wpf.WebView2 browser, string initialUrl)
+    private async Task ConfigureBrowserAsync(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl browser, string initialUrl)
     {
         if (_environment is null) throw new InvalidOperationException("WebView2 environment is not initialized.");
         await browser.EnsureCoreWebView2Async(_environment);
@@ -282,7 +282,7 @@ public partial class MainWindow : Window
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(false);
     private void Messages_Click(object sender, RoutedEventArgs e) => SetActiveSection(true);
 
-    private Microsoft.Web.WebView2.Wpf.WebView2 ActiveBrowser =>
+    private Microsoft.Web.WebView2.Wpf.WebView2CompositionControl ActiveBrowser =>
         _showingMessages ? MessagesBrowser : MusicBrowser;
 
     private void Back_Click(object sender, RoutedEventArgs e)
