@@ -14,4 +14,8 @@ Pushes to `main` trigger the Windows GitHub Actions workflow. The workflow resto
 
 This initial version is a WebView2 wrapper, not an independent native VK client. Login, search, library, playlists and playback are provided by VK's own website inside the app. The sidebar navigation uses best-effort DOM selectors and is not guaranteed to match future VK UI changes.
 
-A small host denylist is included as an experiment only. It has not been validated against a live VK account and does not guarantee removal of audio advertising, especially if advertising is delivered inside the same media stream as music. No DRM circumvention or audio-stream modification is implemented.
+Audio-ad request filtering is enabled at the WebView2 network layer for the VK audio-ad hosts `ad.mail.ru` and `mradx.net`. The filter returns an empty HTTP 204 response only for those hosts; VK API calls and ordinary music CDN requests are not intentionally filtered. This is a targeted first implementation, not a guarantee that every ad format or in-stream campaign will be removed. The filter has not yet been verified against a live VK Music playback session.
+
+The audio-ad host classification is informed by the open-source [VKify](https://github.com/VKify/vkify-extension) project. Its MIT license permits reuse with attribution; this application currently uses the host classification only and does not copy its extension code. See [VKify's music ad filter documentation](https://vkify.ru/docs/ads/).
+
+No DRM circumvention, subscription entitlement bypass, or modification of music audio streams is implemented.
