@@ -397,18 +397,64 @@ public partial class MainWindow : Window
       }
     }
   };
+  // Correct the actual rendered artifacts after VK creates or restyles its nodes.
+  const normalizeVkArtifacts = root => {
+    if (!root || !root.querySelectorAll) return;
+    const nodes = [];
+    if (root.nodeType === 1) nodes.push(root);
+    nodes.push(...root.querySelectorAll('*'));
+    const isBright = value => {
+      const m = (value || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+      return !!m && +m[1] > 190 && +m[2] > 190 && +m[3] > 190;
+    };
+    const isNearBlack = value => {
+      const m = (value || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+      return !!m && +m[1] < 28 && +m[2] < 28 && +m[3] < 28;
+    };
+    for (const el of nodes) {
+      if (!el.isConnected || el.matches('svg, path, img, video, canvas, iframe, picture, source')) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      const cs = getComputedStyle(el);
+      // Large panel shells: recolor only an existing visible light frame, never create borders everywhere.
+      if (rect.width >= 260 && rect.height >= 90) {
+        const hasFrame = ['Top','Right','Bottom','Left'].some(side =>
+          parseFloat(cs['border' + side + 'Width']) > 0 && isBright(cs['border' + side + 'Color']));
+        const hasOutline = parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== 'none' && isBright(cs.outlineColor);
+        const hasBrightShadow = isBright((cs.boxShadow.match(/rgba?\\([^)]*\\)/g) || []).join(' '));
+        if (hasFrame) el.style.setProperty('border-color', '#343845', 'important');
+        if (hasOutline) el.style.setProperty('outline-color', '#343845', 'important');
+        if (hasBrightShadow) el.style.setProperty('box-shadow', 'inset 0 0 0 1px #343845', 'important');
+      }
+      // The black rectangles in VK genre tiles are small text-label surfaces over image cards.
+      if (rect.width <= 340 && rect.height <= 90 && (el.textContent || '').trim().length > 0 && (el.textContent || '').trim().length <= 100) {
+        const tag = el.tagName.toLowerCase();
+        if (/^(span|p|strong|b|small|a|label)$/.test(tag) || el.getAttribute('role') === 'heading') {
+          const parent = el.parentElement;
+          const parentStyle = parent ? getComputedStyle(parent) : null;
+          const parentHasImage = !!parentStyle && parentStyle.backgroundImage !== 'none';
+          if (isNearBlack(cs.backgroundColor) && (parentHasImage || !parentStyle || !isNearBlack(parentStyle.backgroundColor))) {
+            el.style.setProperty('background-color', 'transparent', 'important');
+            el.style.setProperty('background-image', 'none', 'important');
+            el.style.setProperty('box-shadow', 'none', 'important');
+          }
+        }
+      }
+    }
+  };
   const start = () => {
     if (document.documentElement) document.documentElement.style.backgroundColor = '#0b0c10';
     if (document.body) document.body.style.backgroundColor = '#0b0c10';
     installStyle();
     hideLabeledAds(document);
     recolorWhiteSurfaces(document);
+    normalizeVkArtifacts(document);
     new MutationObserver(records => {
       for (const r of records) {
         if (r.type === 'childList') for (const n of r.addedNodes) {
-          if (n.nodeType === 1) { hideLabeledAds(n); recolorWhiteSurfaces(n); }
+          if (n.nodeType === 1) { hideLabeledAds(n); recolorWhiteSurfaces(n); normalizeVkArtifacts(n); }
         }
-        else if (r.type === 'attributes' && r.target.nodeType === 1) recolorWhiteSurfaces(r.target);
+        else if (r.type === 'attributes' && r.target.nodeType === 1) { recolorWhiteSurfaces(r.target); normalizeVkArtifacts(r.target.parentElement || r.target); }
       }
     }).observe(document.documentElement, {childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});
   };
@@ -538,6 +584,9 @@ public partial class MainWindow : Window
           if (el.nodeType !== 1) return;
           el.style.setProperty('color', '#0f0f0f', 'important');
           el.style.setProperty('fill', '#0f0f0f', 'important');
+          el.style.setProperty('background-color', '#f1f1f1', 'important');
+          el.style.setProperty('--yt-button-background-color', '#f1f1f1');
+          el.style.setProperty('--yt-spec-button-shape-next-background-color', '#f1f1f1');
           el.style.setProperty('--yt-button-color', '#0f0f0f');
           for (const child of el.children) paint(child);
           if (el.shadowRoot) for (const child of el.shadowRoot.children) paint(child);
@@ -640,6 +689,8 @@ public partial class MainWindow : Window
         bool blockVkAds = false)
     {
         if (_environment is null) throw new InvalidOperationException("WebView2 environment is not initialized.");
+        // Set the native WebView surface before controller creation to prevent its default white flash.
+        browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(15, 15, 15);
         await browser.EnsureCoreWebView2Async(_environment);
         var core = browser.CoreWebView2;
         if (ReferenceEquals(browser, YouTubeBrowser))
