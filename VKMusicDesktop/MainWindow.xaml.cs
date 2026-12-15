@@ -1096,6 +1096,7 @@ public partial class MainWindow : Window
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
+        double savedPageScroll = _vuScrollPositions[_activeSection];
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
             _vuScrollPositions[_activeSection] = Math.Max(
@@ -1117,7 +1118,6 @@ public partial class MainWindow : Window
             _vuMeterAspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
-            double savedPageScroll = _vuScrollPositions[_activeSection];
             VuMeterHost.Visibility = Visibility.Visible;
             UpdateVuMeterSize(VuMeterHost.Height, adjustPagePosition: false, applyBrowserState: false);
             _vuScrollPositions[_activeSection] = savedPageScroll > 0
@@ -1136,6 +1136,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            _vuScrollPositions[_activeSection] = savedPageScroll;
             VuMeterHost.Visibility = Visibility.Collapsed;
             _vuScrollTransform.Y = 0;
             _browserScrollTransform.Y = 0;
