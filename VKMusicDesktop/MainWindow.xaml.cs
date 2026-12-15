@@ -304,7 +304,7 @@ public partial class MainWindow : Window
     /* Shift the complete VK document left; keep its original width and scale. */
     body {
       position: relative !important;
-      left: -24px !important;
+      left: -174px !important;
     }
     /* Force readable foreground colors even when VK injects inline black text styles. */
     body :is(div,span,p,a,h1,h2,h3,h4,h5,h6,label,button,strong,em,b,i,
