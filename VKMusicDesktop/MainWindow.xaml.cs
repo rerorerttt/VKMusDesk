@@ -17,6 +17,20 @@ public partial class MainWindow : Window
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
+    private static readonly string DiagnosticsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusicDesktop", "webview-diagnostics.log");
+
+    private static void WriteDiagnostic(string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(DiagnosticsPath)!);
+            File.AppendAllText(DiagnosticsPath,
+                $"[{DateTimeOffset.Now:O}] {message}{Environment.NewLine}");
+        }
+        catch { /* Diagnostics must never interrupt browser operation. */ }
+    }
     private int _activeSection;
     private bool _youtubeInitialized;
 
@@ -346,7 +360,7 @@ public partial class MainWindow : Window
     }
 
     private async Task ConfigureBrowserAsync(
-        Microsoft.Web.WebView2.Wpf.WebView2CompositionControl browser,
+        Microsoft.Web.WebView2.Wpf.WebView2 browser,
         string initialUrl,
         Func<string, bool> isAllowedNavigation,
         string documentScript,
@@ -355,6 +369,9 @@ public partial class MainWindow : Window
         if (_environment is null) throw new InvalidOperationException("WebView2 environment is not initialized.");
         await browser.EnsureCoreWebView2Async(_environment);
         var core = browser.CoreWebView2;
+
+        core.ProcessFailed += (_, args) => WriteDiagnostic(
+            $"ProcessFailed | kind={args.ProcessFailedKind} | reason={args.Reason} | exitCode={args.ExitCode} | process={args.ProcessDescription}");
 
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
@@ -423,6 +440,9 @@ public partial class MainWindow : Window
                 AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
+            WriteDiagnostic($"WebView2 initialized | runtime={CoreWebView2Environment.GetAvailableBrowserVersionString()} | sdk=1.0.4402.50");
+            _environment.BrowserProcessExited += (_, _) => WriteDiagnostic("BrowserProcessExited");
+            _environment.ProcessInfosChanged += (_, _) => WriteDiagnostic("WebView2 process collection changed");
 
             // Each section has its own live WebView. The shared private profile keeps site sign-in
             // consistent while switching surfaces without navigating away from playing media.
@@ -488,7 +508,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private Microsoft.Web.WebView2.Wpf.WebView2CompositionControl ActiveBrowser =>
+    private Microsoft.Web.WebView2.Wpf.WebView2 ActiveBrowser =>
         _activeSection switch { 1 => MessagesBrowser, 2 => YouTubeBrowser, _ => MusicBrowser };
 
     private void Back_Click(object sender, RoutedEventArgs e)
