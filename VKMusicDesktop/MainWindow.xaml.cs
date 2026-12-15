@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Threading;
+using System.Globalization;
 
 namespace VKMusicDesktop;
 
@@ -37,10 +38,45 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
-    private bool _vuMeterWasVisibleBeforeFullscreen;
+    private readonly TranslateTransform _vuScrollTransform = new();
+    private readonly double[] _vuScrollPositions = new double[3];
+    private double _vuMeterAspectRatio = 5.0;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
+
+    private const string VuMeterScrollScript = """
+(() => {
+  if (window.__vkmdVuScrollInstalled || !window.chrome?.webview) return;
+  window.__vkmdVuScrollInstalled = true;
+  let pending = false;
+  let latestTop = 0;
+  let lastSent = -1;
+  const pageTop = () => window.scrollY || document.documentElement?.scrollTop || document.body?.scrollTop || 0;
+  const schedule = top => {
+    latestTop = Math.max(0, Number(top) || 0);
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      if (Math.abs(latestTop - lastSent) < 0.5) return;
+      lastSent = latestTop;
+      window.chrome.webview.postMessage('VKMD_SCROLL:' + latestTop);
+    });
+  };
+  window.addEventListener('scroll', () => schedule(pageTop()), { passive: true });
+  document.addEventListener('scroll', event => {
+    const target = event.target;
+    if (target === document || target === document.documentElement || target === document.body) {
+      schedule(pageTop());
+      return;
+    }
+    if (target instanceof Element && target.scrollHeight > target.clientHeight + 1)
+      schedule(target.scrollTop);
+  }, { capture: true, passive: true });
+  schedule(pageTop());
+})();
+""";
 
     private bool _youtubeFullscreen;
     private WindowState _preFullscreenWindowState;
@@ -89,13 +125,6 @@ public partial class MainWindow : Window
             _youtubeFullscreen = true;
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
-            SidebarBorder.Visibility = Visibility.Collapsed;
-            _vuMeterWasVisibleBeforeFullscreen = VuMeterHost.Visibility == Visibility.Visible;
-            VuMeterHost.Visibility = Visibility.Collapsed;
-            Grid.SetRow(MainContentGrid, 0);
-            Grid.SetRowSpan(MainContentGrid, 4);
-            Grid.SetColumn(ContentHost, 0);
-            Grid.SetColumnSpan(ContentHost, 2);
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
@@ -106,14 +135,8 @@ public partial class MainWindow : Window
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
             WindowState = _preFullscreenWindowState;
-            Grid.SetRow(MainContentGrid, 2);
-            Grid.SetRowSpan(MainContentGrid, 1);
-            Grid.SetColumn(ContentHost, 1);
-            Grid.SetColumnSpan(ContentHost, 1);
             AppHeader.Visibility = Visibility.Visible;
             FooterBorder.Visibility = Visibility.Visible;
-            SidebarBorder.Visibility = Visibility.Visible;
-            if (_vuMeterWasVisibleBeforeFullscreen) VuMeterHost.Visibility = Visibility.Visible;
             Window_SourceInitialized(this, EventArgs.Empty);
         }
     }
@@ -749,6 +772,12 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        VuMeterHost.RenderTransform = _vuScrollTransform;
+        ContentHost.SizeChanged += (_, _) =>
+        {
+            if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible)
+                UpdateVuMeterSize(VuMeterHost.Height);
+        };
         Loaded += MainWindow_Loaded;
     }
 
@@ -842,6 +871,24 @@ public partial class MainWindow : Window
         };
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(documentScript);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(VuMeterScrollScript);
+        core.WebMessageReceived += (_, args) =>
+        {
+            string message;
+            try { message = args.TryGetWebMessageAsString(); }
+            catch { return; }
+            const string prefix = "VKMD_SCROLL:";
+            if (!message.StartsWith(prefix, StringComparison.Ordinal) ||
+                !double.TryParse(message.AsSpan(prefix.Length), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out double scrollTop))
+                return;
+
+            int section = ReferenceEquals(browser, MusicBrowser) ? 0 :
+                          ReferenceEquals(browser, MessagesBrowser) ? 1 : 2;
+            _vuScrollPositions[section] = Math.Max(0, scrollTop);
+            if (section == _activeSection)
+                _vuScrollTransform.Y = -_vuScrollPositions[section];
+        };
 
         if (blockVkAds)
         {
@@ -922,6 +969,8 @@ public partial class MainWindow : Window
         var active = new SolidColorBrush(Color.FromRgb(41, 35, 58));
         var inactive = Brushes.Transparent;
         var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
+        _vuScrollTransform.Y = -_vuScrollPositions[section];
+        _ = ActiveBrowser.CoreWebView2?.ExecuteScriptAsync("window.dispatchEvent(new Event('scroll'));");
         MusicButton.Background = section == 0 ? active : inactive;
         MusicButton.Foreground = section == 0 ? Brushes.White : muted;
         MessagesButton.Background = section == 1 ? active : inactive;
@@ -980,9 +1029,12 @@ public partial class MainWindow : Window
         try
         {
             _vuMeterRenderer ??= new VuMeterRenderer();
+            _vuMeterAspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
+            UpdateVuMeterSize(VuMeterHost.Height);
+            _vuScrollTransform.Y = -_vuScrollPositions[_activeSection];
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -1011,11 +1063,26 @@ public partial class MainWindow : Window
         VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
     }
 
+    private void UpdateVuMeterSize(double requestedHeight)
+    {
+        double availableWidth = Math.Max(420, ContentHost.ActualWidth - 24);
+        double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
+        double maxHeightByWindow = Math.Max(90, ActualHeight - 170);
+        double height = Math.Clamp(requestedHeight, 90, Math.Max(90, Math.Min(maxHeightByWidth, maxHeightByWindow)));
+
+        VuMeterHost.Height = height;
+        VuMeterHost.Width = height * _vuMeterAspectRatio;
+        VuMeterImage.Width = Math.Max(1, VuMeterHost.Width - 16);
+        VuMeterImage.Height = Math.Max(1, height - 16);
+    }
+
     private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
-        VuMeterHost.Height = Math.Clamp(VuMeterHost.ActualHeight + e.VerticalChange, 90, Math.Max(90, ActualHeight - 150));
-        VuMeterHost.Width = Math.Clamp(VuMeterHost.ActualWidth + e.HorizontalChange, 420, Math.Max(420, ActualWidth - 40));
+        double horizontalAsHeight = e.HorizontalChange / _vuMeterAspectRatio;
+        double heightDelta = Math.Abs(e.VerticalChange) >= Math.Abs(horizontalAsHeight)
+            ? e.VerticalChange : horizontalAsHeight;
+        UpdateVuMeterSize(VuMeterHost.Height + heightDelta);
     }
 
     protected override void OnClosed(EventArgs e)
