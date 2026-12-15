@@ -1016,6 +1016,7 @@ public partial class MainWindow : Window
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
         VuMeterHost.Height = Math.Clamp(VuMeterHost.ActualHeight + e.VerticalChange, 90, Math.Max(90, ActualHeight - 150));
+        VuMeterHost.Width = Math.Clamp(VuMeterHost.ActualWidth + e.HorizontalChange, 420, Math.Max(420, ActualWidth - 40));
     }
 
     protected override void OnClosed(EventArgs e)
