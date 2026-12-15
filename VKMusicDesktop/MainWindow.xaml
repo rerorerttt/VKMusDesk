@@ -147,7 +147,7 @@
                 <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F"
                               Visibility="Hidden" IsHitTestVisible="False"/>
             </Grid>
-            <Border x:Name="VuMeterHost" Width="950" Height="190" MinWidth="420" MinHeight="90"
+            <Border x:Name="VuMeterHost" Width="950" Height="190" MinWidth="0" MinHeight="90"
                     Background="#090A0E" Visibility="Collapsed" ClipToBounds="True">
                 <Grid ClipToBounds="True">
                     <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center"
