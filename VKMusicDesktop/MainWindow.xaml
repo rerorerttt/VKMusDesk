@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="VK Music Desktop" Width="1360" Height="860" MinWidth="980" MinHeight="650"
-        Background="#0B0C10" Foreground="#F4F4F5" WindowStartupLocation="CenterScreen">
+        Background="#0B0C10" Foreground="#F4F4F5" WindowStartupLocation="CenterScreen"
+        SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown">
     <Window.Resources>
         <Style x:Key="NavButton" TargetType="Button">
             <Setter Property="Foreground" Value="#B8BAC5"/>
@@ -46,7 +47,7 @@
             <RowDefinition Height="42"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#12141B" BorderBrush="#303440" BorderThickness="0,0,0,1">
+        <Border x:Name="AppHeader" Grid.Row="0" Background="#050505" BorderBrush="#202020" BorderThickness="0,0,0,1">
             <Grid Margin="24,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="220"/>
@@ -64,12 +65,12 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1">
+        <Grid x:Name="MainContentGrid" Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="220"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#12141B" BorderBrush="#303440" BorderThickness="0,0,1,0">
+            <Border x:Name="SidebarBorder" Grid.Column="0" Background="#12141B" BorderBrush="#303440" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
                         <TextBlock Text="РАЗДЕЛЫ" Margin="22,0,0,10" Foreground="#777B89" FontSize="10" FontWeight="Bold"/>
@@ -94,7 +95,7 @@
             </Grid>
         </Grid>
 
-        <Border Grid.Row="2" Background="#12141B" BorderBrush="#303440" BorderThickness="0,1,0,0">
+        <Border x:Name="FooterBorder" Grid.Row="2" Background="#12141B" BorderBrush="#303440" BorderThickness="0,1,0,0">
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
                 <TextBlock Text="Вкладки сохраняют открытые страницы при переключении"
