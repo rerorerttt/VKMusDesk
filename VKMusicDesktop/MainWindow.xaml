@@ -46,7 +46,7 @@
             <RowDefinition Height="42"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#12141B" BorderBrush="#252833" BorderThickness="0,0,0,1">
+        <Border Grid.Row="0" Background="#12141B" BorderBrush="#303440" BorderThickness="0,0,0,1">
             <Grid Margin="24,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="220"/>
@@ -60,7 +60,7 @@
                     <TextBlock Text="MUSIC DESKTOP" Margin="11,0,0,0" FontSize="12" FontWeight="Bold" Foreground="#F4F4F5" VerticalAlignment="Center"/>
                 </StackPanel>
                 <TextBlock x:Name="PageTitle" Grid.Column="1" Text="Музыка" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock x:Name="StatusText" Grid.Column="2" Text="Подключение к VK…" Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusText" Grid.Column="2" Text="Подключение…" Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
             </Grid>
         </Border>
 
@@ -69,15 +69,16 @@
                 <ColumnDefinition Width="220"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#12141B" BorderBrush="#252833" BorderThickness="0,0,1,0">
+            <Border Grid.Column="0" Background="#12141B" BorderBrush="#303440" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
                         <TextBlock Text="РАЗДЕЛЫ" Margin="22,0,0,10" Foreground="#777B89" FontSize="10" FontWeight="Bold"/>
                         <Button x:Name="MusicButton" Content="♫    Музыка" Style="{StaticResource NavButton}" Background="#29233A" Foreground="#FFFFFF" Click="Music_Click"/>
                         <Button x:Name="MessagesButton" Content="✉    Сообщения" Style="{StaticResource NavButton}" Click="Messages_Click"/>
+                        <Button x:Name="YouTubeButton" Content="▶    YouTube" Style="{StaticResource NavButton}" Click="YouTube_Click"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
-                        <Border Height="1" Background="#252833" Margin="18,0,18,12"/>
+                        <Border Height="1" Background="#303440" Margin="18,0,18,12"/>
                         <Button Content="Назад" Style="{StaticResource ToolButton}" Click="Back_Click"/>
                         <Button Content="Вперёд" Style="{StaticResource ToolButton}" Click="Forward_Click"/>
                         <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
@@ -86,16 +87,17 @@
             </Border>
 
             <Grid x:Name="ContentHost" Grid.Column="1" Background="#0B0C10" ClipToBounds="True">
-                <!-- Both browser instances stay alive. Switching only changes which one is on top. -->
+                <!-- Keep all three browser instances alive when switching sections. -->
                 <wv2:WebView2CompositionControl x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Visible" IsHitTestVisible="True"/>
                 <wv2:WebView2CompositionControl x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Hidden" IsHitTestVisible="False"/>
+                <wv2:WebView2CompositionControl x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F" Visibility="Hidden" IsHitTestVisible="False"/>
             </Grid>
         </Grid>
 
-        <Border Grid.Row="2" Background="#12141B" BorderBrush="#252833" BorderThickness="0,1,0,0">
+        <Border Grid.Row="2" Background="#12141B" BorderBrush="#303440" BorderThickness="0,1,0,0">
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
-                <TextBlock Text="Музыка продолжает играть при переходе в сообщения"
+                <TextBlock Text="Вкладки сохраняют открытые страницы при переключении"
                            Foreground="#858896" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
             </DockPanel>
         </Border>
