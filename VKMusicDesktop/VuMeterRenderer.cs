@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -95,20 +96,43 @@ internal sealed class VuMeterRenderer : IDisposable
         if (_frameCache.TryGetValue(index, out byte[]? cached))
             return cached;
 
-        string entryName = $"f{index:0000}.png";
+        string entryName = $"f{index:0000}.bin";
         ZipArchiveEntry entry = _archive.GetEntry(entryName)
             ?? throw new InvalidDataException($"В архиве VU meter отсутствует кадр {index}.");
         using var memory = new MemoryStream();
         using (Stream stream = entry.Open()) stream.CopyTo(memory);
-        memory.Position = 0;
-        BitmapDecoder decoder = BitmapDecoder.Create(memory, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        var converted = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
-        converted.Freeze();
-        if (converted.PixelWidth != _cropWidth || converted.PixelHeight != _cropHeight)
-            throw new InvalidDataException($"Неверный размер кадра {index}: {converted.PixelWidth}x{converted.PixelHeight}.");
-
+        byte[] packed = memory.ToArray();
         byte[] pixels = new byte[checked(_cropWidth * _cropHeight * 4)];
-        converted.CopyPixels(pixels, _cropWidth * 4, 0);
+        int cursor = 0;
+        for (int y = 0; y < _cropHeight; y++)
+        {
+            if (cursor + 2 > packed.Length)
+                throw new InvalidDataException($"Повреждён поток кадра VU meter {index}.");
+            int runCount = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(cursor, 2));
+            cursor += 2;
+            for (int run = 0; run < runCount; run++)
+            {
+                if (cursor + 4 > packed.Length)
+                    throw new InvalidDataException($"Повреждён поток кадра VU meter {index}.");
+                int start = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(cursor, 2));
+                int length = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(cursor + 2, 2));
+                cursor += 4;
+                if (length == 0 || start + length > _cropWidth || cursor + length * 3 > packed.Length)
+                    throw new InvalidDataException($"Некорректный диапазон пикселей кадра VU meter {index}.");
+                int target = (y * _cropWidth + start) * 4;
+                for (int x = 0; x < length; x++)
+                {
+                    pixels[target] = packed[cursor + 2];
+                    pixels[target + 1] = packed[cursor + 1];
+                    pixels[target + 2] = packed[cursor];
+                    pixels[target + 3] = 255;
+                    cursor += 3;
+                    target += 4;
+                }
+            }
+        }
+        if (cursor != packed.Length)
+            throw new InvalidDataException($"Лишние данные в потоке кадра VU meter {index}.");
 
         _frameCache[index] = pixels;
         _frameCacheOrder.Enqueue(index);
