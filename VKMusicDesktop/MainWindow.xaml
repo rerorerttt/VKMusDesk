@@ -40,7 +40,11 @@
             <Setter Property="FontSize" Value="12"/>
         </Style>
     </Window.Resources>
-    <Grid>
+    <Grid ClipToBounds="True">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="64"/>
             <RowDefinition Height="Auto"/>
@@ -48,67 +52,84 @@
             <RowDefinition Height="42"/>
         </Grid.RowDefinitions>
 
-        <Border x:Name="AppHeader" Grid.Row="0" Background="#050505" BorderThickness="0">
+        <!-- The navigation rail is independent of the VU/site layout and spans the full window. -->
+        <Border x:Name="SidebarBorder" Grid.Column="0" Grid.Row="0" Grid.RowSpan="4"
+                Background="#12141B" BorderThickness="0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,24">
+                        <Border Width="30" Height="30" CornerRadius="9" Background="#8B5CF6" VerticalAlignment="Center">
+                            <TextBlock Text="VK" FontSize="13" FontWeight="Bold" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="MUSIC DESKTOP" Margin="11,0,0,0" FontSize="12"
+                                   FontWeight="Bold" Foreground="#F4F4F5" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="РАЗДЕЛЫ" Margin="22,0,0,10" Foreground="#777B89"
+                               FontSize="10" FontWeight="Bold"/>
+                    <Button x:Name="MusicButton" Content="♫    Музыка" Style="{StaticResource NavButton}"
+                            Background="#29233A" Foreground="#FFFFFF" Click="Music_Click"/>
+                    <Button x:Name="MessagesButton" Content="✉    Сообщения" Style="{StaticResource NavButton}"
+                            Click="Messages_Click"/>
+                    <Button x:Name="YouTubeButton" Content="▶    YouTube" Style="{StaticResource NavButton}"
+                            Click="YouTube_Click"/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
+                    <Button Content="Назад" Style="{StaticResource ToolButton}" Click="Back_Click"/>
+                    <Button Content="Вперёд" Style="{StaticResource ToolButton}" Click="Forward_Click"/>
+                    <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
+                    <Button x:Name="VuMeterToggleButton" Content="VU meter" Style="{StaticResource ToolButton}"
+                            Click="VuMeterToggle_Click"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border x:Name="AppHeader" Grid.Column="1" Grid.Row="0" Background="#050505" BorderThickness="0">
             <Grid Margin="24,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="220"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="30" Height="30" CornerRadius="9" Background="#8B5CF6" VerticalAlignment="Center">
-                        <TextBlock Text="VK" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <TextBlock Text="MUSIC DESKTOP" Margin="11,0,0,0" FontSize="12" FontWeight="Bold" Foreground="#F4F4F5" VerticalAlignment="Center"/>
-                </StackPanel>
-                <TextBlock x:Name="PageTitle" Grid.Column="1" Text="Музыка" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock x:Name="StatusText" Grid.Column="2" Text="Подключение…" Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
+                <TextBlock x:Name="PageTitle" Text="Музыка" FontSize="18" FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusText" Grid.Column="1" Text="Подключение…"
+                           Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
             </Grid>
         </Border>
 
-        <Border x:Name="VuMeterHost" Grid.Row="1" Background="#090A0E" Visibility="Collapsed" Height="190" MinHeight="90" MaxHeight="10000" MaxWidth="10000" HorizontalAlignment="Center">
-            <Grid ClipToBounds="True">
-                <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8"/>
-                <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" Background="#8B5CF6" DragDelta="VuMeterResizeGrip_DragDelta" ToolTip="Изменить размер VU meter"/>
-            </Grid>
-        </Border>
-
-        <Grid x:Name="MainContentGrid" Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="220"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Border x:Name="SidebarBorder" Grid.Column="0" Background="#12141B" BorderThickness="0">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
-                        <TextBlock Text="РАЗДЕЛЫ" Margin="22,0,0,10" Foreground="#777B89" FontSize="10" FontWeight="Bold"/>
-                        <Button x:Name="MusicButton" Content="♫    Музыка" Style="{StaticResource NavButton}" Background="#29233A" Foreground="#FFFFFF" Click="Music_Click"/>
-                        <Button x:Name="MessagesButton" Content="✉    Сообщения" Style="{StaticResource NavButton}" Click="Messages_Click"/>
-                        <Button x:Name="YouTubeButton" Content="▶    YouTube" Style="{StaticResource NavButton}" Click="YouTube_Click"/>
-                    </StackPanel>
-                    <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
-                        <Border Height="0" Background="Transparent" Margin="18,0,18,12"/>
-                        <Button Content="Назад" Style="{StaticResource ToolButton}" Click="Back_Click"/>
-                        <Button Content="Вперёд" Style="{StaticResource ToolButton}" Click="Forward_Click"/>
-                        <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
-                        <Button x:Name="VuMeterToggleButton" Content="VU meter" Style="{StaticResource ToolButton}" Click="VuMeterToggle_Click"/>
-                    </StackPanel>
-                </DockPanel>
+        <!-- VU and the active site occupy consecutive rows; resizing the VU reflows the site immediately. -->
+        <Grid x:Name="VuMeterViewport" Grid.Column="1" Grid.Row="1" ClipToBounds="True">
+            <Border x:Name="VuMeterHost" Width="950" Height="190" MinWidth="420" MinHeight="90"
+                    Background="#090A0E" Visibility="Collapsed" HorizontalAlignment="Center"
+                    VerticalAlignment="Top" ClipToBounds="True">
+                <Grid ClipToBounds="True">
+                    <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" Margin="8"/>
+                    <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
+                           Background="#8B5CF6" DragDelta="VuMeterResizeGrip_DragDelta"
+                           ToolTip="Изменить размер VU meter"/>
+                </Grid>
             </Border>
-
-            <Grid x:Name="ContentHost" Grid.Column="1" Background="#0B0C10" ClipToBounds="True">
-                <!-- Keep all three browser instances alive when switching sections. -->
-                <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Visible" IsHitTestVisible="True"/>
-                <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Hidden" IsHitTestVisible="False"/>
-                <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F" Visibility="Hidden" IsHitTestVisible="False"/>
-            </Grid>
         </Grid>
 
-        <Border x:Name="FooterBorder" Grid.Row="3" Background="#12141B" BorderThickness="0">
+        <Grid x:Name="ContentHost" Grid.Column="1" Grid.Row="2" Background="#0B0C10" ClipToBounds="True">
+            <!-- Keep all three browser instances alive when switching sections. -->
+            <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10"
+                          Visibility="Visible" IsHitTestVisible="True"/>
+            <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10"
+                          Visibility="Hidden" IsHitTestVisible="False"/>
+            <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F"
+                          Visibility="Hidden" IsHitTestVisible="False"/>
+        </Grid>
+
+        <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
             <DockPanel Margin="22,0">
-                <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
+                <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10"
+                           FontWeight="Bold" VerticalAlignment="Center"/>
                 <TextBlock Text="Вкладки сохраняют открытые страницы при переключении"
-                           Foreground="#858896" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                           Foreground="#858896" FontSize="11" VerticalAlignment="Center"
+                           HorizontalAlignment="Right"/>
             </DockPanel>
         </Border>
     </Grid>
