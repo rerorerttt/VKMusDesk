@@ -1104,7 +1104,7 @@ public partial class MainWindow : Window
     private void SetActiveSection(int section)
     {
         _activeSection = section;
-        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", _ => "Музыка" };
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", _ => "Музыка" };
 
         MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
         MusicBrowser.IsHitTestVisible = section == 0;
