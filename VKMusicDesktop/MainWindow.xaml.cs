@@ -523,7 +523,7 @@ public partial class MainWindow : Window
     if (!root) return;
     const visit = node => {
       if (!node || node.nodeType !== 1) return;
-      const label = ((node.getAttribute && (node.getAttribute('aria-label') || node.getAttribute('title'))) || '') + ' ' + (node.childElementCount === 0 ? (node.textContent || '') : '');
+      const label = ((node.getAttribute && (node.getAttribute('aria-label') || node.getAttribute('title'))) || '') + ' ' + (node.textContent || '');
       if (/subscribe|подпис/i.test(label) && node.matches('button,[role="button"],yt-button-shape,button-view-model,.yt-spec-button-shape-next')) {
         node.style.setProperty('background', '#f1f1f1', 'important');
         node.style.setProperty('background-color', '#f1f1f1', 'important');
