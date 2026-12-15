@@ -78,8 +78,10 @@ internal sealed class VuMeterRenderer : IDisposable
     {
         ZipArchiveEntry entry = _archive.GetEntry(name)
             ?? throw new InvalidDataException($"В архиве VU meter отсутствует {name}.");
-        using Stream stream = entry.Open();
-        BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        using var memory = new MemoryStream();
+        using (Stream stream = entry.Open()) stream.CopyTo(memory);
+        memory.Position = 0;
+        BitmapDecoder decoder = BitmapDecoder.Create(memory, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         var converted = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
         converted.Freeze();
         if (converted.PixelWidth != expectedWidth || converted.PixelHeight != expectedHeight)
@@ -97,8 +99,10 @@ internal sealed class VuMeterRenderer : IDisposable
         string entryName = $"f{index:0000}.png";
         ZipArchiveEntry entry = _archive.GetEntry(entryName)
             ?? throw new InvalidDataException($"В архиве VU meter отсутствует кадр {index}.");
-        using Stream stream = entry.Open();
-        BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        using var memory = new MemoryStream();
+        using (Stream stream = entry.Open()) stream.CopyTo(memory);
+        memory.Position = 0;
+        BitmapDecoder decoder = BitmapDecoder.Create(memory, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         var converted = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
         converted.Freeze();
         if (converted.PixelWidth != _cropWidth || converted.PixelHeight != _cropHeight)
