@@ -127,6 +127,10 @@
                     </Thumb>
                 </Grid>
             </Border>
+            <ScrollBar x:Name="GlobalScrollBar" Orientation="Vertical" Width="14"
+                       Minimum="0" Maximum="0" ViewportSize="1"
+                       SmallChange="48" LargeChange="600" Visibility="Collapsed"
+                       ValueChanged="GlobalScrollBar_ValueChanged"/>
         </Canvas>
 
         <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
