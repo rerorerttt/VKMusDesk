@@ -17,6 +17,15 @@ internal static class Program
         var getFrame = rendererType.GetMethod("GetFrame", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingMethodException("GetFrame");
 
+        var panelData = (byte[])rendererType.GetField("_panelData", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
+        var offsets = (uint[])rendererType.GetField("_frameOffsets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
+        Console.WriteLine($"BIN_DIAG: data={panelData.Length}, offsets=" + string.Join(",", offsets.Take(16)));
+        int firstEnd = panelData.Length;
+        for (int i = 1; i < offsets.Length; i++)
+            if (offsets[i] > offsets[0]) { firstEnd = (int)offsets[i]; break; }
+        Console.WriteLine($"BIN_DIAG: frame0 start={offsets[0]} end={firstEnd} length={firstEnd - offsets[0]}, bytes=" +
+            Convert.ToHexString(panelData.AsSpan((int)offsets[0], Math.Min(64, firstEnd - (int)offsets[0]))));
+
         int decoded = 0;
         int empty = 0;
         for (int i = 0; i < 1024; i++)
