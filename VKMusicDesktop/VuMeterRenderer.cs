@@ -124,24 +124,25 @@ internal sealed class VuMeterRenderer
 
         while (cursor + 2 <= end && guard++ <= pixelBytes * 2)
         {
-            ushort token = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(cursor, 2));
-            cursor += 2;
-
-            if ((token & 0x8000) == 0)
-            {
-                pixelOffset += token;
-                if (pixelOffset > pixelBytes) return false;
-                continue;
-            }
-
-            int count = token & 0x7FFF;
-            if (count == 0)
+            byte high = data[cursor++];
+            if (high == 0x80)
             {
                 finalPosition = cursor;
                 return true;
             }
+            if (cursor >= end) return false;
 
-            if (pixelOffset < 0 || count > pixelBytes - pixelOffset || count > end - cursor)
+            byte low = data[cursor++];
+            if ((high & 0x80) == 0)
+            {
+                pixelOffset += (high << 8) | low;
+                if (pixelOffset > pixelBytes) return false;
+                continue;
+            }
+
+            int count = ((high & 0x7F) << 8) | low;
+            if (count == 0 || pixelOffset < 0 ||
+                count > pixelBytes - pixelOffset || count > end - cursor)
                 return false;
 
             if (pixels is not null)
