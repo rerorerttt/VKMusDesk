@@ -301,21 +301,10 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       color-scheme: dark !important;
     }
-    /* Align the VK page slightly left without moving the fixed VU meter or app sidebar. */
+    /* Shift the complete VK document left; keep its original width and scale. */
     body {
       position: relative !important;
       left: -24px !important;
-      width: calc(100% + 24px) !important;
-    }
-    /* Remove the thin horizontal divider visible at the left of the VK page header. */
-    html body hr,
-    html body [class*="separator"],
-    html body [class*="Separator"],
-    html body [class*="divider"],
-    html body [class*="Divider"] {
-      border-color: transparent !important;
-      background-color: transparent !important;
-      box-shadow: none !important;
     }
     /* Force readable foreground colors even when VK injects inline black text styles. */
     body :is(div,span,p,a,h1,h2,h3,h4,h5,h6,label,button,strong,em,b,i,
@@ -325,10 +314,8 @@ public partial class MainWindow : Window
              [class*="value"],[class*="description"],[class*="subtitle"],
              [class*="counter"],[class*="hint"]) {
       color: #e8e9ef !important;
-      border-color: #343845 !important;
     }
     body a, body a :is(span,div) { color: #b69aff !important; }
-    body * { border-color: #343845 !important; }
     #app, #root, #page_wrap, #page_body, #page_layout, #page_header,
     #page_footer, #content, #page_content, .page_layout, .page_block_inner,
     .vkui__root, .vkuiAppRoot, [class*="vkui"], .CatalogPage,
@@ -387,8 +374,9 @@ public partial class MainWindow : Window
     html body [class*="Separator"],
     html body [class*="divider"],
     html body [class*="Divider"] {
-      border-color: #343845 !important;
-      background-color: #343845 !important;
+      border-color: transparent !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
     }
     /* VK music catalog contains several legacy white panels outside the main app root. */
     #page_header, #page_header_cont, #page_layout, #page_body, #page_wrap,
@@ -480,6 +468,15 @@ public partial class MainWindow : Window
     [id*="advertisement" i], iframe[src*="ad.mail.ru"],
     iframe[src*="mradx.net"] {
       display: none !important; visibility: hidden !important;
+    }
+    /* Remove the stray horizontal edge on the empty left part of the VK page header. */
+    html body #page_header,
+    html body #page_header_cont,
+    html body #page_layout,
+    html body #page_body,
+    html body #page_wrap {
+      border-top-color: transparent !important;
+      border-bottom-color: transparent !important;
     }
   `;
   const installStyle = () => {
