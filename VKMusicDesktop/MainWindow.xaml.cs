@@ -1304,7 +1304,7 @@ public partial class MainWindow : Window
         InternetTabsPanel.Children.Add(tabButton);
         tabButton.Click += (_, _) => ActivateInternetTab(_internetTabs.IndexOf(tab));
         closeButton.Click += (_, args) => { args.Handled = true; CloseInternetTab(_internetTabs.IndexOf(tab)); };
-        ActivateInternetTab(tabIndex);
+        ActivateInternetTab(_internetTabs.IndexOf(tab));
 
         try
         {
