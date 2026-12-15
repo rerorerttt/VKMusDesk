@@ -146,7 +146,10 @@ internal sealed class VuMeterRenderer : IDisposable
             if (count == 0)
                 return;
             if (pixelOffset > pixelBytes || count > pixelBytes - pixelOffset || count > delta.Length - cursor)
-                throw new InvalidDataException($"Повреждён блок стрелки в кадре {index}: offset={pixelOffset}, count={count}.");
+                if (pixelOffset > pixelBytes || count > pixelBytes - pixelOffset)
+                throw new InvalidDataException($"Кадр {index}: запись пикселей выходит за bitmap: offset={pixelOffset}, count={count}, bitmap={pixelBytes}.");
+            if (count > delta.Length - cursor)
+                throw new InvalidDataException($"Кадр {index}: delta stream обрезан: offset={pixelOffset}, count={count}, remaining={delta.Length - cursor}, streamLength={delta.Length}, cursor={cursor}.");
             pixelOffset += count;
             cursor += count;
         }
