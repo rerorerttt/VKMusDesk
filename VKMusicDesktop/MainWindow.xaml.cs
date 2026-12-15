@@ -151,6 +151,51 @@ public partial class MainWindow : Window
                 args.Handled = true;
             };
 
+            // Hide ad placements in the rendered VK interface without replacing
+            // VK's login, catalog, search, playlist or playback implementation.
+            const string adUiFilter = """
+(() => {
+  if (window.__vkMusicDesktopAdFilterInstalled) return;
+  window.__vkMusicDesktopAdFilterInstalled = true;
+  const css = `
+    [data-testid*="advert" i], [data-testid*="sponsor" i],
+    [class*="advertisement" i], [class*="ad-banner" i],
+    [id*="advertisement" i], iframe[src*="ad.mail.ru"],
+    iframe[src*="mradx.net"] { display:none !important; visibility:hidden !important; }
+  `;
+  const style = document.createElement('style');
+  style.textContent = css;
+  (document.head || document.documentElement).appendChild(style);
+  const label = /^(реклама|рекламный материал|advertisement|sponsored|спонсировано)$/i;
+  const hideLabeledAds = root => {
+    if (!root || !root.querySelectorAll) return;
+    const nodes = [];
+    if (root.nodeType === 1 && root.matches('a,span,div,p,[aria-label],[data-testid]')) nodes.push(root);
+    nodes.push(...root.querySelectorAll('a,span,div,p,[aria-label],[data-testid]'));
+    for (const node of nodes) {
+      const t = (node.getAttribute('aria-label') || node.innerText || node.textContent || '').trim();
+      if (!t || t.length > 80 || !label.test(t)) continue;
+      let target = node;
+      for (let i=0; i<3 && target.parentElement; i++) {
+        const p = target.parentElement;
+        if (p.matches('article,[role="article"],[data-testid*="ad" i],[class*="ad-" i]')) { target=p; break; }
+        target=p;
+      }
+      target.style.setProperty('display','none','important');
+    }
+  };
+  const start = () => {
+    hideLabeledAds(document);
+    new MutationObserver(records => {
+      for (const r of records) for (const n of r.addedNodes) hideLabeledAds(n);
+    }).observe(document.documentElement, {childList:true,subtree:true});
+  };
+  if (document.documentElement) start();
+  else document.addEventListener('DOMContentLoaded', start, {once:true});
+})();
+""";
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(adUiFilter);
+
             // Intercept subresource requests, not just top-level navigation.
             core.AddWebResourceRequestedFilter("*://ad.mail.ru/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://*.ad.mail.ru/*", CoreWebView2WebResourceContext.All);
