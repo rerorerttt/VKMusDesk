@@ -1277,8 +1277,8 @@ public partial class MainWindow : Window
 
         double resizeDelta = _vuResizePreviewHeight - _vuResizeStartHeight;
         double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
-            ? _vuResizeStartOffset + resizeDelta
-            : _vuResizeStartOffset;
+            ? _vuResizePreviewHeight + (_vuResizeStartOffset - _vuResizeStartHeight)
+            : Math.Min(_vuResizeStartOffset, _vuResizePreviewHeight);
 
         // Change the real VU dimensions and reposition the native WebView2 surface in the same frame.
         VuMeterHost.Height = _vuResizePreviewHeight;
