@@ -221,8 +221,9 @@ public partial class MainWindow : Window
         MusicButton.Background = new System.Windows.Media.SolidColorBrush(
             System.Windows.Media.Color.FromRgb(41, 35, 58));
         MusicButton.Foreground = System.Windows.Media.Brushes.White;
-        MessagesButton.ClearValue(BackgroundProperty);
-        MessagesButton.ClearValue(ForegroundProperty);
+        MessagesButton.Background = System.Windows.Media.Brushes.Transparent;
+        MessagesButton.Foreground = new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(184, 186, 197));
         if (Browser.CoreWebView2 is not null) Browser.CoreWebView2.Navigate(MusicUrl);
     }
 
@@ -232,8 +233,9 @@ public partial class MainWindow : Window
         MessagesButton.Background = new System.Windows.Media.SolidColorBrush(
             System.Windows.Media.Color.FromRgb(41, 35, 58));
         MessagesButton.Foreground = System.Windows.Media.Brushes.White;
-        MusicButton.ClearValue(BackgroundProperty);
-        MusicButton.ClearValue(ForegroundProperty);
+        MusicButton.Background = System.Windows.Media.Brushes.Transparent;
+        MusicButton.Foreground = new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(184, 186, 197));
         if (Browser.CoreWebView2 is not null) Browser.CoreWebView2.Navigate(MessagesUrl);
     }
 
