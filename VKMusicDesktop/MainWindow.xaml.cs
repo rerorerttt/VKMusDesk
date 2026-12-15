@@ -78,37 +78,22 @@ public partial class MainWindow : Window
     window.chrome.webview.postMessage('VKMD_SCROLL:' + globalScroll + '|' + maximum);
   };
 
-  const renderScrollFrame = () => {
-    const difference = targetScroll - globalScroll;
-    if (Math.abs(difference) < 0.35) {
-      globalScroll = targetScroll;
-    } else {
-      globalScroll += difference * 0.22;
-    }
+  const applyGlobalScroll = value => {
+    targetScroll = clampScroll(value);
+    globalScroll = targetScroll;
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
 
     const pageScroll = Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
     if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
       window.scrollTo({ top: pageScroll, behavior: 'instant' });
-
     publish();
-    if (Math.abs(targetScroll - globalScroll) >= 0.35) {
-      animationFrame = requestAnimationFrame(renderScrollFrame);
-    } else {
-      animationFrame = 0;
-    }
   };
 
-  const animateToTarget = () => {
-    targetScroll = clampScroll(targetScroll);
-    if (!animationFrame)
-      animationFrame = requestAnimationFrame(renderScrollFrame);
-  };
+  const animateToTarget = () => applyGlobalScroll(targetScroll);
 
-  const changeGlobalScroll = delta => {
-    targetScroll = clampScroll(targetScroll + delta);
-    animateToTarget();
-  };
+  const changeGlobalScroll = delta => applyGlobalScroll(targetScroll + delta);
 
   window.__vkmdSetGlobalScroll = value => {
     targetScroll = clampScroll(Number(value) || 0);
@@ -1256,10 +1241,10 @@ public partial class MainWindow : Window
         ApplyVuMeterScrollPosition(_activeSection);
     }
 
-    private void PageViewport_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (VuMeterHost.Visibility != Visibility.Visible || !VuMeterHost.IsMouseOver ||
-            e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
+            ReferenceEquals(e.OriginalSource, GlobalScrollBar))
             return;
 
         e.Handled = true;
@@ -1327,13 +1312,15 @@ public partial class MainWindow : Window
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
 
-        // Keep the original Main behaviour: apply the actual pointer delta directly,
-        // without aspect-ratio averaging or a separate resize-preview value.
+        // Resize from the bottom-right corner while preserving the meter's native aspect ratio.
+        // The grip remains attached to the host's bottom-right edge throughout the drag.
         double oldHeight = VuMeterHost.ActualHeight;
-        double newHeight = Math.Clamp(oldHeight + e.VerticalChange,
+        double horizontalHeightDelta = e.HorizontalChange / _vuMeterAspectRatio;
+        double heightDelta = Math.Abs(e.VerticalChange) >= Math.Abs(horizontalHeightDelta)
+            ? e.VerticalChange : horizontalHeightDelta;
+        double newHeight = Math.Clamp(oldHeight + heightDelta,
             90, Math.Max(90, ActualHeight - 150));
-        double newWidth = Math.Clamp(VuMeterHost.ActualWidth + e.HorizontalChange,
-            420, Math.Max(420, ActualWidth - 40));
+        double newWidth = newHeight * _vuMeterAspectRatio;
 
         if (_vuScrollPositions[_activeSection] >= oldHeight)
             _vuScrollPositions[_activeSection] += newHeight - oldHeight;
