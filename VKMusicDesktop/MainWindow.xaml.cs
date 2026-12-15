@@ -205,16 +205,39 @@ public partial class MainWindow : Window
       outline-offset: -1px !important;
     }
     /* Normalize the visible separators between VK content panels. */
+    /* The thin panel outlines in VK must never inherit the legacy white edge/shadow. */
     html body .page_block,
     html body .page_block_header,
-    html body [class*="audio_page__"],
-    html body [class*="im-page--"],
+    html body .audio_page__content,
+    html body .audio_page__sidebar,
+    html body .audio_page__main,
+    html body .audio_page__section,
+    html body .audio_page__block,
+    html body [class*="im-page--dialogs-wrapper"],
+    html body [class*="im-page--history-wrapper"],
     html body [class*="vkuiCard"],
     html body [class*="vkuiPanel"],
     html body [class*="CatalogPage"] {
       border-color: #343845 !important;
+      outline: 1px solid #343845 !important;
+      outline-offset: -1px !important;
+      box-shadow: none !important;
+    }
+    html body .page_block::before,
+    html body .page_block::after,
+    html body .audio_page__content::before,
+    html body .audio_page__content::after,
+    html body .audio_page__sidebar::before,
+    html body .audio_page__sidebar::after,
+    html body .audio_page__main::before,
+    html body .audio_page__main::after,
+    html body [class*="vkuiCard"]::before,
+    html body [class*="vkuiCard"]::after,
+    html body [class*="vkuiPanel"]::before,
+    html body [class*="vkuiPanel"]::after {
+      border-color: #343845 !important;
       outline-color: #343845 !important;
-      box-shadow: inset 0 0 0 1px #343845 !important;
+      box-shadow: none !important;
     }
     html body .page_block::before,
     html body .page_block::after,
@@ -336,8 +359,17 @@ public partial class MainWindow : Window
       }
     }).observe(document.documentElement, {childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});
   };
-  if (document.documentElement) start();
-  else document.addEventListener('DOMContentLoaded', start, {once:true});
+  // Install the theme as soon as the parser creates <html>, before first paint.
+  const boot = () => {
+    if (document.documentElement) { start(); return; }
+    const rootObserver = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      rootObserver.disconnect();
+      start();
+    });
+    rootObserver.observe(document, {childList:true});
+  };
+  boot();
 })();
 """;
 
@@ -430,8 +462,17 @@ public partial class MainWindow : Window
     }
   };
   const start = () => install();
-  if (document.documentElement) start();
-  else document.addEventListener('DOMContentLoaded', start, {once:true});
+  // Install the theme as soon as the parser creates <html>, before first paint.
+  const boot = () => {
+    if (document.documentElement) { start(); return; }
+    const rootObserver = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      rootObserver.disconnect();
+      start();
+    });
+    rootObserver.observe(document, {childList:true});
+  };
+  boot();
 })();
 """;
 
