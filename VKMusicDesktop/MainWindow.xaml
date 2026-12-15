@@ -4,7 +4,7 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="VK Music Desktop" Width="1360" Height="860" MinWidth="980" MinHeight="650"
         Background="#0B0C10" Foreground="#F4F4F5" WindowStartupLocation="CenterScreen"
-        SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown">
+        SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseWheel="Window_PreviewMouseWheel">
     <Window.Resources>
         <Style x:Key="UnifiedScrollBarStyle" TargetType="{x:Type ScrollBar}">
             <Setter Property="Background" Value="Transparent"/>
@@ -138,7 +138,7 @@
 
         <!-- One clipped page viewport keeps the browser surface full-sized while it docks under the VU. -->
         <Canvas x:Name="PageViewport" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
-                ClipToBounds="True" Background="#0B0C10" SizeChanged="PageViewport_SizeChanged" PreviewMouseWheel="PageViewport_PreviewMouseWheel">
+                ClipToBounds="True" Background="#0B0C10" SizeChanged="PageViewport_SizeChanged">
             <Grid x:Name="ContentHost" Width="1140" Height="754" Background="#0B0C10" ClipToBounds="True">
                 <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10"
                               Visibility="Visible" IsHitTestVisible="True"/>
