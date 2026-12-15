@@ -1,6 +1,8 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using SharpCompress.Compressors.LZMA;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -11,6 +13,8 @@ internal sealed class VuMeterRenderer : IDisposable
 {
     private readonly ZipArchive _archive;
     private readonly Stream _archiveStream;
+    private readonly byte[] _framesData;
+    private readonly uint[] _frameOffsets;
     private readonly int _width;
     private readonly int _height;
     private readonly int _frameCount;
@@ -61,6 +65,22 @@ internal sealed class VuMeterRenderer : IDisposable
             throw new InvalidDataException("Размеры подготовленных кадров VU meter некорректны.");
 
         _backgroundPixels = DecodePng("bg.png", _width, _height);
+        _framesData = DecodeLzmaEntry("frames.lzma");
+        int offsetTableBytes = checked(_frameCount * 4);
+        if (_framesData.Length < offsetTableBytes)
+            throw new InvalidDataException("В архиве VU meter отсутствует таблица кадров.");
+
+        _frameOffsets = new uint[_frameCount];
+        uint previous = (uint)offsetTableBytes;
+        for (int i = 0; i < _frameCount; i++)
+        {
+            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(_framesData.AsSpan(i * 4, 4));
+            if (offset < offsetTableBytes || offset > _framesData.Length || offset < previous)
+                throw new InvalidDataException($"Некорректное смещение извлечённого кадра {i}.");
+            _frameOffsets[i] = offset;
+            previous = offset;
+        }
+
         _combinedPixels = new byte[checked(_width * 2 * _height * 4)];
         _outputBitmap = new WriteableBitmap(_width * 2, _height, 96, 96, PixelFormats.Bgra32, null);
     }
@@ -84,6 +104,25 @@ internal sealed class VuMeterRenderer : IDisposable
         return output.ToArray();
     }
 
+    private byte[] DecodeLzmaEntry(string name)
+    {
+        byte[] compressed = ReadEntry(name);
+        if (compressed.Length < 13)
+            throw new InvalidDataException("Сжатый архив кадров VU meter повреждён.");
+        long unpackedLength = BinaryPrimitives.ReadInt64LittleEndian(compressed.AsSpan(5, 8));
+        if (unpackedLength < _frameCount * 4L || unpackedLength > int.MaxValue)
+            throw new InvalidDataException($"Некорректный размер кадров VU meter: {unpackedLength}.");
+        using var input = new MemoryStream(compressed, 13, compressed.Length - 13, writable: false);
+        using var decoder = LzmaStream.Create(compressed.AsSpan(0, 5).ToArray(),
+            input, compressed.Length - 13, unpackedLength, true);
+        using var output = new MemoryStream((int)unpackedLength);
+        decoder.CopyTo(output);
+        byte[] data = output.ToArray();
+        if (data.Length != unpackedLength)
+            throw new InvalidDataException("Не удалось полностью распаковать кадры VU meter.");
+        return data;
+    }
+
     private byte[] DecodePng(string name, int expectedWidth, int expectedHeight)
     {
         byte[] png = ReadEntry(name);
@@ -105,7 +144,13 @@ internal sealed class VuMeterRenderer : IDisposable
         if (_frameCache.TryGetValue(index, out byte[]? cached))
             return cached;
 
-        byte[] frame = ReadEntry($"f{index:0000}.bin");
+        int start = checked((int)_frameOffsets[index]);
+        int end = index + 1 < _frameCount
+            ? checked((int)_frameOffsets[index + 1])
+            : _framesData.Length;
+        if (end < start)
+            throw new InvalidDataException($"Некорректный диапазон извлечённого кадра {index}.");
+        byte[] frame = _framesData.AsSpan(start, end - start).ToArray();
         _ = DecodeFrame(frame, validateOnly: true);
         _frameCache[index] = frame;
         _frameCacheOrder.Enqueue(index);
@@ -133,7 +178,7 @@ internal sealed class VuMeterRenderer : IDisposable
                 int length = packed[cursor + 2] | packed[cursor + 3] << 8;
                 cursor += 4;
                 int rgbBytes = checked(length * 3);
-                if (length <= 0 || start < 0 || start + length > _cropWidth || rgbBytes > packed.Length - cursor)
+                if (length <= 0 || start + length > _cropWidth || rgbBytes > packed.Length - cursor)
                     throw new InvalidDataException($"Некорректный штрих VU meter: строка {y}, начало {start}, длина {length}.");
                 if (!validateOnly)
                 {
