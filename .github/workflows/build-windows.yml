@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'VKMusicDesktop/**'
+      - 'tools/**'
       - 'VUEditor/**'
       - 'VU meter/bw.bin'
       - '.github/workflows/build-windows.yml'
