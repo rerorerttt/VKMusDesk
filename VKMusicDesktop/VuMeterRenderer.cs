@@ -101,6 +101,18 @@ internal sealed class VuMeterRenderer : IDisposable
         while (cursor + 2 <= _panelData.Length)
         {
             byte high = _panelData[cursor++];
+            // 0x80 is a one-byte terminator; it does not consume the next frame's first byte.
+            if (high == 0x80)
+            {
+                byte[] result = _panelData.AsSpan(start, cursor - start).ToArray();
+                _frameCache[index] = result;
+                _frameCacheOrder.Enqueue(index);
+                while (_frameCacheOrder.Count > 16)
+                    _frameCache.Remove(_frameCacheOrder.Dequeue());
+                return result;
+            }
+            if (cursor >= _panelData.Length)
+                break;
             byte low = _panelData[cursor++];
             if ((high & 0x80) == 0)
             {
@@ -112,14 +124,7 @@ internal sealed class VuMeterRenderer : IDisposable
 
             int count = ((high & 0x7F) << 8) | low;
             if (count == 0)
-            {
-                byte[] result = _panelData.AsSpan(start, cursor - start).ToArray();
-                _frameCache[index] = result;
-                _frameCacheOrder.Enqueue(index);
-                while (_frameCacheOrder.Count > 16)
-                    _frameCache.Remove(_frameCacheOrder.Dequeue());
-                return result;
-            }
+                throw new InvalidDataException($"Некорректный нулевой блок в кадре {index}; терминатор должен быть 0x80.");
 
             if (count > pixelBytes - pixelOffset || count > _panelData.Length - cursor)
                 throw new InvalidDataException($"Повреждены данные стрелки в кадре {index}.");
@@ -172,6 +177,9 @@ internal sealed class VuMeterRenderer : IDisposable
         while (cursor + 2 <= delta.Length)
         {
             byte high = delta[cursor++];
+            if (high == 0x80) return;
+            if (cursor >= delta.Length)
+                throw new InvalidDataException("Обрезана команда кадра стрелки VU meter.");
             byte low = delta[cursor++];
             if ((high & 0x80) == 0)
             {
@@ -180,7 +188,8 @@ internal sealed class VuMeterRenderer : IDisposable
             }
 
             int count = ((high & 0x7F) << 8) | low;
-            if (count == 0) return;
+            if (count == 0)
+                throw new InvalidDataException("Некорректный нулевой блок кадра стрелки VU meter.");
             int remaining = count;
             while (remaining > 0)
             {
