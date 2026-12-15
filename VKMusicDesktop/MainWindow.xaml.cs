@@ -300,8 +300,8 @@ public partial class MainWindow : Window
       border-color: #343845 !important;
       outline-color: #343845 !important;
     }
-    [data-vkmd-recolor-outline]::before { box-shadow: var(--vkmd-before-shadow, inherit) !important; }
-    [data-vkmd-recolor-outline]::after { box-shadow: var(--vkmd-after-shadow, inherit) !important; }
+    [data-vkmd-recolor-outline]::before { box-shadow: var(--vkmd-before-shadow, none) !important; }
+    [data-vkmd-recolor-outline]::after { box-shadow: var(--vkmd-after-shadow, none) !important; }
     /* VK music genre/title chips are text labels, not black-backed cards. */
     html body :is(
       [class*="genre"], [class*="title"], [class*="subtitle"],
@@ -425,8 +425,15 @@ public partial class MainWindow : Window
             isBright((ps.boxShadow.match(/rgba?\([^)]*\)/g) || []).join(' '));
           if (!pseudoHasEdge) continue;
           const key = pseudo === '::before' ? '--vkmd-before-shadow' : '--vkmd-after-shadow';
-          if (isBright((ps.boxShadow.match(/rgba?\([^)]*\)/g) || []).join(' ')))
-            el.style.setProperty(key, ps.boxShadow);
+          if (ps.boxShadow !== 'none') {
+            const pseudoShadow = ps.boxShadow.replace(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi, color => {
+              const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+              if (m && +m[1] > 190 && +m[2] > 190 && +m[3] > 190) return 'rgb(52, 56, 69)';
+              if (/^#(?:fff|ffffff|fefefe)$/i.test(color)) return '#343845';
+              return color;
+            });
+            el.style.setProperty(key, pseudoShadow);
+          }
           el.setAttribute('data-vkmd-recolor-outline', '');
         }
       }
