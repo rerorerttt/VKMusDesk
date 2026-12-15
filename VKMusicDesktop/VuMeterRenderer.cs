@@ -30,7 +30,6 @@ internal sealed class VuMeterRenderer : IDisposable
     private readonly WriteableBitmap _outputBitmap;
     private int _lastLeftFrame = -1;
     private int _lastRightFrame = -1;
-    private string? _lastPngDataUri;
 
     public int Width => _width * 2;
     public int Height => _height;
@@ -220,21 +219,7 @@ internal sealed class VuMeterRenderer : IDisposable
             _combinedPixels, _width * 2 * 4, 0);
         _lastLeftFrame = leftFrame;
         _lastRightFrame = rightFrame;
-        _lastPngDataUri = null;
         return _outputBitmap;
-    }
-
-    public string RenderPngDataUri(float left, float right)
-    {
-        Render(left, right);
-        if (_lastPngDataUri is not null) return _lastPngDataUri;
-
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(_outputBitmap));
-        using var stream = new MemoryStream();
-        encoder.Save(stream);
-        _lastPngDataUri = "data:image/png;base64," + Convert.ToBase64String(stream.ToArray());
-        return _lastPngDataUri;
     }
 
     private void CopyPanel(int panel)
