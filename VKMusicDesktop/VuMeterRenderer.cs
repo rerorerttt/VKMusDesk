@@ -255,9 +255,23 @@ internal sealed class VuMeterRenderer : IDisposable
 
     private int LevelToFrame(float level)
     {
-        double db = level <= 0.000001f ? -60 : 20.0 * Math.Log10(level);
-        double framesPerDb = db >= 0 ? (_frameCount - 1 - _zeroFrame) / 6.0 : _zeroFrame / 60.0;
-        return Math.Clamp(_zeroFrame + (int)Math.Round(db * framesPerDb), 0, _frameCount - 1);
+        // Keep very quiet audio near the bottom of the scale. From -12 dB upward,
+        // use the center (0 dB reference) and the upper positive range for loud audio.
+        double db = level <= 0.000001f ? -48 : 20.0 * Math.Log10(level);
+        double frame;
+        if (db <= -12.0)
+        {
+            frame = (db + 48.0) / 36.0 * (_zeroFrame * 0.5);
+        }
+        else if (db <= 0.0)
+        {
+            frame = (_zeroFrame * 0.5) + ((db + 12.0) / 12.0) * (_zeroFrame * 0.5);
+        }
+        else
+        {
+            frame = _zeroFrame + (db / 6.0) * (_frameCount - 1 - _zeroFrame);
+        }
+        return Math.Clamp((int)Math.Round(frame), 0, _frameCount - 1);
     }
 
     public void Dispose()
