@@ -62,6 +62,7 @@ public partial class MainWindow : Window
       Object.assign(host.style, {
         display: 'block', position: 'relative', boxSizing: 'border-box',
         width: Math.min(preferredWidth, Math.max(320, document.documentElement.clientWidth - 24)) + 'px',
+        height: (Math.min(preferredWidth, Math.max(320, document.documentElement.clientWidth - 24)) / aspectRatio) + 'px',
         aspectRatio: String(aspectRatio), margin: '8px auto',
         padding: '0', background: '#090a0e', overflow: 'visible',
         zIndex: '2147483000', isolation: 'isolate', touchAction: 'none'
@@ -107,6 +108,7 @@ public partial class MainWindow : Window
         const max = Math.max(320, document.documentElement.clientWidth - 24);
         const width = Math.min(max, Math.max(320, drag.width + delta));
         host.style.width = width + 'px';
+        host.style.height = (width / drag.ratio) + 'px';
         host.style.aspectRatio = String(drag.ratio);
         host.style.transform = '';
         drag = null;
@@ -114,8 +116,10 @@ public partial class MainWindow : Window
       grip.addEventListener('pointerup', finish);
       grip.addEventListener('pointercancel', finish);
       host.appendChild(grip);
-      document.body.insertBefore(host, document.body.firstChild);
     }
+    const scrollParent = document.querySelector('ytd-page-manager') || document.body;
+    if (host.parentElement !== scrollParent)
+      scrollParent.insertBefore(host, scrollParent.firstChild);
     const image = document.getElementById('vkmd-vu-meter-image');
     if (image && image.src !== src) image.src = src;
   };
