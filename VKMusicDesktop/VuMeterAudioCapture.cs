@@ -108,7 +108,7 @@ internal sealed class VuMeterAudioCapture : IDisposable
     private static float ApplyBallistics(float current, float target, double elapsedSeconds)
     {
         // VU-style response: quick attack, slower release, without peak-triggered jumps.
-        double timeConstant = target > current ? 0.008 : 0.070;
+        double timeConstant = target > current ? 0.004 : 0.110;
         double coefficient = 1.0 - Math.Exp(-Math.Max(0, elapsedSeconds) / timeConstant);
         return Math.Clamp((float)(current + (target - current) * coefficient), 0f, 1f);
     }
