@@ -1400,6 +1400,7 @@ public partial class MainWindow : Window
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
+        if (_activeSection >= 4) return;
         double savedPageScroll = _vuScrollPositions[_activeSection];
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
@@ -1508,7 +1509,7 @@ public partial class MainWindow : Window
 
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
+        if (_activeSection >= 4 || e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
             SidebarBorder.IsMouseOver)
             return;
 
