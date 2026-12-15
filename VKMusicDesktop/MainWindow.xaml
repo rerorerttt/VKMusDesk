@@ -121,8 +121,16 @@
                            VerticalAlignment="Center" Margin="8"/>
                     <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
-                           Background="#8B5CF6" DragDelta="VuMeterResizeGrip_DragDelta"
-                           ToolTip="Изменить размер VU meter"/>
+                           DragStarted="VuMeterResizeGrip_DragStarted"
+                           DragDelta="VuMeterResizeGrip_DragDelta"
+                           DragCompleted="VuMeterResizeGrip_DragCompleted"
+                           ToolTip="Изменить размер VU meter">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                <Border Background="#000000" BorderBrush="#FFFFFF" BorderThickness="1"/>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
                 </Grid>
             </Border>
         </Grid>
