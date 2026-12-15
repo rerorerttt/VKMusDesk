@@ -98,10 +98,9 @@
         </Border>
 
         <!-- One clipped page viewport keeps the browser surface full-sized while it docks under the VU. -->
-        <Grid x:Name="PageViewport" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
-              ClipToBounds="True" Background="#0B0C10">
-            <Grid x:Name="ContentHost" Background="#0B0C10" ClipToBounds="True">
-                <!-- Keep all three browser instances alive when switching sections. -->
+        <Canvas x:Name="PageViewport" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
+                ClipToBounds="True" Background="#0B0C10" SizeChanged="PageViewport_SizeChanged">
+            <Grid x:Name="ContentHost" Width="1140" Height="754" Background="#0B0C10" ClipToBounds="True">
                 <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10"
                               Visibility="Visible" IsHitTestVisible="True"/>
                 <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10"
@@ -109,13 +108,8 @@
                 <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F"
                               Visibility="Hidden" IsHitTestVisible="False"/>
             </Grid>
-        </Grid>
-
-        <!-- Rendered above the browser. Both surfaces move inside PageViewport without resizing WebView2. -->
-        <Grid x:Name="VuMeterViewport" Grid.Column="1" Grid.Row="1" ClipToBounds="True">
             <Border x:Name="VuMeterHost" Width="950" Height="190" MinWidth="420" MinHeight="90"
-                    Background="#090A0E" Visibility="Collapsed" HorizontalAlignment="Center"
-                    VerticalAlignment="Top" ClipToBounds="True">
+                    Background="#090A0E" Visibility="Collapsed" ClipToBounds="True">
                 <Grid ClipToBounds="True">
                     <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center"
                            VerticalAlignment="Center" Margin="8"/>
@@ -133,7 +127,7 @@
                     </Thumb>
                 </Grid>
             </Border>
-        </Grid>
+        </Canvas>
 
         <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
             <DockPanel Margin="22,0">
