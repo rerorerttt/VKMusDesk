@@ -337,6 +337,31 @@ public partial class MainWindow : Window
       caret-color: #c4b5fd !important;
     }
     input::placeholder, textarea::placeholder { color: #858896 !important; }
+
+    /* Last cascade rule: recolor every VK-rendered frame, not just guessed panel classes. */
+    html body *,
+    html body *:focus,
+    html body *:focus-visible {
+      border-top-color: #343845 !important;
+      border-right-color: #343845 !important;
+      border-bottom-color: #343845 !important;
+      border-left-color: #343845 !important;
+      outline-color: #343845 !important;
+      border-image: none !important;
+      box-shadow: none !important;
+      -webkit-box-shadow: none !important;
+    }
+    html body *::before,
+    html body *::after {
+      border-top-color: #343845 !important;
+      border-right-color: #343845 !important;
+      border-bottom-color: #343845 !important;
+      border-left-color: #343845 !important;
+      outline-color: #343845 !important;
+      border-image: none !important;
+      box-shadow: none !important;
+      -webkit-box-shadow: none !important;
+    }
     a { color: #b69aff; }
     [data-testid*="advert" i], [data-testid*="sponsor" i],
     [class*="advertisement" i], [class*="ad-banner" i],
