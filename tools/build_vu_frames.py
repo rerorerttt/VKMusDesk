@@ -56,7 +56,7 @@ def main() -> None:
     background_image = Image.fromarray(background, "RGB")
 
     args.output_zip.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(args.output_zip, "w", compression=zipfile.ZIP_STORED) as archive:
+    with zipfile.ZipFile(args.output_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         bg_buffer = io.BytesIO()
         background_image.save(bg_buffer, format="PNG", optimize=True)
         archive.writestr("bg.png", bg_buffer.getvalue())
@@ -69,6 +69,7 @@ def main() -> None:
             rgba = np.zeros((height, width, 4), dtype=np.uint8)
             rgba[:, :, :3] = pixels.astype(np.uint8)
             rgba[:, :, 3] = np.where(diff, 255, 0).astype(np.uint8)
+            rgba[~diff, :3] = 0
             frame_image = Image.fromarray(rgba, "RGBA").crop(crop)
             buffer = io.BytesIO()
             frame_image.save(buffer, format="PNG", optimize=True)
