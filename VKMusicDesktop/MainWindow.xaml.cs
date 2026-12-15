@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
     private int _activeSection;
+    private bool _youtubeInitialized;
 
     private static string GetPrivateProfilePath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -99,6 +100,24 @@ public partial class MainWindow : Window
       outline: 1px solid #292e3a !important;
       outline-offset: -1px !important;
     }
+    /* VK music catalog contains several legacy white panels outside the main app root. */
+    #page_header, #page_header_cont, #page_layout, #page_body, #page_wrap,
+    #page_content, #content, #audio, .audio_page_layout, .audio_page_content,
+    .audio_page__content, .audio_page__sidebar, .audio_page__main,
+    .audio_page__section, .audio_page__block, .audio_page__header,
+    [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
+    [class*="CatalogPage"], [class*="catalog_page"], [class*="page_block"],
+    [class*="PageBlock"], [class*="audio_catalog"], [class*="audioCatalog"] {
+      background-color: #12141b !important;
+      color: #e8e9ef !important;
+      border-color: #343845 !important;
+    }
+    .page_block, [class*="audio_page__"], [class*="audioPage"],
+    [class*="audio_page"] > *, [class*="page_block"] {
+      border: 1px solid #343845 !important;
+      border-radius: 5px !important;
+      box-shadow: none !important;
+    }
     [style*="255, 255, 255"], [style*="rgb(255,255,255)"],
     [style*="background: white"], [style*="background-color: white"],
     [style*="background:#fff"], [style*="background: #fff"],
@@ -148,13 +167,36 @@ public partial class MainWindow : Window
       target.style.setProperty('display','none','important');
     }
   };
+  const recolorWhiteSurfaces = root => {
+    if (!root || !root.querySelectorAll) return;
+    const nodes = [];
+    if (root.nodeType === 1) nodes.push(root);
+    nodes.push(...root.querySelectorAll('*'));
+    for (const el of nodes) {
+      if (el.matches('img,video,canvas,svg,iframe,picture,source')) continue;
+      const bg = getComputedStyle(el).backgroundColor;
+      const m = bg.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+      if (!m) continue;
+      const r=+m[1], g=+m[2], b=+m[3];
+      if (r > 242 && g > 242 && b > 242) {
+        el.style.setProperty('background-color', '#171a22', 'important');
+        el.style.setProperty('color', '#e8e9ef', 'important');
+        el.style.setProperty('border-color', '#343845', 'important');
+      }
+    }
+  };
   const start = () => {
     installStyle();
     hideLabeledAds(document);
+    recolorWhiteSurfaces(document);
     new MutationObserver(records => {
-      installStyle();
-      for (const r of records) for (const n of r.addedNodes) hideLabeledAds(n);
-    }).observe(document.documentElement, {childList:true,subtree:true});
+      for (const r of records) {
+        if (r.type === 'childList') for (const n of r.addedNodes) {
+          if (n.nodeType === 1) { hideLabeledAds(n); recolorWhiteSurfaces(n); }
+        }
+        else if (r.type === 'attributes' && r.target.nodeType === 1) recolorWhiteSurfaces(r.target);
+      }
+    }).observe(document.documentElement, {childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});
   };
   if (document.documentElement) start();
   else document.addEventListener('DOMContentLoaded', start, {once:true});
@@ -194,11 +236,33 @@ public partial class MainWindow : Window
     ytd-masthead, #guide-content, #guide-inner-content, #related,
     #comments, #chat, ytd-engagement-panel-section-list-renderer,
     ytd-menu-popup-renderer, ytd-popup-container, ytd-multi-page-menu-renderer,
-    ytd-searchbox, #search-form, #search-input, tp-yt-paper-listbox {
+    ytd-searchbox, #search-form, #search-input, tp-yt-paper-listbox,
+    ytd-subscribe-button-renderer, #subscribe-button, #subscribe-button-shape,
+    yt-button-shape#subscribe-button, ytd-button-renderer#subscribe-button,
+    ytd-subscribe-button-renderer yt-button-shape button,
+    ytd-subscribe-button-renderer button {
       background-color: #181818 !important;
       color: #f1f1f1 !important;
       border-color: #383838 !important;
     }
+    ytd-subscribe-button-renderer button,
+    #subscribe-button button,
+    yt-button-shape#subscribe-button button,
+    ytd-subscribe-button-renderer yt-button-shape button {
+      background: #f1f1f1 !important;
+      color: #0f0f0f !important;
+      border: 1px solid #f1f1f1 !important;
+      border-radius: 18px !important;
+      font-weight: 600 !important;
+    }
+    ytd-subscribe-button-renderer button *,
+    #subscribe-button button *,
+    yt-button-shape#subscribe-button button * {
+      color: #0f0f0f !important;
+      fill: #0f0f0f !important;
+    }
+    ytd-subscribe-button-renderer[subscribe-button-hidden],
+    #subscribe-button[hidden] { display: none !important; }
     input, textarea, #search, #search-input, [contenteditable="true"] {
       background: #202020 !important;
       color: #f1f1f1 !important;
@@ -227,12 +291,7 @@ public partial class MainWindow : Window
       (document.head || document.documentElement).appendChild(style);
     }
   };
-  const start = () => {
-    install();
-    new MutationObserver(() => install()).observe(document.documentElement, {
-      attributes: true, attributeFilter: ['dark'], childList: true
-    });
-  };
+  const start = () => install();
   if (document.documentElement) start();
   else document.addEventListener('DOMContentLoaded', start, {once:true});
 })();
@@ -369,7 +428,8 @@ public partial class MainWindow : Window
             // consistent while switching surfaces without navigating away from playing media.
             await ConfigureBrowserAsync(MusicBrowser, MusicUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
             await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
-            await ConfigureBrowserAsync(YouTubeBrowser, YouTubeUrl, IsAllowedYouTubeNavigation, YouTubeDarkThemeScript);
+            // YouTube is initialized only when first opened. This avoids loading its heavy home feed
+            // and video recommendations during application startup when the tab is not in use.
         }
         catch (Exception ex)
         {
@@ -410,7 +470,23 @@ public partial class MainWindow : Window
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
     private void Messages_Click(object sender, RoutedEventArgs e) => SetActiveSection(1);
-    private void YouTube_Click(object sender, RoutedEventArgs e) => SetActiveSection(2);
+    private async void YouTube_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveSection(2);
+        if (_youtubeInitialized) return;
+        try
+        {
+            StatusText.Text = "Загрузка YouTube…";
+            await ConfigureBrowserAsync(YouTubeBrowser, YouTubeUrl, IsAllowedYouTubeNavigation, YouTubeDarkThemeScript);
+            _youtubeInitialized = true;
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Ошибка YouTube";
+            MessageBox.Show("Не удалось открыть YouTube.\\n\\n" + ex.Message,
+                "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 
     private Microsoft.Web.WebView2.Wpf.WebView2CompositionControl ActiveBrowser =>
         _activeSection switch { 1 => MessagesBrowser, 2 => YouTubeBrowser, _ => MusicBrowser };
