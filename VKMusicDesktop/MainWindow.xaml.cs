@@ -196,16 +196,10 @@ public partial class MainWindow : Window
       background-color: #12141b !important;
       color: #e8e9ef !important;
       border-color: #343845 !important;
-      box-shadow: inset 0 0 0 1px rgba(110,116,132,.13) !important;
-    }
-    .page_block, [class*="audio_page__sidebar"], [class*="audio_page__content"],
-    [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"],
-    [class*="im-page--chat-header"], [class*="im-page--chat-input"] {
-      outline: 1px solid #292e3a !important;
-      outline-offset: -1px !important;
     }
     /* Normalize the visible separators between VK content panels. */
     /* The thin panel outlines in VK must never inherit the legacy white edge/shadow. */
+    /* Recolor existing VK page outlines only; never draw new frames. */
     html body .page_block,
     html body .page_block_header,
     html body .audio_page__content,
@@ -219,9 +213,7 @@ public partial class MainWindow : Window
     html body [class*="vkuiPanel"],
     html body [class*="CatalogPage"] {
       border-color: #343845 !important;
-      outline: 1px solid #343845 !important;
-      outline-offset: -1px !important;
-      box-shadow: none !important;
+      outline-color: #343845 !important;
     }
     html body .page_block::before,
     html body .page_block::after,
@@ -272,12 +264,6 @@ public partial class MainWindow : Window
       background-color: #12141b !important;
       color: #e8e9ef !important;
       border-color: #343845 !important;
-    }
-    .page_block, [class*="audio_page__"], [class*="audioPage"],
-    [class*="audio_page"] > *, [class*="page_block"] {
-      border: 1px solid #343845 !important;
-      border-radius: 5px !important;
-      box-shadow: none !important;
     }
     [style*="255, 255, 255"], [style*="rgb(255,255,255)"],
     [style*="background: white"], [style*="background-color: white"],
