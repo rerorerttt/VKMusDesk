@@ -118,7 +118,7 @@ public partial class MainWindow : Window
 
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey ||
-        event.target?.matches?.('input,textarea,select,[contenteditable="true"]')) return;
+        event.target?.closest?.('button,a,[role="button"],video,input,textarea,select,[contenteditable="true"]')) return;
     let delta = 0;
     switch (event.key) {
       case 'PageDown': delta = window.innerHeight * 0.9; break;
