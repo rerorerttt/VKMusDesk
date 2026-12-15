@@ -1,6 +1,6 @@
 # VK Music Desktop
 
-A Windows desktop shell with its own dark navigation interface and two main sections: **Music** and **Messages**. The app uses the regular VK account and VK's own site implementation for authentication, music search, personal library, playlists, playback, and messaging. It does not imitate these features with placeholder controls or guessed private API calls.
+A Windows desktop shell with a native dark navigation interface and separate Music and Messages browser surfaces. Both surfaces use the regular VK account and share one isolated WebView2 profile. The Music surface remains loaded behind Messages so switching sections does not navigate away from the audio page or intentionally tear down its playback session.
 
 ## Run
 
@@ -8,9 +8,9 @@ Download the Windows x64 build, extract the ZIP and start `VKMusicDesktop.exe`. 
 
 ## Interface and behavior
 
-The desktop frame, navigation, status area and application colors are native WPF. The Music section opens VK's own audio area, where VK supplies the real search, personal music, playlists and player. The Messages section opens VK messages. The embedded VK page is darkened with a best-effort CSS theme; VK may update its markup, so exact colors inside every dynamic widget cannot be guaranteed. The current build is a native dark shell around VK web content, not a fully native reimplementation of VK's music and messaging services.
+The desktop frame and section navigation are native WPF. Music opens VK's real audio area; Messages opens VK messages in a second WebView. Both WebViews share the same WebView2 environment/profile, while remaining separate documents. Switching to Messages leaves the Music document loaded underneath rather than navigating it away. Actual uninterrupted playback must still be confirmed in a running VK account because VK/browser media policies can change.
 
-The app does not use VK Audiopad code, its services, or its storage. The existing ad filter blocks only selected known ad hosts and hides some clearly labelled ad placements. It is not a guarantee that every ad format or in-stream campaign will be removed. It does not bypass subscription entitlements or DRM.
+A dark theme is injected into both VK documents using VK UI theme variables and page-level styles. VK changes its markup periodically, so complete dark coverage cannot be guaranteed until verified against the live pages. The app does not use VK Audiopad code, its services, or its storage. The existing ad filter blocks only selected known ad hosts and hides some clearly labelled ad placements; it is not a guarantee that every ad format or in-stream campaign will be removed. It does not bypass subscription entitlements or DRM.
 
 ## Build
 
