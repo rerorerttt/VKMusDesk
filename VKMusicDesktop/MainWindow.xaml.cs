@@ -1098,6 +1098,8 @@ public partial class MainWindow : Window
     {
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
+            _vuScrollPositions[_activeSection] = Math.Max(
+                0, _vuScrollPositions[_activeSection] - VuMeterHost.Height);
             VuMeterHost.Visibility = Visibility.Collapsed;
             _vuScrollTransform.Y = 0;
             _browserScrollTransform.Y = 0;
@@ -1115,8 +1117,13 @@ public partial class MainWindow : Window
             _vuMeterAspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
+            double savedPageScroll = _vuScrollPositions[_activeSection];
             VuMeterHost.Visibility = Visibility.Visible;
-            UpdateVuMeterSize(VuMeterHost.Height);
+            UpdateVuMeterSize(VuMeterHost.Height, adjustPagePosition: false, applyBrowserState: false);
+            _vuScrollPositions[_activeSection] = savedPageScroll > 0
+                ? savedPageScroll + VuMeterHost.Height : 0;
+            ApplyVuMeterScrollPosition(_activeSection);
+            ApplyVuMeterScrollState(ActiveBrowser);
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -1130,6 +1137,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             VuMeterHost.Visibility = Visibility.Collapsed;
+            _vuScrollTransform.Y = 0;
+            _browserScrollTransform.Y = 0;
+            _vuMeterTimer?.Stop();
+            ApplyVuMeterScrollState(ActiveBrowser);
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
@@ -1145,8 +1156,13 @@ public partial class MainWindow : Window
         VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
     }
 
-    private void UpdateVuMeterSize(double requestedHeight)
+    private void UpdateVuMeterSize(
+        double requestedHeight,
+        bool adjustPagePosition = true,
+        bool applyBrowserState = true)
     {
+        double oldHeight = VuMeterHost.Height;
+        double oldOffset = _vuScrollPositions[_activeSection];
         double availableWidth = Math.Max(420, ContentHost.ActualWidth - 24);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
         double maxHeightByWindow = Math.Max(90, ActualHeight - 170);
@@ -1156,8 +1172,13 @@ public partial class MainWindow : Window
         VuMeterHost.Width = height * _vuMeterAspectRatio;
         VuMeterImage.Width = Math.Max(1, VuMeterHost.Width - 16);
         VuMeterImage.Height = Math.Max(1, height - 16);
+
+        if (adjustPagePosition && oldHeight > 0 && oldOffset >= oldHeight)
+            _vuScrollPositions[_activeSection] = oldOffset - oldHeight + height;
+
         ApplyVuMeterScrollPosition(_activeSection);
-        ApplyVuMeterScrollState(ActiveBrowser);
+        if (applyBrowserState)
+            ApplyVuMeterScrollState(ActiveBrowser);
     }
 
     private void ApplyVuMeterScrollPosition(int section)
