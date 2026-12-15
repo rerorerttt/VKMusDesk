@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     private double _vuResizeStartHeight;
     private double _vuResizePreviewHeight;
     private double _vuResizeStartOffset;
+    private bool _updatingGlobalScrollBar;
+    private double _globalScrollMaximum;
     private double _lastContentWidth;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
@@ -59,6 +61,7 @@ public partial class MainWindow : Window
   let expectedPageScroll = window.scrollY || 0;
   let animationFrame = 0;
   let lastSent = -1;
+  let lastMaximumSent = -1;
 
   const pageHeight = () => Math.max(
     document.documentElement?.scrollHeight || 0,
@@ -69,9 +72,11 @@ public partial class MainWindow : Window
   const clampScroll = value => Math.max(0, Math.min(value, maxGlobalScroll()));
 
   const publish = () => {
-    if (Math.abs(globalScroll - lastSent) < 0.15) return;
+    const maximum = maxGlobalScroll();
+    if (Math.abs(globalScroll - lastSent) < 0.15 && Math.abs(maximum - lastMaximumSent) < 1) return;
     lastSent = globalScroll;
-    window.chrome.webview.postMessage('VKMD_SCROLL:' + globalScroll);
+    lastMaximumSent = maximum;
+    window.chrome.webview.postMessage('VKMD_SCROLL:' + globalScroll + '|' + maximum);
   };
 
   const renderScrollFrame = () => {
@@ -121,6 +126,11 @@ public partial class MainWindow : Window
     animateToTarget();
   };
 
+  window.__vkmdSetGlobalScroll = value => {
+    targetScroll = clampScroll(Number(value) || 0);
+    animateToTarget();
+  };
+
   window.__vkmdSetScrollState = (height, offset) => {
     vuHeight = Math.max(0, Number(height) || 0);
     globalScroll = clampScroll(Number(offset) || 0);
@@ -134,8 +144,7 @@ public partial class MainWindow : Window
   };
 
   window.addEventListener('wheel', event => {
-    if (!event.deltaY || event.ctrlKey ||
-        canNestedScrollerConsume(event.target, event.deltaY)) return;
+    if (!event.deltaY || event.ctrlKey) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
@@ -174,6 +183,18 @@ public partial class MainWindow : Window
     publish();
   }, { passive: true });
 
+  const installUnifiedScrollbarStyle = () => {
+    if (!document.documentElement || document.getElementById('__vkmd_unified_scrollbar')) return;
+    const style = document.createElement('style');
+    style.id = '__vkmd_unified_scrollbar';
+    style.textContent = '*,*::before,*::after{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
+    document.documentElement.appendChild(style);
+  };
+  installUnifiedScrollbarStyle();
+  new MutationObserver(installUnifiedScrollbarStyle).observe(document, { childList:true, subtree:true });
+  const sizeObserver = new ResizeObserver(publish);
+  if (document.documentElement) sizeObserver.observe(document.documentElement);
+  if (document.body) sizeObserver.observe(document.body);
   publish();
 })();
 """;
@@ -980,16 +1001,30 @@ public partial class MainWindow : Window
             try { message = args.TryGetWebMessageAsString(); }
             catch { return; }
             const string prefix = "VKMD_SCROLL:";
-            if (!message.StartsWith(prefix, StringComparison.Ordinal) ||
-                !double.TryParse(message.AsSpan(prefix.Length), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out double scrollTop))
+            if (!message.StartsWith(prefix, StringComparison.Ordinal)) return;
+            string[] values = message.AsSpan(prefix.Length).ToString().Split('|');
+            if (values.Length != 2 ||
+                !double.TryParse(values[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double scrollTop) ||
+                !double.TryParse(values[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double maximum))
                 return;
 
             int section = ReferenceEquals(browser, MusicBrowser) ? 0 :
                           ReferenceEquals(browser, MessagesBrowser) ? 1 : 2;
             _vuScrollPositions[section] = Math.Max(0, scrollTop);
             if (section == _activeSection)
+            {
+                _globalScrollMaximum = Math.Max(0, maximum);
+                _updatingGlobalScrollBar = true;
+                GlobalScrollBar.Maximum = _globalScrollMaximum;
+                GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+                GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, _globalScrollMaximum);
+                GlobalScrollBar.Visibility = _globalScrollMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+                GlobalScrollBar.Height = PageViewport.ActualHeight;
+                Canvas.SetLeft(GlobalScrollBar, Math.Max(0, PageViewport.ActualWidth - GlobalScrollBar.Width));
+                Canvas.SetTop(GlobalScrollBar, 0);
+                _updatingGlobalScrollBar = false;
                 ApplyVuMeterScrollPosition(section);
+            }
         };
 
         if (blockVkAds)
@@ -1209,14 +1244,25 @@ public partial class MainWindow : Window
 
     private void PageViewport_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        double width = Math.Max(1, PageViewport.ActualWidth);
+        double width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
         double height = Math.Max(1, PageViewport.ActualHeight);
         ContentHost.Width = width;
         ContentHost.Height = height;
         Canvas.SetLeft(ContentHost, 0);
         Canvas.SetTop(ContentHost, 0);
         Canvas.SetLeft(VuMeterHost, Math.Max(0, (width - VuMeterHost.Width) / 2));
+        GlobalScrollBar.Height = height;
+        GlobalScrollBar.ViewportSize = height;
+        Canvas.SetLeft(GlobalScrollBar, width);
+        Canvas.SetTop(GlobalScrollBar, 0);
         ApplyVuMeterScrollPosition(_activeSection);
+    }
+
+    private void GlobalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingGlobalScrollBar || ActiveBrowser.CoreWebView2 is null) return;
+        string value = e.NewValue.ToString(CultureInfo.InvariantCulture);
+        _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdSetGlobalScroll?.({value});");
     }
 
     private void ApplyVuMeterScrollPosition(
@@ -1235,7 +1281,7 @@ public partial class MainWindow : Window
         double clippedOffset = Math.Min(offset, height);
         Canvas.SetTop(VuMeterHost, -clippedOffset);
         Canvas.SetTop(ContentHost, height - clippedOffset);
-        Canvas.SetLeft(VuMeterHost, Math.Max(0, (PageViewport.ActualWidth - VuMeterHost.Width) / 2));
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, (ContentHost.ActualWidth - VuMeterHost.Width) / 2));
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
@@ -1286,6 +1332,7 @@ public partial class MainWindow : Window
         VuMeterImage.Width = Math.Max(1, VuMeterHost.Width - 16);
         VuMeterImage.Height = Math.Max(1, _vuResizePreviewHeight - 16);
         _vuScrollPositions[_activeSection] = previewOffset;
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, (ContentHost.ActualWidth - VuMeterHost.Width) / 2));
         ApplyVuMeterScrollPosition(_activeSection, _vuResizePreviewHeight, previewOffset);
     }
 
