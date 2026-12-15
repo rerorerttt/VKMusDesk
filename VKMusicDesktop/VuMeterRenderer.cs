@@ -169,7 +169,6 @@ internal sealed class VuMeterRenderer : IDisposable
         int pixelOffset = 0;
         int cursor = 0;
         int pixelBytes = checked(_width * _height * 4);
-        int panelOffset = panel * pixelBytes;
         while (cursor + 2 <= delta.Length)
         {
             byte high = delta[cursor++];
@@ -182,9 +181,18 @@ internal sealed class VuMeterRenderer : IDisposable
 
             int count = ((high & 0x7F) << 8) | low;
             if (count == 0) return;
-            Buffer.BlockCopy(delta, cursor, _combinedPixels, panelOffset + pixelOffset, count);
-            cursor += count;
-            pixelOffset += count;
+            int remaining = count;
+            while (remaining > 0)
+            {
+                int row = pixelOffset / (_width * 4);
+                int column = pixelOffset % (_width * 4);
+                int segment = Math.Min(remaining, _width * 4 - column);
+                int target = row * (_width * 2 * 4) + panel * (_width * 4) + column;
+                Buffer.BlockCopy(delta, cursor, _combinedPixels, target, segment);
+                cursor += segment;
+                pixelOffset += segment;
+                remaining -= segment;
+            }
         }
         throw new InvalidDataException("Не удалось применить кадр стрелки VU meter.");
     }
