@@ -338,18 +338,12 @@ public partial class MainWindow : Window
     }
     input::placeholder, textarea::placeholder { color: #858896 !important; }
 
-    /* Last cascade rule: recolor every VK-rendered frame, not just guessed panel classes. */
-    html body *,
-    html body *:focus,
-    html body *:focus-visible {
+    /* Keep panel frames visible and consistent without flattening every element's shadows. */
+    html body * {
       border-top-color: #343845 !important;
       border-right-color: #343845 !important;
       border-bottom-color: #343845 !important;
       border-left-color: #343845 !important;
-      outline-color: #343845 !important;
-      border-image: none !important;
-      box-shadow: none !important;
-      -webkit-box-shadow: none !important;
     }
     html body *::before,
     html body *::after {
@@ -357,10 +351,23 @@ public partial class MainWindow : Window
       border-right-color: #343845 !important;
       border-bottom-color: #343845 !important;
       border-left-color: #343845 !important;
-      outline-color: #343845 !important;
-      border-image: none !important;
+    }
+    html body :is(
+      .page_block, .page_block_header, [class*="audio_page__"],
+      [class*="audioPage"], [class*="page_block"],
+      [class*="vkuiCard"], [class*="vkuiPanel"],
+      [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"],
+      [class*="CatalogPage"]
+    ) {
+      border: 1px solid #343845 !important;
+      outline: 0 !important;
       box-shadow: none !important;
-      -webkit-box-shadow: none !important;
+    }
+    /* Text labels and headings must not inherit black rectangular highlight surfaces. */
+    html body :is(span, p, h1, h2, h3, h4, h5, h6, strong, em, b, small, label,
+      [class*="text"], [class*="title"], [class*="label"]) {
+      background-color: transparent !important;
+      background-image: none !important;
     }
     a { color: #b69aff; }
     [data-testid*="advert" i], [data-testid*="sponsor" i],
@@ -414,6 +421,8 @@ public partial class MainWindow : Window
     }
   };
   const start = () => {
+    if (document.documentElement) document.documentElement.style.backgroundColor = '#0b0c10';
+    if (document.body) document.body.style.backgroundColor = '#0b0c10';
     installStyle();
     hideLabeledAds(document);
     recolorWhiteSurfaces(document);
@@ -485,16 +494,27 @@ public partial class MainWindow : Window
     ytd-subscribe-button-renderer button,
     #subscribe-button button,
     yt-button-shape#subscribe-button button,
-    ytd-subscribe-button-renderer yt-button-shape button {
+    ytd-subscribe-button-renderer yt-button-shape button,
+    ytd-reel-player-overlay-renderer #subscribe-button,
+    ytd-reel-player-overlay-renderer yt-button-shape,
+    ytd-reel-player-overlay-renderer yt-button-shape button,
+    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Subscribe" i],
+    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Подпис" i] {
       background: #f1f1f1 !important;
+      background-color: #f1f1f1 !important;
       color: #0f0f0f !important;
       border: 1px solid #f1f1f1 !important;
       border-radius: 18px !important;
       font-weight: 600 !important;
+      opacity: 1 !important;
     }
     ytd-subscribe-button-renderer button *,
     #subscribe-button button *,
-    yt-button-shape#subscribe-button button * {
+    yt-button-shape#subscribe-button button *,
+    ytd-reel-player-overlay-renderer #subscribe-button *,
+    ytd-reel-player-overlay-renderer yt-button-shape *,
+    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Subscribe" i] *,
+    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Подпис" i] * {
       color: #0f0f0f !important;
       fill: #0f0f0f !important;
     }
@@ -520,7 +540,9 @@ public partial class MainWindow : Window
   const install = () => {
     if (!document.documentElement) return;
     document.documentElement.setAttribute('dark', '');
+    document.documentElement.style.backgroundColor = '#0f0f0f';
     document.documentElement.style.colorScheme = 'dark';
+    if (document.body) document.body.style.backgroundColor = '#0f0f0f';
     if (!document.getElementById('vkmd-youtube-dark-style')) {
       const style = document.createElement('style');
       style.id = 'vkmd-youtube-dark-style';
