@@ -18,6 +18,70 @@ jobs:
           dotnet-version: 8.0.x
       - name: Restore
         run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
+      - name: Inspect bundled VU panel format
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .vu-inspect | Out-Null
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+            <ItemGroup><PackageReference Include="SharpCompress" Version="0.50.12" /></ItemGroup>
+          </Project>
+          '@ | Set-Content .vu-inspect/inspect.csproj
+          @'
+          using System.Buffers.Binary;
+          using SharpCompress.Compressors.LZMA;
+          var src = File.ReadAllBytes("VU meter/bw.bin");
+          Console.WriteLine($"SOURCE_BYTES {src.Length} PREFIX {Convert.ToHexString(src.AsSpan(0,16))}");
+          var size = BinaryPrimitives.ReadInt64LittleEndian(src.AsSpan(5,8));
+          using var input = new MemoryStream(src,13,src.Length-13,false);
+          using var decoder = LzmaStream.Create(src.AsSpan(0,5).ToArray(),input,src.Length-13,size,true);
+          using var output = new MemoryStream((int)size);
+          decoder.CopyTo(output);
+          var data=output.ToArray();
+          Console.WriteLine($"DECOMPRESSED {data.Length} HEADER_SIZE {size}");
+          int w=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(0,2));
+          int h=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(2,2));
+          int n=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(4,2));
+          int z=BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6,2));
+          Console.WriteLine($"HEADER {w}x{h} FRAMES {n} ZEROFLAGS {z}");
+          var offsets=new uint[n];
+          for(int i=0;i<n;i++) offsets[i]=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8+i*4,4));
+          int afterBg=8+n*4+w*h*4;
+          Console.WriteLine($"PIXEL_START {8+n*4} AFTER_BACKGROUND {afterBg} DISTINCT {offsets.Distinct().Count()} MIN {offsets.Min()} MAX {offsets.Max()} OFFSETS {string.Join(',',offsets.Take(12))}");
+          bool CheckAbsolute(uint rel) {
+            if(rel<afterBg || rel>=data.Length) return false;
+            long next=offsets.Where(x=>x>rel).Select(x=>(long)x).DefaultIfEmpty(data.Length).Min();
+            int cur=(int)rel, end=(int)Math.Min(data.Length,next), pixel=0;
+            while(cur<end) {
+              byte hi=data[cur++];
+              if(hi==0x80) return true;
+              if(cur>=end) return false;
+              byte lo=data[cur++];
+              if((hi&0x80)==0) { pixel+=(hi<<8)|lo; if(pixel>w*h*4)return false; }
+              else { int count=((hi&0x7f)<<8)|lo; if(count==0||count>w*h*4-pixel||count>end-cur)return false; cur+=count;pixel+=count; }
+            }
+            return false;
+          }
+          Console.WriteLine($"FIRST_ABSOLUTE_BYTES {Convert.ToHexString(data.AsSpan((int)offsets[0],Math.Min(64,data.Length-(int)offsets[0])))}");
+          {
+            uint rel=offsets[0];
+            int cur=(int)rel,end=data.Length,pixel=0,step=0;
+            while(cur<end && step++<20000) {
+              int at=cur; byte hi=data[cur++];
+              if(cur>=end) { Console.WriteLine($"TRACE FAIL truncated-high at={at} end={end}"); break; }
+              byte lo=data[cur++];
+              if((hi&0x80)==0) { pixel+=(hi<<8)|lo; if(pixel>w*h*4) { Console.WriteLine($"TRACE FAIL offset-overflow at={at} hi={hi:X2} lo={lo:X2} pixel={pixel}"); break; } }
+              else { int count=((hi&0x7f)<<8)|lo; if(count==0) { Console.WriteLine($"TRACE END at={at} steps={step} pixel={pixel}"); break; } if(count>w*h*4-pixel||count>end-cur) { Console.WriteLine($"TRACE FAIL count at={at} hi={hi:X2} lo={lo:X2} count={count} pixel={pixel} remain={end-cur}"); break; } cur+=count; pixel+=count; }
+            }
+            Console.WriteLine($"TRACE FINAL cursor={cur} end={end} pixel={pixel} steps={step}");
+          }
+          int absoluteGood=offsets.Distinct().Count(CheckAbsolute);
+          Console.WriteLine($"ABSOLUTE VALID {absoluteGood}/{offsets.Distinct().Count()}");
+          foreach(var group in offsets.GroupBy(x=>x).OrderBy(x=>x.Key).Take(8))
+            Console.WriteLine($"OFFSET {group.Key} REPEATS {group.Count()}");
+          '@ | Set-Content .vu-inspect/Program.cs
+          dotnet run --project .vu-inspect/inspect.csproj -c Release
       - name: Build
         run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release --no-restore
       - name: Publish self-contained Windows app
