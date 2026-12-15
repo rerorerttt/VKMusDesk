@@ -44,7 +44,6 @@ public partial class MainWindow : Window
     private double _vuResizePreviewHeight;
     private double _vuResizeStartOffset;
     private bool _updatingGlobalScrollBar;
-    private double _globalScrollMaximum;
     private double _lastContentWidth;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
@@ -104,21 +103,6 @@ public partial class MainWindow : Window
     targetScroll = clampScroll(targetScroll);
     if (!animationFrame)
       animationFrame = requestAnimationFrame(renderScrollFrame);
-  };
-
-  const canNestedScrollerConsume = (target, deltaY) => {
-    for (let element = target instanceof Element ? target : target?.parentElement;
-         element && element !== document.body && element !== document.documentElement;
-         element = element.parentElement) {
-      const style = getComputedStyle(element);
-      if (!/(auto|scroll|overlay)/.test(style.overflowY) ||
-          element.scrollHeight <= element.clientHeight + 1) continue;
-      if (deltaY > 0 && element.scrollTop + element.clientHeight < element.scrollHeight - 1)
-        return true;
-      if (deltaY < 0 && element.scrollTop > 0)
-        return true;
-    }
-    return false;
   };
 
   const changeGlobalScroll = delta => {
@@ -1024,12 +1008,12 @@ public partial class MainWindow : Window
             _vuScrollPositions[section] = Math.Max(0, scrollTop);
             if (section == _activeSection)
             {
-                _globalScrollMaximum = Math.Max(0, maximum);
+                double globalMaximum = Math.Max(0, maximum);
                 _updatingGlobalScrollBar = true;
-                GlobalScrollBar.Maximum = _globalScrollMaximum;
+                GlobalScrollBar.Maximum = globalMaximum;
                 GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
-                GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, _globalScrollMaximum);
-                GlobalScrollBar.Visibility = _globalScrollMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+                GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, globalMaximum);
+                GlobalScrollBar.Visibility = globalMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
                 GlobalScrollBar.Height = PageViewport.ActualHeight;
                 Canvas.SetLeft(GlobalScrollBar, Math.Max(0, PageViewport.ActualWidth - GlobalScrollBar.Width));
                 Canvas.SetTop(GlobalScrollBar, 0);
@@ -1332,7 +1316,6 @@ public partial class MainWindow : Window
             ? e.VerticalChange : horizontalAsHeight;
         _vuResizePreviewHeight = ClampVuMeterHeight(_vuResizePreviewHeight + heightDelta);
 
-        double resizeDelta = _vuResizePreviewHeight - _vuResizeStartHeight;
         double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
             ? _vuResizePreviewHeight + (_vuResizeStartOffset - _vuResizeStartHeight)
             : _vuResizeStartOffset;
