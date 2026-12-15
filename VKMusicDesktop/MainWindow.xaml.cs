@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     private double _vuResizeStartHeight;
     private double _vuResizePreviewHeight;
     private double _vuResizeStartOffset;
+    private double _vuResizeStartBrowserOffset;
     private double _lastContentWidth;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
@@ -1259,6 +1260,8 @@ public partial class MainWindow : Window
         _vuResizeStartHeight = VuMeterHost.Height;
         _vuResizePreviewHeight = _vuResizeStartHeight;
         _vuResizeStartOffset = _vuScrollPositions[_activeSection];
+        _vuResizeStartBrowserOffset = Math.Max(0,
+            _vuResizeStartHeight - Math.Min(_vuResizeStartOffset, _vuResizeStartHeight));
         _vuResizeScale.ScaleX = 1;
         _vuResizeScale.ScaleY = 1;
     }
@@ -1278,10 +1281,15 @@ public partial class MainWindow : Window
         _vuResizeScale.ScaleX = scale;
         _vuResizeScale.ScaleY = scale;
 
+        double resizeDelta = _vuResizePreviewHeight - _vuResizeStartHeight;
         double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
-            ? _vuResizeStartOffset + (_vuResizePreviewHeight - _vuResizeStartHeight)
+            ? _vuResizeStartOffset + resizeDelta
             : _vuResizeStartOffset;
+
+        // Keep both surfaces locked to the same live stack height on every drag frame.
+        // The browser's top edge follows the VU's visible bottom edge with no deferred layout.
         ApplyVuMeterScrollPosition(_activeSection, _vuResizePreviewHeight, previewOffset);
+        _browserScrollTransform.Y = Math.Max(0, _vuResizeStartBrowserOffset + resizeDelta);
     }
 
     private void VuMeterResizeGrip_DragCompleted(
