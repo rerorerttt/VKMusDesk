@@ -11,7 +11,7 @@ on:
       - 'VUEditor/VUEditor.exe'
       - '.github/workflows/build-windows.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -49,12 +49,20 @@ jobs:
           python tools/build_vu_frames.py (Join-Path $env:RUNNER_TEMP 'vu-extract/Frames1') 'VKMusicDesktop/Assets/VuFrames.zip'
           $archive = Get-Item 'VKMusicDesktop/Assets/VuFrames.zip'
           Write-Host "Embedded VU frame archive: $($archive.Length) bytes"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: VuFrames-source
-          path: VKMusicDesktop/Assets/VuFrames.zip
-          if-no-files-found: error
-          retention-days: 7
+      - name: Commit generated VU frame archive to main
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add 'VKMusicDesktop/Assets/VuFrames.zip'
+          if (git diff --cached --quiet) {
+            Write-Host 'VU frame archive is already committed and up to date.'
+          } else {
+            git commit -m 'Add prepared VU meter frame assets'
+            git -c http.extraheader="AUTHORIZATION: basic $([Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:GH_TOKEN")))" push origin HEAD:main
+          }
       - name: Restore
         run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
       - name: Build
