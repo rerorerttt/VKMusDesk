@@ -17,21 +17,14 @@ internal static class Program
         var getFrame = rendererType.GetMethod("GetFrame", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingMethodException("GetFrame");
 
-        var panelData = (byte[])rendererType.GetField("_panelData", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
-        var offsets = (uint[])rendererType.GetField("_frameOffsets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
-        Console.WriteLine($"BIN_DIAG: data={panelData.Length}, offsets=" + string.Join(",", offsets.Take(16)));
-        int firstEnd = panelData.Length;
-        for (int i = 1; i < offsets.Length; i++)
-            if (offsets[i] > offsets[0]) { firstEnd = (int)offsets[i]; break; }
-        Console.WriteLine($"BIN_DIAG: frame0 start={offsets[0]} end={firstEnd} length={firstEnd - offsets[0]}, bytes=" +
-            Convert.ToHexString(panelData.AsSpan((int)offsets[0], Math.Min(64, firstEnd - (int)offsets[0]))));
-
         int decoded = 0;
-        int empty = 0;
+        long packedBytes = 0;
         for (int i = 0; i < 1024; i++)
         {
-            var commands = (byte[])getFrame.Invoke(renderer, new object[] { i })!;
-            if (commands.Length == 0) empty++;
+            var frame = (byte[])getFrame.Invoke(renderer, new object[] { i })!;
+            if (frame.Length == 0)
+                throw new InvalidDataException($"VU frame {i} is empty.");
+            packedBytes += frame.Length;
             decoded++;
         }
 
@@ -50,6 +43,6 @@ internal static class Program
         if (before.AsSpan().SequenceEqual(after))
             throw new InvalidDataException("VU image did not change when the input levels changed.");
 
-        Console.WriteLine($"VU_SMOKE_TEST_OK: decoded {decoded} frame streams ({empty} empty/repeated offsets); stereo rendering responds to input levels.");
+        Console.WriteLine($"VU_SMOKE_TEST_OK: decoded {decoded} extracted needle frames ({packedBytes} packed bytes); stereo rendering responds to input levels.");
     }
 }
