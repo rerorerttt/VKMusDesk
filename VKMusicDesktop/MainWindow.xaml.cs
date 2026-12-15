@@ -169,6 +169,18 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       color-scheme: dark !important;
     }
+    /* Force readable foreground colors even when VK injects inline black text styles. */
+    body :is(div,span,p,a,h1,h2,h3,h4,h5,h6,label,button,strong,em,b,i,
+             small,li,dt,dd,td,th,summary,time,blockquote,
+             [role="button"],[role="heading"],[class*="text"],
+             [class*="title"],[class*="name"],[class*="label"],
+             [class*="value"],[class*="description"],[class*="subtitle"],
+             [class*="counter"],[class*="hint"]) {
+      color: #e8e9ef !important;
+      border-color: #343845 !important;
+    }
+    body a, body a :is(span,div) { color: #b69aff !important; }
+    body * { border-color: #343845 !important; }
     #app, #root, #page_wrap, #page_body, #page_layout, #page_header,
     #page_footer, #content, #page_content, .page_layout, .page_block_inner,
     .vkui__root, .vkuiAppRoot, [class*="vkui"], .CatalogPage,
