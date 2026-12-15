@@ -1,0 +1,30 @@
+<Window x:Class="VKMusicDesktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf" Title="VK Music Desktop" Width="1280" Height="820" MinWidth="900" MinHeight="600" Background="#101116" Foreground="#F5F5F7" WindowStartupLocation="CenterScreen">
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="*"/><RowDefinition Height="72"/></Grid.RowDefinitions>
+  <Border Grid.Row="0" Background="#17191F" BorderBrush="#292C35" BorderThickness="0,0,0,1"><DockPanel Margin="20,0">
+   <TextBlock Text="VK MUSIC" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Foreground="#FFFFFF"/>
+   <TextBlock Text="DESKTOP" Margin="10,2,0,0" FontSize="10" FontWeight="Bold" Foreground="#A78BFA" VerticalAlignment="Center"/>
+   <TextBlock x:Name="StatusText" Text="Подключение…" DockPanel.Dock="Right" Foreground="#A1A1AA" VerticalAlignment="Center"/>
+  </DockPanel></Border>
+  <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Border Grid.Column="0" Background="#14161B" BorderBrush="#292C35" BorderThickness="0,0,1,0"><StackPanel Margin="14,22">
+    <Button Content="Главная" Tag="home" Click="Nav_Click" Style="{StaticResource NavButton}"/>
+    <Button Content="Поиск" Tag="search" Click="Nav_Click" Style="{StaticResource NavButton}"/>
+    <Button Content="Моя музыка" Tag="library" Click="Nav_Click" Style="{StaticResource NavButton}"/>
+    <Button Content="Плейлисты" Tag="playlists" Click="Nav_Click" Style="{StaticResource NavButton}"/>
+    <Separator Margin="4,18" Background="#30333D"/>
+    <TextBlock Text="Войдите в аккаунт VK в открывшемся окне. Библиотека и поиск доступны через официальный интерфейс VK." TextWrapping="Wrap" Foreground="#777D8A" FontSize="11" Margin="5,0"/>
+   </StackPanel></Border>
+   <wv2:WebView2 x:Name="Browser" Grid.Column="1" DefaultBackgroundColor="#101116"/>
+  </Grid>
+  <Border Grid.Row="2" Background="#17191F" BorderBrush="#292C35" BorderThickness="0,1,0,0"><Grid Margin="20,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Button Content="Назад" Click="Back_Click" Style="{StaticResource SmallButton}"/><Button Content="Вперёд" Click="Forward_Click" Style="{StaticResource SmallButton}"/><Button Content="Обновить" Click="Reload_Click" Style="{StaticResource SmallButton}"/></StackPanel>
+   <TextBlock Grid.Column="1" Text="Управление воспроизведением — в плеере VK" VerticalAlignment="Center" Foreground="#A1A1AA" FontSize="12"/>
+   <TextBlock Grid.Column="2" Text="Без адресной строки и вкладок" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#777D8A" FontSize="11"/>
+  </Grid></Border>
+ </Grid>
+ <Window.Resources>
+  <Style x:Key="NavButton" TargetType="Button"><Setter Property="Height" Value="42"/><Setter Property="Margin" Value="0,3"/><Setter Property="Padding" Value="12,0"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#D4D4D8"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#252832"/><Setter Property="Foreground" Value="White"/></Trigger></Style.Triggers></Style>
+  <Style x:Key="SmallButton" TargetType="Button"><Setter Property="Padding" Value="10,7"/><Setter Property="Margin" Value="0,0,7,0"/><Setter Property="Background" Value="#252832"/><Setter Property="Foreground" Value="#E4E4E7"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="11"/></Style>
+ </Window.Resources>
+</Window>
