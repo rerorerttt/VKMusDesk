@@ -116,6 +116,7 @@
                             Click="Internet_Click"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
+                    <Button Content="Настройки  ⚙" Style="{StaticResource ToolButton}" Click="Settings_Click"/>
                     <Button Content="Назад" Style="{StaticResource ToolButton}" Click="Back_Click"/>
                     <Button Content="Вперёд" Style="{StaticResource ToolButton}" Click="Forward_Click"/>
                     <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
@@ -139,36 +140,7 @@
         </Border>
 
         <!-- One clipped page viewport keeps the browser surface full-sized while it docks under the VU. -->
-        <Border x:Name="InternetToolbar" Grid.Column="1" Grid.Row="1" Background="#101116"
-                Padding="12,7" Visibility="Collapsed">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="34"/>
-                    <RowDefinition Height="38"/>
-                </Grid.RowDefinitions>
-                <DockPanel Grid.Row="0" LastChildFill="True">
-                    <Button x:Name="InternetNewTabButton" DockPanel.Dock="Left" Content="＋"
-                            Width="34" Margin="0,0,8,0" FontSize="18" Background="#242631"
-                            Foreground="#F4F4F5" BorderThickness="0" Click="InternetNewTab_Click"/>
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="InternetTabsPanel" Orientation="Horizontal"/>
-                    </ScrollViewer>
-                </DockPanel>
-                <Grid Grid.Row="1" Margin="0,5,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="InternetAddressBox" Grid.Column="0" Height="32"
-                             VerticalContentAlignment="Center" Padding="12,0"
-                             Background="#20232D" Foreground="#F4F4F5" BorderBrush="#343845"
-                             FontSize="13" KeyDown="InternetAddressBox_KeyDown"/>
-                    <Button x:Name="InternetGoButton" Grid.Column="1" Content="Перейти"
-                            Margin="8,0,0,0" Padding="16,0" Background="#8B5CF6"
-                            Foreground="White" BorderThickness="0" Click="InternetGo_Click"/>
-                </Grid>
-            </Grid>
-        </Border>
+
 
         <Canvas x:Name="PageViewport" Grid.Column="1" Grid.Row="2" Grid.RowSpan="1"
                 ClipToBounds="True" Background="#0B0C10" SizeChanged="PageViewport_SizeChanged">
@@ -199,12 +171,73 @@
                     </Thumb>
                 </Grid>
             </Border>
+            <Border x:Name="InternetToolbar" Width="1140" Height="76" Canvas.Left="0" Canvas.Top="190"
+                    Background="#101116" Padding="12,5" Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="34"/></Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" LastChildFill="True">
+                        <Button x:Name="InternetNewTabButton" DockPanel.Dock="Left" Content="＋"
+                                Width="32" Margin="0,0,6,0" FontSize="18" Background="#242631"
+                                Foreground="#F4F4F5" BorderThickness="0" Click="InternetNewTab_Click"/>
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="InternetTabsPanel" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <Grid Grid.Row="1" Margin="0,3,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="←" Width="34" Margin="0,0,5,0"
+                                Background="#242631" Foreground="White" BorderThickness="0" Click="InternetBack_Click"/>
+                        <Button Grid.Column="1" Content="→" Width="34" Margin="0,0,7,0"
+                                Background="#242631" Foreground="White" BorderThickness="0" Click="InternetForward_Click"/>
+                        <TextBox x:Name="InternetAddressBox" Grid.Column="2" Height="30"
+                                 VerticalContentAlignment="Center" Padding="12,0"
+                                 Background="#20232D" Foreground="#F4F4F5" BorderBrush="#343845"
+                                 FontSize="13" KeyDown="InternetAddressBox_KeyDown"/>
+                        <Button x:Name="InternetGoButton" Grid.Column="3" Content="Перейти"
+                                Margin="7,0,0,0" Padding="13,0" Background="#8B5CF6"
+                                Foreground="White" BorderThickness="0" Click="InternetGo_Click"/>
+                        <Button Grid.Column="4" Content="Закрыть вкладку" Margin="6,0,0,0" Padding="10,0"
+                                Background="#30232A" Foreground="White" BorderThickness="0" Click="InternetCloseTab_Click"/>
+                    </Grid>
+                </Grid>
+            </Border>
             <ScrollBar x:Name="GlobalScrollBar" Style="{StaticResource UnifiedScrollBarStyle}" Orientation="Vertical" Width="14"
                        Minimum="0" Maximum="0" ViewportSize="1"
                        SmallChange="48" LargeChange="600" Visibility="Collapsed"
                        ValueChanged="GlobalScrollBar_ValueChanged"/>
         </Canvas>
 
+        <Border x:Name="SettingsPanel" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
+                Background="#0B0C10" Padding="36" Visibility="Collapsed">
+            <StackPanel MaxWidth="680" HorizontalAlignment="Left">
+                <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
+                <TextBlock Text="Защищённый DNS" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <TextBlock Text="Выбери поставщика DNS-over-HTTPS, как в Chromium/Chrome." Foreground="#9295A3"
+                           TextWrapping="Wrap" Margin="0,0,0,14"/>
+                <ComboBox x:Name="DnsProviderCombo" Height="38" FontSize="14" Background="#20232D"
+                          Foreground="#F4F4F5" SelectionChanged="DnsProviderCombo_SelectionChanged">
+                    <ComboBoxItem Content="Системный DNS" Tag="system"/>
+                    <ComboBoxItem Content="Cloudflare (1.1.1.1)" Tag="https://cloudflare-dns.com/dns-query"/>
+                    <ComboBoxItem Content="Google Public DNS" Tag="https://dns.google/dns-query"/>
+                    <ComboBoxItem Content="Quad9" Tag="https://dns.quad9.net/dns-query"/>
+                    <ComboBoxItem Content="Добавить своего поставщика услуг DNS" Tag="custom"/>
+                </ComboBox>
+                <TextBlock Text="URL поставщика DNS-over-HTTPS" Foreground="#B8BAC5" Margin="0,18,0,6"/>
+                <TextBox x:Name="CustomDnsUrlBox" Height="36" Padding="10,7" FontSize="13"
+                         Background="#20232D" Foreground="#F4F4F5" BorderBrush="#343845"
+                         IsEnabled="False" Text=""/>
+                <TextBlock Text="Нужен совместимый DoH endpoint. Пример https://api.magicinfo.art/rpc будет работать только если сервер поддерживает формат DNS-over-HTTPS Chromium."
+                           Foreground="#9295A3" TextWrapping="Wrap" Margin="0,8,0,18"/>
+                <Button Content="Сохранить DNS" Width="150" Height="38" HorizontalAlignment="Left"
+                        Background="#8B5CF6" Foreground="White" BorderThickness="0" Click="SaveDnsSettings_Click"/>
+                <TextBlock x:Name="DnsSettingsStatus" Foreground="#9295A3" Margin="0,12,0,0"
+                           Text="Изменения применятся после перезапуска приложения." TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
         <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10"
