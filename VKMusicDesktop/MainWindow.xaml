@@ -69,7 +69,7 @@
         <Border x:Name="VuMeterHost" Grid.Row="0" Grid.RowSpan="4" Margin="0,64,0,0" VerticalAlignment="Top" Background="#090A0E" Visibility="Collapsed" Height="190" MinHeight="90" MaxHeight="10000" MaxWidth="10000" HorizontalAlignment="Center" Panel.ZIndex="20">
             <Grid ClipToBounds="True">
                 <Image x:Name="VuMeterImage" Stretch="Fill" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" DragDelta="VuMeterResizeGrip_DragDelta" ToolTip="Изменить размер VU meter">
+                <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" DragStarted="VuMeterResizeGrip_DragStarted" DragDelta="VuMeterResizeGrip_DragDelta" ToolTip="Изменить размер VU meter">
                     <Thumb.Template>
                         <ControlTemplate TargetType="Thumb">
                             <Border Background="#000000" BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="2"/>
