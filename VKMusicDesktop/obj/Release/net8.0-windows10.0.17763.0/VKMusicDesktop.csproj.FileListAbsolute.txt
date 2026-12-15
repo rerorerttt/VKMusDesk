@@ -33,3 +33,12 @@ E:\GitHub\VKMusDesk\VKMusicDesktop\obj\Release\net8.0-windows10.0.17763.0\refint
 E:\GitHub\VKMusDesk\VKMusicDesktop\obj\Release\net8.0-windows10.0.17763.0\VKMusicDesktop.pdb
 E:\GitHub\VKMusDesk\VKMusicDesktop\obj\Release\net8.0-windows10.0.17763.0\VKMusicDesktop.genruntimeconfig.cache
 E:\GitHub\VKMusDesk\VKMusicDesktop\obj\Release\net8.0-windows10.0.17763.0\ref\VKMusicDesktop.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\Assets\VU meter\bw.bin
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\NAudio.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\NAudio.Asio.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\NAudio.Core.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\NAudio.Midi.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\NAudio.Wasapi.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\NAudio.WinForms.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\NAudio.WinMM.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\SharpCompress.dll

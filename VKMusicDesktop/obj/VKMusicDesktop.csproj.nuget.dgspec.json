@@ -46,6 +46,14 @@
             "Microsoft.Web.WebView2": {
               "target": "Package",
               "version": "[1.0.4402.50, )"
+            },
+            "NAudio": {
+              "target": "Package",
+              "version": "[2.2.1, )"
+            },
+            "SharpCompress": {
+              "target": "Package",
+              "version": "[0.50.12, )"
             }
           },
           "imports": [
