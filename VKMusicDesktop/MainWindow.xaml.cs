@@ -294,6 +294,14 @@ public partial class MainWindow : Window
       border-color: #343845 !important;
       outline-color: #343845 !important;
     }
+    /* Preserve pseudo-element geometry while changing only its existing light edge. */
+    [data-vkmd-recolor-outline]::before,
+    [data-vkmd-recolor-outline]::after {
+      border-color: #343845 !important;
+      outline-color: #343845 !important;
+    }
+    [data-vkmd-recolor-outline]::before { box-shadow: var(--vkmd-before-shadow, inherit) !important; }
+    [data-vkmd-recolor-outline]::after { box-shadow: var(--vkmd-after-shadow, inherit) !important; }
     /* VK music genre/title chips are text labels, not black-backed cards. */
     html body :is(
       [class*="genre"], [class*="title"], [class*="subtitle"],
@@ -388,8 +396,9 @@ public partial class MainWindow : Window
       const rect = el.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) continue;
       const cs = getComputedStyle(el);
-      // Large panel shells: recolor only an existing visible light frame, never create borders everywhere.
-      if (rect.width >= 260 && rect.height >= 90) {
+      // Recolor only an already-existing light edge on page-sized VK shells.
+      // The old size gate missed narrow wrappers and pseudo-element outlines.
+      if (rect.width >= 180 && rect.height >= 40) {
         const hasFrame = ['Top','Right','Bottom','Left'].some(side =>
           parseFloat(cs['border' + side + 'Width']) > 0 && isBright(cs['border' + side + 'Color']));
         const hasOutline = parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== 'none' && isBright(cs.outlineColor);
@@ -404,6 +413,21 @@ public partial class MainWindow : Window
             return color;
           });
           el.style.setProperty('box-shadow', recoloredShadow, 'important');
+        }
+        // Some VK page borders are painted by ::before/::after rather than the host element.
+        for (const pseudo of ['::before','::after']) {
+          const ps = getComputedStyle(el, pseudo);
+          if (ps.content === 'none' || ps.content === 'normal') continue;
+          const pseudoHasEdge =
+            ['Top','Right','Bottom','Left'].some(side =>
+              parseFloat(ps['border' + side + 'Width']) > 0 && isBright(ps['border' + side + 'Color'])) ||
+            (parseFloat(ps.outlineWidth) > 0 && ps.outlineStyle !== 'none' && isBright(ps.outlineColor)) ||
+            isBright((ps.boxShadow.match(/rgba?\([^)]*\)/g) || []).join(' '));
+          if (!pseudoHasEdge) continue;
+          const key = pseudo === '::before' ? '--vkmd-before-shadow' : '--vkmd-after-shadow';
+          if (isBright((ps.boxShadow.match(/rgba?\([^)]*\)/g) || []).join(' ')))
+            el.style.setProperty(key, ps.boxShadow);
+          el.setAttribute('data-vkmd-recolor-outline', '');
         }
       }
       // The black rectangles in VK genre tiles are small text-label surfaces over image cards.
@@ -633,15 +657,15 @@ public partial class MainWindow : Window
         const fg = cs.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
         if (bg && fg && +bg[1] > 238 && +bg[2] > 238 && +bg[3] > 238 &&
             +fg[1] > 205 && +fg[2] > 205 && +fg[3] > 205) {
-          node.style.setProperty('background-color', '#272727', 'important');
-          node.style.setProperty('color', '#f1f1f1', 'important');
-          node.style.setProperty('--yt-button-background-color', '#272727', 'important');
-          node.style.setProperty('--yt-button-color', '#f1f1f1', 'important');
-          node.style.setProperty('--yt-spec-button-shape-next-background-color', '#272727', 'important');
-          node.style.setProperty('--yt-spec-button-shape-next-text-color', '#f1f1f1', 'important');
+          // Keep the white selected surface; only correct the unreadable white label.
+          node.style.setProperty('color', '#0f0f0f', 'important');
+          node.style.setProperty('--yt-button-color', '#0f0f0f', 'important');
+          node.style.setProperty('--yt-spec-button-shape-next-text-color', '#0f0f0f', 'important');
           for (const child of node.querySelectorAll('*')) {
             if (!child.matches('svg,path,yt-icon,yt-icon-shape,iron-icon')) {
-              child.style.setProperty('color', '#f1f1f1', 'important');
+              const childColor = getComputedStyle(child).color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+              if (!childColor || (+childColor[1] > 205 && +childColor[2] > 205 && +childColor[3] > 205))
+                child.style.setProperty('color', '#0f0f0f', 'important');
             }
           }
         }
