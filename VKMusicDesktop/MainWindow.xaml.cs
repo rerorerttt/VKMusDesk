@@ -404,11 +404,11 @@ public partial class MainWindow : Window
     if (root.nodeType === 1) nodes.push(root);
     nodes.push(...root.querySelectorAll('*'));
     const isBright = value => {
-      const m = (value || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+      const m = (value || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
       return !!m && +m[1] > 190 && +m[2] > 190 && +m[3] > 190;
     };
     const isNearBlack = value => {
-      const m = (value || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+      const m = (value || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
       return !!m && +m[1] < 28 && +m[2] < 28 && +m[3] < 28;
     };
     for (const el of nodes) {
@@ -421,7 +421,7 @@ public partial class MainWindow : Window
         const hasFrame = ['Top','Right','Bottom','Left'].some(side =>
           parseFloat(cs['border' + side + 'Width']) > 0 && isBright(cs['border' + side + 'Color']));
         const hasOutline = parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== 'none' && isBright(cs.outlineColor);
-        const hasBrightShadow = isBright((cs.boxShadow.match(/rgba?\\([^)]*\\)/g) || []).join(' '));
+        const hasBrightShadow = isBright((cs.boxShadow.match(/rgba?\([^)]*\)/g) || []).join(' '));
         if (hasFrame) el.style.setProperty('border-color', '#343845', 'important');
         if (hasOutline) el.style.setProperty('outline-color', '#343845', 'important');
         if (hasBrightShadow) el.style.setProperty('box-shadow', 'inset 0 0 0 1px #343845', 'important');
