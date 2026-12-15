@@ -1248,7 +1248,7 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         if (ActiveBrowser.CoreWebView2 is null) return;
-        double delta = -(double)e.Delta / 120.0 * 72.0;
+        double delta = -(double)e.Delta / 120.0 * 96.0;
         string value = delta.ToString(CultureInfo.InvariantCulture);
         _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdScrollBy?.({value});");
     }
