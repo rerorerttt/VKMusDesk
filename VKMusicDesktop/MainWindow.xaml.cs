@@ -128,7 +128,13 @@ public partial class MainWindow : Window
 
   window.__vkmdSetGlobalScroll = value => {
     targetScroll = clampScroll(Number(value) || 0);
-    animateToTarget();
+    globalScroll = targetScroll;
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    expectedPageScroll = pageScroll;
+    window.scrollTo({ top: pageScroll, behavior: 'instant' });
+    publish();
   };
 
   window.__vkmdSetScrollState = (height, offset) => {
@@ -1324,7 +1330,7 @@ public partial class MainWindow : Window
         double resizeDelta = _vuResizePreviewHeight - _vuResizeStartHeight;
         double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
             ? _vuResizePreviewHeight + (_vuResizeStartOffset - _vuResizeStartHeight)
-            : Math.Min(_vuResizeStartOffset, _vuResizePreviewHeight);
+            : _vuResizeStartOffset;
 
         // Change the real VU dimensions and reposition the native WebView2 surface in the same frame.
         VuMeterHost.Height = _vuResizePreviewHeight;
