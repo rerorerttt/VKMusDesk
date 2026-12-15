@@ -96,7 +96,7 @@
                     <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F" Visibility="Hidden" IsHitTestVisible="False"/>
                     <Border x:Name="VuMeterHost" Width="620" Height="190"
                             HorizontalAlignment="Center" VerticalAlignment="Top"
-                            Margin="0,8,0,0" Background="#090A0E"
+                            Margin="0,8,0,0"
                             Visibility="Collapsed" ClipToBounds="True"
                             Panel.ZIndex="10">
                         <Border.RenderTransform>
