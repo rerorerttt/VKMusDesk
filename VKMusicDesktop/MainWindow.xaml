@@ -160,7 +160,7 @@
                            ToolTip="Изменить размер VU meter">
                         <Thumb.Template>
                             <ControlTemplate TargetType="{x:Type Thumb}">
-                                <Border Background="#000000" BorderBrush="#FFFFFF" BorderThickness="1"/>
+                                <Border Background="#000000" BorderBrush="#404040" BorderThickness="1"/>
                             </ControlTemplate>
                         </Thumb.Template>
                     </Thumb>
