@@ -98,7 +98,7 @@ internal sealed class VuMeterRenderer : IDisposable
         int start = cursor;
         int pixelOffset = 0;
         int pixelBytes = checked(_width * _height * 4);
-        while (cursor + 2 <= _panelData.Length)
+        while (cursor < _panelData.Length)
         {
             byte high = _panelData[cursor++];
             // 0x80 is a one-byte terminator; it does not consume the next frame's first byte.
@@ -174,7 +174,7 @@ internal sealed class VuMeterRenderer : IDisposable
         int pixelOffset = 0;
         int cursor = 0;
         int pixelBytes = checked(_width * _height * 4);
-        while (cursor + 2 <= delta.Length)
+        while (cursor < delta.Length)
         {
             byte high = delta[cursor++];
             if (high == 0x80) return;
