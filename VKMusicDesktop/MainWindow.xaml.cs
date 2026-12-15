@@ -13,10 +13,13 @@ public partial class MainWindow : Window
     private const string HomeUrl = "https://music.vk.com/";
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
-    private static readonly HashSet<string> BlockedHosts = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "ads.vk.com", "ad.mail.ru", "an.yandex.ru", "ads.yandex.ru"
-    };
+    // VK's audio-ad requests are served from these hosts. Blocking only these
+    // hosts leaves the music API and audio CDN untouched.
+    private static bool IsMusicAdHost(string host) =>
+        host.Equals("ad.mail.ru", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".ad.mail.ru", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("mradx.net", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".mradx.net", StringComparison.OrdinalIgnoreCase);
 
     public MainWindow()
     {
@@ -83,11 +86,23 @@ public partial class MainWindow : Window
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
-            core.NavigationStarting += (_, args) =>
+            // Intercept subresource requests, not just top-level navigation.
+            // These are the audio-ad hosts identified by the open-source VKify
+            // music filter; do not block VK API or user music CDN traffic.
+            core.AddWebResourceRequestedFilter("*://ad.mail.ru/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.ad.mail.ru/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://mradx.net/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.mradx.net/*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, args) =>
             {
-                if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) && BlockedHosts.Contains(uri.Host))
-                    args.Cancel = true;
+                if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var requestUri) ||
+                    !IsMusicAdHost(requestUri.Host))
+                    return;
+
+                args.Response = environment.CreateWebResourceResponse(
+                    null, 204, "Blocked by VK Music Desktop", "Content-Length: 0");
             };
+            StatusText.Text = "VK Музыка · блокировка аудиорекламы включена";
             core.NewWindowRequested += (_, args) =>
             {
                 args.Handled = true;
