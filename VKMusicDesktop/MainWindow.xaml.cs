@@ -13,6 +13,26 @@ public partial class MainWindow : Window
     private const string HomeUrl = "https://music.vk.com/";
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
+
+    // A dedicated profile prevents importing or sharing Chrome/Firefox cookies,
+    // extensions, history, and browser sync data.
+    private static string GetPrivateProfilePath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusicDesktop",
+            "WebView2Profile");
+
+    private static bool IsVkHost(string host) =>
+        host.Equals("vk.com", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".vk.com", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("vk.ru", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".vk.ru", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAllowedVkNavigation(string address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps &&
+        IsVkHost(uri.Host);
+
     // VK's audio-ad requests are served from these hosts. Blocking only these
     // hosts leaves the music API and audio CDN untouched.
     private static bool IsMusicAdHost(string host) =>
@@ -80,15 +100,58 @@ public partial class MainWindow : Window
         try
         {
             await EnsureWebView2RuntimeAsync();
-            var environment = await CoreWebView2Environment.CreateAsync();
+
+            string profilePath = GetPrivateProfilePath();
+            Directory.CreateDirectory(profilePath);
+
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
+            };
+            var environment = await CoreWebView2Environment.CreateAsync(
+                browserExecutableFolder: null,
+                userDataFolder: profilePath,
+                options: options);
+
             await Browser.EnsureCoreWebView2Async(environment);
             var core = Browser.CoreWebView2;
+
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+
+            // Prevent the embedded browser from opening or navigating to
+            // unrelated sites. VK login and music pages remain available.
+            core.NavigationStarting += (_, args) =>
+            {
+                if (!IsAllowedVkNavigation(args.Uri))
+                {
+                    args.Cancel = true;
+                    StatusText.Text = "Переход за пределы VK заблокирован";
+                }
+            };
+
+            core.NewWindowRequested += (_, args) =>
+            {
+                args.Handled = true;
+                if (IsAllowedVkNavigation(args.Uri))
+                    core.Navigate(args.Uri);
+            };
+
+            // Do not allow websites to download or silently save files.
+            core.DownloadStarting += (_, args) => args.Cancel = true;
+
+            // Deny browser permissions by default (camera, microphone,
+            // geolocation, notifications, and other website permissions).
+            core.PermissionRequested += (_, args) =>
+            {
+                args.State = CoreWebView2PermissionState.Deny;
+                args.Handled = true;
+            };
+
             // Intercept subresource requests, not just top-level navigation.
-            // These are the audio-ad hosts identified by the open-source VKify
-            // music filter; do not block VK API or user music CDN traffic.
             core.AddWebResourceRequestedFilter("*://ad.mail.ru/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://*.ad.mail.ru/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://mradx.net/*", CoreWebView2WebResourceContext.All);
@@ -102,16 +165,11 @@ public partial class MainWindow : Window
                 args.Response = environment.CreateWebResourceResponse(
                     null, 204, "Blocked by VK Music Desktop", "Content-Length: 0");
             };
-            StatusText.Text = "VK Музыка · блокировка аудиорекламы включена";
-            core.NewWindowRequested += (_, args) =>
-            {
-                args.Handled = true;
-                if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) &&
-                    (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
-                    core.Navigate(uri.AbsoluteUri);
-            };
+
+            StatusText.Text = "VK Музыка · изолированный профиль";
             core.NavigationCompleted += (_, args) =>
                 StatusText.Text = args.IsSuccess ? "VK Музыка" : "Не удалось загрузить VK";
+
             Browser.Source = new Uri(HomeUrl);
         }
         catch (Exception ex)
@@ -140,7 +198,15 @@ public partial class MainWindow : Window
         catch (Exception) { StatusText.Text = "Не удалось выполнить переход"; }
     }
 
-    private void Back_Click(object sender, RoutedEventArgs e) { if (Browser.CanGoBack) Browser.GoBack(); }
-    private void Forward_Click(object sender, RoutedEventArgs e) { if (Browser.CanGoForward) Browser.GoForward(); }
-    private void Reload_Click(object sender, RoutedEventArgs e) { Browser.Reload(); }
+    private void Back_Click(object sender, RoutedEventArgs e)
+    {
+        if (Browser.CanGoBack) Browser.GoBack();
+    }
+
+    private void Forward_Click(object sender, RoutedEventArgs e)
+    {
+        if (Browser.CanGoForward) Browser.GoForward();
+    }
+
+    private void Reload_Click(object sender, RoutedEventArgs e) => Browser.Reload();
 }
