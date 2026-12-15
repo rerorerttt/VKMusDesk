@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using SharpCompress.Compressors.LZMA;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -10,15 +11,12 @@ namespace VKMusicDesktop;
 
 internal sealed class VuMeterRenderer : IDisposable
 {
-    private readonly ZipArchive _archive;
+    private readonly byte[] _panelData;
+    private readonly uint[] _frameOffsets;
     private readonly int _width;
     private readonly int _height;
     private readonly int _frameCount;
     private readonly int _zeroFrame;
-    private readonly int _cropX;
-    private readonly int _cropY;
-    private readonly int _cropWidth;
-    private readonly int _cropHeight;
     private readonly byte[] _backgroundPixels;
     private readonly byte[] _combinedPixels;
     private readonly Dictionary<int, byte[]> _frameCache = new();
@@ -34,114 +32,111 @@ internal sealed class VuMeterRenderer : IDisposable
     {
         Assembly assembly = Assembly.GetExecutingAssembly();
         string? resourceName = assembly.GetManifestResourceNames()
-            .FirstOrDefault(name => name.EndsWith(".Assets.VuFrames.zip", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(name => name.EndsWith(".Assets.bw.bin", StringComparison.OrdinalIgnoreCase));
         if (resourceName is null)
-            throw new FileNotFoundException("В сборке отсутствуют подготовленные кадры VU meter.");
+            throw new FileNotFoundException("В сборке отсутствует исходный файл VU meter: bw.bin.");
 
-        Stream archiveStream = assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidDataException("Не удалось открыть встроенные кадры VU meter.");
-        _archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
+        using Stream source = assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidDataException("Не удалось открыть встроенный файл bw.bin.");
+        using var sourceBuffer = new MemoryStream();
+        source.CopyTo(sourceBuffer);
+        byte[] compressed = sourceBuffer.ToArray();
+        if (compressed.Length < 13)
+            throw new InvalidDataException("Файл bw.bin повреждён или имеет неподдерживаемый формат.");
 
-        string[] meta = ReadTextEntry("meta.txt").Split(',');
-        if (meta.Length != 7 ||
-            !int.TryParse(meta[0], out _width) ||
-            !int.TryParse(meta[1], out _height) ||
-            !int.TryParse(meta[2], out _cropX) ||
-            !int.TryParse(meta[3], out _cropY) ||
-            !int.TryParse(meta[4], out _cropWidth) ||
-            !int.TryParse(meta[5], out _cropHeight) ||
-            !int.TryParse(meta[6], out _frameCount))
-            throw new InvalidDataException("Некорректные метаданные VU meter.");
+        long unpackedLength = BinaryPrimitives.ReadInt64LittleEndian(compressed.AsSpan(5, 8));
+        if (unpackedLength < 16 || unpackedLength > int.MaxValue)
+            throw new InvalidDataException($"Некорректный размер данных bw.bin: {unpackedLength}.");
 
-        _zeroFrame = 646;
-        if (_width < 2 || _height < 2 || _frameCount != 1024 ||
-            _cropWidth < 1 || _cropHeight < 1 ||
-            _cropX < 0 || _cropY < 0 ||
-            _cropX + _cropWidth > _width || _cropY + _cropHeight > _height)
-            throw new InvalidDataException("Размеры подготовленных кадров VU meter некорректны.");
+        using var compressedStream = new MemoryStream(compressed, 13, compressed.Length - 13, writable: false);
+        using var decoder = LzmaStream.Create(compressed.AsSpan(0, 5).ToArray(),
+            compressedStream, compressed.Length - 13, unpackedLength, true);
+        using var decodedStream = new MemoryStream((int)unpackedLength);
+        decoder.CopyTo(decodedStream);
+        _panelData = decodedStream.ToArray();
 
-        _backgroundPixels = DecodePng("bg.png", _width, _height);
+        _width = BinaryPrimitives.ReadUInt16LittleEndian(_panelData.AsSpan(0, 2));
+        _height = BinaryPrimitives.ReadUInt16LittleEndian(_panelData.AsSpan(2, 2));
+        _frameCount = BinaryPrimitives.ReadUInt16LittleEndian(_panelData.AsSpan(4, 2));
+        ushort zeroFlags = BinaryPrimitives.ReadUInt16LittleEndian(_panelData.AsSpan(6, 2));
+        _zeroFrame = zeroFlags & 0x3FFF;
+
+        if (_width < 2 || _width > 4096 || _height < 2 || _height > 4096 ||
+            _frameCount < 2 || _frameCount > 1024 || _zeroFrame >= _frameCount)
+            throw new InvalidDataException($"Некорректный заголовок bw.bin: {_width}x{_height}, кадров {_frameCount}, ноль {_zeroFrame}.");
+
+        int tableEnd = checked(8 + _frameCount * 4);
+        int backgroundLength = checked(_width * _height * 4);
+        int backgroundEnd = checked(tableEnd + backgroundLength);
+        if (backgroundEnd >= _panelData.Length)
+            throw new InvalidDataException("В bw.bin отсутствует полный фоновый слой.");
+
+        _frameOffsets = new uint[_frameCount];
+        for (int i = 0; i < _frameCount; i++)
+        {
+            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(_panelData.AsSpan(8 + i * 4, 4));
+            if (offset < backgroundEnd || offset >= _panelData.Length)
+                throw new InvalidDataException($"Некорректное смещение кадра {i} в bw.bin.");
+            _frameOffsets[i] = offset;
+        }
+
+        _backgroundPixels = new byte[backgroundLength];
+        Buffer.BlockCopy(_panelData, tableEnd, _backgroundPixels, 0, backgroundLength);
         _combinedPixels = new byte[checked(_width * 2 * _height * 4)];
         _outputBitmap = new WriteableBitmap(_width * 2, _height, 96, 96, PixelFormats.Bgra32, null);
     }
 
-    private string ReadTextEntry(string name)
-    {
-        ZipArchiveEntry entry = _archive.GetEntry(name)
-            ?? throw new InvalidDataException($"В архиве VU meter отсутствует {name}.");
-        using Stream stream = entry.Open();
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
-
-    private byte[] DecodePng(string name, int expectedWidth, int expectedHeight)
-    {
-        ZipArchiveEntry entry = _archive.GetEntry(name)
-            ?? throw new InvalidDataException($"В архиве VU meter отсутствует {name}.");
-        using var memory = new MemoryStream();
-        using (Stream stream = entry.Open()) stream.CopyTo(memory);
-        memory.Position = 0;
-        BitmapDecoder decoder = BitmapDecoder.Create(memory, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        var converted = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
-        converted.Freeze();
-        if (converted.PixelWidth != expectedWidth || converted.PixelHeight != expectedHeight)
-            throw new InvalidDataException($"Неверный размер изображения {name}: {converted.PixelWidth}x{converted.PixelHeight}.");
-        byte[] pixels = new byte[checked(expectedWidth * expectedHeight * 4)];
-        converted.CopyPixels(pixels, expectedWidth * 4, 0);
-        return pixels;
-    }
-
+    // Returns the original sparse delta command stream for one frame; no expanded frame assets are generated.
     private byte[] GetFrame(int index)
     {
+        if ((uint)index >= (uint)_frameCount)
+            throw new ArgumentOutOfRangeException(nameof(index));
         if (_frameCache.TryGetValue(index, out byte[]? cached))
             return cached;
 
-        string entryName = $"f{index:0000}.bin";
-        ZipArchiveEntry entry = _archive.GetEntry(entryName)
-            ?? throw new InvalidDataException($"В архиве VU meter отсутствует кадр {index}.");
-        using var memory = new MemoryStream();
-        using (Stream stream = entry.Open()) stream.CopyTo(memory);
-        byte[] packed = memory.ToArray();
-        byte[] pixels = new byte[checked(_cropWidth * _cropHeight * 4)];
-        int cursor = 0;
-        for (int y = 0; y < _cropHeight; y++)
+        int cursor = checked((int)_frameOffsets[index]);
+        int start = cursor;
+        int pixelOffset = 0;
+        int pixelBytes = checked(_width * _height * 4);
+        var recentCommands = new Queue<string>();
+        while (cursor < _panelData.Length)
         {
-            if (cursor + 2 > packed.Length)
-                throw new InvalidDataException($"Повреждён поток кадра VU meter {index}.");
-            int runCount = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(cursor, 2));
-            cursor += 2;
-            for (int run = 0; run < runCount; run++)
+            byte high = _panelData[cursor++];
+            // 0x80 is a one-byte terminator; it does not consume the next frame's first byte.
+            if (high == 0x80)
             {
-                if (cursor + 4 > packed.Length)
-                    throw new InvalidDataException($"Повреждён поток кадра VU meter {index}.");
-                int start = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(cursor, 2));
-                int length = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(cursor + 2, 2));
-                cursor += 4;
-                if (length == 0 || start + length > _cropWidth || cursor + length * 3 > packed.Length)
-                    throw new InvalidDataException($"Некорректный диапазон пикселей кадра VU meter {index}.");
-                int target = (y * _cropWidth + start) * 4;
-                for (int x = 0; x < length; x++)
-                {
-                    pixels[target] = packed[cursor + 2];
-                    pixels[target + 1] = packed[cursor + 1];
-                    pixels[target + 2] = packed[cursor];
-                    pixels[target + 3] = 255;
-                    cursor += 3;
-                    target += 4;
-                }
+                byte[] result = _panelData.AsSpan(start, cursor - start).ToArray();
+                _frameCache[index] = result;
+                _frameCacheOrder.Enqueue(index);
+                while (_frameCacheOrder.Count > 16)
+                    _frameCache.Remove(_frameCacheOrder.Dequeue());
+                return result;
             }
-        }
-        if (cursor != packed.Length)
-            throw new InvalidDataException($"Лишние данные в потоке кадра VU meter {index}.");
+            if (cursor >= _panelData.Length)
+                break;
+            byte low = _panelData[cursor++];
+            recentCommands.Enqueue($"{high:X2} {low:X2}@{cursor - 2}:p{pixelOffset}");
+            while (recentCommands.Count > 24)
+                recentCommands.Dequeue();
+            if ((high & 0x80) == 0)
+            {
+                pixelOffset = checked(pixelOffset + (high << 8 | low));
+                if (pixelOffset > pixelBytes)
+                    throw new InvalidDataException($"Смещение пикселей кадра {index} выходит за границы панели: pixelOffset={pixelOffset}, pixelBytes={pixelBytes}, cursor={cursor}, start={start}, command={high:X2} {low:X2}, previous=[{string.Join(" | ", recentCommands)}].");
+                continue;
+            }
 
-        _frameCache[index] = pixels;
-        _frameCacheOrder.Enqueue(index);
-        while (_frameCacheOrder.Count > 16)
-        {
-            int expired = _frameCacheOrder.Dequeue();
-            _frameCache.Remove(expired);
+            int count = ((high & 0x7F) << 8) | low;
+            if (count == 0)
+                throw new InvalidDataException($"Некорректный нулевой блок в кадре {index}; терминатор должен быть 0x80.");
+
+            if (count > pixelBytes - pixelOffset || count > _panelData.Length - cursor)
+                throw new InvalidDataException($"Повреждены данные стрелки в кадре {index}.");
+            pixelOffset += count;
+            cursor += count;
         }
-        return pixels;
+
+        throw new InvalidDataException($"Кадр {index} в bw.bin не имеет завершающего маркера.");
     }
 
     public BitmapSource Render(float left, float right)
@@ -151,11 +146,15 @@ internal sealed class VuMeterRenderer : IDisposable
         if (leftFrame == _lastLeftFrame && rightFrame == _lastRightFrame)
             return _outputBitmap;
 
-        Array.Clear(_combinedPixels);
         CopyPanel(0);
         CopyPanel(1);
-        DrawNeedle(GetFrame(leftFrame), 0);
-        DrawNeedle(GetFrame(rightFrame), 1);
+        ApplyFrame(GetFrame(leftFrame), 0);
+        ApplyFrame(GetFrame(rightFrame), 1);
+
+        // The BIN specification says alpha is ignored unless its header flag is explicitly enabled.
+        if ((_panelData[7] & 0x80) == 0)
+            for (int i = 3; i < _combinedPixels.Length; i += 4)
+                _combinedPixels[i] = 255;
 
         _outputBitmap.WritePixels(new Int32Rect(0, 0, _width * 2, _height),
             _combinedPixels, _width * 2 * 4, 0);
@@ -174,36 +173,55 @@ internal sealed class VuMeterRenderer : IDisposable
                 _combinedPixels, y * targetStride + targetX, sourceStride);
     }
 
-    private void DrawNeedle(byte[] overlay, int panel)
+    private void ApplyFrame(byte[] delta, int panel)
     {
-        int targetStride = _width * 2 * 4;
-        int targetX = panel * _width * 4 + _cropX * 4;
-        for (int y = 0; y < _cropHeight; y++)
+        int pixelOffset = 0;
+        int cursor = 0;
+        int pixelBytes = checked(_width * _height * 4);
+        while (cursor < delta.Length)
         {
-            int sourceRow = y * _cropWidth * 4;
-            int targetRow = (_cropY + y) * targetStride + targetX;
-            for (int x = 0; x < _cropWidth; x++)
+            byte high = delta[cursor++];
+            if (high == 0x80) return;
+            if (cursor >= delta.Length)
+                throw new InvalidDataException("Обрезана команда кадра стрелки VU meter.");
+            byte low = delta[cursor++];
+            if ((high & 0x80) == 0)
             {
-                int source = sourceRow + x * 4;
-                if (overlay[source + 3] == 0) continue;
-                int target = targetRow + x * 4;
-                _combinedPixels[target] = overlay[source];
-                _combinedPixels[target + 1] = overlay[source + 1];
-                _combinedPixels[target + 2] = overlay[source + 2];
-                _combinedPixels[target + 3] = 255;
+                pixelOffset += high << 8 | low;
+                continue;
+            }
+
+            int count = ((high & 0x7F) << 8) | low;
+            if (count == 0)
+                throw new InvalidDataException("Некорректный нулевой блок кадра стрелки VU meter.");
+            int remaining = count;
+            while (remaining > 0)
+            {
+                int row = pixelOffset / (_width * 4);
+                int column = pixelOffset % (_width * 4);
+                int segment = Math.Min(remaining, _width * 4 - column);
+                int target = row * (_width * 2 * 4) + panel * (_width * 4) + column;
+                Buffer.BlockCopy(delta, cursor, _combinedPixels, target, segment);
+                cursor += segment;
+                pixelOffset += segment;
+                remaining -= segment;
             }
         }
+        throw new InvalidDataException("Не удалось применить кадр стрелки VU meter.");
     }
 
     private int LevelToFrame(float level)
     {
         double db = level <= 0.000001f ? -60 : 20.0 * Math.Log10(level);
-        double framesPerDb = db >= 0 ? (_frameCount - 1 - _zeroFrame) / 6.0 : _zeroFrame / 60.0;
+        double framesPerDb = db >= 0
+            ? (_frameCount - 1 - _zeroFrame) / 6.0
+            : _zeroFrame / 60.0;
         return Math.Clamp(_zeroFrame + (int)Math.Round(db * framesPerDb), 0, _frameCount - 1);
     }
 
     public void Dispose()
     {
-        _archive.Dispose();
+        _frameCache.Clear();
+        _frameCacheOrder.Clear();
     }
 }
