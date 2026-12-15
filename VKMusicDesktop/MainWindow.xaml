@@ -85,15 +85,17 @@
                 </DockPanel>
             </Border>
 
-            <Grid Grid.Column="1" Background="#0B0C10">
-                <wv2:WebView2 x:Name="Browser" DefaultBackgroundColor="#0B0C10"/>
+            <Grid x:Name="ContentHost" Grid.Column="1" Background="#0B0C10" ClipToBounds="True">
+                <!-- Both browser instances stay alive. Switching only changes which one is on top. -->
+                <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Opacity="1" IsHitTestVisible="True"/>
+                <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Opacity="0" IsHitTestVisible="False"/>
             </Grid>
         </Grid>
 
         <Border Grid.Row="2" Background="#12141B" BorderBrush="#252833" BorderThickness="0,1,0,0">
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
-                <TextBlock Text="Музыка, поиск, плейлисты и плеер работают в разделе VK · Сообщения — отдельная вкладка"
+                <TextBlock Text="Музыка продолжает играть при переходе в сообщения"
                            Foreground="#858896" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
             </DockPanel>
         </Border>
