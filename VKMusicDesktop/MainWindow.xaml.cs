@@ -40,9 +40,7 @@ public partial class MainWindow : Window
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
-    private double _vuResizeStartWidth;
-    private double _vuResizeDeltaX;
-    private double _vuResizeDeltaY;
+    private VuMeterWindow? _vuMeterWindow;
 
     private bool _youtubeFullscreen;
 
@@ -716,6 +714,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Loaded += MainWindow_Loaded;
+        LocationChanged += (_, _) => PositionVuMeterWindow();
+        SizeChanged += (_, _) => PositionVuMeterWindow();
+        StateChanged += (_, _) => PositionVuMeterWindow();
     }
 
     private async Task EnsureWebView2RuntimeAsync()
@@ -933,9 +934,9 @@ public partial class MainWindow : Window
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (VuMeterHost.Visibility == Visibility.Visible)
+        if (_vuMeterWindow?.IsVisible == true)
         {
-            VuMeterHost.Visibility = Visibility.Collapsed;
+            _vuMeterWindow.Hide();
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
@@ -948,9 +949,14 @@ public partial class MainWindow : Window
             _vuMeterRenderer ??= new VuMeterRenderer();
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
-            double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
-            VuMeterHost.Width = VuMeterHost.Height * aspectRatio;
-            VuMeterHost.Visibility = Visibility.Visible;
+
+            _vuMeterWindow ??= new VuMeterWindow(this,
+                (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height);
+            _vuMeterWindow.MeterImage.Source =
+                _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
+            PositionVuMeterWindow();
+            if (!_vuMeterWindow.IsVisible) _vuMeterWindow.Show();
+
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -959,57 +965,37 @@ public partial class MainWindow : Window
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
             _vuMeterTimer.Start();
-            VuMeterTimer_Tick(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
-            VuMeterHost.Visibility = Visibility.Collapsed;
+            _vuMeterWindow?.Hide();
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
-            MessageBox.Show("Не удалось запустить VU meter.\n\n" + ex.Message,
+            MessageBox.Show("Не удалось запустить VU meter.\\n\\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void PositionVuMeterWindow()
+    {
+        if (_vuMeterWindow is null || WindowState == WindowState.Minimized) return;
+        _vuMeterWindow.Left = Left + Math.Max(0, (ActualWidth - _vuMeterWindow.Width) / 2);
+        _vuMeterWindow.Top = Top + 82;
     }
 
     private void VuMeterTimer_Tick(object? sender, EventArgs e)
     {
         if (_vuMeterRenderer is null || _vuMeterCapture is null ||
-            VuMeterHost.Visibility != Visibility.Visible) return;
-        VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
-    }
-
-    private void VuMeterResizeGrip_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
-    {
-        _vuResizeStartWidth = VuMeterHost.ActualWidth;
-        _vuResizeDeltaX = 0;
-        _vuResizeDeltaY = 0;
-    }
-
-    private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
-    {
-        if (VuMeterHost.Visibility != Visibility.Visible || _vuMeterRenderer is null) return;
-
-        _vuResizeDeltaX += e.HorizontalChange;
-        _vuResizeDeltaY += e.VerticalChange;
-        double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
-
-        // Select the dominant drag axis from the accumulated gesture to prevent jitter.
-        double widthDelta = Math.Abs(_vuResizeDeltaX) >= Math.Abs(_vuResizeDeltaY) * aspectRatio
-            ? _vuResizeDeltaX
-            : _vuResizeDeltaY * aspectRatio;
-
-        double maxHeight = Math.Max(90, ActualHeight - 150);
-        double maxWidth = Math.Max(420, Math.Min(ActualWidth - 40, maxHeight * aspectRatio));
-        double newWidth = Math.Clamp(_vuResizeStartWidth + widthDelta, 420, maxWidth);
-
-        VuMeterHost.Width = newWidth;
-        VuMeterHost.Height = newWidth / aspectRatio;
+            _vuMeterWindow?.IsVisible != true) return;
+        _vuMeterWindow.MeterImage.Source =
+            _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _vuMeterTimer?.Stop();
+        _vuMeterWindow?.Close();
         _vuMeterCapture?.Dispose();
         _vuMeterRenderer?.Dispose();
         base.OnClosed(e);
