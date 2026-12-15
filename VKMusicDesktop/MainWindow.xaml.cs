@@ -262,11 +262,13 @@ public partial class MainWindow : Window
         _showingMessages = messages;
         PageTitle.Text = messages ? "Сообщения" : "Музыка";
 
-        MusicBrowser.Opacity = messages ? 0 : 1;
+        // Visibility.Hidden hides the composition surface without disposing the WebView2
+        // instance, so its media session continues while the other section is displayed.
+        MusicBrowser.Visibility = messages ? Visibility.Hidden : Visibility.Visible;
         MusicBrowser.IsHitTestVisible = !messages;
         Panel.SetZIndex(MusicBrowser, messages ? 0 : 1);
 
-        MessagesBrowser.Opacity = messages ? 1 : 0;
+        MessagesBrowser.Visibility = messages ? Visibility.Visible : Visibility.Hidden;
         MessagesBrowser.IsHitTestVisible = messages;
         Panel.SetZIndex(MessagesBrowser, messages ? 1 : 0);
 
