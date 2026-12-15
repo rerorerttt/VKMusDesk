@@ -204,6 +204,40 @@ public partial class MainWindow : Window
       outline: 1px solid #292e3a !important;
       outline-offset: -1px !important;
     }
+    /* Normalize the visible separators between VK content panels. */
+    html body .page_block,
+    html body .page_block_header,
+    html body [class*="audio_page__"],
+    html body [class*="im-page--"],
+    html body [class*="vkuiCard"],
+    html body [class*="vkuiPanel"],
+    html body [class*="CatalogPage"] {
+      border-color: #343845 !important;
+      outline-color: #343845 !important;
+      box-shadow: inset 0 0 0 1px #343845 !important;
+    }
+    html body .page_block::before,
+    html body .page_block::after,
+    html body [class*="audio_page__"]::before,
+    html body [class*="audio_page__"]::after,
+    html body [class*="im-page--"]::before,
+    html body [class*="im-page--"]::after,
+    html body [class*="vkuiCard"]::before,
+    html body [class*="vkuiCard"]::after,
+    html body [class*="vkuiPanel"]::before,
+    html body [class*="vkuiPanel"]::after {
+      border-color: #343845 !important;
+      outline-color: #343845 !important;
+      box-shadow: none !important;
+    }
+    html body hr,
+    html body [class*="separator"],
+    html body [class*="Separator"],
+    html body [class*="divider"],
+    html body [class*="Divider"] {
+      border-color: #343845 !important;
+      background-color: #343845 !important;
+    }
     /* VK music catalog contains several legacy white panels outside the main app root. */
     #page_header, #page_header_cont, #page_layout, #page_body, #page_wrap,
     #page_content, #content, #audio, .audio_page_layout, .audio_page_content,
