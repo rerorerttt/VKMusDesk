@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private const string MusicUrl = "https://vk.com/audio";
     private const string MessagesUrl = "https://vk.com/im";
     private const string YouTubeUrl = "https://www.youtube.com/";
+    private const string InternetStartUrl = "https://www.google.com/";
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
@@ -38,7 +39,16 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
-    private readonly double[] _vuScrollPositions = new double[3];
+    private readonly double[] _vuScrollPositions = new double[4];
+    private readonly List<InternetTab> _internetTabs = new();
+    private int _activeInternetTab = -1;
+    private bool _internetInitialized;
+
+    private sealed class InternetTab
+    {
+        public required Microsoft.Web.WebView2.Wpf.WebView2 Browser { get; init; }
+        public required Button TabButton { get; init; }
+    }
     private double _vuMeterAspectRatio = 5.0;
     private double _vuResizeStartHeight;
     private double _vuResizePreviewHeight;
@@ -257,6 +267,10 @@ public partial class MainWindow : Window
     private static bool IsAllowedVkNavigation(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
         uri.Scheme == Uri.UriSchemeHttps && IsVkHost(uri.Host);
+
+    private static bool IsAllowedInternetNavigation(string address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     private static bool IsAllowedYouTubeNavigation(string address)
     {
@@ -1002,7 +1016,8 @@ public partial class MainWindow : Window
                 return;
 
             int section = ReferenceEquals(browser, MusicBrowser) ? 0 :
-                          ReferenceEquals(browser, MessagesBrowser) ? 1 : 2;
+                          ReferenceEquals(browser, MessagesBrowser) ? 1 :
+                          ReferenceEquals(browser, YouTubeBrowser) ? 2 : 3;
             _vuScrollPositions[section] = Math.Max(0, scrollTop);
             if (section == _activeSection)
             {
@@ -1043,7 +1058,11 @@ public partial class MainWindow : Window
                 StatusText.Text = "Страница загружена";
 
             if (ReferenceEquals(browser, ActiveBrowser))
+            {
+                if (_activeSection == 3 && Uri.TryCreate(browser.Source?.ToString(), UriKind.Absolute, out var currentUri))
+                    InternetAddressBox.Text = currentUri.ToString();
                 ApplyVuMeterScrollState(browser);
+            }
         };
 
         core.Navigate(initialUrl);
@@ -1099,6 +1118,19 @@ public partial class MainWindow : Window
         YouTubeBrowser.IsHitTestVisible = section == 2;
         Panel.SetZIndex(YouTubeBrowser, section == 2 ? 1 : 0);
 
+        InternetToolbar.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var tab in _internetTabs)
+        {
+            bool isActiveTab = section == 3 && _internetTabs.IndexOf(tab) == _activeInternetTab;
+            tab.Browser.Visibility = isActiveTab ? Visibility.Visible : Visibility.Hidden;
+            tab.Browser.IsHitTestVisible = isActiveTab;
+            Panel.SetZIndex(tab.Browser, isActiveTab ? 2 : 0);
+            tab.TabButton.Background = isActiveTab
+                ? new SolidColorBrush(Color.FromRgb(41, 35, 58)) : Brushes.Transparent;
+            tab.TabButton.Foreground = isActiveTab ? Brushes.White :
+                new SolidColorBrush(Color.FromRgb(184, 186, 197));
+        }
+
         var active = new SolidColorBrush(Color.FromRgb(41, 35, 58));
         var inactive = Brushes.Transparent;
         var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
@@ -1110,10 +1142,126 @@ public partial class MainWindow : Window
         MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
         YouTubeButton.Background = section == 2 ? active : inactive;
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
+        InternetButton.Background = section == 3 ? active : inactive;
+        InternetButton.Foreground = section == 3 ? Brushes.White : muted;
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
     private void Messages_Click(object sender, RoutedEventArgs e) => SetActiveSection(1);
+    private async void Internet_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveSection(3);
+        if (_internetInitialized)
+        {
+            if (_activeInternetTab < 0 && _internetTabs.Count == 0)
+                await CreateInternetTabAsync(InternetStartUrl);
+            return;
+        }
+
+        _internetInitialized = true;
+        await CreateInternetTabAsync(InternetStartUrl);
+    }
+
+    private async void InternetNewTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_internetInitialized) _internetInitialized = true;
+        await CreateInternetTabAsync(InternetStartUrl);
+    }
+
+    private void InternetGo_Click(object sender, RoutedEventArgs e) => NavigateInternetAddress();
+    private void InternetAddressBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        NavigateInternetAddress();
+        e.Handled = true;
+    }
+
+    private void NavigateInternetAddress()
+    {
+        if (_activeInternetTab < 0 || _activeInternetTab >= _internetTabs.Count) return;
+        string text = InternetAddressBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        string target;
+        if (Uri.TryCreate(text, UriKind.Absolute, out var absolute) &&
+            (absolute.Scheme == Uri.UriSchemeHttps || absolute.Scheme == Uri.UriSchemeHttp))
+        {
+            target = absolute.ToString();
+        }
+        else if (!text.Contains(' ') && text.Contains('.') &&
+                 Uri.TryCreate("https://" + text, UriKind.Absolute, out var domain))
+        {
+            target = domain.ToString();
+        }
+        else
+        {
+            target = "https://www.google.com/search?q=" + Uri.EscapeDataString(text);
+        }
+
+        ActiveBrowser.Navigate(target);
+    }
+
+    private async Task CreateInternetTabAsync(string initialUrl)
+    {
+        if (_environment is null) return;
+        var browser = new Microsoft.Web.WebView2.Wpf.WebView2
+        {
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(15, 15, 15),
+            Visibility = Visibility.Hidden,
+            IsHitTestVisible = false
+        };
+        var tabButton = new Button
+        {
+            Content = "Новая вкладка",
+            MinWidth = 130,
+            MaxWidth = 220,
+            Padding = new Thickness(14, 6, 14, 6),
+            Margin = new Thickness(0, 0, 6, 0),
+            Background = Brushes.Transparent,
+            Foreground = new SolidColorBrush(Color.FromRgb(184, 186, 197)),
+            BorderThickness = new Thickness(0),
+            FontSize = 12,
+            Cursor = Cursors.Hand
+        };
+        var tab = new InternetTab { Browser = browser, TabButton = tabButton };
+        _internetTabs.Add(tab);
+        ContentHost.Children.Add(browser);
+        InternetTabsPanel.Children.Add(tabButton);
+        int tabIndex = _internetTabs.Count - 1;
+        tabButton.Click += (_, _) => ActivateInternetTab(tabIndex);
+        ActivateInternetTab(tabIndex);
+
+        try
+        {
+            await ConfigureBrowserAsync(browser, initialUrl, IsAllowedInternetNavigation, "(() => {})();");
+            browser.CoreWebView2.DocumentTitleChanged += (_, _) => Dispatcher.Invoke(() =>
+            {
+                string title = browser.CoreWebView2.DocumentTitle;
+                tabButton.Content = string.IsNullOrWhiteSpace(title) ? "Новая вкладка" : title;
+            });
+            browser.SourceChanged += (_, _) => Dispatcher.Invoke(() =>
+            {
+                if (_activeSection == 3 && _activeInternetTab == tabIndex)
+                    InternetAddressBox.Text = browser.Source?.ToString() ?? "";
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Ошибка интернет-вкладки";
+            MessageBox.Show("Не удалось открыть интернет-вкладку.\n\n" + ex.Message,
+                "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ActivateInternetTab(int index)
+    {
+        if (index < 0 || index >= _internetTabs.Count) return;
+        _activeInternetTab = index;
+        SetActiveSection(3);
+        InternetAddressBox.Text = _internetTabs[index].Browser.Source?.ToString() ?? "";
+        ApplyVuMeterScrollPosition(3);
+        ApplyVuMeterScrollState(_internetTabs[index].Browser);
+    }
     private async void YouTube_Click(object sender, RoutedEventArgs e)
     {
         SetActiveSection(2);
@@ -1133,7 +1281,14 @@ public partial class MainWindow : Window
     }
 
     private Microsoft.Web.WebView2.Wpf.WebView2 ActiveBrowser =>
-        _activeSection switch { 1 => MessagesBrowser, 2 => YouTubeBrowser, _ => MusicBrowser };
+        _activeSection switch
+        {
+            1 => MessagesBrowser,
+            2 => YouTubeBrowser,
+            3 when _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count =>
+                _internetTabs[_activeInternetTab].Browser,
+            _ => MusicBrowser
+        };
 
     private void Back_Click(object sender, RoutedEventArgs e)
     {
