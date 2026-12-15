@@ -8,9 +8,7 @@ namespace VKMusicDesktop;
 
 public partial class App : Application
 {
-    private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusicDesktop", "startup.log");
+    private static readonly string LogPath = Path.Combine(AppContext.BaseDirectory, "startup.log");
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -52,8 +50,8 @@ public partial class App : Application
         try
         {
             MessageBox.Show(
-                "Приложение завершило запуск с ошибкой. Диагностический файл сохранён здесь:\n" +
-                LogPath + "\n\n" + exception.Message,
+                "Приложение завершило запуск с ошибкой. Диагностический файл сохранён в папке приложения:\\n" +
+                LogPath + "\\n\\n" + exception.Message,
                 "VK Music Desktop — ошибка запуска",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -68,10 +66,6 @@ public partial class App : Application
     {
         try
         {
-            string? directory = Path.GetDirectoryName(LogPath);
-            if (!string.IsNullOrEmpty(directory))
-                Directory.CreateDirectory(directory);
-
             File.AppendAllText(
                 LogPath,
                 $"[{DateTimeOffset.Now:O}] {source}{Environment.NewLine}{details}{Environment.NewLine}{Environment.NewLine}",
@@ -79,7 +73,7 @@ public partial class App : Application
         }
         catch
         {
-            // Never let diagnostic logging cause another startup failure.
+            // The application folder may be read-only; never let logging cause another startup failure.
         }
     }
 }
