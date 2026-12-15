@@ -98,6 +98,21 @@
         </Border>
 
         <!-- VU and the active site occupy consecutive rows; resizing the VU reflows the site immediately. -->
+        <!-- This clipped viewport contains the VU and the full-height browser surface as one page. -->
+        <Grid x:Name="PageViewport" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
+              ClipToBounds="True" Background="#0B0C10">
+            <Grid x:Name="ContentHost" Background="#0B0C10" ClipToBounds="True">
+                <!-- Keep all three browser instances alive when switching sections. -->
+                <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10"
+                              Visibility="Visible" IsHitTestVisible="True"/>
+                <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10"
+                              Visibility="Hidden" IsHitTestVisible="False"/>
+                <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F"
+                              Visibility="Hidden" IsHitTestVisible="False"/>
+            </Grid>
+        </Grid>
+
+        <!-- Rendered above the browser. Both surfaces move inside PageViewport without resizing WebView2. -->
         <Grid x:Name="VuMeterViewport" Grid.Column="1" Grid.Row="1" ClipToBounds="True">
             <Border x:Name="VuMeterHost" Width="950" Height="190" MinWidth="420" MinHeight="90"
                     Background="#090A0E" Visibility="Collapsed" HorizontalAlignment="Center"
@@ -111,16 +126,6 @@
                            ToolTip="Изменить размер VU meter"/>
                 </Grid>
             </Border>
-        </Grid>
-
-        <Grid x:Name="ContentHost" Grid.Column="1" Grid.Row="2" Background="#0B0C10" ClipToBounds="True">
-            <!-- Keep all three browser instances alive when switching sections. -->
-            <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10"
-                          Visibility="Visible" IsHitTestVisible="True"/>
-            <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10"
-                          Visibility="Hidden" IsHitTestVisible="False"/>
-            <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F"
-                          Visibility="Hidden" IsHitTestVisible="False"/>
         </Grid>
 
         <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
