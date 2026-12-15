@@ -66,7 +66,7 @@
             </Grid>
         </Border>
 
-        <Border x:Name="VuMeterHost" Grid.Row="1" Background="#090A0E" Visibility="Collapsed" Height="190" MinHeight="90" MaxHeight="520">
+        <Border x:Name="VuMeterHost" Grid.Row="1" Background="#090A0E" Visibility="Collapsed" Height="190" MinHeight="90" MaxHeight="10000" MaxWidth="10000" HorizontalAlignment="Center">
             <Grid ClipToBounds="True">
                 <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8"/>
                 <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" Background="#8B5CF6" DragDelta="VuMeterResizeGrip_DragDelta" ToolTip="Изменить размер VU meter"/>
