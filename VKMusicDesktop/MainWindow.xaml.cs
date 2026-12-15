@@ -42,23 +42,35 @@ public partial class MainWindow : Window
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
-    private VuMeterWindow? _vuMeterWindow;
     private bool _vuMeterEnabled;
     private double _vuScrollTop;
+    private TranslateTransform? _vuMeterScrollTransform;
     private const string VuMeterScrollSyncScript = """
 (() => {
-  const publish = () => {
-    const y = document.scrollingElement ? document.scrollingElement.scrollTop : window.scrollY;
+  if (window.__vkmdVuScrollSyncInstalled) return;
+  window.__vkmdVuScrollSyncInstalled = true;
+  const publish = (target = document) => {
+    const scroller = target === document
+      ? (document.scrollingElement || document.documentElement)
+      : target;
+    const y = scroller && typeof scroller.scrollTop === 'number'
+      ? scroller.scrollTop
+      : (window.scrollY || 0);
     chrome.webview.postMessage({ kind: 'vkmd-vu-scroll', y: Number(y) || 0 });
   };
+  let queuedTarget = document;
   let queued = false;
-  window.__vkmdPublishVuScroll = publish;
-  window.addEventListener('scroll', () => {
+  window.__vkmdPublishVuScroll = () => publish(document);
+  window.addEventListener('scroll', event => {
+    queuedTarget = event.target || document;
     if (queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; publish(); });
+    requestAnimationFrame(() => {
+      queued = false;
+      publish(queuedTarget);
+    });
   }, { passive: true, capture: true });
-  publish();
+  publish(document);
 })();
 """;
 
@@ -734,10 +746,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Loaded += MainWindow_Loaded;
-        LocationChanged += (_, _) => UpdateVuMeterWindowPosition();
-        SizeChanged += (_, _) => UpdateVuMeterWindowPosition();
-        StateChanged += (_, _) => UpdateVuMeterWindowPosition();
-        ContentHost.SizeChanged += (_, _) => UpdateVuMeterWindowPosition();
     }
 
     private async Task EnsureWebView2RuntimeAsync()
@@ -805,6 +813,7 @@ public partial class MainWindow : Window
 
         core.WebMessageReceived += (_, args) =>
         {
+            if (!_vuMeterEnabled || !ReferenceEquals(browser, ActiveBrowser)) return;
             try
             {
                 using var message = JsonDocument.Parse(args.WebMessageAsJson);
@@ -813,11 +822,10 @@ public partial class MainWindow : Window
                     kind.GetString() == "vkmd-vu-scroll" &&
                     root.TryGetProperty("y", out var y) &&
                     y.TryGetDouble(out double scrollTop) &&
-                    double.IsFinite(scrollTop) &&
-                    ReferenceEquals(browser, ActiveBrowser))
+                    double.IsFinite(scrollTop))
                 {
-                    _vuScrollTop = scrollTop;
-                    UpdateVuMeterWindowPosition();
+                    _vuScrollTop = Math.Max(0, scrollTop);
+                    UpdateVuMeterScrollTransform();
                 }
             }
             catch { /* Ignore unrelated page messages. */ }
@@ -985,10 +993,11 @@ public partial class MainWindow : Window
         {
             _vuMeterEnabled = false;
             _vuMeterTimer?.Stop();
-            _vuMeterWindow?.Close();
-            _vuMeterWindow = null;
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
+            VuMeterHost.Visibility = Visibility.Collapsed;
+            VuMeterHost.RenderTransform = Transform.Identity;
+            SidebarColumn.Width = new GridLength(220);
             VuMeterToggleButton.Background = Brushes.Transparent;
             return;
         }
@@ -999,20 +1008,16 @@ public partial class MainWindow : Window
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
 
-            double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
-            double initialWidth = Math.Min(620, Math.Max(320, ContentHost.ActualWidth - 24));
-            var initialFrame = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
-            _vuMeterWindow = new VuMeterWindow(initialFrame, initialWidth, aspectRatio)
-            {
-                Owner = this
-            };
-            _vuMeterWindow.SizeChanged += (_, _) => UpdateVuMeterWindowPosition();
-            _vuMeterWindow.SetMaximumWidth(Math.Max(320, ContentHost.ActualWidth - 24));
-            _vuMeterWindow.Show();
-
             _vuMeterEnabled = true;
+            _vuMeterScrollTransform ??= new TranslateTransform();
+            VuMeterHost.RenderTransform = _vuMeterScrollTransform;
+            VuMeterHost.Width = 420;
+            VuMeterHost.Height = 190;
+            SidebarColumn.Width = new GridLength(VuMeterHost.Width + 20);
             _vuScrollTop = 0;
+            VuMeterHost.Visibility = Visibility.Visible;
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
+
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
                 Interval = TimeSpan.FromMilliseconds(33)
@@ -1020,19 +1025,19 @@ public partial class MainWindow : Window
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
             _vuMeterTimer.Start();
-            UpdateVuMeterWindowPosition();
+            VuMeterTimer_Tick(this, EventArgs.Empty);
             PublishActiveScrollPosition();
         }
         catch (Exception ex)
         {
             _vuMeterEnabled = false;
             _vuMeterTimer?.Stop();
-            _vuMeterWindow?.Close();
-            _vuMeterWindow = null;
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
+            VuMeterHost.Visibility = Visibility.Collapsed;
+            SidebarColumn.Width = new GridLength(220);
             StatusText.Text = "Ошибка VU meter";
-            MessageBox.Show("Не удалось запустить VU meter.\n\n" + ex.Message,
+            MessageBox.Show("Не удалось запустить VU meter.\\n\\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -1040,7 +1045,7 @@ public partial class MainWindow : Window
     private async void PublishActiveScrollPosition()
     {
         _vuScrollTop = 0;
-        UpdateVuMeterWindowPosition();
+        UpdateVuMeterScrollTransform();
         var browser = ActiveBrowser;
         if (!_vuMeterEnabled || browser.CoreWebView2 is null) return;
         try
@@ -1051,48 +1056,37 @@ public partial class MainWindow : Window
         catch { /* The active page may be navigating or shutting down. */ }
     }
 
-    private void UpdateVuMeterWindowPosition()
+    private void UpdateVuMeterScrollTransform()
     {
-        if (!_vuMeterEnabled || _vuMeterWindow is null || !ContentHost.IsLoaded ||
-            WindowState == WindowState.Minimized)
-            return;
-
-        try
-        {
-            var screenPoint = ContentHost.PointToScreen(new Point(0, 8));
-            var source = PresentationSource.FromVisual(this) as HwndSource;
-            if (source?.CompositionTarget is null) return;
-            var dipPoint = source.CompositionTarget.TransformFromDevice.Transform(screenPoint);
-            _vuMeterWindow.SetMaximumWidth(Math.Max(320, ContentHost.ActualWidth - 24));
-            _vuMeterWindow.SetPosition(
-                dipPoint.X + (ContentHost.ActualWidth - _vuMeterWindow.Width) / 2,
-                dipPoint.Y - _vuScrollTop);
-        }
-        catch (InvalidOperationException)
-        {
-            // The visual tree can be temporarily unavailable during window teardown.
-        }
+        if (!_vuMeterEnabled || _vuMeterScrollTransform is null) return;
+        _vuMeterScrollTransform.Y = -_vuScrollTop;
     }
 
     private void VuMeterTimer_Tick(object? sender, EventArgs e)
     {
         if (!_vuMeterEnabled || _vuMeterRenderer is null || _vuMeterCapture is null ||
-            _vuMeterWindow is null)
+            VuMeterHost.Visibility != Visibility.Visible)
             return;
 
-        _vuMeterWindow.SetImage(
-            _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right));
+        VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
+    }
+
+    private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        if (!_vuMeterEnabled || VuMeterHost.Visibility != Visibility.Visible) return;
+
+        VuMeterHost.Height = Math.Clamp(
+            VuMeterHost.ActualHeight + e.VerticalChange, 90, Math.Max(90, ActualHeight - 150));
+        VuMeterHost.Width = Math.Clamp(
+            VuMeterHost.ActualWidth + e.HorizontalChange, 420, Math.Max(420, ActualWidth - 40));
+        SidebarColumn.Width = new GridLength(VuMeterHost.Width + 20);
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _vuMeterEnabled = false;
         _vuMeterTimer?.Stop();
-        _vuMeterWindow?.Close();
-        _vuMeterWindow = null;
         _vuMeterCapture?.Dispose();
         _vuMeterRenderer?.Dispose();
         base.OnClosed(e);
-    }
-
 }
