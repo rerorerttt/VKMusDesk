@@ -18,7 +18,6 @@ internal sealed class VuMeterRenderer
     private readonly byte[] _rawBackground;
     private readonly uint[] _frameOffsets;
     private readonly byte[][] _frameCache;
-    private readonly int _deltaBase;
     private readonly int _pixelBytes;
     private readonly byte[] _panelData;
     private int _lastLeftFrame = -1;
@@ -57,19 +56,13 @@ internal sealed class VuMeterRenderer
         for (int i = 0; i < _frameCount; i++)
             _frameOffsets[i] = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8 + i * 4, 4));
 
-        // The format permits an optional frame-offset table for lamps between
-        // the background bitmap and the needle delta stream. Detect it by
-        // validating every distinct needle frame against both legal layouts.
-        int plainScore = ValidateLayout(data, afterBackground, _frameOffsets, _pixelBytes);
-        int lampTableStart = checked(afterBackground + tableBytes);
-        int lampScore = lampTableStart <= data.Length - 4
-            ? ValidateLayout(data, lampTableStart, _frameOffsets, _pixelBytes)
-            : -1;
-
+        // BIN frame offsets are absolute positions in the decompressed panel.
+        // Repeated offsets are valid: several interpolated frames can share one delta.
         int requiredFrames = _frameOffsets.Distinct().Count();
-        if (plainScore != requiredFrames && lampScore != requiredFrames)
-            throw new InvalidDataException("Не удалось определить расположение кадров стрелки в .bin панели.");
-        _deltaBase = lampScore > plainScore ? lampTableStart : afterBackground;
+        int validFrames = ValidateLayout(data, _frameOffsets, _pixelBytes);
+        if (validFrames != requiredFrames)
+            throw new InvalidDataException($"Некорректные адреса кадров в .bin панели: {validFrames}/{requiredFrames}.");
+
 
         _panelData = data;
         _rawBackground = data.AsSpan(pixelStart, _pixelBytes).ToArray();
@@ -97,17 +90,16 @@ internal sealed class VuMeterRenderer
         return source;
     }
 
-    private static int ValidateLayout(byte[] data, int deltaBase, uint[] offsets, int pixelBytes)
+    private static int ValidateLayout(byte[] data, uint[] offsets, int pixelBytes)
     {
         int valid = 0;
-        foreach (uint relative in offsets.Distinct())
+        foreach (uint address in offsets.Distinct())
         {
-            if (relative < 32 || (long)deltaBase + relative >= data.Length) continue;
-            long nextRelative = offsets.Where(x => x > relative).Select(x => (long)x).DefaultIfEmpty(long.MaxValue).Min();
-            int start = checked(deltaBase + (int)relative);
-            int end = nextRelative == long.MaxValue
-                ? data.Length
-                : (int)Math.Min(data.Length, (long)deltaBase + nextRelative);
+            if (address < 32 || address >= data.Length) continue;
+            long nextAddress = offsets.Where(x => x > address).Select(x => (long)x)
+                .DefaultIfEmpty(data.Length).Min();
+            int start = (int)address;
+            int end = (int)Math.Min(data.Length, nextAddress);
             if (TryApplyDelta(data, start, end, pixelBytes, null, out _))
                 valid++;
         }
@@ -180,20 +172,18 @@ internal sealed class VuMeterRenderer
         index = Math.Clamp(index, 0, _frameCount - 1);
         if (_frameCache[index] is { } cached) return cached;
 
-        uint relative = _frameOffsets[index];
-        long position = (long)_deltaBase + relative;
-        if (relative < 32 || position < _deltaBase || position >= _panelData.Length)
+        uint address = _frameOffsets[index];
+        if (address < 32 || address >= _panelData.Length)
             return _background;
 
-        long nextRelative = _frameOffsets.Where(x => x > relative)
-            .Select(x => (long)x).DefaultIfEmpty(long.MaxValue).Min();
-        int end = nextRelative == long.MaxValue
-            ? _panelData.Length
-            : (int)Math.Min(_panelData.Length, _deltaBase + nextRelative);
+        long nextAddress = _frameOffsets.Where(x => x > address)
+            .Select(x => (long)x).DefaultIfEmpty(_panelData.Length).Min();
+        int position = (int)address;
+        int end = (int)Math.Min(_panelData.Length, nextAddress);
 
         byte[] pixels = (byte[])_rawBackground.Clone();
 
-        if (!TryApplyDelta(_panelData, (int)position, end, _pixelBytes, pixels, out _))
+        if (!TryApplyDelta(_panelData, position, end, _pixelBytes, pixels, out _))
             return _background;
 
         pixels = NormalizePixels(pixels);
