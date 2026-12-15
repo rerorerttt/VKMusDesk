@@ -180,7 +180,7 @@ public partial class MainWindow : Window
     if (!document.documentElement || document.getElementById('__vkmd_unified_scrollbar')) return;
     const style = document.createElement('style');
     style.id = '__vkmd_unified_scrollbar';
-    style.textContent = 'html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
+    style.textContent = '*,*::before,*::after{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
     document.documentElement.appendChild(style);
   };
   installUnifiedScrollbarStyle();
