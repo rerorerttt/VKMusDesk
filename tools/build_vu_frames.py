@@ -2,6 +2,7 @@
 import argparse
 import io
 import re
+import struct
 import zipfile
 from pathlib import Path
 
@@ -31,12 +32,13 @@ def main() -> None:
             samples.append(np.asarray(image.convert("RGB"), dtype=np.uint8))
     background = np.median(np.stack(samples, axis=0), axis=0).astype(np.uint8)
     height, width, _ = background.shape
+    background_i16 = background.astype(np.int16)
 
     min_x, min_y, max_x, max_y = width, height, -1, -1
     for path in frames:
         with Image.open(path) as image:
             pixels = np.asarray(image.convert("RGB"), dtype=np.int16)
-        changed = np.max(np.abs(pixels - background.astype(np.int16)), axis=2) > 2
+        changed = np.max(np.abs(pixels - background_i16), axis=2) > 2
         ys, xs = np.nonzero(changed)
         if xs.size:
             min_x = min(min_x, int(xs.min()))
@@ -53,29 +55,40 @@ def main() -> None:
     max_x = min(width - 1, max_x + padding)
     max_y = min(height - 1, max_y + padding)
     crop = (min_x, min_y, max_x + 1, max_y + 1)
+    crop_width = max_x - min_x + 1
+    crop_height = max_y - min_y + 1
     background_image = Image.fromarray(background, "RGB")
 
     args.output_zip.parent.mkdir(parents=True, exist_ok=True)
+    total_changed = 0
+    max_changed = 0
     with zipfile.ZipFile(args.output_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         bg_buffer = io.BytesIO()
         background_image.save(bg_buffer, format="PNG", optimize=True)
         archive.writestr("bg.png", bg_buffer.getvalue())
-        archive.writestr("meta.txt", f"{width},{height},{min_x},{min_y},{max_x-min_x+1},{max_y-min_y+1},{len(frames)}")
+        archive.writestr("meta.txt", f"{width},{height},{min_x},{min_y},{crop_width},{crop_height},{len(frames)}")
+
         for index, path in enumerate(frames):
             with Image.open(path) as image:
-                pixels = np.asarray(image.convert("RGB"), dtype=np.int16)
-            base = background.astype(np.int16)
-            diff = np.max(np.abs(pixels - base), axis=2) > 2
-            rgba = np.zeros((height, width, 4), dtype=np.uint8)
-            rgba[:, :, :3] = pixels.astype(np.uint8)
-            rgba[:, :, 3] = np.where(diff, 255, 0).astype(np.uint8)
-            rgba[~diff, :3] = 0
-            frame_image = Image.fromarray(rgba, "RGBA").crop(crop)
-            buffer = io.BytesIO()
-            frame_image.save(buffer, format="PNG", optimize=True)
-            archive.writestr(f"f{index:04d}.png", buffer.getvalue())
+                pixels = np.asarray(image.convert("RGB"), dtype=np.uint8)
+            diff = np.max(np.abs(pixels.astype(np.int16) - background_i16), axis=2) > 2
+            total_changed += int(diff.sum())
+            max_changed = max(max_changed, int(diff.sum()))
+            packed = bytearray()
+            for y in range(min_y, max_y + 1):
+                row_mask = diff[y, min_x:max_x + 1]
+                edges = np.diff(np.pad(row_mask.astype(np.int8), (1, 1)))
+                starts = np.flatnonzero(edges == 1)
+                ends = np.flatnonzero(edges == -1)
+                packed.extend(struct.pack("<H", len(starts)))
+                for start, end in zip(starts, ends):
+                    run_start = int(start)
+                    run_length = int(end - start)
+                    packed.extend(struct.pack("<HH", run_start, run_length))
+                    packed.extend(pixels[y, min_x + run_start:min_x + run_start + run_length].tobytes())
+            archive.writestr(f"f{index:04d}.bin", packed)
 
-    print(f"VU_FRAME_ARCHIVE {args.output_zip} FRAMES={len(frames)} SIZE={args.output_zip.stat().st_size} CROP={crop}")
+    print(f"VU_FRAME_ARCHIVE {args.output_zip} FRAMES={len(frames)} SIZE={args.output_zip.stat().st_size} CROP={crop} AVG_CHANGED={total_changed/len(frames):.1f} MAX_CHANGED={max_changed}")
 
 if __name__ == "__main__":
     main()
