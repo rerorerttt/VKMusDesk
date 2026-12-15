@@ -12,11 +12,14 @@ internal sealed class VuMeterRenderer
     private readonly int _height;
     private readonly int _frameCount;
     private readonly int _zeroFrame;
+    private readonly bool _hasAlpha;
+    private readonly bool _bottomUp;
     private readonly byte[] _background;
     private readonly uint[] _frameOffsets;
     private readonly byte[][] _frameCache;
     private readonly int _deltaBase;
     private readonly int _pixelBytes;
+    private readonly byte[] _panelData;
     private int _lastLeftFrame = -1;
     private int _lastRightFrame = -1;
     private BitmapSource? _lastBitmap;
@@ -35,6 +38,8 @@ internal sealed class VuMeterRenderer
         _frameCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(4, 2));
         ushort zeroFlags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6, 2));
         _zeroFrame = zeroFlags & 0x3FFF;
+        _hasAlpha = (zeroFlags & 0x8000) != 0;
+        _bottomUp = (zeroFlags & 0x4000) != 0;
 
         if (_width is < 2 or > 4096 || _height is < 2 or > 4096 ||
             _frameCount is < 2 or > 1024 || _zeroFrame >= _frameCount)
@@ -43,20 +48,34 @@ internal sealed class VuMeterRenderer
         int tableBytes = checked(_frameCount * 4);
         int pixelStart = checked(8 + tableBytes);
         _pixelBytes = checked(_width * _height * 4);
-        _deltaBase = checked(pixelStart + _pixelBytes);
-        if (data.Length < _deltaBase + 4) throw new InvalidDataException("В панели отсутствует массив кадров.");
+        int afterBackground = checked(pixelStart + _pixelBytes);
+        if (data.Length < afterBackground + 4)
+            throw new InvalidDataException("В панели отсутствует массив кадров.");
 
         _frameOffsets = new uint[_frameCount];
         for (int i = 0; i < _frameCount; i++)
             _frameOffsets[i] = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8 + i * 4, 4));
 
-        _background = data.AsSpan(pixelStart, _pixelBytes).ToArray();
+        // The format permits an optional frame-offset table for lamps between
+        // the background bitmap and the needle delta stream. Detect it by
+        // validating every distinct needle frame against both legal layouts.
+        int plainScore = ValidateLayout(data, afterBackground, _frameOffsets, _pixelBytes);
+        int lampTableStart = checked(afterBackground + tableBytes);
+        int lampScore = lampTableStart <= data.Length - 4
+            ? ValidateLayout(data, lampTableStart, _frameOffsets, _pixelBytes)
+            : -1;
+
+        int requiredFrames = _frameOffsets.Distinct().Count();
+        if (plainScore != requiredFrames && lampScore != requiredFrames)
+            throw new InvalidDataException("Не удалось определить расположение кадров стрелки в .bin панели.");
+        _deltaBase = lampScore > plainScore ? lampTableStart : afterBackground;
+
+        _panelData = data;
+        byte[] rawBackground = data.AsSpan(pixelStart, _pixelBytes).ToArray();
+        _background = NormalizePixels(rawBackground);
         _frameCache = new byte[_frameCount][];
         _frameCache[_zeroFrame] = _background;
-        _panelData = data;
     }
-
-    private readonly byte[] _panelData;
 
     private static byte[] DecodePanel(byte[] source)
     {
@@ -77,6 +96,81 @@ internal sealed class VuMeterRenderer
         return source;
     }
 
+    private static int ValidateLayout(byte[] data, int deltaBase, uint[] offsets, int pixelBytes)
+    {
+        int valid = 0;
+        foreach (uint relative in offsets.Distinct())
+        {
+            if (relative < 32 || (long)deltaBase + relative >= data.Length) continue;
+            long nextRelative = offsets.Where(x => x > relative).Select(x => (long)x).DefaultIfEmpty(long.MaxValue).Min();
+            int start = checked(deltaBase + (int)relative);
+            int end = nextRelative == long.MaxValue
+                ? data.Length
+                : (int)Math.Min(data.Length, (long)deltaBase + nextRelative);
+            if (TryApplyDelta(data, start, end, pixelBytes, null, out _))
+                valid++;
+        }
+        return valid;
+    }
+
+    private static bool TryApplyDelta(byte[] data, int start, int end, int pixelBytes,
+        byte[]? pixels, out int finalPosition)
+    {
+        int cursor = start;
+        int pixelOffset = 0;
+        int guard = 0;
+        finalPosition = start;
+
+        while (cursor + 2 <= end && guard++ <= pixelBytes * 2)
+        {
+            ushort token = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(cursor, 2));
+            cursor += 2;
+
+            if ((token & 0x8000) == 0)
+            {
+                pixelOffset += token;
+                if (pixelOffset > pixelBytes) return false;
+                continue;
+            }
+
+            int count = token & 0x7FFF;
+            if (count == 0)
+            {
+                finalPosition = cursor;
+                return true;
+            }
+
+            if (pixelOffset < 0 || count > pixelBytes - pixelOffset || count > end - cursor)
+                return false;
+
+            if (pixels is not null)
+                data.AsSpan(cursor, count).CopyTo(pixels.AsSpan(pixelOffset, count));
+
+            cursor += count;
+            pixelOffset += count;
+        }
+
+        return false;
+    }
+
+    private byte[] NormalizePixels(byte[] pixels)
+    {
+        if (!_hasAlpha)
+            for (int i = 3; i < pixels.Length; i += 4)
+                pixels[i] = 255;
+
+        if (_bottomUp)
+        {
+            int stride = _width * 4;
+            byte[] flipped = new byte[pixels.Length];
+            for (int y = 0; y < _height; y++)
+                Buffer.BlockCopy(pixels, y * stride, flipped, (_height - 1 - y) * stride, stride);
+            return flipped;
+        }
+
+        return pixels;
+    }
+
     private byte[] GetFrame(int index)
     {
         index = Math.Clamp(index, 0, _frameCount - 1);
@@ -87,33 +181,29 @@ internal sealed class VuMeterRenderer
         if (relative < 32 || position < _deltaBase || position >= _panelData.Length)
             return _background;
 
-        byte[] pixels = (byte[])_background.Clone();
-        int cursor = (int)position;
-        int pixelOffset = 0;
-        int guard = 0;
+        long nextRelative = _frameOffsets.Where(x => x > relative)
+            .Select(x => (long)x).DefaultIfEmpty(long.MaxValue).Min();
+        int end = nextRelative == long.MaxValue
+            ? _panelData.Length
+            : (int)Math.Min(_panelData.Length, _deltaBase + nextRelative);
 
-        while (cursor + 2 <= _panelData.Length && guard++ < _pixelBytes * 2)
-        {
-            ushort token = BinaryPrimitives.ReadUInt16BigEndian(_panelData.AsSpan(cursor, 2));
-            cursor += 2;
-            if ((token & 0x8000) == 0)
-            {
-                pixelOffset = checked(pixelOffset + token);
-                continue;
-            }
+        byte[] pixels = (byte[])_panelData.AsSpan(0, 0).ToArray();
+        pixels = _background.Length == _pixelBytes
+            ? GetRawBackground()
+            : new byte[_pixelBytes];
 
-            int count = token & 0x7FFF;
-            if (count == 0) break;
-            if (pixelOffset < 0 || pixelOffset + count > pixels.Length ||
-                cursor + count > _panelData.Length) break;
+        if (!TryApplyDelta(_panelData, (int)position, end, _pixelBytes, pixels, out _))
+            return _background;
 
-            _panelData.AsSpan(cursor, count).CopyTo(pixels.AsSpan(pixelOffset, count));
-            cursor += count;
-            pixelOffset += count;
-        }
-
+        pixels = NormalizePixels(pixels);
         _frameCache[index] = pixels;
         return pixels;
+    }
+
+    private byte[] GetRawBackground()
+    {
+        int pixelStart = 8 + _frameCount * 4;
+        return _panelData.AsSpan(pixelStart, _pixelBytes).ToArray();
     }
 
     public BitmapSource Render(float left, float right)
@@ -122,6 +212,7 @@ internal sealed class VuMeterRenderer
         int rightFrame = LevelToFrame(right);
         if (leftFrame == _lastLeftFrame && rightFrame == _lastRightFrame && _lastBitmap is not null)
             return _lastBitmap;
+
         byte[] l = GetFrame(leftFrame);
         byte[] r = GetFrame(rightFrame);
         int outputWidth = _width * 2;
