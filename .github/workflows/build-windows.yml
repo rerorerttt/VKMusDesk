@@ -120,6 +120,14 @@ jobs:
           if (!(Get-ChildItem 'vu-extract-preview' -File -ErrorAction SilentlyContinue)) {
             throw 'VUEditor did not extract any BMP frames.'
           }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build compact VU frame assets
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pillow numpy
+          python tools/build_vu_frames.py (Join-Path $env:RUNNER_TEMP 'vu-extract/Frames1') 'VKMusicDesktop/Assets/VuFrames.zip'
       - name: Upload VUEditor extraction samples
         uses: actions/upload-artifact@v4
         with:
