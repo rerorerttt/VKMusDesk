@@ -40,8 +40,12 @@ public partial class MainWindow : Window
     private bool _youtubeInitialized;
     private readonly TranslateTransform _vuScrollTransform = new();
     private readonly TranslateTransform _browserScrollTransform = new();
+    private readonly ScaleTransform _vuResizeScale = new(1, 1);
     private readonly double[] _vuScrollPositions = new double[3];
     private double _vuMeterAspectRatio = 5.0;
+    private double _vuResizeStartHeight;
+    private double _vuResizePreviewHeight;
+    private double _vuResizeStartOffset;
     private double _lastContentWidth;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
@@ -54,34 +58,52 @@ public partial class MainWindow : Window
 
   let vuHeight = 0;
   let globalScroll = 0;
+  let targetScroll = 0;
   let expectedPageScroll = window.scrollY || 0;
-  let pending = false;
+  let animationFrame = 0;
   let lastSent = -1;
-  let latestGlobalScroll = 0;
 
   const pageHeight = () => Math.max(
     document.documentElement?.scrollHeight || 0,
     document.body?.scrollHeight || 0
   );
-  const schedulePublish = () => {
-    latestGlobalScroll = globalScroll;
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(() => {
-      pending = false;
-      if (Math.abs(latestGlobalScroll - lastSent) < 0.5) return;
-      lastSent = latestGlobalScroll;
-      window.chrome.webview.postMessage('VKMD_SCROLL:' + latestGlobalScroll);
-    });
+  const maxGlobalScroll = () =>
+    vuHeight + Math.max(0, pageHeight() - window.innerHeight);
+  const clampScroll = value => Math.max(0, Math.min(value, maxGlobalScroll()));
+
+  const publish = () => {
+    if (Math.abs(globalScroll - lastSent) < 0.15) return;
+    lastSent = globalScroll;
+    window.chrome.webview.postMessage('VKMD_SCROLL:' + globalScroll);
   };
-  const applyGlobalScroll = () => {
-    const maxPageScroll = Math.max(0, pageHeight() - window.innerHeight);
-    globalScroll = Math.max(0, Math.min(globalScroll, vuHeight + maxPageScroll));
+
+  const renderScrollFrame = () => {
+    const difference = targetScroll - globalScroll;
+    if (Math.abs(difference) < 0.35) {
+      globalScroll = targetScroll;
+    } else {
+      globalScroll += difference * 0.22;
+    }
+
     const pageScroll = Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
-    window.scrollTo(0, pageScroll);
-    schedulePublish();
+    if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
+      window.scrollTo({ top: pageScroll, behavior: 'instant' });
+
+    publish();
+    if (Math.abs(targetScroll - globalScroll) >= 0.35) {
+      animationFrame = requestAnimationFrame(renderScrollFrame);
+    } else {
+      animationFrame = 0;
+    }
   };
+
+  const animateToTarget = () => {
+    targetScroll = clampScroll(targetScroll);
+    if (!animationFrame)
+      animationFrame = requestAnimationFrame(renderScrollFrame);
+  };
+
   const canNestedScrollerConsume = (target, deltaY) => {
     for (let element = target instanceof Element ? target : target?.parentElement;
          element && element !== document.body && element !== document.documentElement;
@@ -96,20 +118,27 @@ public partial class MainWindow : Window
     }
     return false;
   };
+
   const changeGlobalScroll = delta => {
-    globalScroll += delta;
-    applyGlobalScroll();
+    targetScroll = clampScroll(targetScroll + delta);
+    animateToTarget();
   };
 
   window.__vkmdSetScrollState = (height, offset) => {
     vuHeight = Math.max(0, Number(height) || 0);
-    globalScroll = Math.max(0, Number(offset) || 0);
-    applyGlobalScroll();
+    globalScroll = clampScroll(Number(offset) || 0);
+    targetScroll = globalScroll;
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    expectedPageScroll = pageScroll;
+    window.scrollTo({ top: pageScroll, behavior: 'instant' });
+    publish();
   };
 
   window.addEventListener('wheel', event => {
-    if (!event.deltaY || event.ctrlKey || canNestedScrollerConsume(event.target, event.deltaY))
-      return;
+    if (!event.deltaY || event.ctrlKey ||
+        canNestedScrollerConsume(event.target, event.deltaY)) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
@@ -131,12 +160,10 @@ public partial class MainWindow : Window
       default: return;
     }
     event.preventDefault();
-    if (!Number.isFinite(delta)) {
-      globalScroll = delta < 0 ? 0 : vuHeight + Math.max(0, pageHeight() - window.innerHeight);
-      applyGlobalScroll();
-    } else {
-      changeGlobalScroll(delta);
-    }
+    targetScroll = Number.isFinite(delta)
+      ? clampScroll(targetScroll + delta)
+      : (delta < 0 ? 0 : maxGlobalScroll());
+    animateToTarget();
   }, true);
 
   window.addEventListener('scroll', () => {
@@ -144,10 +171,13 @@ public partial class MainWindow : Window
     if (Math.abs(current - expectedPageScroll) < 1) return;
     expectedPageScroll = current;
     globalScroll = vuHeight + current;
-    schedulePublish();
+    targetScroll = globalScroll;
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    publish();
   }, { passive: true });
 
-  schedulePublish();
+  publish();
 })();
 """;
 
@@ -845,7 +875,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        VuMeterHost.RenderTransform = _vuScrollTransform;
+        var vuTransform = new TransformGroup();
+        vuTransform.Children.Add(_vuResizeScale);
+        vuTransform.Children.Add(_vuScrollTransform);
+        VuMeterHost.RenderTransform = vuTransform;
+        VuMeterHost.RenderTransformOrigin = new Point(0.5, 0);
         ContentHost.RenderTransform = _browserScrollTransform;
         ContentHost.SizeChanged += (_, _) =>
         {
@@ -1127,7 +1161,7 @@ public partial class MainWindow : Window
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
-                Interval = TimeSpan.FromMilliseconds(33)
+                Interval = TimeSpan.FromMilliseconds(16)
             };
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
@@ -1182,7 +1216,8 @@ public partial class MainWindow : Window
             ApplyVuMeterScrollState(ActiveBrowser);
     }
 
-    private void ApplyVuMeterScrollPosition(int section)
+    private void ApplyVuMeterScrollPosition(
+        int section, double? displayHeight = null, double? displayOffset = null)
     {
         if (section != _activeSection) return;
         if (VuMeterHost.Visibility != Visibility.Visible)
@@ -1192,10 +1227,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        double offset = _vuScrollPositions[section];
-        double clippedOffset = Math.Min(offset, VuMeterHost.Height);
+        double height = displayHeight ?? VuMeterHost.Height;
+        double offset = displayOffset ?? _vuScrollPositions[section];
+        double clippedOffset = Math.Min(offset, height);
         _vuScrollTransform.Y = -clippedOffset;
-        _browserScrollTransform.Y = VuMeterHost.Height - clippedOffset;
+        _browserScrollTransform.Y = height - clippedOffset;
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
@@ -1207,13 +1243,56 @@ public partial class MainWindow : Window
         _ = browser.CoreWebView2.ExecuteScriptAsync(script);
     }
 
-    private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    private double ClampVuMeterHeight(double requestedHeight)
+    {
+        double availableWidth = Math.Max(420, ContentHost.ActualWidth - 24);
+        double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
+        double maxHeightByWindow = Math.Max(90, ActualHeight - 170);
+        return Math.Clamp(requestedHeight, 90,
+            Math.Max(90, Math.Min(maxHeightByWidth, maxHeightByWindow)));
+    }
+
+    private void VuMeterResizeGrip_DragStarted(
+        object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
+        _vuResizeStartHeight = VuMeterHost.Height;
+        _vuResizePreviewHeight = _vuResizeStartHeight;
+        _vuResizeStartOffset = _vuScrollPositions[_activeSection];
+        _vuResizeScale.ScaleX = 1;
+        _vuResizeScale.ScaleY = 1;
+    }
+
+    private void VuMeterResizeGrip_DragDelta(
+        object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        if (VuMeterHost.Visibility != Visibility.Visible || _vuResizeStartHeight <= 0) return;
+
         double horizontalAsHeight = e.HorizontalChange / _vuMeterAspectRatio;
         double heightDelta = Math.Abs(e.VerticalChange) >= Math.Abs(horizontalAsHeight)
             ? e.VerticalChange : horizontalAsHeight;
-        UpdateVuMeterSize(VuMeterHost.Height + heightDelta);
+        _vuResizePreviewHeight = ClampVuMeterHeight(_vuResizePreviewHeight + heightDelta);
+
+        // Preview uses only a render transform. No repeated layout pass or WebView2 script call.
+        double scale = _vuResizePreviewHeight / _vuResizeStartHeight;
+        _vuResizeScale.ScaleX = scale;
+        _vuResizeScale.ScaleY = scale;
+
+        double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
+            ? _vuResizeStartOffset + (_vuResizePreviewHeight - _vuResizeStartHeight)
+            : _vuResizeStartOffset;
+        ApplyVuMeterScrollPosition(_activeSection, _vuResizePreviewHeight, previewOffset);
+    }
+
+    private void VuMeterResizeGrip_DragCompleted(
+        object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        if (_vuResizeStartHeight <= 0) return;
+        double finalHeight = _vuResizePreviewHeight;
+        _vuResizeScale.ScaleX = 1;
+        _vuResizeScale.ScaleY = 1;
+        _vuResizeStartHeight = 0;
+        UpdateVuMeterSize(finalHeight);
     }
 
     protected override void OnClosed(EventArgs e)
