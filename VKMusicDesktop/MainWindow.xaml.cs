@@ -175,7 +175,7 @@ public partial class MainWindow : Window
     for (const el of nodes) {
       if (el.matches('img,video,canvas,svg,iframe,picture,source')) continue;
       const bg = getComputedStyle(el).backgroundColor;
-      const m = bg.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
       if (!m) continue;
       const r=+m[1], g=+m[2], b=+m[3];
       if (r > 242 && g > 242 && b > 242) {
