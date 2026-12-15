@@ -880,7 +880,6 @@ public partial class MainWindow : Window
             if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible)
                 UpdateVuMeterSize(VuMeterHost.Height);
         };
-        Loaded += (_, _) => PageViewport_SizeChanged(PageViewport, SizeChangedEventArgs.Empty);
         Loaded += MainWindow_Loaded;
     }
 
