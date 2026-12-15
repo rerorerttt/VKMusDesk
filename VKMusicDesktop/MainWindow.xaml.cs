@@ -288,6 +288,48 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       border-color: #343845 !important;
     }
+    /* Final override for VK's legacy thin white panel frames and separator strokes. */
+    html body :is(
+      #page_body, #page_layout, #page_content, #content,
+      .page_block, .page_block_header, [class*="page_block"],
+      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
+      [class*="CatalogPage"], [class*="catalog_page"],
+      [class*="vkuiPanel"], [class*="vkuiCard"],
+      [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
+    ),
+    html body :is(
+      #page_body, #page_layout, #page_content, #content,
+      .page_block, .page_block_header, [class*="page_block"],
+      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
+      [class*="CatalogPage"], [class*="catalog_page"],
+      [class*="vkuiPanel"], [class*="vkuiCard"],
+      [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
+    ) * {
+      border-top-color: #343845 !important;
+      border-right-color: #343845 !important;
+      border-bottom-color: #343845 !important;
+      border-left-color: #343845 !important;
+      outline-color: #343845 !important;
+      box-shadow: none !important;
+    }
+    html body :is(
+      #page_body, #page_layout, #page_content, #content,
+      .page_block, .page_block_header, [class*="page_block"],
+      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
+      [class*="CatalogPage"], [class*="catalog_page"],
+      [class*="vkuiPanel"], [class*="vkuiCard"]
+    )::before,
+    html body :is(
+      #page_body, #page_layout, #page_content, #content,
+      .page_block, .page_block_header, [class*="page_block"],
+      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
+      [class*="CatalogPage"], [class*="catalog_page"],
+      [class*="vkuiPanel"], [class*="vkuiCard"]
+    )::after {
+      border-color: #343845 !important;
+      outline-color: #343845 !important;
+      box-shadow: none !important;
+    }
     input, textarea, [contenteditable="true"], [role="textbox"] {
       background-color: #191b24 !important;
       color: #f4f4f5 !important;
