@@ -1,0 +1,34 @@
+name: Build Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'VKMusicDesktop/**'
+      - '.github/workflows/build-windows.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
+      - name: Build
+        run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release --no-restore
+      - name: Publish self-contained Windows app
+        run: dotnet publish VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      - name: Verify executable exists
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'publish/VKMusicDesktop.exe')) { throw 'Published executable was not found.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VKMusicDesktop-win-x64
+          path: publish/
+          if-no-files-found: error
+          retention-days: 14
