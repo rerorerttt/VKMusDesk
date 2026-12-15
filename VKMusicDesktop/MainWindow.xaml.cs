@@ -42,12 +42,9 @@ public partial class MainWindow : Window
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
+    private VuMeterWindow? _vuMeterWindow;
     private bool _vuMeterEnabled;
-    private bool _vuScriptUpdatePending;
-
-    private double _vuResizeStartWidth;
-    private double _vuResizeAccumX;
-    private double _vuResizeAccumY;
+    private double _vuScrollTop;
     private const string VuMeterScrollSyncScript = """
 (() => {
   const publish = () => {
@@ -55,6 +52,7 @@ public partial class MainWindow : Window
     chrome.webview.postMessage({ kind: 'vkmd-vu-scroll', y: Number(y) || 0 });
   };
   let queued = false;
+  window.__vkmdPublishVuScroll = publish;
   window.addEventListener('scroll', () => {
     if (queued) return;
     queued = true;
@@ -736,6 +734,10 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Loaded += MainWindow_Loaded;
+        LocationChanged += (_, _) => UpdateVuMeterWindowPosition();
+        SizeChanged += (_, _) => UpdateVuMeterWindowPosition();
+        StateChanged += (_, _) => UpdateVuMeterWindowPosition();
+        ContentHost.SizeChanged += (_, _) => UpdateVuMeterWindowPosition();
     }
 
     private async Task EnsureWebView2RuntimeAsync()
@@ -813,7 +815,10 @@ public partial class MainWindow : Window
                     y.TryGetDouble(out double scrollTop) &&
                     double.IsFinite(scrollTop) &&
                     ReferenceEquals(browser, ActiveBrowser))
-                    VuMeterScrollTransform.Y = -scrollTop;
+                {
+                    _vuScrollTop = scrollTop;
+                    UpdateVuMeterWindowPosition();
+                }
             }
             catch { /* Ignore unrelated page messages. */ }
         };
@@ -867,7 +872,11 @@ public partial class MainWindow : Window
             if (!args.IsSuccess)
                 StatusText.Text = "Не удалось загрузить страницу";
             else
+            {
                 StatusText.Text = "Страница загружена";
+                if (ReferenceEquals(browser, ActiveBrowser))
+                    PublishActiveScrollPosition();
+            }
         };
 
         core.Navigate(initialUrl);
@@ -932,6 +941,7 @@ public partial class MainWindow : Window
         MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
         YouTubeButton.Background = section == 2 ? active : inactive;
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
+        PublishActiveScrollPosition();
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
@@ -975,8 +985,8 @@ public partial class MainWindow : Window
         {
             _vuMeterEnabled = false;
             _vuMeterTimer?.Stop();
-            VuMeterHost.Visibility = Visibility.Collapsed;
-            VuMeterImage.Source = null;
+            _vuMeterWindow?.Close();
+            _vuMeterWindow = null;
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             VuMeterToggleButton.Background = Brushes.Transparent;
@@ -990,13 +1000,18 @@ public partial class MainWindow : Window
             _vuMeterCapture.Start();
 
             double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
-            VuMeterHost.Width = Math.Min(620, Math.Max(320, ContentHost.ActualWidth - 24));
-            VuMeterHost.Height = VuMeterHost.Width / aspectRatio;
-            VuMeterScrollTransform.Y = 0;
-            VuMeterHost.Visibility = Visibility.Visible;
-            VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
+            double initialWidth = Math.Min(620, Math.Max(320, ContentHost.ActualWidth - 24));
+            var initialFrame = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
+            _vuMeterWindow = new VuMeterWindow(initialFrame, initialWidth, aspectRatio)
+            {
+                Owner = this
+            };
+            _vuMeterWindow.SizeChanged += (_, _) => UpdateVuMeterWindowPosition();
+            _vuMeterWindow.SetMaximumWidth(Math.Max(320, ContentHost.ActualWidth - 24));
+            _vuMeterWindow.Show();
 
             _vuMeterEnabled = true;
+            _vuScrollTop = 0;
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -1005,11 +1020,15 @@ public partial class MainWindow : Window
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
             _vuMeterTimer.Start();
+            UpdateVuMeterWindowPosition();
+            PublishActiveScrollPosition();
         }
         catch (Exception ex)
         {
             _vuMeterEnabled = false;
-            VuMeterHost.Visibility = Visibility.Collapsed;
+            _vuMeterTimer?.Stop();
+            _vuMeterWindow?.Close();
+            _vuMeterWindow = null;
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
@@ -1018,47 +1037,59 @@ public partial class MainWindow : Window
         }
     }
 
-    private void VuMeterResizeGrip_DragStarted(object sender, DragStartedEventArgs e)
+    private async void PublishActiveScrollPosition()
     {
-        _vuResizeStartWidth = VuMeterHost.Width;
-        _vuResizeAccumX = 0;
-        _vuResizeAccumY = 0;
+        _vuScrollTop = 0;
+        UpdateVuMeterWindowPosition();
+        var browser = ActiveBrowser;
+        if (!_vuMeterEnabled || browser.CoreWebView2 is null) return;
+        try
+        {
+            await browser.CoreWebView2.ExecuteScriptAsync(
+                "if (window.__vkmdPublishVuScroll) window.__vkmdPublishVuScroll();");
+        }
+        catch { /* The active page may be navigating or shutting down. */ }
     }
 
-    private void VuMeterResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
+    private void UpdateVuMeterWindowPosition()
     {
-        if (_vuMeterRenderer is null) return;
+        if (!_vuMeterEnabled || _vuMeterWindow is null || !ContentHost.IsLoaded ||
+            WindowState == WindowState.Minimized)
+            return;
 
-        _vuResizeAccumX += e.HorizontalChange;
-        _vuResizeAccumY += e.VerticalChange;
-        double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
-        double delta = Math.Abs(_vuResizeAccumX) >= Math.Abs(_vuResizeAccumY) * aspectRatio
-            ? _vuResizeAccumX
-            : _vuResizeAccumY * aspectRatio;
-        double maxWidth = Math.Max(320, ContentHost.ActualWidth - 24);
-        double width = Math.Clamp(_vuResizeStartWidth + delta, 320, maxWidth);
-
-        VuMeterHost.Width = width;
-        VuMeterHost.Height = width / aspectRatio;
+        try
+        {
+            var screenPoint = ContentHost.PointToScreen(new Point(0, 8));
+            var source = PresentationSource.FromVisual(this) as HwndSource;
+            if (source?.CompositionTarget is null) return;
+            var dipPoint = source.CompositionTarget.TransformFromDevice.Transform(screenPoint);
+            _vuMeterWindow.SetMaximumWidth(Math.Max(320, ContentHost.ActualWidth - 24));
+            _vuMeterWindow.SetPosition(
+                dipPoint.X + (ContentHost.ActualWidth - _vuMeterWindow.Width) / 2,
+                dipPoint.Y - _vuScrollTop);
+        }
+        catch (InvalidOperationException)
+        {
+            // The visual tree can be temporarily unavailable during window teardown.
+        }
     }
 
     private void VuMeterTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_vuMeterEnabled || _vuMeterRenderer is null || _vuMeterCapture is null)
+        if (!_vuMeterEnabled || _vuMeterRenderer is null || _vuMeterCapture is null ||
+            _vuMeterWindow is null)
             return;
 
-        // The meter is an independent WPF surface. Its size never participates
-        // in WebView2 layout, so resizing cannot reflow or disturb the website.
-        _ = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
-        if (VuMeterImage.Source is null)
-            VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
+        _vuMeterWindow.SetImage(
+            _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right));
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _vuMeterEnabled = false;
         _vuMeterTimer?.Stop();
-        VuMeterHost.Visibility = Visibility.Collapsed;
+        _vuMeterWindow?.Close();
+        _vuMeterWindow = null;
         _vuMeterCapture?.Dispose();
         _vuMeterRenderer?.Dispose();
         base.OnClosed(e);
