@@ -5,12 +5,12 @@ using System.Net.Http;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Threading;
+using System.Text.Json;
 
 namespace VKMusicDesktop;
 
@@ -41,9 +41,86 @@ public partial class MainWindow : Window
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
-    private double _vuResizeStartWidth;
-    private double _vuResizeDeltaX;
-    private double _vuResizeDeltaY;
+    private bool _vuMeterEnabled;
+    private bool _vuScriptUpdatePending;
+
+    private const string VuMeterDocumentScript = """
+(() => {
+  if (window.__vkmdVuApiInstalled) return;
+  window.__vkmdVuApiInstalled = true;
+  window.__vkmdVuSet = (src, visible, aspectRatio, preferredWidth) => {
+    let host = document.getElementById('vkmd-vu-meter');
+    if (!visible) { if (host) host.remove(); return; }
+    if (!document.body) {
+      document.addEventListener('DOMContentLoaded',
+        () => window.__vkmdVuSet?.(src, visible, aspectRatio, preferredWidth), { once: true });
+      return;
+    }
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'vkmd-vu-meter';
+      Object.assign(host.style, {
+        display: 'block', position: 'relative', boxSizing: 'border-box',
+        width: Math.min(preferredWidth, Math.max(320, document.documentElement.clientWidth - 24)) + 'px',
+        aspectRatio: String(aspectRatio), margin: '8px auto',
+        padding: '0', background: '#090a0e', overflow: 'visible',
+        zIndex: '2147483000', isolation: 'isolate', touchAction: 'none'
+      });
+      const image = document.createElement('img');
+      image.id = 'vkmd-vu-meter-image';
+      Object.assign(image.style, {
+        display: 'block', width: '100%', height: '100%',
+        objectFit: 'fill', userSelect: 'none', pointerEvents: 'none'
+      });
+      host.appendChild(image);
+      const grip = document.createElement('div');
+      Object.assign(grip.style, {
+        position: 'absolute', right: '0', bottom: '0', width: '18px', height: '18px',
+        boxSizing: 'border-box', border: '1px solid white', background: '#000',
+        cursor: 'nwse-resize', touchAction: 'none'
+      });
+      grip.title = 'Изменить размер VU meter';
+      let drag = null;
+      grip.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = host.getBoundingClientRect();
+        drag = { x: event.clientX, y: event.clientY, width: rect.width, ratio: aspectRatio };
+        grip.setPointerCapture(event.pointerId);
+      });
+      grip.addEventListener('pointermove', event => {
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        const delta = Math.abs(dx) >= Math.abs(dy) * drag.ratio ? dx : dy * drag.ratio;
+        const max = Math.max(320, document.documentElement.clientWidth - 24);
+        const width = Math.min(max, Math.max(320, drag.width + delta));
+        const scale = width / drag.width;
+        host.style.transform = 'scale(' + scale + ')';
+        host.style.transformOrigin = 'top center';
+      });
+      const finish = event => {
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        const delta = Math.abs(dx) >= Math.abs(dy) * drag.ratio ? dx : dy * drag.ratio;
+        const max = Math.max(320, document.documentElement.clientWidth - 24);
+        const width = Math.min(max, Math.max(320, drag.width + delta));
+        host.style.width = width + 'px';
+        host.style.aspectRatio = String(drag.ratio);
+        host.style.transform = '';
+        drag = null;
+      };
+      grip.addEventListener('pointerup', finish);
+      grip.addEventListener('pointercancel', finish);
+      host.appendChild(grip);
+      document.body.insertBefore(host, document.body.firstChild);
+    }
+    const image = document.getElementById('vkmd-vu-meter-image');
+    if (image && image.src !== src) image.src = src;
+  };
+})();
+""";
 
     private bool _youtubeFullscreen;
 
@@ -809,6 +886,7 @@ public partial class MainWindow : Window
         };
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(documentScript);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(VuMeterDocumentScript);
 
         if (blockVkAds)
         {
@@ -871,6 +949,8 @@ public partial class MainWindow : Window
 
     private void SetActiveSection(int section)
     {
+        if (_vuMeterEnabled && section != _activeSection)
+            HideVuMeterInBrowser(ActiveBrowser);
         _activeSection = section;
         PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", _ => "Музыка" };
 
@@ -934,13 +1014,14 @@ public partial class MainWindow : Window
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (VuMeterHost.Visibility == Visibility.Visible)
+        if (_vuMeterEnabled)
         {
-            VuMeterHost.Visibility = Visibility.Collapsed;
-            VuMeterToggleButton.Background = Brushes.Transparent;
+            _vuMeterEnabled = false;
             _vuMeterTimer?.Stop();
+            HideVuMeterInBrowser(ActiveBrowser);
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
+            VuMeterToggleButton.Background = Brushes.Transparent;
             return;
         }
 
@@ -949,25 +1030,20 @@ public partial class MainWindow : Window
             _vuMeterRenderer ??= new VuMeterRenderer();
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
-
-            double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
-            VuMeterHost.Width = Math.Min(620, Math.Max(420, ContentHost.ActualWidth - 24));
-            VuMeterHost.Height = VuMeterHost.Width / aspectRatio;
-            VuMeterHost.Visibility = Visibility.Visible;
-            VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
-
+            _vuMeterEnabled = true;
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
-            _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
+            _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Background)
             {
                 Interval = TimeSpan.FromMilliseconds(33)
             };
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
             _vuMeterTimer.Start();
+            VuMeterTimer_Tick(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
-            VuMeterHost.Visibility = Visibility.Collapsed;
+            _vuMeterEnabled = false;
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
@@ -976,36 +1052,38 @@ public partial class MainWindow : Window
         }
     }
 
-    private void VuMeterResizeGrip_DragStarted(object sender, DragStartedEventArgs e)
+    private static void HideVuMeterInBrowser(Microsoft.Web.WebView2.Wpf.WebView2 browser)
     {
-        _vuResizeStartWidth = VuMeterHost.Width;
-        _vuResizeDeltaX = 0;
-        _vuResizeDeltaY = 0;
+        if (browser.CoreWebView2 is null) return;
+        _ = browser.CoreWebView2.ExecuteScriptAsync("window.__vkmdVuSet?.('', false, 1, 620)");
     }
 
-    private void VuMeterResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
+    private async void VuMeterTimer_Tick(object? sender, EventArgs e)
     {
-        _vuResizeDeltaX += e.HorizontalChange;
-        _vuResizeDeltaY += e.VerticalChange;
-        double aspectRatio = (double)_vuMeterRenderer!.Width / _vuMeterRenderer.Height;
-        double widthDelta = Math.Abs(_vuResizeDeltaX) >= Math.Abs(_vuResizeDeltaY) * aspectRatio
-            ? _vuResizeDeltaX
-            : _vuResizeDeltaY * aspectRatio;
-        double maxWidth = Math.Max(420, ContentHost.ActualWidth - 24);
-        double width = Math.Clamp(_vuResizeStartWidth + widthDelta, 420, maxWidth);
-        VuMeterHost.Width = width;
-        VuMeterHost.Height = width / aspectRatio;
-    }
+        if (!_vuMeterEnabled || _vuMeterRenderer is null || _vuMeterCapture is null ||
+            _vuScriptUpdatePending || ActiveBrowser.CoreWebView2 is null) return;
 
-    private void VuMeterTimer_Tick(object? sender, EventArgs e)
-    {
-        if (_vuMeterRenderer is null || _vuMeterCapture is null ||
-            VuMeterHost.Visibility != Visibility.Visible) return;
-        VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
+        _vuScriptUpdatePending = true;
+        try
+        {
+            string imageData = _vuMeterRenderer.RenderPngDataUri(_vuMeterCapture.Left, _vuMeterCapture.Right);
+            double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
+            string scriptArgs = $"{JsonSerializer.Serialize(imageData)}, true, {aspectRatio.ToString(System.Globalization.CultureInfo.InvariantCulture)}, 620";
+            await ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdVuSet?.({scriptArgs})");
+        }
+        catch (Exception ex)
+        {
+            WriteDiagnostic($"VU meter page update failed: {ex.Message}");
+        }
+        finally
+        {
+            _vuScriptUpdatePending = false;
+        }
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        _vuMeterEnabled = false;
         _vuMeterTimer?.Stop();
         _vuMeterCapture?.Dispose();
         _vuMeterRenderer?.Dispose();
