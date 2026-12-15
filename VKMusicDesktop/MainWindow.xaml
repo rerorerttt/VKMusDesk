@@ -97,8 +97,7 @@
             </Grid>
         </Border>
 
-        <!-- VU and the active site occupy consecutive rows; resizing the VU reflows the site immediately. -->
-        <!-- This clipped viewport contains the VU and the full-height browser surface as one page. -->
+        <!-- One clipped page viewport keeps the browser surface full-sized while it docks under the VU. -->
         <Grid x:Name="PageViewport" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
               ClipToBounds="True" Background="#0B0C10">
             <Grid x:Name="ContentHost" Background="#0B0C10" ClipToBounds="True">
