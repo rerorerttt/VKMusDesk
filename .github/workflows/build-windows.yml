@@ -66,8 +66,7 @@ jobs:
           Console.WriteLine($"FIRST_ABSOLUTE_BYTES {Convert.ToHexString(data.AsSpan((int)offsets[0],Math.Min(64,data.Length-(int)offsets[0])))}");
           {
             uint rel=offsets[0];
-            long next=offsets.Where(x=>x>rel).Select(x=>(long)x).DefaultIfEmpty(data.Length).Min();
-            int cur=(int)rel,end=(int)Math.Min(data.Length,next),pixel=0,step=0;
+            int cur=(int)rel,end=data.Length,pixel=0,step=0;
             while(cur<end && step++<20000) {
               int at=cur; byte hi=data[cur++];
               if(cur>=end) { Console.WriteLine($"TRACE FAIL truncated-high at={at} end={end}"); break; }
