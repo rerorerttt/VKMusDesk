@@ -97,15 +97,15 @@ internal sealed class VuMeterRenderer : IDisposable
             return cached;
 
         int start = checked((int)_frameOffsets[index]);
-        int end = _panelData.Length;
-        for (int next = index + 1; next < _frameCount; next++)
-        {
-            if (_frameOffsets[next] > _frameOffsets[index])
-            {
-                end = checked((int)_frameOffsets[next]);
-                break;
-            }
-        }
+        // The table contains one start offset per frame. Equal adjacent offsets
+        // are intentional: they represent interpolated/repeated (empty) frames.
+        // Never skip over them to find the next greater offset, or the current
+        // frame will accidentally consume the following frames' delta streams.
+        int end = index + 1 < _frameCount
+            ? checked((int)_frameOffsets[index + 1])
+            : _panelData.Length;
+        if (end < start)
+            throw new InvalidDataException($"Некорректный диапазон кадра {index}: {start}..{end}.");
 
         byte[] result = _panelData.AsSpan(start, end - start).ToArray();
         ValidateFrameDelta(result, index);
