@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
+    private bool _vuMeterWasVisibleBeforeFullscreen;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
@@ -89,6 +90,7 @@ public partial class MainWindow : Window
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
             SidebarBorder.Visibility = Visibility.Collapsed;
+            _vuMeterWasVisibleBeforeFullscreen = VuMeterHost.Visibility == Visibility.Visible;
             VuMeterHost.Visibility = Visibility.Collapsed;
             Grid.SetRow(MainContentGrid, 0);
             Grid.SetRowSpan(MainContentGrid, 4);
@@ -111,6 +113,7 @@ public partial class MainWindow : Window
             AppHeader.Visibility = Visibility.Visible;
             FooterBorder.Visibility = Visibility.Visible;
             SidebarBorder.Visibility = Visibility.Visible;
+            if (_vuMeterWasVisibleBeforeFullscreen) VuMeterHost.Visibility = Visibility.Visible;
             Window_SourceInitialized(this, EventArgs.Empty);
         }
     }
