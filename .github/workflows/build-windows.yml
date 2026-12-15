@@ -60,7 +60,7 @@ jobs:
               if(hi==0x80) return true;
               if(cur>=end) return false;
               byte lo=data[cur++];
-              if((hi&0x80)==0) { pixel+=(hi<<8)|lo; if(pixel>w*h*4)return false; }
+              if((hi&0x80)==0) { pixel+=((hi<<8)|lo)+1; if(pixel>w*h*4)return false; }
               else { int count=((hi&0x7f)<<8)|lo; if(count==0||count>w*h*4-pixel||count>end-cur)return false; cur+=count;pixel+=count; }
             }
             return false;
@@ -73,7 +73,7 @@ jobs:
               int at=cur; byte hi=data[cur++];
               if(cur>=end) { Console.WriteLine($"TRACE FAIL truncated-high at={at} end={end}"); break; }
               byte lo=data[cur++];
-              if((hi&0x80)==0) { pixel+=(hi<<8)|lo; if(pixel>w*h*4) { Console.WriteLine($"TRACE FAIL offset-overflow at={at} hi={hi:X2} lo={lo:X2} pixel={pixel}"); break; } }
+              if((hi&0x80)==0) { pixel+=((hi<<8)|lo)+1; if(pixel>w*h*4) { Console.WriteLine($"TRACE FAIL offset-overflow at={at} hi={hi:X2} lo={lo:X2} pixel={pixel}"); break; } }
               else { int count=((hi&0x7f)<<8)|lo; if(count==0) { Console.WriteLine($"TRACE END at={at} steps={step} pixel={pixel}"); break; } if(count>w*h*4-pixel||count>end-cur) { Console.WriteLine($"TRACE FAIL count at={at} hi={hi:X2} lo={lo:X2} count={count} pixel={pixel} remain={end-cur}"); break; } cur+=count; pixel+=count; }
             }
             Console.WriteLine($"TRACE FINAL cursor={cur} end={end} pixel={pixel} steps={step}");
