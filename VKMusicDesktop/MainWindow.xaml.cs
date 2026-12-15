@@ -1090,3 +1090,5 @@ public partial class MainWindow : Window
         _vuMeterRenderer?.Dispose();
         base.OnClosed(e);
 }
+
+}
