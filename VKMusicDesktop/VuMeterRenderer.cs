@@ -68,7 +68,7 @@ internal sealed class VuMeterRenderer
             {
                 using var input = new MemoryStream(source, 13, source.Length - 13, writable: false);
                 using var decoder = LzmaStream.Create(source.AsSpan(0, 5).ToArray(), input,
-                    source.Length - 13, outputSize, leaveOpen: true);
+                    source.Length - 13, outputSize, true);
                 using var output = new MemoryStream((int)outputSize);
                 decoder.CopyTo(output);
                 return output.ToArray();
