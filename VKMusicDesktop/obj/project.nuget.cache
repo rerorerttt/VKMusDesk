@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "O9yQlmT7PEA=",
+  "success": true,
+  "projectFilePath": "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Anton\\.nuget\\packages\\microsoft.web.webview2\\1.0.4402.50\\microsoft.web.webview2.1.0.4402.50.nupkg.sha512",
+    "C:\\Users\\Anton\\.nuget\\packages\\microsoft.windows.sdk.net.ref\\10.0.17763.56\\microsoft.windows.sdk.net.ref.10.0.17763.56.nupkg.sha512"
+  ],
+  "logs": []
+}
