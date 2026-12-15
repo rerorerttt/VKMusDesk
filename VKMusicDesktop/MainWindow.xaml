@@ -104,7 +104,7 @@
             </Grid>
         </Grid>
 
-        <Border x:Name="FooterBorder" Grid.Row="2" Background="#12141B" BorderThickness="0">
+        <Border x:Name="FooterBorder" Grid.Row="3" Background="#12141B" BorderThickness="0">
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
                 <TextBlock Text="Вкладки сохраняют открытые страницы при переключении"
