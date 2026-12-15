@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
@@ -970,7 +971,7 @@ public partial class MainWindow : Window
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
-            MessageBox.Show("Не удалось запустить VU meter.\\n\\n" + ex.Message,
+            MessageBox.Show("Не удалось запустить VU meter.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
