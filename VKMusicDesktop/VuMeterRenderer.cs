@@ -1,229 +1,182 @@
 using System.Buffers.Binary;
-using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using SharpCompress.Compressors.LZMA;
 
 namespace VKMusicDesktop;
 
-internal sealed class VuMeterRenderer
+internal sealed class VuMeterRenderer : IDisposable
 {
+    private readonly ZipArchive _archive;
+    private readonly Stream _archiveStream;
     private readonly int _width;
     private readonly int _height;
     private readonly int _frameCount;
     private readonly int _zeroFrame;
-    private readonly bool _hasAlpha;
-    private readonly bool _bottomUp;
-    private readonly byte[] _background;
-    private readonly byte[] _rawBackground;
-    private readonly uint[] _frameOffsets;
-    private readonly byte[][] _frameCache;
-    private readonly int _pixelBytes;
-    private readonly byte[] _panelData;
+    private readonly int _cropX;
+    private readonly int _cropY;
+    private readonly int _cropWidth;
+    private readonly int _cropHeight;
+    private readonly byte[] _backgroundPixels;
+    private readonly byte[] _combinedPixels;
+    private readonly Dictionary<int, byte[]> _frameCache = new();
+    private readonly Queue<int> _frameCacheOrder = new();
+    private readonly WriteableBitmap _outputBitmap;
     private int _lastLeftFrame = -1;
     private int _lastRightFrame = -1;
-    private BitmapSource? _lastBitmap;
 
-    public int Width => _width;
+    public int Width => _width * 2;
     public int Height => _height;
 
-    public VuMeterRenderer(string path)
+    public VuMeterRenderer()
     {
-        byte[] source = File.ReadAllBytes(path);
-        byte[] data = DecodePanel(source);
-        if (data.Length < 16) throw new InvalidDataException("Файл VU meter слишком короткий.");
+        Assembly assembly = Assembly.GetExecutingAssembly();
+        string? resourceName = assembly.GetManifestResourceNames()
+            .FirstOrDefault(name => name.EndsWith(".Assets.VuFrames.zip", StringComparison.OrdinalIgnoreCase));
+        if (resourceName is null)
+            throw new FileNotFoundException("В сборке отсутствуют подготовленные кадры VU meter.");
 
-        _width = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(0, 2));
-        _height = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(2, 2));
-        _frameCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(4, 2));
-        ushort zeroFlags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6, 2));
-        _zeroFrame = zeroFlags & 0x3FFF;
-        _hasAlpha = (zeroFlags & 0x8000) != 0;
-        _bottomUp = (zeroFlags & 0x4000) != 0;
+        _archiveStream = assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidDataException("Не удалось открыть встроенные кадры VU meter.");
+        _archive = new ZipArchive(_archiveStream, ZipArchiveMode.Read, leaveOpen: false);
 
-        if (_width is < 2 or > 4096 || _height is < 2 or > 4096 ||
-            _frameCount is < 2 or > 1024 || _zeroFrame >= _frameCount)
-            throw new InvalidDataException($"Некорректный заголовок панели: {_width}x{_height}, кадров {_frameCount}, ноль {_zeroFrame}.");
+        string[] meta = ReadTextEntry("meta.txt").Split(',');
+        if (meta.Length != 7 ||
+            !int.TryParse(meta[0], out _width) ||
+            !int.TryParse(meta[1], out _height) ||
+            !int.TryParse(meta[2], out _cropX) ||
+            !int.TryParse(meta[3], out _cropY) ||
+            !int.TryParse(meta[4], out _cropWidth) ||
+            !int.TryParse(meta[5], out _cropHeight) ||
+            !int.TryParse(meta[6], out _frameCount))
+            throw new InvalidDataException("Некорректные метаданные VU meter.");
 
-        int tableBytes = checked(_frameCount * 4);
-        int pixelStart = checked(8 + tableBytes);
-        _pixelBytes = checked(_width * _height * 4);
-        int afterBackground = checked(pixelStart + _pixelBytes);
-        if (data.Length < afterBackground + 4)
-            throw new InvalidDataException("В панели отсутствует массив кадров.");
+        _zeroFrame = 646;
+        if (_width < 2 || _height < 2 || _frameCount != 1024 ||
+            _cropWidth < 1 || _cropHeight < 1 ||
+            _cropX < 0 || _cropY < 0 ||
+            _cropX + _cropWidth > _width || _cropY + _cropHeight > _height)
+            throw new InvalidDataException("Размеры подготовленных кадров VU meter некорректны.");
 
-        _frameOffsets = new uint[_frameCount];
-        for (int i = 0; i < _frameCount; i++)
-            _frameOffsets[i] = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8 + i * 4, 4));
-
-        // BIN frame offsets are absolute positions in the decompressed panel.
-        // Repeated offsets are valid: several interpolated frames can share one delta.
-        int requiredFrames = _frameOffsets.Distinct().Count();
-        int validFrames = ValidateLayout(data, _frameOffsets, _pixelBytes);
-        if (validFrames != requiredFrames)
-            throw new InvalidDataException($"Некорректные адреса кадров в .bin панели: {validFrames}/{requiredFrames}.");
-
-
-        _panelData = data;
-        _rawBackground = data.AsSpan(pixelStart, _pixelBytes).ToArray();
-        _background = NormalizePixels((byte[])_rawBackground.Clone());
-        _frameCache = new byte[_frameCount][];
-        _frameCache[_zeroFrame] = _background;
+        _backgroundPixels = DecodePng("bg.png", _width, _height);
+        _combinedPixels = new byte[checked(_width * 2 * _height * 4)];
+        _outputBitmap = new WriteableBitmap(_width * 2, _height, 96, 96, PixelFormats.Bgra32, null);
     }
 
-    private static byte[] DecodePanel(byte[] source)
+    private string ReadTextEntry(string name)
     {
-        // VUEditor's LZMA-alone stream: 5 coder-property bytes, 8-byte output size, then payload.
-        if (source.Length >= 13 && source[0] == 0x61)
-        {
-            long outputSize = BinaryPrimitives.ReadInt64LittleEndian(source.AsSpan(5, 8));
-            if (outputSize is > 0 and <= 64 * 1024 * 1024)
-            {
-                using var input = new MemoryStream(source, 13, source.Length - 13, writable: false);
-                using var decoder = LzmaStream.Create(source.AsSpan(0, 5).ToArray(), input,
-                    source.Length - 13, outputSize, true);
-                using var output = new MemoryStream((int)outputSize);
-                decoder.CopyTo(output);
-                return output.ToArray();
-            }
-        }
-        return source;
+        ZipArchiveEntry entry = _archive.GetEntry(name)
+            ?? throw new InvalidDataException($"В архиве VU meter отсутствует {name}.");
+        using Stream stream = entry.Open();
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
-    private static int ValidateLayout(byte[] data, uint[] offsets, int pixelBytes)
+    private byte[] DecodePng(string name, int expectedWidth, int expectedHeight)
     {
-        int valid = 0;
-        foreach (uint address in offsets.Distinct())
-        {
-            if (address < 32 || address >= data.Length) continue;
-            long nextAddress = offsets.Where(x => x > address).Select(x => (long)x)
-                .DefaultIfEmpty(data.Length).Min();
-            int start = (int)address;
-            int end = (int)Math.Min(data.Length, nextAddress);
-            if (TryApplyDelta(data, start, end, pixelBytes, null, out _))
-                valid++;
-        }
-        return valid;
-    }
-
-    private static bool TryApplyDelta(byte[] data, int start, int end, int pixelBytes,
-        byte[]? pixels, out int finalPosition)
-    {
-        int cursor = start;
-        int pixelOffset = 0;
-        int guard = 0;
-        finalPosition = start;
-
-        while (cursor < end && guard++ <= pixelBytes * 2)
-        {
-            // 0x80 is a one-byte end marker; test it before requiring the
-            // second byte used by ordinary offset/count commands.
-            byte high = data[cursor++];
-            if (high == 0x80)
-            {
-                finalPosition = cursor;
-                return true;
-            }
-            if (cursor >= end) return false;
-
-            byte low = data[cursor++];
-            if ((high & 0x80) == 0)
-            {
-                pixelOffset += ((high << 8) | low) + 1;
-                if (pixelOffset > pixelBytes) return false;
-                continue;
-            }
-
-            int count = ((high & 0x7F) << 8) | low;
-            if (count == 0 || pixelOffset < 0 ||
-                count > pixelBytes - pixelOffset || count > end - cursor)
-                return false;
-
-            if (pixels is not null)
-                data.AsSpan(cursor, count).CopyTo(pixels.AsSpan(pixelOffset, count));
-
-            cursor += count;
-            pixelOffset += count;
-        }
-
-        return false;
-    }
-
-    private byte[] NormalizePixels(byte[] pixels)
-    {
-        if (!_hasAlpha)
-            for (int i = 3; i < pixels.Length; i += 4)
-                pixels[i] = 255;
-
-        if (_bottomUp)
-        {
-            int stride = _width * 4;
-            byte[] flipped = new byte[pixels.Length];
-            for (int y = 0; y < _height; y++)
-                Buffer.BlockCopy(pixels, y * stride, flipped, (_height - 1 - y) * stride, stride);
-            return flipped;
-        }
-
+        ZipArchiveEntry entry = _archive.GetEntry(name)
+            ?? throw new InvalidDataException($"В архиве VU meter отсутствует {name}.");
+        using Stream stream = entry.Open();
+        BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var converted = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+        converted.Freeze();
+        if (converted.PixelWidth != expectedWidth || converted.PixelHeight != expectedHeight)
+            throw new InvalidDataException($"Неверный размер изображения {name}: {converted.PixelWidth}x{converted.PixelHeight}.");
+        byte[] pixels = new byte[checked(expectedWidth * expectedHeight * 4)];
+        converted.CopyPixels(pixels, expectedWidth * 4, 0);
         return pixels;
     }
 
     private byte[] GetFrame(int index)
     {
-        index = Math.Clamp(index, 0, _frameCount - 1);
-        if (_frameCache[index] is { } cached) return cached;
+        if (_frameCache.TryGetValue(index, out byte[]? cached))
+            return cached;
 
-        uint address = _frameOffsets[index];
-        if (address < 32 || address >= _panelData.Length)
-            return _background;
+        string entryName = $"f{index:0000}.png";
+        ZipArchiveEntry entry = _archive.GetEntry(entryName)
+            ?? throw new InvalidDataException($"В архиве VU meter отсутствует кадр {index}.");
+        using Stream stream = entry.Open();
+        BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var converted = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+        converted.Freeze();
+        if (converted.PixelWidth != _cropWidth || converted.PixelHeight != _cropHeight)
+            throw new InvalidDataException($"Неверный размер кадра {index}: {converted.PixelWidth}x{converted.PixelHeight}.");
 
-        long nextAddress = _frameOffsets.Where(x => x > address)
-            .Select(x => (long)x).DefaultIfEmpty(_panelData.Length).Min();
-        int position = (int)address;
-        int end = (int)Math.Min(_panelData.Length, nextAddress);
+        byte[] pixels = new byte[checked(_cropWidth * _cropHeight * 4)];
+        converted.CopyPixels(pixels, _cropWidth * 4, 0);
 
-        byte[] pixels = (byte[])_rawBackground.Clone();
-
-        if (!TryApplyDelta(_panelData, position, end, _pixelBytes, pixels, out _))
-            return _background;
-
-        pixels = NormalizePixels(pixels);
         _frameCache[index] = pixels;
+        _frameCacheOrder.Enqueue(index);
+        while (_frameCacheOrder.Count > 16)
+        {
+            int expired = _frameCacheOrder.Dequeue();
+            _frameCache.Remove(expired);
+        }
         return pixels;
     }
-
 
     public BitmapSource Render(float left, float right)
     {
         int leftFrame = LevelToFrame(left);
         int rightFrame = LevelToFrame(right);
-        if (leftFrame == _lastLeftFrame && rightFrame == _lastRightFrame && _lastBitmap is not null)
-            return _lastBitmap;
+        if (leftFrame == _lastLeftFrame && rightFrame == _lastRightFrame)
+            return _outputBitmap;
 
-        byte[] l = GetFrame(leftFrame);
-        byte[] r = GetFrame(rightFrame);
-        int outputWidth = _width * 2;
-        byte[] combined = new byte[_pixelBytes * 2];
+        Array.Clear(_combinedPixels);
+        CopyPanel(0);
+        CopyPanel(1);
+        DrawNeedle(GetFrame(leftFrame), 0);
+        DrawNeedle(GetFrame(rightFrame), 1);
 
-        for (int y = 0; y < _height; y++)
-        {
-            Buffer.BlockCopy(l, y * _width * 4, combined, y * outputWidth * 4, _width * 4);
-            Buffer.BlockCopy(r, y * _width * 4, combined, (y * outputWidth + _width) * 4, _width * 4);
-        }
-
-        var bitmap = BitmapSource.Create(outputWidth, _height, 96, 96,
-            PixelFormats.Bgra32, null, combined, outputWidth * 4);
-        bitmap.Freeze();
+        _outputBitmap.WritePixels(new Int32Rect(0, 0, _width * 2, _height),
+            _combinedPixels, _width * 2 * 4, 0);
         _lastLeftFrame = leftFrame;
         _lastRightFrame = rightFrame;
-        _lastBitmap = bitmap;
-        return bitmap;
+        return _outputBitmap;
+    }
+
+    private void CopyPanel(int panel)
+    {
+        int sourceStride = _width * 4;
+        int targetStride = _width * 2 * 4;
+        int targetX = panel * _width * 4;
+        for (int y = 0; y < _height; y++)
+            Buffer.BlockCopy(_backgroundPixels, y * sourceStride,
+                _combinedPixels, y * targetStride + targetX, sourceStride);
+    }
+
+    private void DrawNeedle(byte[] overlay, int panel)
+    {
+        int targetStride = _width * 2 * 4;
+        int targetX = panel * _width * 4 + _cropX * 4;
+        for (int y = 0; y < _cropHeight; y++)
+        {
+            int sourceRow = y * _cropWidth * 4;
+            int targetRow = (_cropY + y) * targetStride + targetX;
+            for (int x = 0; x < _cropWidth; x++)
+            {
+                int source = sourceRow + x * 4;
+                if (overlay[source + 3] == 0) continue;
+                int target = targetRow + x * 4;
+                _combinedPixels[target] = overlay[source];
+                _combinedPixels[target + 1] = overlay[source + 1];
+                _combinedPixels[target + 2] = overlay[source + 2];
+                _combinedPixels[target + 3] = 255;
+            }
+        }
     }
 
     private int LevelToFrame(float level)
     {
         double db = level <= 0.000001f ? -60 : 20.0 * Math.Log10(level);
         double framesPerDb = db >= 0 ? (_frameCount - 1 - _zeroFrame) / 6.0 : _zeroFrame / 60.0;
-        int frame = _zeroFrame + (int)Math.Round(db * framesPerDb);
-        return Math.Clamp(frame, 0, _frameCount - 1);
+        return Math.Clamp(_zeroFrame + (int)Math.Round(db * framesPerDb), 0, _frameCount - 1);
+    }
+
+    public void Dispose()
+    {
+        _archive.Dispose();
     }
 }
