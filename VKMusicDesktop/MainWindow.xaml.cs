@@ -1259,7 +1259,7 @@ public partial class MainWindow : Window
     private void PageViewport_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (VuMeterHost.Visibility != Visibility.Visible || !VuMeterHost.IsMouseOver ||
-            e.Delta == 0 || e.KeyboardDevice.Modifiers.HasFlag(ModifierKeys.Control))
+            e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             return;
 
         e.Handled = true;
