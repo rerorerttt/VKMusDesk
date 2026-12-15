@@ -37,7 +37,6 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
-    private bool _vuMeterWasVisibleBeforeFullscreen;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
@@ -46,9 +45,6 @@ public partial class MainWindow : Window
     private double _vuResizeDeltaY;
 
     private bool _youtubeFullscreen;
-    private WindowState _preFullscreenWindowState;
-    private WindowStyle _preFullscreenWindowStyle;
-    private ResizeMode _preFullscreenResizeMode;
 
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaCaptionColor = 35;
@@ -83,36 +79,9 @@ public partial class MainWindow : Window
 
     private void SetYouTubeFullscreen(bool enabled)
     {
-        if (_youtubeFullscreen == enabled) return;
-        if (enabled)
-        {
-            _preFullscreenWindowState = WindowState;
-            _preFullscreenWindowStyle = WindowStyle;
-            _preFullscreenResizeMode = ResizeMode;
-            _youtubeFullscreen = true;
-            AppHeader.Visibility = Visibility.Collapsed;
-            FooterBorder.Visibility = Visibility.Collapsed;
-            _vuMeterWasVisibleBeforeFullscreen = VuMeterHost.Visibility == Visibility.Visible;
-            VuMeterHost.Visibility = Visibility.Collapsed;
-            Grid.SetRow(MainContentGrid, 0);
-            Grid.SetRowSpan(MainContentGrid, 4);
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.NoResize;
-            WindowState = WindowState.Maximized;
-        }
-        else
-        {
-            _youtubeFullscreen = false;
-            WindowStyle = _preFullscreenWindowStyle;
-            ResizeMode = _preFullscreenResizeMode;
-            WindowState = _preFullscreenWindowState;
-            Grid.SetRow(MainContentGrid, 2);
-            Grid.SetRowSpan(MainContentGrid, 1);
-            AppHeader.Visibility = Visibility.Visible;
-            FooterBorder.Visibility = Visibility.Visible;
-            if (_vuMeterWasVisibleBeforeFullscreen) VuMeterHost.Visibility = Visibility.Visible;
-            Window_SourceInitialized(this, EventArgs.Empty);
-        }
+        // Keep the application chrome and sidebar fixed. WebView2 owns the website's
+        // fullscreen element inside ContentHost; the app window itself must not move.
+        _youtubeFullscreen = enabled;
     }
 
     private void ExitYouTubeFullscreen() => SetYouTubeFullscreen(false);
