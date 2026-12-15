@@ -1243,8 +1243,7 @@ public partial class MainWindow : Window
 
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
-            ReferenceEquals(e.OriginalSource, GlobalScrollBar))
+        if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             return;
 
         e.Handled = true;
