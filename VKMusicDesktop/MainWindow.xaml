@@ -47,7 +47,7 @@
             <RowDefinition Height="42"/>
         </Grid.RowDefinitions>
 
-        <Border x:Name="AppHeader" Grid.Row="0" Background="#050505" BorderBrush="#202020" BorderThickness="0,0,0,1">
+        <Border x:Name="AppHeader" Grid.Row="0" Background="#050505" BorderThickness="0">
             <Grid Margin="24,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="220"/>
@@ -70,7 +70,7 @@
                 <ColumnDefinition Width="220"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Border x:Name="SidebarBorder" Grid.Column="0" Background="#12141B" BorderBrush="#303440" BorderThickness="0,0,1,0">
+            <Border x:Name="SidebarBorder" Grid.Column="0" Background="#12141B" BorderThickness="0">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
                         <TextBlock Text="РАЗДЕЛЫ" Margin="22,0,0,10" Foreground="#777B89" FontSize="10" FontWeight="Bold"/>
@@ -79,7 +79,7 @@
                         <Button x:Name="YouTubeButton" Content="▶    YouTube" Style="{StaticResource NavButton}" Click="YouTube_Click"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
-                        <Border Height="1" Background="#303440" Margin="18,0,18,12"/>
+                        <Border Height="0" Background="Transparent" Margin="18,0,18,12"/>
                         <Button Content="Назад" Style="{StaticResource ToolButton}" Click="Back_Click"/>
                         <Button Content="Вперёд" Style="{StaticResource ToolButton}" Click="Forward_Click"/>
                         <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
@@ -95,7 +95,7 @@
             </Grid>
         </Grid>
 
-        <Border x:Name="FooterBorder" Grid.Row="2" Background="#12141B" BorderBrush="#303440" BorderThickness="0,1,0,0">
+        <Border x:Name="FooterBorder" Grid.Row="2" Background="#12141B" BorderThickness="0">
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
                 <TextBlock Text="Вкладки сохраняют открытые страницы при переключении"
