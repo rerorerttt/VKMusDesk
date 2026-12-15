@@ -1,0 +1,31 @@
+[Main]
+Target=
+AngleCount=192
+Compressed=1
+BackPinX=47.3615
+BackPinY=186.019
+NeedlePinX=10.23
+NeedlePinY=160.5
+
+[Angles]
+-20=137.3
+-10=125.3
+-7=115.3
+-6=111.3
+-5=107.3
+-4=101.3
+-3=95.3
+-2=88.3
+-1=81.3
+-0.5=76.5
+0=72.5
+0.5=67.5
+1=62.8
+2=52.8
+3=41.6
+
+[Sources]
+Back=.\Back1 V.png
+Needle=.\Arrow1.png
+Lamp=
+Glass=.\Glass1 V.png
