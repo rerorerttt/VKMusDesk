@@ -430,10 +430,20 @@ public partial class MainWindow : Window
       if (rect.width <= 340 && rect.height <= 90 && (el.textContent || '').trim().length > 0 && (el.textContent || '').trim().length <= 100) {
         const tag = el.tagName.toLowerCase();
         if (/^(span|p|strong|b|small|a|label)$/.test(tag) || el.getAttribute('role') === 'heading') {
-          const parent = el.parentElement;
-          const parentStyle = parent ? getComputedStyle(parent) : null;
-          const parentHasImage = !!parentStyle && parentStyle.backgroundImage !== 'none';
-          if (isNearBlack(cs.backgroundColor) && (parentHasImage || !parentStyle || !isNearBlack(parentStyle.backgroundColor))) {
+          let ancestor = el.parentElement;
+          let imageCardAncestor = false;
+          for (let depth = 0; ancestor && depth < 6; depth++, ancestor = ancestor.parentElement) {
+            const ancestorStyle = getComputedStyle(ancestor);
+            if (ancestorStyle.backgroundImage !== 'none' || ancestor.querySelector('img')) {
+              imageCardAncestor = true;
+              break;
+            }
+            if (/genre|catalog|recommend|playlist|audio_page/i.test(ancestor.className || '')) {
+              imageCardAncestor = true;
+              break;
+            }
+          }
+          if (isNearBlack(cs.backgroundColor) && imageCardAncestor) {
             el.style.setProperty('background-color', 'transparent', 'important');
             el.style.setProperty('background-image', 'none', 'important');
             el.style.setProperty('box-shadow', 'none', 'important');
@@ -541,6 +551,28 @@ public partial class MainWindow : Window
       --yt-button-color: #0f0f0f !important;
       color: #0f0f0f !important;
       fill: #0f0f0f !important;
+    }
+    /* YouTube's loading placeholders must stay dark; these are skeletons, not real icons. */
+    ytd-masthead [class*="skeleton" i],
+    ytd-masthead [class*="placeholder" i],
+    ytd-masthead [aria-hidden="true"][style*="border-radius"],
+    ytd-masthead #buttons > *,
+    ytd-masthead #end > *,
+    yt-skeleton,
+    .yt-spec-skeleton,
+    [class*="skeleton-bg" i],
+    [class*="skeleton-shape" i] {
+      background-color: #292929 !important;
+      background-image: none !important;
+      border-color: #303030 !important;
+      box-shadow: none !important;
+    }
+    ytd-masthead [class*="skeleton" i]::before,
+    ytd-masthead [class*="skeleton" i]::after,
+    yt-skeleton::before,
+    yt-skeleton::after {
+      background-color: #292929 !important;
+      border-color: #303030 !important;
     }
     yt-icon, yt-icon-shape, iron-icon {
       color: #f1f1f1 !important;
