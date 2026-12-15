@@ -13,10 +13,11 @@ public partial class MainWindow : Window
 {
     private const string MusicUrl = "https://vk.com/audio";
     private const string MessagesUrl = "https://vk.com/im";
+    private const string YouTubeUrl = "https://www.youtube.com/";
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
-    private bool _showingMessages;
+    private int _activeSection;
 
     private static string GetPrivateProfilePath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -32,13 +33,26 @@ public partial class MainWindow : Window
         Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
         uri.Scheme == Uri.UriSchemeHttps && IsVkHost(uri.Host);
 
+    private static bool IsAllowedYouTubeNavigation(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return false;
+
+        string host = uri.Host;
+        return host.Equals("youtube.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase) ||
+               host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".youtube-nocookie.com", StringComparison.OrdinalIgnoreCase) ||
+               host.Equals("accounts.google.com", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsMusicAdHost(string host) =>
         host.Equals("ad.mail.ru", StringComparison.OrdinalIgnoreCase) ||
         host.EndsWith(".ad.mail.ru", StringComparison.OrdinalIgnoreCase) ||
         host.Equals("mradx.net", StringComparison.OrdinalIgnoreCase) ||
         host.EndsWith(".mradx.net", StringComparison.OrdinalIgnoreCase);
 
-    private static readonly string DarkThemeAndAdFilter = """
+    private static readonly string VkDarkThemeScript = """
 (() => {
   if (window.__vkMusicDesktopEnhancements) return;
   window.__vkMusicDesktopEnhancements = true;
@@ -52,7 +66,7 @@ public partial class MainWindow : Window
       --vkui--color_text_primary: #f4f4f5 !important;
       --vkui--color_text_secondary: #a4a7b3 !important;
       --vkui--color_text_tertiary: #858896 !important;
-      --vkui--color_separator_primary: #292c37 !important;
+      --vkui--color_separator_primary: #303440 !important;
       --vkui--color_accent: #a78bfa !important;
       --vkui--theme_name: dark !important;
     }
@@ -63,37 +77,41 @@ public partial class MainWindow : Window
       color-scheme: dark !important;
     }
     #app, #root, #page_wrap, #page_body, #page_layout, #page_header,
-    #page_footer, #content, #page_content, .page_layout, .page_block,
-    .page_block_inner, .vkui__root, .vkuiAppRoot, [class*="vkui"],
-    .CatalogPage, [class*="CatalogPage"], .audio_page_layout,
-    [class*="audio_page"], .im-page, [class*="im-page"] {
+    #page_footer, #content, #page_content, .page_layout, .page_block_inner,
+    .vkui__root, .vkuiAppRoot, [class*="vkui"], .CatalogPage,
+    [class*="CatalogPage"], .audio_page_layout, [class*="audio_page"],
+    .im-page, [class*="im-page"] {
       background-color: #0b0c10 !important;
       color: #e8e9ef !important;
       color-scheme: dark !important;
-      border-color: #292c37 !important;
+      border-color: #303440 !important;
     }
-    /* VK frequently applies white backgrounds inline or through newly-created SPA nodes.
-       Override those surfaces too, while keeping media and artwork untouched. */
-    [style*="255, 255, 255"], [style*="background: white"],
-    [style*="background-color: white"], [style*="background:#fff"],
-    [style*="background: #fff"], [style*="background-color:#fff"],
-    [style*="background-color: #fff"] {
+    .page_block, .page_block_header, [class*="audio_page__"],
+    [class*="im-page--"], [class*="vkuiCard"], [class*="vkuiPanel"] {
       background-color: #12141b !important;
       color: #e8e9ef !important;
+      border-color: #343845 !important;
+      box-shadow: inset 0 0 0 1px rgba(110,116,132,.13) !important;
     }
-    .page_block, .page_block_header, .audio_page__header,
-    .audio_page__sidebar, .audio_page__content, .im-page--chat-header,
-    .im-page--chat-input, .im-page--dialogs-wrapper,
-    .im-page--history-wrapper, [class*="vkuiCard"],
-    [class*="vkuiPanel"], [class*="vkuiRoot"], [class*="vkuiInternal"] {
-      background-color: #12141b !important;
+    .page_block, [class*="audio_page__sidebar"], [class*="audio_page__content"],
+    [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"],
+    [class*="im-page--chat-header"], [class*="im-page--chat-input"] {
+      outline: 1px solid #292e3a !important;
+      outline-offset: -1px !important;
+    }
+    [style*="255, 255, 255"], [style*="rgb(255,255,255)"],
+    [style*="background: white"], [style*="background-color: white"],
+    [style*="background:#fff"], [style*="background: #fff"],
+    [style*="background-color:#fff"], [style*="background-color: #fff"],
+    [style*="background: rgb(255"], [style*="background-color: rgb(255"] {
+      background-color: #171a22 !important;
       color: #e8e9ef !important;
-      border-color: #292c37 !important;
+      border-color: #343845 !important;
     }
     input, textarea, [contenteditable="true"], [role="textbox"] {
       background-color: #191b24 !important;
       color: #f4f4f5 !important;
-      border-color: #343744 !important;
+      border: 1px solid #3a3f4d !important;
       caret-color: #c4b5fd !important;
     }
     input::placeholder, textarea::placeholder { color: #858896 !important; }
@@ -137,6 +155,83 @@ public partial class MainWindow : Window
       installStyle();
       for (const r of records) for (const n of r.addedNodes) hideLabeledAds(n);
     }).observe(document.documentElement, {childList:true,subtree:true});
+  };
+  if (document.documentElement) start();
+  else document.addEventListener('DOMContentLoaded', start, {once:true});
+})();
+""";
+
+    private static readonly string YouTubeDarkThemeScript = """
+(() => {
+  if (window.__vkmdYouTubeDark) return;
+  window.__vkmdYouTubeDark = true;
+  const css = `
+    :root, html[dark] {
+      color-scheme: dark !important;
+      --yt-spec-base-background: #0f0f0f !important;
+      --yt-spec-raised-background: #181818 !important;
+      --yt-spec-menu-background: #212121 !important;
+      --yt-spec-general-background-a: #181818 !important;
+      --yt-spec-general-background-b: #0f0f0f !important;
+      --yt-spec-general-background-c: #282828 !important;
+      --yt-spec-text-primary: #f1f1f1 !important;
+      --yt-spec-text-secondary: #aaaaaa !important;
+      --yt-spec-call-to-action: #3ea6ff !important;
+      --yt-spec-10-percent-layer: rgba(255,255,255,.1) !important;
+      background: #0f0f0f !important;
+    }
+    html, body, ytd-app, #content, #contentContainer, #page-manager,
+    #masthead-container, #masthead, #guide, #secondary, #primary,
+    ytd-watch-flexy, ytd-browse, ytd-search, ytd-rich-grid-renderer,
+    ytd-rich-item-renderer, ytd-video-renderer, ytd-playlist-panel-renderer,
+    ytd-comments, ytd-comment-thread-renderer, ytd-mini-guide-renderer,
+    tp-yt-app-drawer, tp-yt-paper-dialog, #chips-wrapper {
+      background-color: #0f0f0f !important;
+      color: #f1f1f1 !important;
+      color-scheme: dark !important;
+      border-color: #303030 !important;
+    }
+    ytd-masthead, #guide-content, #guide-inner-content, #related,
+    #comments, #chat, ytd-engagement-panel-section-list-renderer,
+    ytd-menu-popup-renderer, ytd-popup-container, ytd-multi-page-menu-renderer,
+    ytd-searchbox, #search-form, #search-input, tp-yt-paper-listbox {
+      background-color: #181818 !important;
+      color: #f1f1f1 !important;
+      border-color: #383838 !important;
+    }
+    input, textarea, #search, #search-input, [contenteditable="true"] {
+      background: #202020 !important;
+      color: #f1f1f1 !important;
+      border-color: #444 !important;
+    }
+    a, yt-formatted-string, #video-title, #channel-name, #owner-name {
+      color: inherit;
+    }
+    ytd-thumbnail img, video, canvas, img, #thumbnail {
+      background-color: transparent !important;
+    }
+    [style*="background-color: rgb(255, 255, 255)"],
+    [style*="background-color: white"], [style*="background: white"] {
+      background-color: #181818 !important;
+      color: #f1f1f1 !important;
+    }
+  `;
+  const install = () => {
+    if (!document.documentElement) return;
+    document.documentElement.setAttribute('dark', '');
+    document.documentElement.style.colorScheme = 'dark';
+    if (!document.getElementById('vkmd-youtube-dark-style')) {
+      const style = document.createElement('style');
+      style.id = 'vkmd-youtube-dark-style';
+      style.textContent = css;
+      (document.head || document.documentElement).appendChild(style);
+    }
+  };
+  const start = () => {
+    install();
+    new MutationObserver(() => install()).observe(document.documentElement, {
+      attributes: true, attributeFilter: ['dark'], childList: true
+    });
   };
   if (document.documentElement) start();
   else document.addEventListener('DOMContentLoaded', start, {once:true});
@@ -191,7 +286,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task ConfigureBrowserAsync(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl browser, string initialUrl)
+    private async Task ConfigureBrowserAsync(
+        Microsoft.Web.WebView2.Wpf.WebView2CompositionControl browser,
+        string initialUrl,
+        Func<string, bool> isAllowedNavigation,
+        string documentScript,
+        bool blockVkAds = false)
     {
         if (_environment is null) throw new InvalidOperationException("WebView2 environment is not initialized.");
         await browser.EnsureCoreWebView2Async(_environment);
@@ -205,16 +305,16 @@ public partial class MainWindow : Window
 
         core.NavigationStarting += (_, args) =>
         {
-            if (!IsAllowedVkNavigation(args.Uri))
+            if (!isAllowedNavigation(args.Uri))
             {
                 args.Cancel = true;
-                StatusText.Text = "Переход за пределы VK заблокирован";
+                StatusText.Text = "Переход на этот адрес запрещён";
             }
         };
         core.NewWindowRequested += (_, args) =>
         {
             args.Handled = true;
-            if (IsAllowedVkNavigation(args.Uri)) core.Navigate(args.Uri);
+            if (isAllowedNavigation(args.Uri)) core.Navigate(args.Uri);
         };
         core.DownloadStarting += (_, args) => args.Cancel = true;
         core.PermissionRequested += (_, args) =>
@@ -223,24 +323,29 @@ public partial class MainWindow : Window
             args.Handled = true;
         };
 
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(DarkThemeAndAdFilter);
-        core.AddWebResourceRequestedFilter("*://ad.mail.ru/*", CoreWebView2WebResourceContext.All);
-        core.AddWebResourceRequestedFilter("*://*.ad.mail.ru/*", CoreWebView2WebResourceContext.All);
-        core.AddWebResourceRequestedFilter("*://mradx.net/*", CoreWebView2WebResourceContext.All);
-        core.AddWebResourceRequestedFilter("*://*.mradx.net/*", CoreWebView2WebResourceContext.All);
-        core.WebResourceRequested += (_, args) =>
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(documentScript);
+
+        if (blockVkAds)
         {
-            if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var requestUri) ||
-                !IsMusicAdHost(requestUri.Host)) return;
-            args.Response = _environment.CreateWebResourceResponse(
-                null, 204, "Blocked by VK Music Desktop", "Content-Length: 0");
-        };
+            core.AddWebResourceRequestedFilter("*://ad.mail.ru/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.ad.mail.ru/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://mradx.net/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.mradx.net/*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, args) =>
+            {
+                if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var requestUri) ||
+                    !IsMusicAdHost(requestUri.Host)) return;
+                args.Response = _environment.CreateWebResourceResponse(
+                    null, 204, "Blocked by VK Music Desktop", "Content-Length: 0");
+            };
+        }
+
         core.NavigationCompleted += (_, args) =>
         {
             if (!args.IsSuccess)
-                StatusText.Text = "Не удалось загрузить раздел VK";
+                StatusText.Text = "Не удалось загрузить страницу";
             else
-                StatusText.Text = "VK подключён";
+                StatusText.Text = "Страница загружена";
         };
 
         core.Navigate(initialUrl);
@@ -260,10 +365,11 @@ public partial class MainWindow : Window
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
 
-            // Keep the music WebView alive underneath the messages WebView. Navigating away
-            // from the music document would tear down its media session and stop playback.
-            await ConfigureBrowserAsync(MusicBrowser, MusicUrl);
-            await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl);
+            // Each section has its own live WebView. The shared private profile keeps site sign-in
+            // consistent while switching surfaces without navigating away from playing media.
+            await ConfigureBrowserAsync(MusicBrowser, MusicUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
+            await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
+            await ConfigureBrowserAsync(YouTubeBrowser, YouTubeUrl, IsAllowedYouTubeNavigation, YouTubeDarkThemeScript);
         }
         catch (Exception ex)
         {
@@ -274,35 +380,40 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SetActiveSection(bool messages)
+    private void SetActiveSection(int section)
     {
-        _showingMessages = messages;
-        PageTitle.Text = messages ? "Сообщения" : "Музыка";
+        _activeSection = section;
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", _ => "Музыка" };
 
-        // Visibility.Hidden hides the composition surface without disposing the WebView2
-        // instance, so its media session continues while the other section is displayed.
-        MusicBrowser.Visibility = messages ? Visibility.Hidden : Visibility.Visible;
-        MusicBrowser.IsHitTestVisible = !messages;
-        Panel.SetZIndex(MusicBrowser, messages ? 0 : 1);
+        MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
+        MusicBrowser.IsHitTestVisible = section == 0;
+        Panel.SetZIndex(MusicBrowser, section == 0 ? 1 : 0);
 
-        MessagesBrowser.Visibility = messages ? Visibility.Visible : Visibility.Hidden;
-        MessagesBrowser.IsHitTestVisible = messages;
-        Panel.SetZIndex(MessagesBrowser, messages ? 1 : 0);
+        MessagesBrowser.Visibility = section == 1 ? Visibility.Visible : Visibility.Hidden;
+        MessagesBrowser.IsHitTestVisible = section == 1;
+        Panel.SetZIndex(MessagesBrowser, section == 1 ? 1 : 0);
+
+        YouTubeBrowser.Visibility = section == 2 ? Visibility.Visible : Visibility.Hidden;
+        YouTubeBrowser.IsHitTestVisible = section == 2;
+        Panel.SetZIndex(YouTubeBrowser, section == 2 ? 1 : 0);
 
         var active = new SolidColorBrush(Color.FromRgb(41, 35, 58));
         var inactive = Brushes.Transparent;
         var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
-        MusicButton.Background = messages ? inactive : active;
-        MusicButton.Foreground = messages ? muted : Brushes.White;
-        MessagesButton.Background = messages ? active : inactive;
-        MessagesButton.Foreground = messages ? Brushes.White : muted;
+        MusicButton.Background = section == 0 ? active : inactive;
+        MusicButton.Foreground = section == 0 ? Brushes.White : muted;
+        MessagesButton.Background = section == 1 ? active : inactive;
+        MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
+        YouTubeButton.Background = section == 2 ? active : inactive;
+        YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
     }
 
-    private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(false);
-    private void Messages_Click(object sender, RoutedEventArgs e) => SetActiveSection(true);
+    private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
+    private void Messages_Click(object sender, RoutedEventArgs e) => SetActiveSection(1);
+    private void YouTube_Click(object sender, RoutedEventArgs e) => SetActiveSection(2);
 
     private Microsoft.Web.WebView2.Wpf.WebView2CompositionControl ActiveBrowser =>
-        _showingMessages ? MessagesBrowser : MusicBrowser;
+        _activeSection switch { 1 => MessagesBrowser, 2 => YouTubeBrowser, _ => MusicBrowser };
 
     private void Back_Click(object sender, RoutedEventArgs e)
     {
