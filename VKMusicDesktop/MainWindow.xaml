@@ -6,6 +6,45 @@
         Background="#0B0C10" Foreground="#F4F4F5" WindowStartupLocation="CenterScreen"
         SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown">
     <Window.Resources>
+        <Style x:Key="UnifiedScrollBarStyle" TargetType="{x:Type ScrollBar}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#777777"/>
+            <Setter Property="Width" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" IsHitTestVisible="False"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                <Border x:Name="ThumbSurface" Background="#777777"
+                                                        CornerRadius="5" Margin="3,1"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbSurface" Property="Background" Value="#A0A0A0"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbSurface" Property="Background" Value="#B8B8B8"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" IsHitTestVisible="False"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="NavButton" TargetType="Button">
             <Setter Property="Foreground" Value="#B8BAC5"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -99,7 +138,7 @@
 
         <!-- One clipped page viewport keeps the browser surface full-sized while it docks under the VU. -->
         <Canvas x:Name="PageViewport" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
-                ClipToBounds="True" Background="#0B0C10" SizeChanged="PageViewport_SizeChanged">
+                ClipToBounds="True" Background="#0B0C10" SizeChanged="PageViewport_SizeChanged" PreviewMouseWheel="PageViewport_PreviewMouseWheel">
             <Grid x:Name="ContentHost" Width="1140" Height="754" Background="#0B0C10" ClipToBounds="True">
                 <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10"
                               Visibility="Visible" IsHitTestVisible="True"/>
@@ -127,7 +166,7 @@
                     </Thumb>
                 </Grid>
             </Border>
-            <ScrollBar x:Name="GlobalScrollBar" Orientation="Vertical" Width="14"
+            <ScrollBar x:Name="GlobalScrollBar" Style="{StaticResource UnifiedScrollBarStyle}" Orientation="Vertical" Width="14"
                        Minimum="0" Maximum="0" ViewportSize="1"
                        SmallChange="48" LargeChange="600" Visibility="Collapsed"
                        ValueChanged="GlobalScrollBar_ValueChanged"/>
