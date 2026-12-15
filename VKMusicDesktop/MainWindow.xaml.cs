@@ -89,13 +89,10 @@ public partial class MainWindow : Window
             _youtubeFullscreen = true;
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
-            SidebarBorder.Visibility = Visibility.Collapsed;
             _vuMeterWasVisibleBeforeFullscreen = VuMeterHost.Visibility == Visibility.Visible;
             VuMeterHost.Visibility = Visibility.Collapsed;
             Grid.SetRow(MainContentGrid, 0);
             Grid.SetRowSpan(MainContentGrid, 4);
-            Grid.SetColumn(ContentHost, 0);
-            Grid.SetColumnSpan(ContentHost, 2);
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
@@ -108,11 +105,8 @@ public partial class MainWindow : Window
             WindowState = _preFullscreenWindowState;
             Grid.SetRow(MainContentGrid, 2);
             Grid.SetRowSpan(MainContentGrid, 1);
-            Grid.SetColumn(ContentHost, 1);
-            Grid.SetColumnSpan(ContentHost, 1);
             AppHeader.Visibility = Visibility.Visible;
             FooterBorder.Visibility = Visibility.Visible;
-            SidebarBorder.Visibility = Visibility.Visible;
             if (_vuMeterWasVisibleBeforeFullscreen) VuMeterHost.Visibility = Visibility.Visible;
             Window_SourceInitialized(this, EventArgs.Empty);
         }
@@ -982,11 +976,13 @@ public partial class MainWindow : Window
             _vuMeterRenderer ??= new VuMeterRenderer();
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
+            double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
+            VuMeterHost.Width = VuMeterHost.Height * aspectRatio;
             VuMeterHost.Visibility = Visibility.Visible;
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
-                Interval = TimeSpan.FromMilliseconds(33)
+                Interval = TimeSpan.FromMilliseconds(16.667)
             };
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
@@ -1014,8 +1010,17 @@ public partial class MainWindow : Window
     private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
-        VuMeterHost.Height = Math.Clamp(VuMeterHost.ActualHeight + e.VerticalChange, 90, Math.Max(90, ActualHeight - 150));
-        VuMeterHost.Width = Math.Clamp(VuMeterHost.ActualWidth + e.HorizontalChange, 420, Math.Max(420, ActualWidth - 40));
+        if (_vuMeterRenderer is null) return;
+
+        double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
+        double maxHeight = Math.Max(90, ActualHeight - 150);
+        double maxWidth = Math.Max(420, Math.Min(ActualWidth - 40, maxHeight * aspectRatio));
+        double widthDelta = Math.Abs(e.HorizontalChange) >= Math.Abs(e.VerticalChange) * aspectRatio
+            ? e.HorizontalChange
+            : e.VerticalChange * aspectRatio;
+        double newWidth = Math.Clamp(VuMeterHost.ActualWidth + widthDelta, 420, maxWidth);
+        VuMeterHost.Width = newWidth;
+        VuMeterHost.Height = newWidth / aspectRatio;
     }
 
     protected override void OnClosed(EventArgs e)
