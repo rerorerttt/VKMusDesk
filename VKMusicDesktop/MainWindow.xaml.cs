@@ -226,24 +226,13 @@ public partial class MainWindow : Window
     html body [class*="vkuiCard"]::before,
     html body [class*="vkuiCard"]::after,
     html body [class*="vkuiPanel"]::before,
-    html body [class*="vkuiPanel"]::after {
-      border-color: #343845 !important;
-      outline-color: #343845 !important;
-      box-shadow: none !important;
-    }
-    html body .page_block::before,
-    html body .page_block::after,
+    html body [class*="vkuiPanel"]::after,
     html body [class*="audio_page__"]::before,
     html body [class*="audio_page__"]::after,
     html body [class*="im-page--"]::before,
-    html body [class*="im-page--"]::after,
-    html body [class*="vkuiCard"]::before,
-    html body [class*="vkuiCard"]::after,
-    html body [class*="vkuiPanel"]::before,
-    html body [class*="vkuiPanel"]::after {
+    html body [class*="im-page--"]::after {
       border-color: #343845 !important;
       outline-color: #343845 !important;
-      box-shadow: none !important;
     }
     html body hr,
     html body [class*="separator"],
@@ -285,8 +274,6 @@ public partial class MainWindow : Window
       [class*="im-page--chat-header"], [class*="im-page--chat-input"]
     ) {
       border-color: #343845 !important;
-      outline: 0 !important;
-      box-shadow: none !important;
     }
     html body :is(
       .page_block, .page_block_header,
@@ -305,8 +292,7 @@ public partial class MainWindow : Window
       [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
     )::after {
       border-color: #343845 !important;
-      outline: 0 !important;
-      box-shadow: none !important;
+      outline-color: #343845 !important;
     }
     /* VK music genre/title chips are text labels, not black-backed cards. */
     html body :is(
@@ -410,7 +396,15 @@ public partial class MainWindow : Window
         const hasBrightShadow = isBright((cs.boxShadow.match(/rgba?\([^)]*\)/g) || []).join(' '));
         if (hasFrame) el.style.setProperty('border-color', '#343845', 'important');
         if (hasOutline) el.style.setProperty('outline-color', '#343845', 'important');
-        if (hasBrightShadow) el.style.setProperty('box-shadow', 'inset 0 0 0 1px #343845', 'important');
+        if (hasBrightShadow) {
+          const recoloredShadow = cs.boxShadow.replace(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi, color => {
+            const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+            if (m && +m[1] > 190 && +m[2] > 190 && +m[3] > 190) return 'rgb(52, 56, 69)';
+            if (/^#(?:fff|ffffff|fefefe)$/i.test(color)) return '#343845';
+            return color;
+          });
+          el.style.setProperty('box-shadow', recoloredShadow, 'important');
+        }
       }
       // The black rectangles in VK genre tiles are small text-label surfaces over image cards.
       if (rect.width <= 340 && rect.height <= 90 && (el.textContent || '').trim().length > 0 && (el.textContent || '').trim().length <= 100) {
@@ -541,9 +535,6 @@ public partial class MainWindow : Window
     /* YouTube's loading placeholders must stay dark; these are skeletons, not real icons. */
     ytd-masthead [class*="skeleton" i],
     ytd-masthead [class*="placeholder" i],
-    ytd-masthead [aria-hidden="true"][style*="border-radius"],
-    ytd-masthead #buttons > *,
-    ytd-masthead #end > *,
     yt-skeleton,
     .yt-spec-skeleton,
     [class*="skeleton-bg" i],
@@ -559,6 +550,22 @@ public partial class MainWindow : Window
     yt-skeleton::after {
       background-color: #292929 !important;
       border-color: #303030 !important;
+    }
+    /* Topic chips and the empty first filter chip must use dark surfaces, not white defaults. */
+    yt-chip-cloud-chip-renderer,
+    yt-chip-cloud-chip-renderer yt-button-shape,
+    yt-chip-cloud-chip-renderer button,
+    yt-chip-cloud-chip-renderer [role="button"] {
+      --yt-button-background-color: #272727 !important;
+      --yt-button-color: #f1f1f1 !important;
+      --yt-spec-button-shape-next-background-color: #272727 !important;
+      --yt-spec-button-shape-next-text-color: #f1f1f1 !important;
+      background: #272727 !important;
+      color: #f1f1f1 !important;
+    }
+    yt-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"] {
+      background: #272727 !important;
+      color: #f1f1f1 !important;
     }
     yt-icon, yt-icon-shape, iron-icon {
       color: #f1f1f1 !important;
@@ -616,6 +623,34 @@ public partial class MainWindow : Window
     };
     visit(root.documentElement || root);
   };
+  const normalizeLightButtons = root => {
+    if (!root) return;
+    const visit = node => {
+      if (!node || node.nodeType !== 1) return;
+      if (node.matches('button,[role="button"],yt-button-shape,button-view-model,.yt-spec-button-shape-next')) {
+        const cs = getComputedStyle(node);
+        const bg = cs.backgroundColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+        const fg = cs.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+        if (bg && fg && +bg[1] > 238 && +bg[2] > 238 && +bg[3] > 238 &&
+            +fg[1] > 205 && +fg[2] > 205 && +fg[3] > 205) {
+          node.style.setProperty('background-color', '#272727', 'important');
+          node.style.setProperty('color', '#f1f1f1', 'important');
+          node.style.setProperty('--yt-button-background-color', '#272727', 'important');
+          node.style.setProperty('--yt-button-color', '#f1f1f1', 'important');
+          node.style.setProperty('--yt-spec-button-shape-next-background-color', '#272727', 'important');
+          node.style.setProperty('--yt-spec-button-shape-next-text-color', '#f1f1f1', 'important');
+          for (const child of node.querySelectorAll('*')) {
+            if (!child.matches('svg,path,yt-icon,yt-icon-shape,iron-icon')) {
+              child.style.setProperty('color', '#f1f1f1', 'important');
+            }
+          }
+        }
+      }
+      if (node.shadowRoot) for (const child of node.shadowRoot.children) visit(child);
+      for (const child of node.children) visit(child);
+    };
+    visit(root.documentElement || root);
+  };
   const install = () => {
     if (!document.documentElement) return;
     const html = document.documentElement;
@@ -631,10 +666,14 @@ public partial class MainWindow : Window
       (document.head || html).appendChild(style);
     }
     styleSubscribeButtons(document);
+    normalizeLightButtons(document);
   };
   const start = () => {
     install();
-    const observer = new MutationObserver(() => styleSubscribeButtons(document));
+    const observer = new MutationObserver(() => {
+      styleSubscribeButtons(document);
+      normalizeLightButtons(document);
+    });
     observer.observe(document.documentElement, {childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','title','class']});
   };
   // Install the theme as soon as the parser creates <html>, before first paint.
