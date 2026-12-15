@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -11,7 +10,6 @@ namespace VKMusicDesktop;
 internal sealed class VuMeterRenderer : IDisposable
 {
     private readonly ZipArchive _archive;
-    private readonly Stream _archiveStream;
     private readonly int _width;
     private readonly int _height;
     private readonly int _frameCount;
@@ -39,9 +37,9 @@ internal sealed class VuMeterRenderer : IDisposable
         if (resourceName is null)
             throw new FileNotFoundException("В сборке отсутствуют подготовленные кадры VU meter.");
 
-        _archiveStream = assembly.GetManifestResourceStream(resourceName)
+        Stream archiveStream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidDataException("Не удалось открыть встроенные кадры VU meter.");
-        _archive = new ZipArchive(_archiveStream, ZipArchiveMode.Read, leaveOpen: false);
+        _archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
 
         string[] meta = ReadTextEntry("meta.txt").Split(',');
         if (meta.Length != 7 ||
