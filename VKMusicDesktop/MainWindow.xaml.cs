@@ -11,6 +11,7 @@ using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Threading;
 using System.Windows.Controls.Primitives;
+using System.Text.Json;
 
 namespace VKMusicDesktop;
 
@@ -47,8 +48,21 @@ public partial class MainWindow : Window
     private double _vuResizeStartWidth;
     private double _vuResizeAccumX;
     private double _vuResizeAccumY;
-    private bool _vuScrollSyncPending;
-    private DateTime _lastVuScrollSync = DateTime.MinValue;
+    private const string VuMeterScrollSyncScript = """
+(() => {
+  const publish = () => {
+    const y = document.scrollingElement ? document.scrollingElement.scrollTop : window.scrollY;
+    chrome.webview.postMessage({ kind: 'vkmd-vu-scroll', y: Number(y) || 0 });
+  };
+  let queued = false;
+  window.addEventListener('scroll', () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; publish(); });
+  }, { passive: true, capture: true });
+  publish();
+})();
+""";
 
     private bool _youtubeFullscreen;
 
@@ -787,6 +801,23 @@ public partial class MainWindow : Window
         core.ProcessFailed += (_, args) => WriteDiagnostic(
             $"ProcessFailed | kind={args.ProcessFailedKind} | reason={args.Reason} | exitCode={args.ExitCode} | process={args.ProcessDescription}");
 
+        core.WebMessageReceived += (_, args) =>
+        {
+            try
+            {
+                using var message = JsonDocument.Parse(args.WebMessageAsJson);
+                var root = message.RootElement;
+                if (root.TryGetProperty("kind", out var kind) &&
+                    kind.GetString() == "vkmd-vu-scroll" &&
+                    root.TryGetProperty("y", out var y) &&
+                    y.TryGetDouble(out double scrollTop) &&
+                    double.IsFinite(scrollTop))
+                    VuMeterScrollTransform.Y = -scrollTop;
+            }
+            catch { /* Ignore unrelated page messages. */ }
+        };
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(VuMeterScrollSyncScript);
+
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
@@ -1010,39 +1041,16 @@ public partial class MainWindow : Window
         VuMeterHost.Height = width / aspectRatio;
     }
 
-    private async void VuMeterTimer_Tick(object? sender, EventArgs e)
+    private void VuMeterTimer_Tick(object? sender, EventArgs e)
     {
         if (!_vuMeterEnabled || _vuMeterRenderer is null || _vuMeterCapture is null)
             return;
 
-        // The meter is a separate WPF surface layered over the browser. Its size
-        // never participates in WebView2 layout, so resizing cannot reflow the site.
+        // The meter is an independent WPF surface. Its size never participates
+        // in WebView2 layout, so resizing cannot reflow or disturb the website.
         _ = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
         if (VuMeterImage.Source is null)
             VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
-
-        if (_vuScrollSyncPending || ActiveBrowser.CoreWebView2 is null ||
-            (DateTime.UtcNow - _lastVuScrollSync).TotalMilliseconds < 50)
-            return;
-
-        _vuScrollSyncPending = true;
-        _lastVuScrollSync = DateTime.UtcNow;
-        try
-        {
-            string result = await ActiveBrowser.CoreWebView2.ExecuteScriptAsync(
-                "document.scrollingElement ? document.scrollingElement.scrollTop : window.scrollY");
-            if (double.TryParse(result, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out double scrollTop))
-                VuMeterScrollTransform.Y = -scrollTop;
-        }
-        catch (Exception ex)
-        {
-            WriteDiagnostic($"VU meter scroll sync failed: {ex.Message}");
-        }
-        finally
-        {
-            _vuScrollSyncPending = false;
-        }
     }
 
     protected override void OnClosed(EventArgs e)
