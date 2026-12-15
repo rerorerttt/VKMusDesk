@@ -175,8 +175,19 @@ public partial class MainWindow : Window
     publish();
   }, { passive: true });
 
-  // Preserve Chromium's native site scrollbars; the outer WPF thumb is styled to match.
-  new MutationObserver(() => publish()).observe(document, { childList:true, subtree:true });
+  // Hide only the document's native scrollbar; the unified outer thumb replaces it.
+  const installUnifiedScrollbarStyle = () => {
+    if (!document.documentElement || document.getElementById('__vkmd_unified_scrollbar')) return;
+    const style = document.createElement('style');
+    style.id = '__vkmd_unified_scrollbar';
+    style.textContent = 'html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
+    document.documentElement.appendChild(style);
+  };
+  installUnifiedScrollbarStyle();
+  new MutationObserver(() => {
+    installUnifiedScrollbarStyle();
+    publish();
+  }).observe(document, { childList:true, subtree:true });
   const sizeObserver = new ResizeObserver(publish);
   if (document.documentElement) sizeObserver.observe(document.documentElement);
   if (document.body) sizeObserver.observe(document.body);
