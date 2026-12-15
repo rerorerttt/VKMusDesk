@@ -5,6 +5,8 @@ on:
     branches: [ main ]
     paths:
       - 'VKMusicDesktop/**'
+      - 'VUEditor/**'
+      - 'VU meter/bw.bin'
       - '.github/workflows/build-windows.yml'
 permissions:
   contents: read
@@ -82,6 +84,49 @@ jobs:
             Console.WriteLine($"OFFSET {group.Key} REPEATS {group.Count()}");
           '@ | Set-Content .vu-inspect/Program.cs
           dotnet run --project .vu-inspect/inspect.csproj -c Release
+      - name: Extract VU BIN using the original VUEditor utility
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'vu-extract'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $work 'Frames1') | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $work 'Frames2') | Out-Null
+          Copy-Item 'VUEditor/VUEditor.exe' (Join-Path $work 'VUEditor.exe')
+          Copy-Item 'VU meter/bw.bin' (Join-Path $work 'bw.bin')
+          Push-Location $work
+          try {
+            $p = Start-Process -FilePath '.\VUEditor.exe' -ArgumentList @('bw.bin', 'Frames1\\', 'Frames2\\') -Wait -PassThru -NoNewWindow
+            Write-Host "VUEditor exit code: $($p.ExitCode)"
+          } finally { Pop-Location }
+          foreach ($dir in @('Frames1','Frames2')) {
+            $path = Join-Path $work $dir
+            if (Test-Path $path) {
+              $files = @(Get-ChildItem $path -File -Filter '*.bmp' | Sort-Object Name)
+              Write-Host "$dir BMP_COUNT=$($files.Count)"
+              $files | Select-Object -First 4 | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
+              if ($files.Count -gt 0) {
+                Add-Type -AssemblyName System.Drawing
+                foreach ($f in @($files[0],$files[[int]($files.Count/2)],$files[-1]) | Select-Object -Unique) {
+                  $bmp = [System.Drawing.Bitmap]::new($f.FullName)
+                  Write-Host "$($f.Name) DIMENSIONS=$($bmp.Width)x$($bmp.Height)"
+                  $bmp.Dispose()
+                  $dest = Join-Path 'vu-extract-preview' "$dir-$($f.Name)"
+                  New-Item -ItemType Directory -Force 'vu-extract-preview' | Out-Null
+                  Copy-Item $f.FullName $dest
+                }
+              }
+            }
+          }
+          if (!(Get-ChildItem 'vu-extract-preview' -File -ErrorAction SilentlyContinue)) {
+            throw 'VUEditor did not extract any BMP frames.'
+          }
+      - name: Upload VUEditor extraction samples
+        uses: actions/upload-artifact@v4
+        with:
+          name: VUEditor-bw-bin-extraction-preview
+          path: vu-extract-preview/
+          if-no-files-found: error
+          retention-days: 7
       - name: Build
         run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release --no-restore
       - name: Publish self-contained Windows app
