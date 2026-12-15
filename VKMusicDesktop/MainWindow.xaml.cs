@@ -78,40 +78,50 @@ public partial class MainWindow : Window
     window.chrome.webview.postMessage('VKMD_SCROLL:' + globalScroll + '|' + maximum);
   };
 
-  const applyGlobalScroll = value => {
-    targetScroll = clampScroll(value);
-    globalScroll = targetScroll;
-    if (animationFrame) cancelAnimationFrame(animationFrame);
-    animationFrame = 0;
+  const renderScrollFrame = timestamp => {
+    const difference = targetScroll - globalScroll;
+    const elapsed = renderScrollFrame.lastTime ? Math.min(50, timestamp - renderScrollFrame.lastTime) : 16.7;
+    renderScrollFrame.lastTime = timestamp;
+    const amount = 1 - Math.exp(-elapsed / 42);
+    globalScroll = Math.abs(difference) < 0.35
+      ? targetScroll
+      : globalScroll + difference * amount;
 
     const pageScroll = Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
     if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
       window.scrollTo({ top: pageScroll, behavior: 'instant' });
     publish();
+
+    if (Math.abs(targetScroll - globalScroll) >= 0.35) {
+      animationFrame = requestAnimationFrame(renderScrollFrame);
+    } else {
+      globalScroll = targetScroll;
+      animationFrame = 0;
+      renderScrollFrame.lastTime = 0;
+      publish();
+    }
+  };
+
+  const applyGlobalScroll = value => {
+    targetScroll = clampScroll(value);
+    if (!animationFrame)
+      animationFrame = requestAnimationFrame(renderScrollFrame);
   };
 
   const animateToTarget = () => applyGlobalScroll(targetScroll);
 
   const changeGlobalScroll = delta => applyGlobalScroll(targetScroll + delta);
 
-  window.__vkmdSetGlobalScroll = value => {
-    targetScroll = clampScroll(Number(value) || 0);
-    globalScroll = targetScroll;
-    if (animationFrame) cancelAnimationFrame(animationFrame);
-    animationFrame = 0;
-    const pageScroll = Math.max(0, globalScroll - vuHeight);
-    expectedPageScroll = pageScroll;
-    window.scrollTo({ top: pageScroll, behavior: 'instant' });
-    publish();
-  };
+  window.__vkmdSetGlobalScroll = value => applyGlobalScroll(Number(value) || 0);
 
   window.__vkmdSetScrollState = (height, offset) => {
     vuHeight = Math.max(0, Number(height) || 0);
-    globalScroll = clampScroll(Number(offset) || 0);
-    targetScroll = globalScroll;
+    targetScroll = clampScroll(Number(offset) || 0);
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
+    globalScroll = targetScroll;
+    renderScrollFrame.lastTime = 0;
     const pageScroll = Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
     window.scrollTo({ top: pageScroll, behavior: 'instant' });
@@ -1243,12 +1253,13 @@ public partial class MainWindow : Window
 
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
+            SidebarBorder.IsMouseOver)
             return;
 
         e.Handled = true;
         if (ActiveBrowser.CoreWebView2 is null) return;
-        double delta = -(double)e.Delta / 120.0 * 48.0;
+        double delta = -(double)e.Delta / 120.0 * 72.0;
         string value = delta.ToString(CultureInfo.InvariantCulture);
         _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdScrollBy?.({value});");
     }
@@ -1311,14 +1322,10 @@ public partial class MainWindow : Window
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
 
-        // Resize from the bottom-right corner while preserving the meter's native aspect ratio.
-        // The grip remains attached to the host's bottom-right edge throughout the drag.
+        // Use one stable drag axis. Switching between horizontal and vertical deltas
+        // while the host recenters makes the resize grip jump under the pointer.
         double oldHeight = VuMeterHost.ActualHeight;
-        double horizontalHeightDelta = e.HorizontalChange / _vuMeterAspectRatio;
-        double heightDelta = Math.Abs(e.VerticalChange) >= Math.Abs(horizontalHeightDelta)
-            ? e.VerticalChange : horizontalHeightDelta;
-        double newHeight = Math.Clamp(oldHeight + heightDelta,
-            90, Math.Max(90, ActualHeight - 150));
+        double newHeight = ClampVuMeterHeight(oldHeight + e.VerticalChange);
         double newWidth = newHeight * _vuMeterAspectRatio;
 
         if (_vuScrollPositions[_activeSection] >= oldHeight)
