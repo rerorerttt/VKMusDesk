@@ -94,6 +94,31 @@
                     <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Visible" IsHitTestVisible="True"/>
                     <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Hidden" IsHitTestVisible="False"/>
                     <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F" Visibility="Hidden" IsHitTestVisible="False"/>
+                    <Border x:Name="VuMeterHost" Width="620" Height="190"
+                            HorizontalAlignment="Center" VerticalAlignment="Top"
+                            Margin="0,8,0,0" Background="#090A0E"
+                            Visibility="Collapsed" ClipToBounds="True"
+                            Panel.ZIndex="10">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="VuMeterScrollTransform"/>
+                        </Border.RenderTransform>
+                        <Grid>
+                            <Image x:Name="VuMeterImage" Stretch="Fill"
+                                   IsHitTestVisible="False"/>
+                            <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
+                                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                   Cursor="SizeNWSE" ToolTip="Изменить размер VU meter"
+                                   DragStarted="VuMeterResizeGrip_DragStarted"
+                                   DragDelta="VuMeterResizeGrip_DragDelta">
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Border Background="#000000" BorderBrush="#FFFFFF"
+                                                BorderThickness="1" CornerRadius="2"/>
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
+                        </Grid>
+                    </Border>
             </Grid>
         </Grid>
 
