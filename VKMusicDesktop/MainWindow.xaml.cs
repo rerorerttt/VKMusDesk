@@ -6,6 +6,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Windows.Input;
 
 namespace VKMusicDesktop;
 
@@ -33,6 +36,81 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
+
+    private bool _youtubeFullscreen;
+    private WindowState _preFullscreenWindowState;
+    private WindowStyle _preFullscreenWindowStyle;
+    private ResizeMode _preFullscreenResizeMode;
+
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaCaptionColor = 35;
+    private const int DwmwaTextColor = 36;
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
+
+    private void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            int dark = 1;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
+            int black = 0;
+            int white = 0xFFFFFF;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref black, sizeof(int));
+            _ = DwmSetWindowAttribute(hwnd, DwmwaTextColor, ref white, sizeof(int));
+        }
+        catch (Exception ex) { WriteDiagnostic($"Dark title bar setup failed: {ex.Message}"); }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_youtubeFullscreen && e.Key == Key.Escape)
+        {
+            if (YouTubeBrowser.CoreWebView2?.ContainsFullScreenElement != true)
+                ExitYouTubeFullscreen();
+        }
+    }
+
+    private void SetYouTubeFullscreen(bool enabled)
+    {
+        if (_youtubeFullscreen == enabled) return;
+        if (enabled)
+        {
+            _preFullscreenWindowState = WindowState;
+            _preFullscreenWindowStyle = WindowStyle;
+            _preFullscreenResizeMode = ResizeMode;
+            _youtubeFullscreen = true;
+            AppHeader.Visibility = Visibility.Collapsed;
+            FooterBorder.Visibility = Visibility.Collapsed;
+            SidebarBorder.Visibility = Visibility.Collapsed;
+            Grid.SetRow(MainContentGrid, 0);
+            Grid.SetRowSpan(MainContentGrid, 3);
+            Grid.SetColumn(ContentHost, 0);
+            Grid.SetColumnSpan(ContentHost, 2);
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            _youtubeFullscreen = false;
+            WindowStyle = _preFullscreenWindowStyle;
+            ResizeMode = _preFullscreenResizeMode;
+            WindowState = _preFullscreenWindowState;
+            Grid.SetRow(MainContentGrid, 1);
+            Grid.SetRowSpan(MainContentGrid, 1);
+            Grid.SetColumn(ContentHost, 1);
+            Grid.SetColumnSpan(ContentHost, 1);
+            AppHeader.Visibility = Visibility.Visible;
+            FooterBorder.Visibility = Visibility.Visible;
+            SidebarBorder.Visibility = Visibility.Visible;
+            Window_SourceInitialized(this, EventArgs.Empty);
+        }
+    }
+
+    private void ExitYouTubeFullscreen() => SetYouTubeFullscreen(false);
 
     private static string GetPrivateProfilePath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -369,6 +447,11 @@ public partial class MainWindow : Window
         if (_environment is null) throw new InvalidOperationException("WebView2 environment is not initialized.");
         await browser.EnsureCoreWebView2Async(_environment);
         var core = browser.CoreWebView2;
+        if (ReferenceEquals(browser, YouTubeBrowser))
+        {
+            core.ContainsFullScreenElementChanged += (_, _) =>
+                Dispatcher.Invoke(() => SetYouTubeFullscreen(core.ContainsFullScreenElement));
+        }
 
         core.ProcessFailed += (_, args) => WriteDiagnostic(
             $"ProcessFailed | kind={args.ProcessFailedKind} | reason={args.Reason} | exitCode={args.ExitCode} | process={args.ProcessDescription}");
