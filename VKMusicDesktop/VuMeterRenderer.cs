@@ -15,6 +15,7 @@ internal sealed class VuMeterRenderer
     private readonly bool _hasAlpha;
     private readonly bool _bottomUp;
     private readonly byte[] _background;
+    private readonly byte[] _rawBackground;
     private readonly uint[] _frameOffsets;
     private readonly byte[][] _frameCache;
     private readonly int _deltaBase;
@@ -71,8 +72,8 @@ internal sealed class VuMeterRenderer
         _deltaBase = lampScore > plainScore ? lampTableStart : afterBackground;
 
         _panelData = data;
-        byte[] rawBackground = data.AsSpan(pixelStart, _pixelBytes).ToArray();
-        _background = NormalizePixels(rawBackground);
+        _rawBackground = data.AsSpan(pixelStart, _pixelBytes).ToArray();
+        _background = NormalizePixels((byte[])_rawBackground.Clone());
         _frameCache = new byte[_frameCount][];
         _frameCache[_zeroFrame] = _background;
     }
@@ -187,10 +188,7 @@ internal sealed class VuMeterRenderer
             ? _panelData.Length
             : (int)Math.Min(_panelData.Length, _deltaBase + nextRelative);
 
-        byte[] pixels = (byte[])_panelData.AsSpan(0, 0).ToArray();
-        pixels = _background.Length == _pixelBytes
-            ? GetRawBackground()
-            : new byte[_pixelBytes];
+        byte[] pixels = (byte[])_rawBackground.Clone();
 
         if (!TryApplyDelta(_panelData, (int)position, end, _pixelBytes, pixels, out _))
             return _background;
@@ -200,11 +198,6 @@ internal sealed class VuMeterRenderer
         return pixels;
     }
 
-    private byte[] GetRawBackground()
-    {
-        int pixelStart = 8 + _frameCount * 4;
-        return _panelData.AsSpan(pixelStart, _pixelBytes).ToArray();
-    }
 
     public BitmapSource Render(float left, float right)
     {
