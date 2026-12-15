@@ -221,16 +221,16 @@
                 <ComboBox x:Name="DnsProviderCombo" Height="38" FontSize="14" Background="#20232D"
                           Foreground="#F4F4F5" SelectionChanged="DnsProviderCombo_SelectionChanged">
                     <ComboBoxItem Content="Системный DNS" Tag="system"/>
-                    <ComboBoxItem Content="Cloudflare (1.1.1.1)" Tag="https://cloudflare-dns.com/dns-query"/>
-                    <ComboBoxItem Content="Google Public DNS" Tag="https://dns.google/dns-query"/>
-                    <ComboBoxItem Content="Quad9" Tag="https://dns.quad9.net/dns-query"/>
+                    <ComboBoxItem Content="Cloudflare (1.1.1.1)" Tag="https://cloudflare-dns.com/dns-query{?dns}"/>
+                    <ComboBoxItem Content="Google Public DNS" Tag="https://dns.google/dns-query{?dns}"/>
+                    <ComboBoxItem Content="Quad9" Tag="https://dns.quad9.net/dns-query{?dns}"/>
                     <ComboBoxItem Content="Добавить своего поставщика услуг DNS" Tag="custom"/>
                 </ComboBox>
                 <TextBlock Text="URL поставщика DNS-over-HTTPS" Foreground="#B8BAC5" Margin="0,18,0,6"/>
                 <TextBox x:Name="CustomDnsUrlBox" Height="36" Padding="10,7" FontSize="13"
                          Background="#20232D" Foreground="#F4F4F5" BorderBrush="#343845"
                          IsEnabled="False" Text=""/>
-                <TextBlock Text="Нужен совместимый DoH endpoint. Пример https://api.magicinfo.art/rpc будет работать только если сервер поддерживает формат DNS-over-HTTPS Chromium."
+                <TextBlock Text="Нужен совместимый DoH endpoint. Если URL содержит {?dns}, Chromium отправляет GET; без этого параметра — POST. Пример https://api.magicinfo.art/rpc подойдёт только если сервер принимает стандартные DNS-over-HTTPS POST-запросы."
                            Foreground="#9295A3" TextWrapping="Wrap" Margin="0,8,0,18"/>
                 <Button Content="Сохранить DNS" Width="150" Height="38" HorizontalAlignment="Left"
                         Background="#8B5CF6" Foreground="White" BorderThickness="0" Click="SaveDnsSettings_Click"/>
