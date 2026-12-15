@@ -6,7 +6,9 @@ on:
     paths:
       - 'VKMusicDesktop/**'
       - 'tools/VuMeterSmokeTest/**'
+      - 'tools/build_vu_frames.py'
       - 'VU meter/bw.bin'
+      - 'VUEditor/VUEditor.exe'
       - '.github/workflows/build-windows.yml'
 permissions:
   contents: read
@@ -18,11 +20,40 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract the original VU frames from bw.bin
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'vu-extract'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $work 'Frames1') | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $work 'Frames2') | Out-Null
+          Copy-Item 'VUEditor/VUEditor.exe' (Join-Path $work 'VUEditor.exe')
+          Copy-Item 'VU meter/bw.bin' (Join-Path $work 'bw.bin')
+          Push-Location $work
+          try {
+            $p = Start-Process -FilePath '.\VUEditor.exe' -ArgumentList @('bw.bin', 'Frames1\\', 'Frames2\\') -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0) { throw "VUEditor extraction failed with exit code $($p.ExitCode)." }
+          } finally { Pop-Location }
+          $frames = @(Get-ChildItem (Join-Path $work 'Frames1') -File -Filter 'Frame*.bmp')
+          if ($frames.Count -ne 1024 -or !(Test-Path (Join-Path $work 'Frames1/Back.bmp'))) {
+            throw "Expected Back.bmp and 1024 extracted frames; found $($frames.Count)."
+          }
+          Write-Host "VUEditor extracted $($frames.Count) full-resolution frames."
+      - name: Build compact frame archive
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pillow numpy
+          python tools/build_vu_frames.py (Join-Path $env:RUNNER_TEMP 'vu-extract/Frames1') 'VKMusicDesktop/Assets/VuFrames.zip'
+          $archive = Get-Item 'VKMusicDesktop/Assets/VuFrames.zip'
+          Write-Host "Embedded VU frame archive: $($archive.Length) bytes"
       - name: Restore
         run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
       - name: Build
         run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release --no-restore
-      - name: Smoke test direct BIN decoding and stereo rendering
+      - name: Smoke test extracted frames and stereo rendering
         run: dotnet run --project tools/VuMeterSmokeTest/VuMeterSmokeTest.csproj -c Release -- VKMusicDesktop/bin/Release/net8.0-windows10.0.17763.0/VKMusicDesktop.dll
       - name: Publish self-contained Windows app
         run: dotnet publish VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
