@@ -116,7 +116,7 @@ internal sealed class VuMeterRenderer : IDisposable
             byte low = _panelData[cursor++];
             if ((high & 0x80) == 0)
             {
-                pixelOffset = checked(pixelOffset + (high << 8 | low));
+                pixelOffset = checked(pixelOffset + ((high << 8 | low) * 4));
                 if (pixelOffset > pixelBytes)
                     throw new InvalidDataException($"Смещение пикселей кадра {index} выходит за границы панели: pixelOffset={pixelOffset}, pixelBytes={pixelBytes}, cursor={cursor}, start={start}, command={high:X2} {low:X2}.");
                 continue;
