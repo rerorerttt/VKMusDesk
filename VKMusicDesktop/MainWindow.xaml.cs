@@ -1312,8 +1312,17 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility != Visibility.Visible || _vuResizeStartHeight <= 0) return;
 
         double horizontalAsHeight = e.HorizontalChange / _vuMeterAspectRatio;
-        double heightDelta = Math.Abs(e.VerticalChange) >= Math.Abs(horizontalAsHeight)
-            ? e.VerticalChange : horizontalAsHeight;
+        double verticalDelta = e.VerticalChange;
+        double heightDelta;
+        if (Math.Abs(verticalDelta) < 0.05)
+            heightDelta = horizontalAsHeight;
+        else if (Math.Abs(horizontalAsHeight) < 0.05)
+            heightDelta = verticalDelta;
+        else if (Math.Sign(verticalDelta) == Math.Sign(horizontalAsHeight))
+            heightDelta = (verticalDelta + horizontalAsHeight) * 0.5;
+        else
+            heightDelta = Math.Abs(verticalDelta) >= Math.Abs(horizontalAsHeight)
+                ? verticalDelta : horizontalAsHeight;
         _vuResizePreviewHeight = ClampVuMeterHeight(_vuResizePreviewHeight + heightDelta);
 
         double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
