@@ -1,4 +1,7 @@
 using Microsoft.Web.WebView2.Core;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -7,6 +10,8 @@ namespace VKMusicDesktop;
 public partial class MainWindow : Window
 {
     private const string HomeUrl = "https://music.vk.com/";
+    private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+    private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private static readonly HashSet<string> BlockedHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "ads.vk.com", "ad.mail.ru", "an.yandex.ru", "ads.yandex.ru"
@@ -18,11 +23,61 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
+    private async Task EnsureWebView2RuntimeAsync()
+    {
+        try
+        {
+            _ = CoreWebView2Environment.GetAvailableBrowserVersionString();
+            return;
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            // Install the official Evergreen Runtime automatically on first launch.
+        }
+
+        StatusText.Text = "Подготовка встроенного браузера…";
+        string setupDirectory = Path.Combine(Path.GetTempPath(), "VKMusicDesktop");
+        Directory.CreateDirectory(setupDirectory);
+        string installerPath = Path.Combine(setupDirectory, "MicrosoftEdgeWebView2Setup.exe");
+
+        using (var response = await Http.GetAsync(WebView2BootstrapperUrl, HttpCompletionOption.ResponseHeadersRead))
+        {
+            response.EnsureSuccessStatusCode();
+            await using var output = File.Create(installerPath);
+            await response.Content.CopyToAsync(output);
+        }
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = installerPath,
+            Arguments = "/silent /install",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        using var installer = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Не удалось запустить установщик WebView2.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        await installer.WaitForExitAsync(timeout.Token);
+
+        try
+        {
+            _ = CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            throw new InvalidOperationException(
+                $"Установщик WebView2 завершился с кодом {installer.ExitCode}, но Runtime не обнаружен.");
+        }
+    }
+
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         try
         {
-            await Browser.EnsureCoreWebView2Async();
+            await EnsureWebView2RuntimeAsync();
+            var environment = await CoreWebView2Environment.CreateAsync();
+            await Browser.EnsureCoreWebView2Async(environment);
             var core = Browser.CoreWebView2;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = false;
@@ -45,8 +100,9 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Ошибка запуска WebView2";
-            MessageBox.Show("Не удалось запустить встроенный компонент WebView2. Установите Microsoft Edge WebView2 Runtime.\n\n" + ex.Message,
+            StatusText.Text = "Ошибка запуска";
+            MessageBox.Show(
+                "Не удалось подготовить встроенный браузер. Проверьте подключение к интернету и попробуйте запустить приложение ещё раз.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
