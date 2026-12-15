@@ -288,86 +288,63 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       border-color: #343845 !important;
     }
-    /* Final override for VK's legacy thin white panel frames and separator strokes. */
+    /* Style only actual VK panel shells. Do not assign borders to every descendant. */
     html body :is(
-      #page_body, #page_layout, #page_content, #content,
-      .page_block, .page_block_header, [class*="page_block"],
-      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
-      [class*="CatalogPage"], [class*="catalog_page"],
-      [class*="vkuiPanel"], [class*="vkuiCard"],
-      [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
-    ),
-    html body :is(
-      #page_body, #page_layout, #page_content, #content,
-      .page_block, .page_block_header, [class*="page_block"],
-      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
-      [class*="CatalogPage"], [class*="catalog_page"],
-      [class*="vkuiPanel"], [class*="vkuiCard"],
-      [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
-    ) * {
-      border-top-color: #343845 !important;
-      border-right-color: #343845 !important;
-      border-bottom-color: #343845 !important;
-      border-left-color: #343845 !important;
-      outline-color: #343845 !important;
-      box-shadow: none !important;
-    }
-    html body :is(
-      #page_body, #page_layout, #page_content, #content,
-      .page_block, .page_block_header, [class*="page_block"],
-      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
-      [class*="CatalogPage"], [class*="catalog_page"],
-      [class*="vkuiPanel"], [class*="vkuiCard"]
-    )::before,
-    html body :is(
-      #page_body, #page_layout, #page_content, #content,
-      .page_block, .page_block_header, [class*="page_block"],
-      [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
-      [class*="CatalogPage"], [class*="catalog_page"],
-      [class*="vkuiPanel"], [class*="vkuiCard"]
-    )::after {
-      border-color: #343845 !important;
-      outline-color: #343845 !important;
-      box-shadow: none !important;
-    }
-    input, textarea, [contenteditable="true"], [role="textbox"] {
-      background-color: #191b24 !important;
-      color: #f4f4f5 !important;
-      border: 1px solid #3a3f4d !important;
-      caret-color: #c4b5fd !important;
-    }
-    input::placeholder, textarea::placeholder { color: #858896 !important; }
-
-    /* Keep panel frames visible and consistent without flattening every element's shadows. */
-    html body * {
-      border-top-color: #343845 !important;
-      border-right-color: #343845 !important;
-      border-bottom-color: #343845 !important;
-      border-left-color: #343845 !important;
-    }
-    html body *::before,
-    html body *::after {
-      border-top-color: #343845 !important;
-      border-right-color: #343845 !important;
-      border-bottom-color: #343845 !important;
-      border-left-color: #343845 !important;
-    }
-    html body :is(
-      .page_block, .page_block_header, [class*="audio_page__"],
-      [class*="audioPage"], [class*="page_block"],
+      .page_block, .page_block_header,
+      .audio_page__content, .audio_page__sidebar, .audio_page__main,
+      .audio_page__section, .audio_page__block,
+      [class*="audio_page__"], [class*="CatalogPage"],
       [class*="vkuiCard"], [class*="vkuiPanel"],
       [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"],
-      [class*="CatalogPage"]
+      [class*="im-page--chat-header"], [class*="im-page--chat-input"]
     ) {
-      border: 1px solid #343845 !important;
+      border-color: #343845 !important;
       outline: 0 !important;
       box-shadow: none !important;
     }
-    /* Text labels and headings must not inherit black rectangular highlight surfaces. */
-    html body :is(span, p, h1, h2, h3, h4, h5, h6, strong, em, b, small, label,
-      [class*="text"], [class*="title"], [class*="label"]) {
-      background-color: transparent !important;
+    html body :is(
+      .page_block, .page_block_header,
+      .audio_page__content, .audio_page__sidebar, .audio_page__main,
+      .audio_page__section, .audio_page__block,
+      [class*="audio_page__"], [class*="CatalogPage"],
+      [class*="vkuiCard"], [class*="vkuiPanel"],
+      [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
+    )::before,
+    html body :is(
+      .page_block, .page_block_header,
+      .audio_page__content, .audio_page__sidebar, .audio_page__main,
+      .audio_page__section, .audio_page__block,
+      [class*="audio_page__"], [class*="CatalogPage"],
+      [class*="vkuiCard"], [class*="vkuiPanel"],
+      [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
+    )::after {
+      border-color: #343845 !important;
+      outline: 0 !important;
+      box-shadow: none !important;
+    }
+    /* VK music genre/title chips are text labels, not black-backed cards. */
+    html body :is(
+      [class*="genre"], [class*="title"], [class*="subtitle"],
+      [class*="section-header"], [class*="page_block_header"]
+    ) :is(span, p, strong, b, small, a),
+    html body :is(
+      .audio_page__genre, [class*="genre_title"], [class*="genre-name"],
+      [class*="genre"] [class*="text"], [class*="page_block_header"] > *
+    ) {
+      background: transparent !important;
       background-image: none !important;
+      box-shadow: none !important;
+    }
+    html body :is(
+      [class*="genre"], [class*="title"], [class*="subtitle"],
+      [class*="section-header"], [class*="page_block_header"]
+    ) :is(span, p, strong, b, small, a)::before,
+    html body :is(
+      [class*="genre"], [class*="title"], [class*="subtitle"],
+      [class*="section-header"], [class*="page_block_header"]
+    ) :is(span, p, strong, b, small, a)::after {
+      background: transparent !important;
+      box-shadow: none !important;
     }
     a { color: #b69aff; }
     [data-testid*="advert" i], [data-testid*="sponsor" i],
@@ -491,32 +468,37 @@ public partial class MainWindow : Window
       color: #f1f1f1 !important;
       border-color: #383838 !important;
     }
-    ytd-subscribe-button-renderer button,
-    #subscribe-button button,
-    yt-button-shape#subscribe-button button,
-    ytd-subscribe-button-renderer yt-button-shape button,
-    ytd-reel-player-overlay-renderer #subscribe-button,
+    /* YouTube button components expose their paint through host variables and shadow roots. */
     ytd-reel-player-overlay-renderer yt-button-shape,
-    ytd-reel-player-overlay-renderer yt-button-shape button,
-    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Subscribe" i],
-    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Подпис" i] {
+    ytd-reel-player-overlay-renderer button-view-model,
+    ytd-reel-player-overlay-renderer .yt-spec-button-shape-next,
+    ytd-reel-player-overlay-renderer [aria-label*="Subscribe" i],
+    ytd-reel-player-overlay-renderer [aria-label*="Подпис" i],
+    ytd-subscribe-button-renderer yt-button-shape,
+    ytd-subscribe-button-renderer button-view-model {
+      --yt-button-background-color: #f1f1f1 !important;
+      --yt-button-color: #0f0f0f !important;
+      --yt-button-border-color: #f1f1f1 !important;
+      --yt-spec-button-shape-next-background-color: #f1f1f1 !important;
+      --yt-spec-button-shape-next-text-color: #0f0f0f !important;
       background: #f1f1f1 !important;
-      background-color: #f1f1f1 !important;
       color: #0f0f0f !important;
-      border: 1px solid #f1f1f1 !important;
       border-radius: 18px !important;
-      font-weight: 600 !important;
-      opacity: 1 !important;
     }
-    ytd-subscribe-button-renderer button *,
-    #subscribe-button button *,
-    yt-button-shape#subscribe-button button *,
-    ytd-reel-player-overlay-renderer #subscribe-button *,
     ytd-reel-player-overlay-renderer yt-button-shape *,
-    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Subscribe" i] *,
-    ytd-reel-player-overlay-renderer [role="button"][aria-label*="Подпис" i] * {
+    ytd-reel-player-overlay-renderer button-view-model *,
+    ytd-reel-player-overlay-renderer [aria-label*="Subscribe" i] *,
+    ytd-reel-player-overlay-renderer [aria-label*="Подпис" i],
+    ytd-subscribe-button-renderer yt-button-shape *,
+    ytd-subscribe-button-renderer button-view-model * {
+      --yt-button-background-color: #f1f1f1 !important;
+      --yt-button-color: #0f0f0f !important;
       color: #0f0f0f !important;
       fill: #0f0f0f !important;
+    }
+    yt-icon, yt-icon-shape, iron-icon {
+      color: #f1f1f1 !important;
+      fill: currentColor !important;
     }
     ytd-subscribe-button-renderer[subscribe-button-hidden],
     #subscribe-button[hidden] { display: none !important; }
@@ -537,20 +519,57 @@ public partial class MainWindow : Window
       color: #f1f1f1 !important;
     }
   `;
+  const styleSubscribeButtons = root => {
+    if (!root) return;
+    const visit = node => {
+      if (!node || node.nodeType !== 1) return;
+      const label = ((node.getAttribute && (node.getAttribute('aria-label') || node.getAttribute('title'))) || '') + ' ' + (node.childElementCount === 0 ? (node.textContent || '') : '');
+      if (/subscribe|подпис/i.test(label) && node.matches('button,[role="button"],yt-button-shape,button-view-model,.yt-spec-button-shape-next')) {
+        node.style.setProperty('background', '#f1f1f1', 'important');
+        node.style.setProperty('background-color', '#f1f1f1', 'important');
+        node.style.setProperty('color', '#0f0f0f', 'important');
+        node.style.setProperty('--yt-button-background-color', '#f1f1f1');
+        node.style.setProperty('--yt-button-color', '#0f0f0f');
+        node.style.setProperty('--yt-spec-button-shape-next-background-color', '#f1f1f1');
+        node.style.setProperty('--yt-spec-button-shape-next-text-color', '#0f0f0f');
+        node.style.setProperty('border', '1px solid #f1f1f1', 'important');
+        node.style.setProperty('border-radius', '18px', 'important');
+        const paint = el => {
+          if (el.nodeType !== 1) return;
+          el.style.setProperty('color', '#0f0f0f', 'important');
+          el.style.setProperty('fill', '#0f0f0f', 'important');
+          el.style.setProperty('--yt-button-color', '#0f0f0f');
+          for (const child of el.children) paint(child);
+          if (el.shadowRoot) for (const child of el.shadowRoot.children) paint(child);
+        };
+        paint(node);
+      }
+      if (node.shadowRoot) for (const child of node.shadowRoot.children) visit(child);
+      for (const child of node.children) visit(child);
+    };
+    visit(root.documentElement || root);
+  };
   const install = () => {
     if (!document.documentElement) return;
-    document.documentElement.setAttribute('dark', '');
-    document.documentElement.style.backgroundColor = '#0f0f0f';
-    document.documentElement.style.colorScheme = 'dark';
-    if (document.body) document.body.style.backgroundColor = '#0f0f0f';
+    const html = document.documentElement;
+    html.setAttribute('dark', '');
+    html.style.setProperty('background-color', '#0f0f0f', 'important');
+    html.style.setProperty('color-scheme', 'dark', 'important');
+    html.style.setProperty('--yt-spec-base-background', '#0f0f0f');
+    if (document.body) document.body.style.setProperty('background-color', '#0f0f0f', 'important');
     if (!document.getElementById('vkmd-youtube-dark-style')) {
       const style = document.createElement('style');
       style.id = 'vkmd-youtube-dark-style';
       style.textContent = css;
-      (document.head || document.documentElement).appendChild(style);
+      (document.head || html).appendChild(style);
     }
+    styleSubscribeButtons(document);
   };
-  const start = () => install();
+  const start = () => {
+    install();
+    const observer = new MutationObserver(() => styleSubscribeButtons(document));
+    observer.observe(document.documentElement, {childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','title','class']});
+  };
   // Install the theme as soon as the parser creates <html>, before first paint.
   const boot = () => {
     if (document.documentElement) { start(); return; }
