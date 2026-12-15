@@ -49,32 +49,103 @@ public partial class MainWindow : Window
 (() => {
   if (window.__vkmdVuScrollInstalled || !window.chrome?.webview) return;
   window.__vkmdVuScrollInstalled = true;
+
+  let vuHeight = 0;
+  let globalScroll = 0;
+  let expectedPageScroll = window.scrollY || 0;
   let pending = false;
-  let latestTop = 0;
   let lastSent = -1;
-  const pageTop = () => window.scrollY || document.documentElement?.scrollTop || document.body?.scrollTop || 0;
-  const schedule = top => {
-    latestTop = Math.max(0, Number(top) || 0);
+  let latestGlobalScroll = 0;
+
+  const pageHeight = () => Math.max(
+    document.documentElement?.scrollHeight || 0,
+    document.body?.scrollHeight || 0
+  );
+  const schedulePublish = () => {
+    latestGlobalScroll = globalScroll;
     if (pending) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
-      if (Math.abs(latestTop - lastSent) < 0.5) return;
-      lastSent = latestTop;
-      window.chrome.webview.postMessage('VKMD_SCROLL:' + latestTop);
+      if (Math.abs(latestGlobalScroll - lastSent) < 0.5) return;
+      lastSent = latestGlobalScroll;
+      window.chrome.webview.postMessage('VKMD_SCROLL:' + latestGlobalScroll);
     });
   };
-  window.addEventListener('scroll', () => schedule(pageTop()), { passive: true });
-  document.addEventListener('scroll', event => {
-    const target = event.target;
-    if (target === document || target === document.documentElement || target === document.body) {
-      schedule(pageTop());
-      return;
+  const applyGlobalScroll = () => {
+    const maxPageScroll = Math.max(0, pageHeight() - window.innerHeight);
+    globalScroll = Math.max(0, Math.min(globalScroll, vuHeight + maxPageScroll));
+    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    expectedPageScroll = pageScroll;
+    window.scrollTo(0, pageScroll);
+    schedulePublish();
+  };
+  const canNestedScrollerConsume = (target, deltaY) => {
+    for (let element = target instanceof Element ? target : target?.parentElement;
+         element && element !== document.body && element !== document.documentElement;
+         element = element.parentElement) {
+      const style = getComputedStyle(element);
+      if (!/(auto|scroll|overlay)/.test(style.overflowY) ||
+          element.scrollHeight <= element.clientHeight + 1) continue;
+      if (deltaY > 0 && element.scrollTop + element.clientHeight < element.scrollHeight - 1)
+        return true;
+      if (deltaY < 0 && element.scrollTop > 0)
+        return true;
     }
-    if (target instanceof Element && target.scrollHeight > target.clientHeight + 1)
-      schedule(target.scrollTop);
-  }, { capture: true, passive: true });
-  schedule(pageTop());
+    return false;
+  };
+  const changeGlobalScroll = delta => {
+    globalScroll += delta;
+    applyGlobalScroll();
+  };
+
+  window.__vkmdSetScrollState = (height, offset) => {
+    vuHeight = Math.max(0, Number(height) || 0);
+    globalScroll = Math.max(0, Number(offset) || 0);
+    applyGlobalScroll();
+  };
+
+  window.addEventListener('wheel', event => {
+    if (!event.deltaY || event.ctrlKey || canNestedScrollerConsume(event.target, event.deltaY))
+      return;
+    const scale = event.deltaMode === 1 ? 16 :
+                  event.deltaMode === 2 ? window.innerHeight : 1;
+    event.preventDefault();
+    changeGlobalScroll(event.deltaY * scale);
+  }, { passive: false });
+
+  window.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey ||
+        event.target?.matches?.('input,textarea,select,[contenteditable="true"]')) return;
+    let delta = 0;
+    switch (event.key) {
+      case 'PageDown': delta = window.innerHeight * 0.9; break;
+      case 'PageUp': delta = -window.innerHeight * 0.9; break;
+      case 'ArrowDown': delta = 48; break;
+      case 'ArrowUp': delta = -48; break;
+      case ' ': delta = (event.shiftKey ? -1 : 1) * window.innerHeight * 0.9; break;
+      case 'Home': delta = -Infinity; break;
+      case 'End': delta = Infinity; break;
+      default: return;
+    }
+    event.preventDefault();
+    if (!Number.isFinite(delta)) {
+      globalScroll = delta < 0 ? 0 : vuHeight + Math.max(0, pageHeight() - window.innerHeight);
+      applyGlobalScroll();
+    } else {
+      changeGlobalScroll(delta);
+    }
+  }, true);
+
+  window.addEventListener('scroll', () => {
+    const current = window.scrollY || 0;
+    if (Math.abs(current - expectedPageScroll) < 1) return;
+    expectedPageScroll = current;
+    globalScroll = vuHeight + current;
+    schedulePublish();
+  }, { passive: true });
+
+  schedulePublish();
 })();
 """;
 
@@ -887,7 +958,7 @@ public partial class MainWindow : Window
                           ReferenceEquals(browser, MessagesBrowser) ? 1 : 2;
             _vuScrollPositions[section] = Math.Max(0, scrollTop);
             if (section == _activeSection)
-                _vuScrollTransform.Y = -_vuScrollPositions[section];
+                ApplyVuMeterScrollPosition(section);
         };
 
         if (blockVkAds)
@@ -911,6 +982,9 @@ public partial class MainWindow : Window
                 StatusText.Text = "Не удалось загрузить страницу";
             else
                 StatusText.Text = "Страница загружена";
+
+            if (ReferenceEquals(browser, ActiveBrowser))
+                ApplyVuMeterScrollState(browser);
         };
 
         core.Navigate(initialUrl);
@@ -969,8 +1043,8 @@ public partial class MainWindow : Window
         var active = new SolidColorBrush(Color.FromRgb(41, 35, 58));
         var inactive = Brushes.Transparent;
         var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
-        _vuScrollTransform.Y = -_vuScrollPositions[section];
-        _ = ActiveBrowser.CoreWebView2?.ExecuteScriptAsync("window.dispatchEvent(new Event('scroll'));");
+        ApplyVuMeterScrollPosition(section);
+        ApplyVuMeterScrollState(ActiveBrowser);
         MusicButton.Background = section == 0 ? active : inactive;
         MusicButton.Foreground = section == 0 ? Brushes.White : muted;
         MessagesButton.Background = section == 1 ? active : inactive;
@@ -1019,10 +1093,13 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
             VuMeterHost.Visibility = Visibility.Collapsed;
+            VuMeterViewport.ClearValue(FrameworkElement.HeightProperty);
+            _vuScrollTransform.Y = 0;
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
+            ApplyVuMeterScrollState(ActiveBrowser);
             return;
         }
 
@@ -1034,7 +1111,6 @@ public partial class MainWindow : Window
             _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
             UpdateVuMeterSize(VuMeterHost.Height);
-            _vuScrollTransform.Y = -_vuScrollPositions[_activeSection];
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -1074,6 +1150,33 @@ public partial class MainWindow : Window
         VuMeterHost.Width = height * _vuMeterAspectRatio;
         VuMeterImage.Width = Math.Max(1, VuMeterHost.Width - 16);
         VuMeterImage.Height = Math.Max(1, height - 16);
+        ApplyVuMeterScrollPosition(_activeSection);
+        ApplyVuMeterScrollState(ActiveBrowser);
+    }
+
+    private void ApplyVuMeterScrollPosition(int section)
+    {
+        if (section != _activeSection) return;
+        if (VuMeterHost.Visibility != Visibility.Visible)
+        {
+            _vuScrollTransform.Y = 0;
+            VuMeterViewport.ClearValue(FrameworkElement.HeightProperty);
+            return;
+        }
+
+        double offset = _vuScrollPositions[section];
+        double clippedOffset = Math.Min(offset, VuMeterHost.Height);
+        _vuScrollTransform.Y = -clippedOffset;
+        VuMeterViewport.Height = Math.Max(0, VuMeterHost.Height - clippedOffset);
+    }
+
+    private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
+    {
+        if (browser.CoreWebView2 is null) return;
+        double height = VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0;
+        double offset = _vuScrollPositions[_activeSection];
+        string script = $"window.__vkmdSetScrollState?.({height.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
+        _ = browser.CoreWebView2.ExecuteScriptAsync(script);
     }
 
     private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
