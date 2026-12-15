@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.IO;
-using System.IO.Compression;
 using System.Reflection;
 using SharpCompress.Compressors.LZMA;
 using System.Windows;
@@ -72,12 +71,14 @@ internal sealed class VuMeterRenderer : IDisposable
             throw new InvalidDataException("В bw.bin отсутствует полный фоновый слой.");
 
         _frameOffsets = new uint[_frameCount];
+        uint previousOffset = 0;
         for (int i = 0; i < _frameCount; i++)
         {
             uint offset = BinaryPrimitives.ReadUInt32LittleEndian(_panelData.AsSpan(8 + i * 4, 4));
-            if (offset < backgroundEnd || offset >= _panelData.Length)
-                throw new InvalidDataException($"Некорректное смещение кадра {i} в bw.bin.");
+            if (offset < backgroundEnd || offset > _panelData.Length || (i > 0 && offset < previousOffset))
+                throw new InvalidDataException($"Некорректное смещение кадра {i} в bw.bin: {offset}.");
             _frameOffsets[i] = offset;
+            previousOffset = offset;
         }
 
         _backgroundPixels = new byte[backgroundLength];
@@ -86,7 +87,8 @@ internal sealed class VuMeterRenderer : IDisposable
         _outputBitmap = new WriteableBitmap(_width * 2, _height, 96, 96, PixelFormats.Bgra32, null);
     }
 
-    // Returns the original sparse delta command stream for one frame; no expanded frame assets are generated.
+    // Frame offsets delimit the delta streams. A stream may end at the next offset
+    // without an explicit terminator; repeated offsets represent empty/interpolated frames.
     private byte[] GetFrame(int index)
     {
         if ((uint)index >= (uint)_frameCount)
@@ -94,49 +96,60 @@ internal sealed class VuMeterRenderer : IDisposable
         if (_frameCache.TryGetValue(index, out byte[]? cached))
             return cached;
 
-        int cursor = checked((int)_frameOffsets[index]);
-        int start = cursor;
+        int start = checked((int)_frameOffsets[index]);
+        int end = _panelData.Length;
+        for (int next = index + 1; next < _frameCount; next++)
+        {
+            if (_frameOffsets[next] > _frameOffsets[index])
+            {
+                end = checked((int)_frameOffsets[next]);
+                break;
+            }
+        }
+
+        byte[] result = _panelData.AsSpan(start, end - start).ToArray();
+        ValidateFrameDelta(result, index);
+        _frameCache[index] = result;
+        _frameCacheOrder.Enqueue(index);
+        while (_frameCacheOrder.Count > 16)
+            _frameCache.Remove(_frameCacheOrder.Dequeue());
+        return result;
+    }
+
+    private void ValidateFrameDelta(byte[] delta, int index)
+    {
+        int cursor = 0;
         int pixelOffset = 0;
         int pixelBytes = checked(_width * _height * 4);
-        var recentCommands = new Queue<string>();
-        while (cursor < _panelData.Length)
+        while (cursor < delta.Length)
         {
-            byte high = _panelData[cursor++];
-            // 0x80 is a one-byte terminator; it does not consume the next frame's first byte.
-            if (high == 0x80)
-            {
-                byte[] result = _panelData.AsSpan(start, cursor - start).ToArray();
-                _frameCache[index] = result;
-                _frameCacheOrder.Enqueue(index);
-                while (_frameCacheOrder.Count > 16)
-                    _frameCache.Remove(_frameCacheOrder.Dequeue());
-                return result;
-            }
-            if (cursor >= _panelData.Length)
-                break;
-            byte low = _panelData[cursor++];
-            recentCommands.Enqueue($"{high:X2} {low:X2}@{cursor - 2}:p{pixelOffset}");
-            while (recentCommands.Count > 24)
-                recentCommands.Dequeue();
+            if (cursor + 2 > delta.Length)
+                throw new InvalidDataException($"Обрезана команда кадра {index} в bw.bin.");
+
+            byte high = delta[cursor++];
+            byte low = delta[cursor++];
             if ((high & 0x80) == 0)
             {
                 pixelOffset = checked(pixelOffset + (high << 8 | low));
                 if (pixelOffset > pixelBytes)
-                    throw new InvalidDataException($"Смещение пикселей кадра {index} выходит за границы панели: pixelOffset={pixelOffset}, pixelBytes={pixelBytes}, cursor={cursor}, start={start}, command={high:X2} {low:X2}, previous=[{string.Join(" | ", recentCommands)}].");
+                {
+                    // A final skip may move beyond the bitmap to finish the delta stream.
+                    if (cursor == delta.Length || (cursor + 2 == delta.Length &&
+                        delta[cursor] == 0x80 && delta[cursor + 1] == 0x00))
+                        return;
+                    throw new InvalidDataException($"Кадр {index}: смещение {pixelOffset} выходит за размер панели {pixelBytes}.");
+                }
                 continue;
             }
 
             int count = ((high & 0x7F) << 8) | low;
             if (count == 0)
-                throw new InvalidDataException($"Некорректный нулевой блок в кадре {index}; терминатор должен быть 0x80.");
-
-            if (count > pixelBytes - pixelOffset || count > _panelData.Length - cursor)
-                throw new InvalidDataException($"Повреждены данные стрелки в кадре {index}.");
+                return;
+            if (pixelOffset > pixelBytes || count > pixelBytes - pixelOffset || count > delta.Length - cursor)
+                throw new InvalidDataException($"Повреждён блок стрелки в кадре {index}: offset={pixelOffset}, count={count}.");
             pixelOffset += count;
             cursor += count;
         }
-
-        throw new InvalidDataException($"Кадр {index} в bw.bin не имеет завершающего маркера.");
     }
 
     public BitmapSource Render(float left, float right)
@@ -151,7 +164,6 @@ internal sealed class VuMeterRenderer : IDisposable
         ApplyFrame(GetFrame(leftFrame), 0);
         ApplyFrame(GetFrame(rightFrame), 1);
 
-        // The BIN specification says alpha is ignored unless its header flag is explicitly enabled.
         if ((_panelData[7] & 0x80) == 0)
             for (int i = 3; i < _combinedPixels.Length; i += 4)
                 _combinedPixels[i] = 255;
@@ -180,20 +192,30 @@ internal sealed class VuMeterRenderer : IDisposable
         int pixelBytes = checked(_width * _height * 4);
         while (cursor < delta.Length)
         {
-            byte high = delta[cursor++];
-            if (high == 0x80) return;
-            if (cursor >= delta.Length)
+            if (cursor + 2 > delta.Length)
                 throw new InvalidDataException("Обрезана команда кадра стрелки VU meter.");
+
+            byte high = delta[cursor++];
             byte low = delta[cursor++];
             if ((high & 0x80) == 0)
             {
                 pixelOffset += high << 8 | low;
+                if (pixelOffset > pixelBytes)
+                {
+                    if (cursor == delta.Length || (cursor + 2 == delta.Length &&
+                        delta[cursor] == 0x80 && delta[cursor + 1] == 0x00))
+                        return;
+                    throw new InvalidDataException("Смещение кадра стрелки выходит за границы панели.");
+                }
                 continue;
             }
 
             int count = ((high & 0x7F) << 8) | low;
             if (count == 0)
-                throw new InvalidDataException("Некорректный нулевой блок кадра стрелки VU meter.");
+                return;
+            if (pixelOffset > pixelBytes || count > pixelBytes - pixelOffset || count > delta.Length - cursor)
+                throw new InvalidDataException("Блок кадра стрелки VU meter выходит за границы панели.");
+
             int remaining = count;
             while (remaining > 0)
             {
@@ -207,7 +229,6 @@ internal sealed class VuMeterRenderer : IDisposable
                 remaining -= segment;
             }
         }
-        throw new InvalidDataException("Не удалось применить кадр стрелки VU meter.");
     }
 
     private int LevelToFrame(float level)
