@@ -98,6 +98,7 @@ internal sealed class VuMeterRenderer : IDisposable
         int start = cursor;
         int pixelOffset = 0;
         int pixelBytes = checked(_width * _height * 4);
+        var recentCommands = new Queue<string>();
         while (cursor < _panelData.Length)
         {
             byte high = _panelData[cursor++];
@@ -114,11 +115,14 @@ internal sealed class VuMeterRenderer : IDisposable
             if (cursor >= _panelData.Length)
                 break;
             byte low = _panelData[cursor++];
+            recentCommands.Enqueue($"{high:X2} {low:X2}@{cursor - 2}:p{pixelOffset}");
+            while (recentCommands.Count > 24)
+                recentCommands.Dequeue();
             if ((high & 0x80) == 0)
             {
                 pixelOffset = checked(pixelOffset + (high << 8 | low));
                 if (pixelOffset > pixelBytes)
-                    throw new InvalidDataException($"Смещение пикселей кадра {index} выходит за границы панели: pixelOffset={pixelOffset}, pixelBytes={pixelBytes}, cursor={cursor}, start={start}, command={high:X2} {low:X2}.");
+                    throw new InvalidDataException($"Смещение пикселей кадра {index} выходит за границы панели: pixelOffset={pixelOffset}, pixelBytes={pixelBytes}, cursor={cursor}, start={start}, command={high:X2} {low:X2}, previous=[{string.Join(" | ", recentCommands)}].");
                 continue;
             }
 
