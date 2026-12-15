@@ -48,11 +48,11 @@ jobs:
           var offsets=new uint[n];
           for(int i=0;i<n;i++) offsets[i]=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8+i*4,4));
           int afterBg=8+n*4+w*h*4;
-          Console.WriteLine($"PIXEL_START {8+n*4} AFTER_BACKGROUND {afterBg} DISTINCT {offsets.Distinct().Count()} OFFSETS {string.Join(',',offsets.Take(12))}");
-          bool Check(int baseOffset,uint rel) {
-            if(rel<32 || (long)baseOffset+rel>=data.Length) return false;
-            long next=offsets.Where(x=>x>rel).Select(x=>(long)x).DefaultIfEmpty(long.MaxValue).Min();
-            int cur=baseOffset+(int)rel, end=next==long.MaxValue?data.Length:(int)Math.Min(data.Length,baseOffset+next), pixel=0;
+          Console.WriteLine($"PIXEL_START {8+n*4} AFTER_BACKGROUND {afterBg} DISTINCT {offsets.Distinct().Count()} MIN {offsets.Min()} MAX {offsets.Max()} OFFSETS {string.Join(',',offsets.Take(12))}");
+          bool CheckAbsolute(uint rel) {
+            if(rel<afterBg || rel>=data.Length) return false;
+            long next=offsets.Where(x=>x>rel).Select(x=>(long)x).DefaultIfEmpty(data.Length).Min();
+            int cur=(int)rel, end=(int)Math.Min(data.Length,next), pixel=0;
             while(cur<end) {
               byte hi=data[cur++];
               if(hi==0x80) return true;
@@ -63,10 +63,10 @@ jobs:
             }
             return false;
           }
-          foreach(int b in new[]{afterBg,afterBg+n*4}) {
-            int good=offsets.Distinct().Count(x=>Check(b,x));
-            Console.WriteLine($"BASE {b} VALID {good}/{offsets.Distinct().Count()}");
-          }
+          int absoluteGood=offsets.Distinct().Count(CheckAbsolute);
+          Console.WriteLine($"ABSOLUTE VALID {absoluteGood}/{offsets.Distinct().Count()}");
+          foreach(var group in offsets.GroupBy(x=>x).OrderBy(x=>x.Key).Take(8))
+            Console.WriteLine($"OFFSET {group.Key} REPEATS {group.Count()}");
           '@ | Set-Content .vu-inspect/Program.cs
           dotnet run --project .vu-inspect/inspect.csproj -c Release
       - name: Build
