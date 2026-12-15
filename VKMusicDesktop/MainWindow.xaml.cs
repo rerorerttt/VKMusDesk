@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private readonly TranslateTransform _vuScrollTransform = new();
     private readonly double[] _vuScrollPositions = new double[3];
     private double _vuMeterAspectRatio = 5.0;
+    private double _lastContentWidth;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
@@ -846,6 +847,9 @@ public partial class MainWindow : Window
         VuMeterHost.RenderTransform = _vuScrollTransform;
         ContentHost.SizeChanged += (_, _) =>
         {
+            double width = ContentHost.ActualWidth;
+            if (Math.Abs(width - _lastContentWidth) < 1) return;
+            _lastContentWidth = width;
             if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible)
                 UpdateVuMeterSize(VuMeterHost.Height);
         };
