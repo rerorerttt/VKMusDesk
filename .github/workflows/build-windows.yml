@@ -49,6 +49,12 @@ jobs:
           python tools/build_vu_frames.py (Join-Path $env:RUNNER_TEMP 'vu-extract/Frames1') 'VKMusicDesktop/Assets/VuFrames.zip'
           $archive = Get-Item 'VKMusicDesktop/Assets/VuFrames.zip'
           Write-Host "Embedded VU frame archive: $($archive.Length) bytes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VuFrames-source
+          path: VKMusicDesktop/Assets/VuFrames.zip
+          if-no-files-found: error
+          retention-days: 7
       - name: Restore
         run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
       - name: Build
