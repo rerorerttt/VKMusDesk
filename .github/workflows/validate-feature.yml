@@ -1,4 +1,5 @@
 name: Validate feature branch
+# Re-run validation after each feature code change.
 on:
   push:
     branches: [ feature/vu-meter-fixed-stack ]
