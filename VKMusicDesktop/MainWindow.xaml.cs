@@ -972,7 +972,7 @@ public partial class MainWindow : Window
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
-            MessageBox.Show("Не удалось запустить VU meter.\\n\\n" + ex.Message,
+            MessageBox.Show("Не удалось запустить VU meter.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -980,7 +980,8 @@ public partial class MainWindow : Window
     private void PositionVuMeterWindow()
     {
         if (_vuMeterWindow is null || WindowState == WindowState.Minimized) return;
-        _vuMeterWindow.Left = Left + Math.Max(0, (ActualWidth - _vuMeterWindow.Width) / 2);
+        double centerX = ContentHost.TranslatePoint(new Point(ContentHost.ActualWidth / 2, 0), this).X;
+        _vuMeterWindow.Left = Left + centerX - _vuMeterWindow.Width / 2;
         _vuMeterWindow.Top = Top + 82;
     }
 
