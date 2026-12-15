@@ -41,6 +41,9 @@ public partial class MainWindow : Window
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
+    private double _vuResizeStartWidth;
+    private double _vuResizeDeltaX;
+    private double _vuResizeDeltaY;
 
     private bool _youtubeFullscreen;
     private WindowState _preFullscreenWindowState;
@@ -982,7 +985,7 @@ public partial class MainWindow : Window
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
-                Interval = TimeSpan.FromMilliseconds(16.667)
+                Interval = TimeSpan.FromMilliseconds(33)
             };
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
@@ -1007,18 +1010,30 @@ public partial class MainWindow : Window
         VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
     }
 
+    private void VuMeterResizeGrip_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
+    {
+        _vuResizeStartWidth = VuMeterHost.ActualWidth;
+        _vuResizeDeltaX = 0;
+        _vuResizeDeltaY = 0;
+    }
+
     private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
-        if (VuMeterHost.Visibility != Visibility.Visible) return;
-        if (_vuMeterRenderer is null) return;
+        if (VuMeterHost.Visibility != Visibility.Visible || _vuMeterRenderer is null) return;
 
+        _vuResizeDeltaX += e.HorizontalChange;
+        _vuResizeDeltaY += e.VerticalChange;
         double aspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
+
+        // Select the dominant drag axis from the accumulated gesture to prevent jitter.
+        double widthDelta = Math.Abs(_vuResizeDeltaX) >= Math.Abs(_vuResizeDeltaY) * aspectRatio
+            ? _vuResizeDeltaX
+            : _vuResizeDeltaY * aspectRatio;
+
         double maxHeight = Math.Max(90, ActualHeight - 150);
         double maxWidth = Math.Max(420, Math.Min(ActualWidth - 40, maxHeight * aspectRatio));
-        double widthDelta = Math.Abs(e.HorizontalChange) >= Math.Abs(e.VerticalChange) * aspectRatio
-            ? e.HorizontalChange
-            : e.VerticalChange * aspectRatio;
-        double newWidth = Math.Clamp(VuMeterHost.ActualWidth + widthDelta, 420, maxWidth);
+        double newWidth = Math.Clamp(_vuResizeStartWidth + widthDelta, 420, maxWidth);
+
         VuMeterHost.Width = newWidth;
         VuMeterHost.Height = newWidth / aspectRatio;
     }
