@@ -811,7 +811,8 @@ public partial class MainWindow : Window
                     kind.GetString() == "vkmd-vu-scroll" &&
                     root.TryGetProperty("y", out var y) &&
                     y.TryGetDouble(out double scrollTop) &&
-                    double.IsFinite(scrollTop))
+                    double.IsFinite(scrollTop) &&
+                    ReferenceEquals(browser, ActiveBrowser))
                     VuMeterScrollTransform.Y = -scrollTop;
             }
             catch { /* Ignore unrelated page messages. */ }
