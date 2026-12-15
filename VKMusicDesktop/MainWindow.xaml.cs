@@ -1198,7 +1198,7 @@ public partial class MainWindow : Window
             target = "https://www.google.com/search?q=" + Uri.EscapeDataString(text);
         }
 
-        ActiveBrowser.Navigate(target);
+        ActiveBrowser.Source = new Uri(target);
     }
 
     private async Task CreateInternetTabAsync(string initialUrl)
