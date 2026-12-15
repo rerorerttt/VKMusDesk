@@ -133,6 +133,8 @@ public partial class MainWindow : Window
     publish();
   };
 
+  window.__vkmdScrollBy = delta => changeGlobalScroll(Number(delta) || 0);
+
   window.addEventListener('wheel', event => {
     if (!event.deltaY || event.ctrlKey) return;
     const scale = event.deltaMode === 1 ? 16 :
@@ -173,18 +175,8 @@ public partial class MainWindow : Window
     publish();
   }, { passive: true });
 
-  const installUnifiedScrollbarStyle = () => {
-    if (!document.documentElement || document.getElementById('__vkmd_unified_scrollbar')) return;
-    const style = document.createElement('style');
-    style.id = '__vkmd_unified_scrollbar';
-    style.textContent = '*,*::before,*::after{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
-    document.documentElement.appendChild(style);
-  };
-  installUnifiedScrollbarStyle();
-  new MutationObserver(() => {
-    installUnifiedScrollbarStyle();
-    publish();
-  }).observe(document, { childList:true, subtree:true });
+  // Preserve Chromium's native site scrollbars; the outer WPF thumb is styled to match.
+  new MutationObserver(() => publish()).observe(document, { childList:true, subtree:true });
   const sizeObserver = new ResizeObserver(publish);
   if (document.documentElement) sizeObserver.observe(document.documentElement);
   if (document.body) sizeObserver.observe(document.body);
@@ -1253,6 +1245,19 @@ public partial class MainWindow : Window
         ApplyVuMeterScrollPosition(_activeSection);
     }
 
+    private void PageViewport_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (VuMeterHost.Visibility != Visibility.Visible || !VuMeterHost.IsMouseOver ||
+            e.Delta == 0 || e.KeyboardDevice.Modifiers.HasFlag(ModifierKeys.Control))
+            return;
+
+        e.Handled = true;
+        if (ActiveBrowser.CoreWebView2 is null) return;
+        double delta = -(double)e.Delta / 120.0 * 48.0;
+        string value = delta.ToString(CultureInfo.InvariantCulture);
+        _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdScrollBy?.({value});");
+    }
+
     private void GlobalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingGlobalScrollBar || ActiveBrowser.CoreWebView2 is null) return;
@@ -1309,43 +1314,33 @@ public partial class MainWindow : Window
     private void VuMeterResizeGrip_DragDelta(
         object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
-        if (VuMeterHost.Visibility != Visibility.Visible || _vuResizeStartHeight <= 0) return;
+        if (VuMeterHost.Visibility != Visibility.Visible) return;
 
-        double horizontalAsHeight = e.HorizontalChange / _vuMeterAspectRatio;
-        double verticalDelta = e.VerticalChange;
-        double heightDelta;
-        if (Math.Abs(verticalDelta) < 0.05)
-            heightDelta = horizontalAsHeight;
-        else if (Math.Abs(horizontalAsHeight) < 0.05)
-            heightDelta = verticalDelta;
-        else if (Math.Sign(verticalDelta) == Math.Sign(horizontalAsHeight))
-            heightDelta = (verticalDelta + horizontalAsHeight) * 0.5;
-        else
-            heightDelta = Math.Abs(verticalDelta) >= Math.Abs(horizontalAsHeight)
-                ? verticalDelta : horizontalAsHeight;
-        _vuResizePreviewHeight = ClampVuMeterHeight(_vuResizePreviewHeight + heightDelta);
+        // Keep the original Main behaviour: apply the actual pointer delta directly,
+        // without aspect-ratio averaging or a separate resize-preview value.
+        double oldHeight = VuMeterHost.ActualHeight;
+        double newHeight = Math.Clamp(oldHeight + e.VerticalChange,
+            90, Math.Max(90, ActualHeight - 150));
+        double newWidth = Math.Clamp(VuMeterHost.ActualWidth + e.HorizontalChange,
+            420, Math.Max(420, ActualWidth - 40));
 
-        double previewOffset = _vuResizeStartOffset >= _vuResizeStartHeight
-            ? _vuResizePreviewHeight + (_vuResizeStartOffset - _vuResizeStartHeight)
-            : _vuResizeStartOffset;
+        if (_vuScrollPositions[_activeSection] >= oldHeight)
+            _vuScrollPositions[_activeSection] += newHeight - oldHeight;
 
-        // Change the real VU dimensions and reposition the native WebView2 surface in the same frame.
-        VuMeterHost.Height = _vuResizePreviewHeight;
-        VuMeterHost.Width = _vuResizePreviewHeight * _vuMeterAspectRatio;
-        VuMeterImage.Width = Math.Max(1, VuMeterHost.Width - 16);
-        VuMeterImage.Height = Math.Max(1, _vuResizePreviewHeight - 16);
-        _vuScrollPositions[_activeSection] = previewOffset;
-        Canvas.SetLeft(VuMeterHost, Math.Max(0, (ContentHost.ActualWidth - VuMeterHost.Width) / 2));
-        ApplyVuMeterScrollPosition(_activeSection, _vuResizePreviewHeight, previewOffset);
+        VuMeterHost.Height = newHeight;
+        VuMeterHost.Width = newWidth;
+        VuMeterImage.Width = Math.Max(1, newWidth - 16);
+        VuMeterImage.Height = Math.Max(1, newHeight - 16);
+        _vuResizePreviewHeight = newHeight;
+        Canvas.SetLeft(VuMeterHost, Math.Max(0, (ContentHost.ActualWidth - newWidth) / 2));
+        ApplyVuMeterScrollPosition(_activeSection);
     }
 
     private void VuMeterResizeGrip_DragCompleted(
         object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
     {
-        if (_vuResizeStartHeight <= 0) return;
-        double finalHeight = _vuResizePreviewHeight;
         _vuResizeStartHeight = 0;
-        UpdateVuMeterSize(finalHeight);
+        ApplyVuMeterScrollState(ActiveBrowser);
     }
 
     protected override void OnClosed(EventArgs e)
