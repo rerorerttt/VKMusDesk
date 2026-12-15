@@ -20,6 +20,9 @@ public partial class MainWindow : Window
     private const string MessagesUrl = "https://vk.com/im";
     private const string YouTubeUrl = "https://www.youtube.com/";
     private const string InternetStartUrl = "https://www.google.com/";
+    private const string DnsSettingsPathName = "dns-settings.json";
+    private sealed class DnsSettings { public string Provider { get; set; } = "system"; public string CustomUrl { get; set; } = ""; }
+    private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
@@ -48,6 +51,7 @@ public partial class MainWindow : Window
     {
         public required Microsoft.Web.WebView2.Wpf.WebView2 Browser { get; init; }
         public required Button TabButton { get; init; }
+        public required TextBlock TitleText { get; init; }
     }
     private double _vuMeterAspectRatio = 5.0;
     private double _vuResizeStartHeight;
@@ -1076,9 +1080,10 @@ public partial class MainWindow : Window
             string profilePath = GetPrivateProfilePath();
             Directory.CreateDirectory(profilePath);
 
+            LoadDnsSettings();
             var options = new CoreWebView2EnvironmentOptions
             {
-                AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
+                AdditionalBrowserArguments = BuildBrowserArguments()
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
             WriteDiagnostic($"WebView2 initialized | runtime={CoreWebView2Environment.GetAvailableBrowserVersionString()} | sdk=1.0.4402.50");
@@ -1104,7 +1109,9 @@ public partial class MainWindow : Window
     private void SetActiveSection(int section)
     {
         _activeSection = section;
-        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", _ => "Музыка" };
+        SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
 
         MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
         MusicBrowser.IsHitTestVisible = section == 0;
@@ -1119,6 +1126,9 @@ public partial class MainWindow : Window
         Panel.SetZIndex(YouTubeBrowser, section == 2 ? 1 : 0);
 
         InternetToolbar.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
+        Canvas.SetLeft(InternetToolbar, 0);
+        Canvas.SetTop(InternetToolbar, VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0);
+        InternetToolbar.Width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
         foreach (var tab in _internetTabs)
         {
             bool isActiveTab = section == 3 && _internetTabs.IndexOf(tab) == _activeInternetTab;
@@ -1144,6 +1154,67 @@ public partial class MainWindow : Window
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
         InternetButton.Background = section == 3 ? active : inactive;
         InternetButton.Foreground = section == 3 ? Brushes.White : muted;
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        DnsProviderCombo.SelectionChanged -= DnsProviderCombo_SelectionChanged;
+        SelectDnsProviderInUi();
+        DnsProviderCombo.SelectionChanged += DnsProviderCombo_SelectionChanged;
+        SetActiveSection(4);
+    }
+
+    private void DnsProviderCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DnsProviderCombo.SelectedItem is not ComboBoxItem item) return;
+        CustomDnsUrlBox.IsEnabled = Equals(item.Tag?.ToString(), "custom");
+    }
+
+    private void SelectDnsProviderInUi()
+    {
+        string selected = _dnsSettings.Provider == "custom" ? "custom" :
+                          _dnsSettings.Provider == "system" ? "system" : _dnsSettings.Provider;
+        foreach (ComboBoxItem item in DnsProviderCombo.Items)
+            if (Equals(item.Tag?.ToString(), selected)) { DnsProviderCombo.SelectedItem = item; break; }
+        CustomDnsUrlBox.Text = _dnsSettings.CustomUrl;
+        CustomDnsUrlBox.IsEnabled = selected == "custom";
+    }
+
+    private void LoadDnsSettings()
+    {
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusicDesktop", DnsSettingsPathName);
+        try { if (File.Exists(path)) _dnsSettings = System.Text.Json.JsonSerializer.Deserialize<DnsSettings>(File.ReadAllText(path)) ?? new(); }
+        catch { _dnsSettings = new(); }
+    }
+
+    private string BuildBrowserArguments()
+    {
+        const string baseArgs = "--disable-extensions --disable-sync --no-first-run";
+        string template = _dnsSettings.Provider == "custom" ? _dnsSettings.CustomUrl : _dnsSettings.Provider;
+        if (string.IsNullOrWhiteSpace(template) || template == "system" ||
+            !Uri.TryCreate(template, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return baseArgs;
+        return baseArgs + " --dns-over-https-mode=secure --dns-over-https-templates=" + template;
+    }
+
+    private void SaveDnsSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (DnsProviderCombo.SelectedItem is not ComboBoxItem item) return;
+        string provider = item.Tag?.ToString() ?? "system";
+        string customUrl = CustomDnsUrlBox.Text.Trim();
+        if (provider == "custom" &&
+            (!Uri.TryCreate(customUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
+        {
+            DnsSettingsStatus.Text = "Укажи корректный HTTPS URL DoH-поставщика.";
+            return;
+        }
+        _dnsSettings = new DnsSettings { Provider = provider, CustomUrl = customUrl };
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusicDesktop", DnsSettingsPathName);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(_dnsSettings));
+        DnsSettingsStatus.Text = "Настройки сохранены. Защищённый DNS будет включён после полного перезапуска приложения.";
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
@@ -1210,25 +1281,27 @@ public partial class MainWindow : Window
             Visibility = Visibility.Hidden,
             IsHitTestVisible = false
         };
+        var titleText = new TextBlock { Text = "Новая вкладка", VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis };
+        var closeButton = new Button { Content = "×", Width = 22, Height = 22, Padding = new Thickness(0),
+            Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent, Foreground = Brushes.White,
+            BorderThickness = new Thickness(0), FontSize = 16, Cursor = Cursors.Hand };
+        var tabContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        tabContent.Children.Add(titleText); tabContent.Children.Add(closeButton);
         var tabButton = new Button
         {
-            Content = "Новая вкладка",
-            MinWidth = 130,
-            MaxWidth = 220,
-            Padding = new Thickness(14, 6, 14, 6),
-            Margin = new Thickness(0, 0, 6, 0),
-            Background = Brushes.Transparent,
-            Foreground = new SolidColorBrush(Color.FromRgb(184, 186, 197)),
-            BorderThickness = new Thickness(0),
-            FontSize = 12,
-            Cursor = Cursors.Hand
+            Content = tabContent, MinWidth = 110, MaxWidth = 220,
+            Padding = new Thickness(12, 4, 8, 4), Margin = new Thickness(0, 0, 6, 0),
+            Background = Brushes.Transparent, Foreground = new SolidColorBrush(Color.FromRgb(184, 186, 197)),
+            BorderThickness = new Thickness(0), FontSize = 12, Cursor = Cursors.Hand
         };
-        var tab = new InternetTab { Browser = browser, TabButton = tabButton };
+        var tab = new InternetTab { Browser = browser, TabButton = tabButton, TitleText = titleText };
         _internetTabs.Add(tab);
         ContentHost.Children.Add(browser);
         InternetTabsPanel.Children.Add(tabButton);
         int tabIndex = _internetTabs.Count - 1;
         tabButton.Click += (_, _) => ActivateInternetTab(tabIndex);
+        closeButton.Click += (_, args) => { args.Handled = true; CloseInternetTab(tabIndex); };
         ActivateInternetTab(tabIndex);
 
         try
@@ -1237,7 +1310,7 @@ public partial class MainWindow : Window
             browser.CoreWebView2.DocumentTitleChanged += (_, _) => Dispatcher.Invoke(() =>
             {
                 string title = browser.CoreWebView2.DocumentTitle;
-                tabButton.Content = string.IsNullOrWhiteSpace(title) ? "Новая вкладка" : title;
+                titleText.Text = string.IsNullOrWhiteSpace(title) ? "Новая вкладка" : title;
             });
             browser.SourceChanged += (_, _) => Dispatcher.Invoke(() =>
             {
@@ -1251,6 +1324,25 @@ public partial class MainWindow : Window
             MessageBox.Show("Не удалось открыть интернет-вкладку.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void InternetBack_Click(object sender, RoutedEventArgs e) { if (_activeInternetTab >= 0 && ActiveBrowser.CanGoBack) ActiveBrowser.GoBack(); }
+    private void InternetForward_Click(object sender, RoutedEventArgs e) { if (_activeInternetTab >= 0 && ActiveBrowser.CanGoForward) ActiveBrowser.GoForward(); }
+    private void InternetCloseTab_Click(object sender, RoutedEventArgs e) => CloseInternetTab(_activeInternetTab);
+
+    private void CloseInternetTab(int index)
+    {
+        if (index < 0 || index >= _internetTabs.Count) return;
+        var tab = _internetTabs[index];
+        _internetTabs.RemoveAt(index);
+        InternetTabsPanel.Children.Remove(tab.TabButton);
+        ContentHost.Children.Remove(tab.Browser);
+        tab.Browser.Dispose();
+        if (_internetTabs.Count == 0) { _activeInternetTab = -1; _internetInitialized = false; InternetAddressBox.Text = ""; return; }
+        int next = index < _internetTabs.Count ? index : _internetTabs.Count - 1;
+        if (_activeInternetTab > index) _activeInternetTab--;
+        else if (_activeInternetTab == index) _activeInternetTab = -1;
+        ActivateInternetTab(next);
     }
 
     private void ActivateInternetTab(int index)
@@ -1400,6 +1492,8 @@ public partial class MainWindow : Window
         ContentHost.Height = height;
         Canvas.SetLeft(ContentHost, 0);
         Canvas.SetTop(ContentHost, 0);
+        InternetToolbar.Width = width;
+        Canvas.SetLeft(InternetToolbar, 0);
         Canvas.SetLeft(VuMeterHost, (width - VuMeterHost.Width) / 2);
         GlobalScrollBar.Height = height;
         GlobalScrollBar.ViewportSize = height;
@@ -1435,15 +1529,20 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility != Visibility.Visible)
         {
             Canvas.SetTop(VuMeterHost, 0);
-            Canvas.SetTop(ContentHost, 0);
+            if (section == 3) Canvas.SetTop(InternetToolbar, -Math.Min(displayOffset ?? _vuScrollPositions[section], InternetToolbar.Height));
+            Canvas.SetTop(ContentHost, (section == 3 ? InternetToolbar.Height : 0) -
+                (section == 3 ? Math.Min(displayOffset ?? _vuScrollPositions[section], InternetToolbar.Height) : 0));
             return;
         }
 
         double height = displayHeight ?? VuMeterHost.Height;
         double offset = displayOffset ?? _vuScrollPositions[section];
-        double clippedOffset = Math.Min(offset, height);
-        Canvas.SetTop(VuMeterHost, -clippedOffset);
-        Canvas.SetTop(ContentHost, height - clippedOffset);
+        double toolbarHeight = section == 3 ? InternetToolbar.Height : 0;
+        double clippedOffset = Math.Min(offset, height + toolbarHeight);
+        Canvas.SetTop(VuMeterHost, -Math.Min(clippedOffset, height));
+        if (section == 3)
+            Canvas.SetTop(InternetToolbar, height - clippedOffset);
+        Canvas.SetTop(ContentHost, height + toolbarHeight - clippedOffset);
         double visibleWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
         Canvas.SetLeft(VuMeterHost, (visibleWidth - VuMeterHost.Width) / 2);
     }
@@ -1452,6 +1551,7 @@ public partial class MainWindow : Window
     {
         if (browser.CoreWebView2 is null) return;
         double height = VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0;
+        if (_activeSection == 3) height += InternetToolbar.Height;
         double offset = _vuScrollPositions[_activeSection];
         string script = $"window.__vkmdSetScrollState?.({height.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
         _ = browser.CoreWebView2.ExecuteScriptAsync(script);
