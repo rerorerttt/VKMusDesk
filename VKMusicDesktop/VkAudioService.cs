@@ -194,10 +194,11 @@ public sealed class VkAudioService : IDisposable
 
         // The regular VK audio search page renders each result as an audio_item
         // carrying the same data-audio tuple used by VK's own player.
+        string resultsHtml = ExtractDivById(html, "au_search_items");
         var tracks = new List<VkTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         MatchCollection elements = Regex.Matches(
-            html,
+            resultsHtml,
             @"<div\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\baudio_item\b)(?=[^>]*\bdata-audio\s*=\s*[""'])[^>]*>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
@@ -235,6 +236,27 @@ public sealed class VkAudioService : IDisposable
         }
 
         return tracks;
+    }
+
+    private static string ExtractDivById(string html, string elementId)
+    {
+        Match root = Regex.Match(
+            html,
+            @"<div\\b(?=[^>]*\\bid\\s*=\\s*[""']" + Regex.Escape(elementId) + @"[""'])[^>]*>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!root.Success)
+            throw new InvalidOperationException("VK не вернул контейнер результатов аудиопоиска. Проверь авторизацию и доступность раздела Музыка.");
+
+        int depth = 0;
+        foreach (Match tag in Regex.Matches(html[root.Index..], @"</?div\\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        {
+            if (tag.Value.StartsWith("</", StringComparison.Ordinal)) depth--;
+            else if (!tag.Value.EndsWith("/>", StringComparison.Ordinal)) depth++;
+            if (depth == 0)
+                return html.Substring(root.Index + root.Length, tag.Index - root.Length);
+        }
+
+        throw new InvalidOperationException("VK вернул незавершённую разметку результатов аудиопоиска.");
     }
 
     private static bool TryParseTrack(JsonElement item, out VkTrack track)
