@@ -1517,8 +1517,9 @@ public partial class MainWindow : Window
             Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
 
         VuMeterHost.Height = height;
-        VuMeterHost.Width = height * _vuMeterAspectRatio;
-        VuMeterImage.Width = Math.Max(1, VuMeterHost.Width - 16);
+        VuMeterFrame.Width = height * _vuMeterAspectRatio;
+        VuMeterHost.Width = Math.Max(1, ContentHost.ActualWidth);
+        VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
         VuMeterImage.Height = Math.Max(1, height - 16);
 
         if (adjustPagePosition && oldHeight > 0 && oldOffset >= oldHeight)
@@ -1539,7 +1540,7 @@ public partial class MainWindow : Window
         Canvas.SetTop(ContentHost, 0);
         InternetToolbar.Width = width;
         Canvas.SetLeft(InternetToolbar, 0);
-        Canvas.SetLeft(VuMeterHost, (width - VuMeterHost.Width) / 2);
+        Canvas.SetLeft(VuMeterHost, 0);
         GlobalScrollBar.Height = height;
         GlobalScrollBar.ViewportSize = height;
         Canvas.SetLeft(GlobalScrollBar, width);
@@ -1592,7 +1593,7 @@ public partial class MainWindow : Window
             Canvas.SetTop(InternetToolbar, height - clippedOffset);
         Canvas.SetTop(ContentHost, height + toolbarHeight - clippedOffset);
         double visibleWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
-        Canvas.SetLeft(VuMeterHost, (visibleWidth - VuMeterHost.Width) / 2);
+        Canvas.SetLeft(VuMeterHost, 0);
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
@@ -1639,13 +1640,14 @@ public partial class MainWindow : Window
             _vuScrollPositions[_activeSection] += newHeight - oldHeight;
 
         VuMeterHost.Height = newHeight;
-        VuMeterHost.Width = newWidth;
+        VuMeterFrame.Width = newWidth;
+        VuMeterHost.Width = Math.Max(1, ContentHost.ActualWidth);
         VuMeterImage.Width = Math.Max(1, newWidth - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
         // Center the meter against the visible page area at every size.
         double viewportWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
-        Canvas.SetLeft(VuMeterHost, (viewportWidth - newWidth) / 2);
+        Canvas.SetLeft(VuMeterHost, 0);
         ApplyVuMeterScrollPosition(_activeSection);
     }
 
