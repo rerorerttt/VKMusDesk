@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     private const string InternetStartUrl = "https://www.google.com/";
     private const string DnsSettingsPathName = "dns-settings.json";
     private const string DefaultDnsProvider = "https://api.magicinfo.art/rpc";
-    private sealed class DnsSettings { public string Mode { get; set; } = "system"; public string Provider { get; set; } = DefaultDnsProvider; }
+    private sealed class DnsSettings { public string Mode { get; set; } = "custom"; public string Provider { get; set; } = DefaultDnsProvider; }
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
