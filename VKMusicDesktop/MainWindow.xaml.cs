@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Threading;
+using System.Globalization;
 
 namespace VKMusicDesktop;
 
@@ -18,9 +19,15 @@ public partial class MainWindow : Window
     private const string MusicUrl = "https://vk.com/audio";
     private const string MessagesUrl = "https://vk.com/im";
     private const string YouTubeUrl = "https://www.youtube.com/";
+    private const string InternetStartUrl = "https://www.google.com/";
+    private const string DnsSettingsPathName = "dns-settings.json";
+    private const string DefaultDnsProvider = "https://api.magicinfo.art/dns-query";
+    private sealed class DnsSettings { public string Mode { get; set; } = "custom"; public string Provider { get; set; } = DefaultDnsProvider; }
+    private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
+    private DohSocks5Proxy? _dohSocksProxy;
     private static readonly string DiagnosticsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "webview-diagnostics.log");
@@ -37,10 +44,177 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
-    private bool _vuMeterWasVisibleBeforeFullscreen;
+    private bool _messagesInitialized;
+    private readonly double[] _vuScrollPositions = new double[4];
+    private readonly List<InternetTab> _internetTabs = new();
+    private int _activeInternetTab = -1;
+    private bool _internetInitialized;
+
+    private sealed class InternetTab
+    {
+        public required Microsoft.Web.WebView2.Wpf.WebView2 Browser { get; init; }
+        public required Button TabButton { get; init; }
+        public required TextBlock TitleText { get; init; }
+    }
+    private double _vuMeterAspectRatio = 5.0;
+    private double _vuResizeStartHeight;
+    private double _vuResizePreviewHeight;
+    private double _vuResizeStartOffset;
+    private bool _updatingGlobalScrollBar;
+    private double _lastContentWidth;
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
+
+    private const string VuMeterScrollScript = """
+(() => {
+  if (window.__vkmdVuScrollInstalled || !window.chrome?.webview || window !== window.top) return;
+  window.__vkmdVuScrollInstalled = true;
+
+  let vuHeight = 0;
+  let globalScroll = 0;
+  let targetScroll = 0;
+  let expectedPageScroll = window.scrollY || 0;
+  let animationFrame = 0;
+  let lastSent = -1;
+  let lastMaximumSent = -1;
+
+  const pageHeight = () => Math.max(
+    document.documentElement?.scrollHeight || 0,
+    document.body?.scrollHeight || 0
+  );
+  const maxGlobalScroll = () =>
+    vuHeight + Math.max(0, pageHeight() - window.innerHeight);
+  const clampScroll = value => Math.max(0, Math.min(value, maxGlobalScroll()));
+
+  const publish = () => {
+    const maximum = maxGlobalScroll();
+    if (Math.abs(globalScroll - lastSent) < 0.15 && Math.abs(maximum - lastMaximumSent) < 1) return;
+    lastSent = globalScroll;
+    lastMaximumSent = maximum;
+    window.chrome.webview.postMessage('VKMD_SCROLL:' + globalScroll + '|' + maximum);
+  };
+
+  const renderScrollFrame = () => {
+    // Coalesce all wheel deltas received during this frame, then move directly
+    // to the newest position. No easing tail, queued scroll calls, or catch-up.
+    animationFrame = 0;
+    globalScroll = clampScroll(targetScroll);
+    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    expectedPageScroll = pageScroll;
+    if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
+      window.scrollTo({ top: pageScroll, behavior: 'instant' });
+    publish();
+  };
+
+  const applyGlobalScroll = value => {
+    targetScroll = clampScroll(value);
+    if (!animationFrame)
+      animationFrame = requestAnimationFrame(renderScrollFrame);
+  };
+
+  const animateToTarget = () => applyGlobalScroll(targetScroll);
+
+  const changeGlobalScroll = delta => applyGlobalScroll(targetScroll + delta);
+
+  window.__vkmdSetGlobalScroll = value => applyGlobalScroll(Number(value) || 0);
+
+  window.__vkmdSetScrollState = (height, offset) => {
+    vuHeight = Math.max(0, Number(height) || 0);
+    targetScroll = clampScroll(Number(offset) || 0);
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    globalScroll = targetScroll;
+    renderScrollFrame.lastTime = 0;
+    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    expectedPageScroll = pageScroll;
+    window.scrollTo({ top: pageScroll, behavior: 'instant' });
+    publish();
+  };
+
+  window.__vkmdScrollBy = delta => changeGlobalScroll(Number(delta) || 0);
+
+  const canScrollNestedElement = event => {
+    if (!event.deltaY) return false;
+    const path = typeof event.composedPath === 'function'
+      ? event.composedPath()
+      : [event.target];
+    for (const node of path) {
+      if (!(node instanceof Element) ||
+          node === document.documentElement || node === document.body)
+        continue;
+      const overflowY = getComputedStyle(node).overflowY;
+      if (overflowY !== 'auto' && overflowY !== 'scroll' && overflowY !== 'overlay')
+        continue;
+      const maximum = node.scrollHeight - node.clientHeight;
+      if (maximum <= 1) continue;
+      if (event.deltaY > 0 ? node.scrollTop < maximum - 1 : node.scrollTop > 1)
+        return true;
+    }
+    return false;
+  };
+
+  window.addEventListener('wheel', event => {
+    if (!event.deltaY || event.ctrlKey || canScrollNestedElement(event)) return;
+    const scale = event.deltaMode === 1 ? 16 :
+                  event.deltaMode === 2 ? window.innerHeight : 1;
+    event.preventDefault();
+    changeGlobalScroll(event.deltaY * scale);
+  }, { passive: false });
+
+  window.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey ||
+        event.target?.closest?.('button,a,[role="button"],video,input,textarea,select,[contenteditable="true"]')) return;
+    let delta = 0;
+    switch (event.key) {
+      case 'PageDown': delta = window.innerHeight * 0.9; break;
+      case 'PageUp': delta = -window.innerHeight * 0.9; break;
+      case 'ArrowDown': delta = 48; break;
+      case 'ArrowUp': delta = -48; break;
+      case ' ': delta = (event.shiftKey ? -1 : 1) * window.innerHeight * 0.9; break;
+      case 'Home': delta = -Infinity; break;
+      case 'End': delta = Infinity; break;
+      default: return;
+    }
+    event.preventDefault();
+    targetScroll = Number.isFinite(delta)
+      ? clampScroll(targetScroll + delta)
+      : (delta < 0 ? 0 : maxGlobalScroll());
+    animateToTarget();
+  }, true);
+
+  window.addEventListener('scroll', () => {
+    const current = window.scrollY || 0;
+    if (Math.abs(current - expectedPageScroll) < 1) return;
+    expectedPageScroll = current;
+    globalScroll = vuHeight + current;
+    targetScroll = globalScroll;
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    publish();
+  }, { passive: true });
+
+  // Hide only the document's native scrollbar; the unified outer thumb replaces it.
+  const installUnifiedScrollbarStyle = () => {
+    if (!document.documentElement || document.getElementById('__vkmd_unified_scrollbar')) return;
+    const style = document.createElement('style');
+    style.id = '__vkmd_unified_scrollbar';
+    style.textContent = '*,*::before,*::after{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
+    document.documentElement.appendChild(style);
+  };
+  installUnifiedScrollbarStyle();
+  new MutationObserver(() => {
+    installUnifiedScrollbarStyle();
+    publish();
+  }).observe(document, { childList:true, subtree:true });
+  const sizeObserver = new ResizeObserver(publish);
+  if (document.documentElement) sizeObserver.observe(document.documentElement);
+  if (document.body) sizeObserver.observe(document.body);
+  window.addEventListener('load', publish, { once:true });
+  window.addEventListener('resize', publish);
+  publish();
+})();
+""";
 
     private bool _youtubeFullscreen;
     private WindowState _preFullscreenWindowState;
@@ -89,13 +263,6 @@ public partial class MainWindow : Window
             _youtubeFullscreen = true;
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
-            SidebarBorder.Visibility = Visibility.Collapsed;
-            _vuMeterWasVisibleBeforeFullscreen = VuMeterHost.Visibility == Visibility.Visible;
-            VuMeterHost.Visibility = Visibility.Collapsed;
-            Grid.SetRow(MainContentGrid, 0);
-            Grid.SetRowSpan(MainContentGrid, 4);
-            Grid.SetColumn(ContentHost, 0);
-            Grid.SetColumnSpan(ContentHost, 2);
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
@@ -106,14 +273,8 @@ public partial class MainWindow : Window
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
             WindowState = _preFullscreenWindowState;
-            Grid.SetRow(MainContentGrid, 2);
-            Grid.SetRowSpan(MainContentGrid, 1);
-            Grid.SetColumn(ContentHost, 1);
-            Grid.SetColumnSpan(ContentHost, 1);
             AppHeader.Visibility = Visibility.Visible;
             FooterBorder.Visibility = Visibility.Visible;
-            SidebarBorder.Visibility = Visibility.Visible;
-            if (_vuMeterWasVisibleBeforeFullscreen) VuMeterHost.Visibility = Visibility.Visible;
             Window_SourceInitialized(this, EventArgs.Empty);
         }
     }
@@ -133,6 +294,10 @@ public partial class MainWindow : Window
     private static bool IsAllowedVkNavigation(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
         uri.Scheme == Uri.UriSchemeHttps && IsVkHost(uri.Host);
+
+    private static bool IsAllowedInternetNavigation(string address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     private static bool IsAllowedYouTubeNavigation(string address)
     {
@@ -177,6 +342,11 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       color-scheme: dark !important;
     }
+    /* Shift the complete VK document left; keep its original width and scale. */
+    body {
+      position: relative !important;
+      left: -174px !important;
+    }
     /* Force readable foreground colors even when VK injects inline black text styles. */
     body :is(div,span,p,a,h1,h2,h3,h4,h5,h6,label,button,strong,em,b,i,
              small,li,dt,dd,td,th,summary,time,blockquote,
@@ -185,10 +355,8 @@ public partial class MainWindow : Window
              [class*="value"],[class*="description"],[class*="subtitle"],
              [class*="counter"],[class*="hint"]) {
       color: #e8e9ef !important;
-      border-color: #343845 !important;
     }
     body a, body a :is(span,div) { color: #b69aff !important; }
-    body * { border-color: #343845 !important; }
     #app, #root, #page_wrap, #page_body, #page_layout, #page_header,
     #page_footer, #content, #page_content, .page_layout, .page_block_inner,
     .vkui__root, .vkuiAppRoot, [class*="vkui"], .CatalogPage,
@@ -247,8 +415,9 @@ public partial class MainWindow : Window
     html body [class*="Separator"],
     html body [class*="divider"],
     html body [class*="Divider"] {
-      border-color: #343845 !important;
-      background-color: #343845 !important;
+      border-color: transparent !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
     }
     /* VK music catalog contains several legacy white panels outside the main app root. */
     #page_header, #page_header_cont, #page_layout, #page_body, #page_wrap,
@@ -340,6 +509,15 @@ public partial class MainWindow : Window
     [id*="advertisement" i], iframe[src*="ad.mail.ru"],
     iframe[src*="mradx.net"] {
       display: none !important; visibility: hidden !important;
+    }
+    /* Remove the stray horizontal edge on the empty left part of the VK page header. */
+    html body #page_header,
+    html body #page_header_cont,
+    html body #page_layout,
+    html body #page_body,
+    html body #page_wrap {
+      border-top-color: transparent !important;
+      border-bottom-color: transparent !important;
     }
   `;
   const installStyle = () => {
@@ -749,6 +927,14 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ContentHost.SizeChanged += (_, _) =>
+        {
+            double width = ContentHost.ActualWidth;
+            if (Math.Abs(width - _lastContentWidth) < 1) return;
+            _lastContentWidth = width;
+            if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible)
+                UpdateVuMeterSize(VuMeterHost.Height);
+        };
         Loaded += MainWindow_Loaded;
     }
 
@@ -842,6 +1028,39 @@ public partial class MainWindow : Window
         };
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(documentScript);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(VuMeterScrollScript);
+        core.WebMessageReceived += (_, args) =>
+        {
+            string message;
+            try { message = args.TryGetWebMessageAsString(); }
+            catch { return; }
+            const string prefix = "VKMD_SCROLL:";
+            if (!message.StartsWith(prefix, StringComparison.Ordinal)) return;
+            string[] values = message.AsSpan(prefix.Length).ToString().Split('|');
+            if (values.Length != 2 ||
+                !double.TryParse(values[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double scrollTop) ||
+                !double.TryParse(values[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double maximum))
+                return;
+
+            int section = ReferenceEquals(browser, MusicBrowser) ? 0 :
+                          ReferenceEquals(browser, MessagesBrowser) ? 1 :
+                          ReferenceEquals(browser, YouTubeBrowser) ? 2 : 3;
+            _vuScrollPositions[section] = Math.Max(0, scrollTop);
+            if (section == _activeSection)
+            {
+                double globalMaximum = Math.Max(0, maximum);
+                _updatingGlobalScrollBar = true;
+                GlobalScrollBar.Maximum = globalMaximum;
+                GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+                GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, globalMaximum);
+                GlobalScrollBar.Visibility = globalMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+                GlobalScrollBar.Height = PageViewport.ActualHeight;
+                Canvas.SetLeft(GlobalScrollBar, Math.Max(0, PageViewport.ActualWidth - GlobalScrollBar.Width));
+                Canvas.SetTop(GlobalScrollBar, 0);
+                _updatingGlobalScrollBar = false;
+                ApplyVuMeterScrollPosition(section);
+            }
+        };
 
         if (blockVkAds)
         {
@@ -864,6 +1083,13 @@ public partial class MainWindow : Window
                 StatusText.Text = "Не удалось загрузить страницу";
             else
                 StatusText.Text = "Страница загружена";
+
+            if (ReferenceEquals(browser, ActiveBrowser))
+            {
+                if (_activeSection == 3 && Uri.TryCreate(browser.Source?.ToString(), UriKind.Absolute, out var currentUri))
+                    InternetAddressBox.Text = currentUri.ToString();
+                ApplyVuMeterScrollState(browser);
+            }
         };
 
         core.Navigate(initialUrl);
@@ -877,9 +1103,23 @@ public partial class MainWindow : Window
             string profilePath = GetPrivateProfilePath();
             Directory.CreateDirectory(profilePath);
 
+            LoadDnsSettings();
+
+            string browserArguments = "--disable-extensions --disable-sync --no-first-run";
+            if (_dnsSettings.Mode == "custom")
+            {
+                // Chromium SOCKS5 performs target-host resolution on the proxy side.
+                // The local proxy resolves every hostname through the selected DoH endpoint.
+                _dohSocksProxy = DohSocks5Proxy.Start(_dnsSettings.Provider);
+                browserArguments += $" --proxy-server=socks5://127.0.0.1:{_dohSocksProxy.Port}" +
+                    " --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost\"" +
+                    " --disable-quic";
+                WriteDiagnostic($"App-local DoH proxy started | endpoint={_dnsSettings.Provider} | port={_dohSocksProxy.Port}");
+            }
+
             var options = new CoreWebView2EnvironmentOptions
             {
-                AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
+                AdditionalBrowserArguments = browserArguments
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
             WriteDiagnostic($"WebView2 initialized | runtime={CoreWebView2Environment.GetAvailableBrowserVersionString()} | sdk=1.0.4402.50");
@@ -889,7 +1129,7 @@ public partial class MainWindow : Window
             // Each section has its own live WebView. The shared private profile keeps site sign-in
             // consistent while switching surfaces without navigating away from playing media.
             await ConfigureBrowserAsync(MusicBrowser, MusicUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
-            await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
+            // Messages are initialized on first visit, avoiding a second VK renderer at startup.
             // YouTube is initialized only when first opened. This avoids loading its heavy home feed
             // and video recommendations during application startup when the tab is not in use.
         }
@@ -905,7 +1145,9 @@ public partial class MainWindow : Window
     private void SetActiveSection(int section)
     {
         _activeSection = section;
-        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", _ => "Музыка" };
+        SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
 
         MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
         MusicBrowser.IsHitTestVisible = section == 0;
@@ -919,19 +1161,260 @@ public partial class MainWindow : Window
         YouTubeBrowser.IsHitTestVisible = section == 2;
         Panel.SetZIndex(YouTubeBrowser, section == 2 ? 1 : 0);
 
+        InternetToolbar.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
+        Canvas.SetLeft(InternetToolbar, 0);
+        Canvas.SetTop(InternetToolbar, VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0);
+        InternetToolbar.Width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+        foreach (var tab in _internetTabs)
+        {
+            bool isActiveTab = section == 3 && _internetTabs.IndexOf(tab) == _activeInternetTab;
+            tab.Browser.Visibility = isActiveTab ? Visibility.Visible : Visibility.Hidden;
+            tab.Browser.IsHitTestVisible = isActiveTab;
+            Panel.SetZIndex(tab.Browser, isActiveTab ? 2 : 0);
+            tab.TabButton.Background = isActiveTab
+                ? new SolidColorBrush(Color.FromRgb(41, 35, 58)) : Brushes.Transparent;
+            tab.TabButton.Foreground = isActiveTab ? Brushes.White :
+                new SolidColorBrush(Color.FromRgb(184, 186, 197));
+        }
+
         var active = new SolidColorBrush(Color.FromRgb(41, 35, 58));
         var inactive = Brushes.Transparent;
         var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
+        if (section < 4)
+        {
+            ApplyVuMeterScrollPosition(section);
+            ApplyVuMeterScrollState(ActiveBrowser);
+        }
         MusicButton.Background = section == 0 ? active : inactive;
         MusicButton.Foreground = section == 0 ? Brushes.White : muted;
         MessagesButton.Background = section == 1 ? active : inactive;
         MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
         YouTubeButton.Background = section == 2 ? active : inactive;
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
+        InternetButton.Background = section == 3 ? active : inactive;
+        InternetButton.Foreground = section == 3 ? Brushes.White : muted;
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        DnsModeCombo.SelectionChanged -= DnsModeCombo_SelectionChanged;
+        SelectDnsSettingsInUi();
+        DnsModeCombo.SelectionChanged += DnsModeCombo_SelectionChanged;
+        SetActiveSection(4);
+    }
+
+    private void DnsModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DnsModeCombo.SelectedItem is not ComboBoxItem item) return;
+        DnsProviderBox.IsEnabled = Equals(item.Tag?.ToString(), "custom");
+    }
+
+    private void SelectDnsSettingsInUi()
+    {
+        string mode = _dnsSettings.Mode == "custom" ? "custom" : "system";
+        foreach (ComboBoxItem item in DnsModeCombo.Items)
+            if (Equals(item.Tag?.ToString(), mode)) { DnsModeCombo.SelectedItem = item; break; }
+        DnsProviderBox.Text = _dnsSettings.Provider;
+        DnsProviderBox.IsEnabled = mode == "custom";
+    }
+
+    private void LoadDnsSettings()
+    {
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusicDesktop", DnsSettingsPathName);
+        try
+        {
+            if (File.Exists(path))
+                _dnsSettings = System.Text.Json.JsonSerializer.Deserialize<DnsSettings>(File.ReadAllText(path)) ?? new();
+
+            // Migrate the previously suggested /rpc URL to the endpoint the user
+            // verified in Firefox. Preserve any custom provider URL.
+            if (string.Equals(_dnsSettings.Provider, "https://api.magicinfo.art/rpc", StringComparison.OrdinalIgnoreCase))
+                _dnsSettings.Provider = DefaultDnsProvider;
+        }
+        catch { _dnsSettings = new(); }
+    }
+
+    private void SaveDnsSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (DnsModeCombo.SelectedItem is not ComboBoxItem item) return;
+        string mode = item.Tag?.ToString() == "custom" ? "custom" : "system";
+        string provider = DnsProviderBox.Text.Trim();
+
+        if (mode == "custom" &&
+            (!Uri.TryCreate(provider, UriKind.Absolute, out var uri) ||
+             uri.Scheme != Uri.UriSchemeHttps ||
+             string.IsNullOrWhiteSpace(uri.Host) ||
+             !string.IsNullOrEmpty(uri.Fragment)))
+        {
+            DnsSettingsStatus.Text = "Укажи корректный HTTPS-адрес поставщика DNS.";
+            return;
+        }
+
+        _dnsSettings = new DnsSettings { Mode = mode, Provider = provider };
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusicDesktop", DnsSettingsPathName);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(_dnsSettings));
+        DnsSettingsStatus.Text = mode == "custom"
+            ? "MagicDNS будет использоваться встроенным браузером после полного перезапуска."
+            : "Сохранено. После перезапуска встроенный браузер будет использовать системный DNS.";
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
-    private void Messages_Click(object sender, RoutedEventArgs e) => SetActiveSection(1);
+    private async void Messages_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveSection(1);
+        if (_messagesInitialized) return;
+        try
+        {
+            StatusText.Text = "Загрузка сообщений…";
+            await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
+            _messagesInitialized = true;
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Ошибка сообщений";
+            MessageBox.Show("Не удалось открыть сообщения.\n\n" + ex.Message,
+                "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+    private async void Internet_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveSection(3);
+        if (_internetInitialized)
+        {
+            if (_activeInternetTab < 0 && _internetTabs.Count == 0)
+                await CreateInternetTabAsync(InternetStartUrl);
+            return;
+        }
+
+        _internetInitialized = true;
+        await CreateInternetTabAsync(InternetStartUrl);
+    }
+
+    private async void InternetNewTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_internetInitialized) _internetInitialized = true;
+        await CreateInternetTabAsync(InternetStartUrl);
+    }
+
+    private void InternetGo_Click(object sender, RoutedEventArgs e) => NavigateInternetAddress();
+    private void InternetAddressBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        NavigateInternetAddress();
+        e.Handled = true;
+    }
+
+    private void NavigateInternetAddress()
+    {
+        if (_activeInternetTab < 0 || _activeInternetTab >= _internetTabs.Count) return;
+        string text = InternetAddressBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        string target;
+        if (Uri.TryCreate(text, UriKind.Absolute, out var absolute) &&
+            (absolute.Scheme == Uri.UriSchemeHttps || absolute.Scheme == Uri.UriSchemeHttp))
+        {
+            target = absolute.ToString();
+        }
+        else if (!text.Contains(' ') && text.Contains('.') &&
+                 Uri.TryCreate("https://" + text, UriKind.Absolute, out var domain))
+        {
+            target = domain.ToString();
+        }
+        else
+        {
+            target = "https://www.google.com/search?q=" + Uri.EscapeDataString(text);
+        }
+
+        ActiveBrowser.Source = new Uri(target);
+    }
+
+    private async Task CreateInternetTabAsync(string initialUrl)
+    {
+        if (_environment is null) return;
+        var browser = new Microsoft.Web.WebView2.Wpf.WebView2
+        {
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(15, 15, 15),
+            Visibility = Visibility.Hidden,
+            IsHitTestVisible = false
+        };
+        var titleText = new TextBlock { Text = "Новая вкладка", VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis };
+        var closeButton = new Button { Content = "×", Width = 22, Height = 22, Padding = new Thickness(0),
+            Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent, Foreground = Brushes.White,
+            BorderThickness = new Thickness(0), FontSize = 16, Cursor = Cursors.Hand };
+        var tabContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        tabContent.Children.Add(titleText); tabContent.Children.Add(closeButton);
+        var tabButton = new Button
+        {
+            Content = tabContent, MinWidth = 110, MaxWidth = 220,
+            Padding = new Thickness(12, 4, 8, 4), Margin = new Thickness(0, 0, 6, 0),
+            Background = Brushes.Transparent, Foreground = new SolidColorBrush(Color.FromRgb(184, 186, 197)),
+            BorderThickness = new Thickness(0), FontSize = 12, Cursor = Cursors.Hand
+        };
+        var tab = new InternetTab { Browser = browser, TabButton = tabButton, TitleText = titleText };
+        _internetTabs.Add(tab);
+        ContentHost.Children.Add(browser);
+        InternetTabsPanel.Children.Add(tabButton);
+        tabButton.Click += (_, _) => ActivateInternetTab(_internetTabs.IndexOf(tab));
+        closeButton.Click += (_, args) => { args.Handled = true; CloseInternetTab(_internetTabs.IndexOf(tab)); };
+        ActivateInternetTab(_internetTabs.IndexOf(tab));
+
+        try
+        {
+            await ConfigureBrowserAsync(browser, initialUrl, IsAllowedInternetNavigation, "(() => {})();");
+            browser.CoreWebView2.DocumentTitleChanged += (_, _) => Dispatcher.Invoke(() =>
+            {
+                string title = browser.CoreWebView2.DocumentTitle;
+                titleText.Text = string.IsNullOrWhiteSpace(title) ? "Новая вкладка" : title;
+            });
+            browser.SourceChanged += (_, _) => Dispatcher.Invoke(() =>
+            {
+                if (_activeSection == 3 && _internetTabs.IndexOf(tab) == _activeInternetTab)
+                    InternetAddressBox.Text = browser.Source?.ToString() ?? "";
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Ошибка интернет-вкладки";
+            MessageBox.Show("Не удалось открыть интернет-вкладку.\n\n" + ex.Message,
+                "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void InternetBack_Click(object sender, RoutedEventArgs e) { if (_activeInternetTab >= 0 && ActiveBrowser.CanGoBack) ActiveBrowser.GoBack(); }
+    private void InternetForward_Click(object sender, RoutedEventArgs e) { if (_activeInternetTab >= 0 && ActiveBrowser.CanGoForward) ActiveBrowser.GoForward(); }
+    private void InternetCloseTab_Click(object sender, RoutedEventArgs e) => CloseInternetTab(_activeInternetTab);
+
+    private void CloseInternetTab(int index)
+    {
+        if (index < 0 || index >= _internetTabs.Count) return;
+        var tab = _internetTabs[index];
+        var previouslyActive = _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count
+            ? _internetTabs[_activeInternetTab] : null;
+        _internetTabs.RemoveAt(index);
+        InternetTabsPanel.Children.Remove(tab.TabButton);
+        ContentHost.Children.Remove(tab.Browser);
+        tab.Browser.Dispose();
+        if (_internetTabs.Count == 0) { _activeInternetTab = -1; _internetInitialized = false; InternetAddressBox.Text = ""; return; }
+        int next = previouslyActive is not null && !ReferenceEquals(previouslyActive, tab)
+            ? _internetTabs.IndexOf(previouslyActive)
+            : Math.Min(index, _internetTabs.Count - 1);
+        ActivateInternetTab(next);
+    }
+
+    private void ActivateInternetTab(int index)
+    {
+        if (index < 0 || index >= _internetTabs.Count) return;
+        _activeInternetTab = index;
+        SetActiveSection(3);
+        InternetAddressBox.Text = _internetTabs[index].Browser.Source?.ToString() ?? "";
+        ApplyVuMeterScrollPosition(3);
+        ApplyVuMeterScrollState(_internetTabs[index].Browser);
+    }
     private async void YouTube_Click(object sender, RoutedEventArgs e)
     {
         SetActiveSection(2);
@@ -951,7 +1434,14 @@ public partial class MainWindow : Window
     }
 
     private Microsoft.Web.WebView2.Wpf.WebView2 ActiveBrowser =>
-        _activeSection switch { 1 => MessagesBrowser, 2 => YouTubeBrowser, _ => MusicBrowser };
+        _activeSection switch
+        {
+            1 => MessagesBrowser,
+            2 => YouTubeBrowser,
+            3 when _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count =>
+                _internetTabs[_activeInternetTab].Browser,
+            _ => MusicBrowser
+        };
 
     private void Back_Click(object sender, RoutedEventArgs e)
     {
@@ -967,26 +1457,39 @@ public partial class MainWindow : Window
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
+        if (_activeSection >= 4) return;
+        double savedPageScroll = _vuScrollPositions[_activeSection];
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
+            _vuScrollPositions[_activeSection] = Math.Max(
+                0, _vuScrollPositions[_activeSection] - VuMeterHost.Height);
             VuMeterHost.Visibility = Visibility.Collapsed;
+            Canvas.SetTop(VuMeterHost, 0);
+            Canvas.SetTop(ContentHost, 0);
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
+            ApplyVuMeterScrollState(ActiveBrowser);
             return;
         }
 
         try
         {
             _vuMeterRenderer ??= new VuMeterRenderer();
+            _vuMeterAspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
+            UpdateVuMeterSize(VuMeterHost.Height, adjustPagePosition: false, applyBrowserState: false);
+            _vuScrollPositions[_activeSection] = savedPageScroll > 0
+                ? savedPageScroll + VuMeterHost.Height : 0;
+            ApplyVuMeterScrollPosition(_activeSection);
+            ApplyVuMeterScrollState(ActiveBrowser);
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
-                Interval = TimeSpan.FromMilliseconds(33)
+                Interval = TimeSpan.FromMilliseconds(16)
             };
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
@@ -995,7 +1498,12 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            _vuScrollPositions[_activeSection] = savedPageScroll;
             VuMeterHost.Visibility = Visibility.Collapsed;
+            Canvas.SetTop(VuMeterHost, 0);
+            Canvas.SetTop(ContentHost, 0);
+            _vuMeterTimer?.Stop();
+            ApplyVuMeterScrollState(ActiveBrowser);
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
@@ -1011,18 +1519,208 @@ public partial class MainWindow : Window
         VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
     }
 
-    private void VuMeterResizeGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    private void UpdateVuMeterSize(
+        double requestedHeight,
+        bool adjustPagePosition = true,
+        bool applyBrowserState = true)
+    {
+        double oldHeight = VuMeterHost.Height;
+        double oldOffset = _vuScrollPositions[_activeSection];
+        double availableWidth = Math.Max(1, ContentHost.ActualWidth - 24);
+        double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
+        double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
+        double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
+        double height = Math.Clamp(requestedHeight, minimumHeight,
+            Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
+
+        VuMeterHost.Height = height;
+        VuMeterFrame.Width = height * _vuMeterAspectRatio;
+        VuMeterHost.Width = Math.Max(1, ContentHost.ActualWidth);
+        VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
+        VuMeterImage.Height = Math.Max(1, height - 16);
+
+        if (adjustPagePosition && oldHeight > 0 && oldOffset >= oldHeight)
+            _vuScrollPositions[_activeSection] = oldOffset - oldHeight + height;
+
+        ApplyVuMeterScrollPosition(_activeSection);
+        if (applyBrowserState)
+            ApplyVuMeterScrollState(ActiveBrowser);
+    }
+
+    private void PageViewport_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+        double height = Math.Max(1, PageViewport.ActualHeight);
+        ContentHost.Width = width;
+        ContentHost.Height = height;
+        VuMeterHost.Width = width;
+        Canvas.SetLeft(ContentHost, 0);
+        Canvas.SetTop(ContentHost, 0);
+        InternetToolbar.Width = width;
+        Canvas.SetLeft(InternetToolbar, 0);
+        Canvas.SetLeft(VuMeterHost, 0);
+        GlobalScrollBar.Height = height;
+        GlobalScrollBar.ViewportSize = height;
+        Canvas.SetLeft(GlobalScrollBar, width);
+        Canvas.SetTop(GlobalScrollBar, 0);
+        ApplyVuMeterScrollPosition(_activeSection);
+    }
+
+    private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // The VU meter is a WPF overlay above WebView2, so its surface (including
+        // the black margins around the image) does not deliver wheel events to the page.
+        // Forward only wheel input over that overlay; browser content keeps native routing.
+        if (e.Delta == 0 || !VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver ||
+            Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
+            ActiveBrowser.CoreWebView2 is null)
+            return;
+
+        e.Handled = true;
+        double delta = -(double)e.Delta / 120.0 * 96.0;
+        string value = delta.ToString(CultureInfo.InvariantCulture);
+        _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdScrollBy?.({value});");
+    }
+
+    private void GlobalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingGlobalScrollBar || ActiveBrowser.CoreWebView2 is null) return;
+        string value = e.NewValue.ToString(CultureInfo.InvariantCulture);
+        _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdSetGlobalScroll?.({value});");
+    }
+
+    private void ApplyVuMeterScrollPosition(
+        int section, double? displayHeight = null, double? displayOffset = null)
+    {
+        if (section != _activeSection) return;
+        if (VuMeterHost.Visibility != Visibility.Visible)
+        {
+            Canvas.SetTop(VuMeterHost, 0);
+            if (section == 3) Canvas.SetTop(InternetToolbar, -Math.Min(displayOffset ?? _vuScrollPositions[section], InternetToolbar.Height));
+            Canvas.SetTop(ContentHost, (section == 3 ? InternetToolbar.Height : 0) -
+                (section == 3 ? Math.Min(displayOffset ?? _vuScrollPositions[section], InternetToolbar.Height) : 0));
+            return;
+        }
+
+        double height = displayHeight ?? VuMeterHost.Height;
+        double offset = displayOffset ?? _vuScrollPositions[section];
+        double toolbarHeight = section == 3 ? InternetToolbar.Height : 0;
+        double clippedOffset = Math.Min(offset, height + toolbarHeight);
+        Canvas.SetTop(VuMeterHost, -Math.Min(clippedOffset, height));
+        if (section == 3)
+            Canvas.SetTop(InternetToolbar, height - clippedOffset);
+        Canvas.SetTop(ContentHost, height + toolbarHeight - clippedOffset);
+        double visibleWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+        Canvas.SetLeft(VuMeterHost, 0);
+    }
+
+    private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
+    {
+        if (browser.CoreWebView2 is null) return;
+        double height = VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0;
+        if (_activeSection == 3) height += InternetToolbar.Height;
+        double offset = _vuScrollPositions[_activeSection];
+        string script = $"window.__vkmdSetScrollState?.({height.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
+        _ = browser.CoreWebView2.ExecuteScriptAsync(script);
+    }
+
+    private double ClampVuMeterHeight(double requestedHeight)
+    {
+        double availableWidth = Math.Max(1, ContentHost.ActualWidth - 24);
+        double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
+        double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
+        double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
+        return Math.Clamp(requestedHeight, minimumHeight,
+            Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
+    }
+
+    private void VuMeterResizeGrip_DragStarted(
+        object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
-        VuMeterHost.Height = Math.Clamp(VuMeterHost.ActualHeight + e.VerticalChange, 90, Math.Max(90, ActualHeight - 150));
-        VuMeterHost.Width = Math.Clamp(VuMeterHost.ActualWidth + e.HorizontalChange, 420, Math.Max(420, ActualWidth - 40));
+        _vuResizeStartHeight = VuMeterHost.Height;
+        _vuResizePreviewHeight = _vuResizeStartHeight;
+        _vuResizeStartOffset = _vuScrollPositions[_activeSection];
+    }
+
+    private void VuMeterResizeGrip_DragDelta(
+        object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        if (VuMeterHost.Visibility != Visibility.Visible) return;
+
+        // Use one stable drag axis. Switching between horizontal and vertical deltas
+        // while the host recenters makes the resize grip jump under the pointer.
+        double oldHeight = VuMeterHost.ActualHeight;
+        double newHeight = ClampVuMeterHeight(oldHeight + e.VerticalChange);
+        double newWidth = newHeight * _vuMeterAspectRatio;
+
+        if (_vuScrollPositions[_activeSection] >= oldHeight)
+            _vuScrollPositions[_activeSection] += newHeight - oldHeight;
+
+        VuMeterHost.Height = newHeight;
+        VuMeterFrame.Width = newWidth;
+        VuMeterHost.Width = Math.Max(1, ContentHost.ActualWidth);
+        VuMeterImage.Width = Math.Max(1, newWidth - 16);
+        VuMeterImage.Height = Math.Max(1, newHeight - 16);
+        _vuResizePreviewHeight = newHeight;
+        // Center the meter against the visible page area at every size.
+        double viewportWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+        Canvas.SetLeft(VuMeterHost, 0);
+        ApplyVuMeterScrollPosition(_activeSection);
+    }
+
+    private void VuMeterResizeGrip_DragCompleted(
+        object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        _vuResizeStartHeight = 0;
+        ApplyVuMeterScrollState(ActiveBrowser);
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        // Stop app-owned background work before releasing WebView2 controllers.
         _vuMeterTimer?.Stop();
-        _vuMeterCapture?.Dispose();
-        _vuMeterRenderer?.Dispose();
+        _vuMeterTimer = null;
+
+        try { _vuMeterCapture?.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic($"VU capture dispose failed: {ex.Message}"); }
+        _vuMeterCapture = null;
+
+        try { _vuMeterRenderer?.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic($"VU renderer dispose failed: {ex.Message}"); }
+        _vuMeterRenderer = null;
+
+        // Every WebView2 controller belongs to this shared environment. Dispose all of
+        // them explicitly so its browser process can shut down after the last controller.
+        foreach (var tab in _internetTabs.ToArray())
+        {
+            try { tab.Browser.Dispose(); }
+            catch (Exception ex) { WriteDiagnostic($"Internet WebView dispose failed: {ex.Message}"); }
+        }
+        _internetTabs.Clear();
+
+        foreach (var browser in new[]
+        {
+            MusicBrowser, MessagesBrowser, YouTubeBrowser
+        })
+        {
+            try { browser.Dispose(); }
+            catch (Exception ex) { WriteDiagnostic($"WebView dispose failed: {ex.Message}"); }
+        }
+
+        try
+        {
+            var remaining = _environment?.GetProcessInfos();
+            if (remaining is not null)
+                WriteDiagnostic($"WebView2 controllers disposed | remaining environment processes={remaining.Count}");
+        }
+        catch (Exception ex) { WriteDiagnostic($"WebView2 process snapshot failed: {ex.Message}"); }
+
+        try { _dohSocksProxy?.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic($"DoH proxy dispose failed: {ex.Message}"); }
+        _dohSocksProxy = null;
+
+        WriteDiagnostic("Application WebView2 shutdown requested");
         base.OnClosed(e);
     }
 

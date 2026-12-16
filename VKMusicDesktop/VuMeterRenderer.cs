@@ -255,9 +255,21 @@ internal sealed class VuMeterRenderer : IDisposable
 
     private int LevelToFrame(float level)
     {
-        double db = level <= 0.000001f ? -60 : 20.0 * Math.Log10(level);
-        double framesPerDb = db >= 0 ? (_frameCount - 1 - _zeroFrame) / 6.0 : _zeroFrame / 60.0;
-        return Math.Clamp(_zeroFrame + (int)Math.Round(db * framesPerDb), 0, _frameCount - 1);
+        // Calibrated VU scale: -18 dBFS is the 0 VU midpoint,
+        // silence/-54 dBFS rests at the bottom, and 0 dBFS reaches full scale.
+        // RMS is continuous, so a sustained tone/music level remains displayed.
+        double db = level <= 0.000001f ? -72.0 : 20.0 * Math.Log10(level);
+        double frame;
+        if (db <= -18.0)
+        {
+            frame = Math.Clamp((db + 54.0) / 36.0, 0.0, 1.0) * _zeroFrame;
+        }
+        else
+        {
+            frame = _zeroFrame +
+                Math.Clamp((db + 18.0) / 18.0, 0.0, 1.0) * (_frameCount - 1 - _zeroFrame);
+        }
+        return Math.Clamp((int)Math.Round(frame), 0, _frameCount - 1);
     }
 
     public void Dispose()

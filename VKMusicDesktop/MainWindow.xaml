@@ -4,8 +4,47 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="VK Music Desktop" Width="1360" Height="860" MinWidth="980" MinHeight="650"
         Background="#0B0C10" Foreground="#F4F4F5" WindowStartupLocation="CenterScreen"
-        SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown">
+        SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseWheel="Window_PreviewMouseWheel">
     <Window.Resources>
+        <Style x:Key="UnifiedScrollBarStyle" TargetType="{x:Type ScrollBar}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#777777"/>
+            <Setter Property="Width" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" IsHitTestVisible="False"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                <Border x:Name="ThumbSurface" Background="#777777"
+                                                        CornerRadius="5" Margin="3,1"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbSurface" Property="Background" Value="#A0A0A0"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbSurface" Property="Background" Value="#B8B8B8"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" IsHitTestVisible="False"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="NavButton" TargetType="Button">
             <Setter Property="Foreground" Value="#B8BAC5"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -34,13 +73,104 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="DarkComboBoxItem" TargetType="{x:Type ComboBoxItem}">
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+            <Setter Property="Background" Value="#20232D"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ComboBoxItem}">
+                        <Border x:Name="ItemSurface" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemSurface" Property="Background" Value="#343047"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemSurface" Property="Background" Value="#302A43"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#777B89"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DarkComboBox" TargetType="{x:Type ComboBox}">
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+            <Setter Property="Background" Value="#20232D"/>
+            <Setter Property="BorderBrush" Value="#454A5A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource DarkComboBoxItem}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ComboBox}">
+                        <Grid>
+                            <ToggleButton x:Name="DropDownToggle" Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                        <Border x:Name="ToggleSurface" Background="{Binding Background, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                                BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                                CornerRadius="3">
+                                            <Grid>
+                                                <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"
+                                                      Data="M 0 0 L 4 4 L 8 0" Stroke="#C5C7D0" StrokeThickness="1.5"/>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="ToggleSurface" Property="Background" Value="#292D39"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="ToggleSurface" Property="BorderBrush" Value="#8B5CF6"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}"
+                                              VerticalAlignment="Center" HorizontalAlignment="Left"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+                                   Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   PopupAnimation="Fade">
+                                <Border Background="#20232D" BorderBrush="#454A5A" BorderThickness="1"
+                                        CornerRadius="3" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                                  CanContentScroll="True">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource NavButton}">
             <Setter Property="Padding" Value="12,8"/>
             <Setter Property="Margin" Value="3"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
     </Window.Resources>
-    <Grid>
+    <Grid ClipToBounds="True">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="64"/>
             <RowDefinition Height="Auto"/>
@@ -48,67 +178,161 @@
             <RowDefinition Height="42"/>
         </Grid.RowDefinitions>
 
-        <Border x:Name="AppHeader" Grid.Row="0" Background="#050505" BorderThickness="0">
+        <!-- The navigation rail is independent of the VU/site layout and spans the full window. -->
+        <Border x:Name="SidebarBorder" Grid.Column="0" Grid.Row="0" Grid.RowSpan="4"
+                Background="#12141B" BorderThickness="0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,24">
+                        <Border Width="30" Height="30" CornerRadius="9" Background="#8B5CF6" VerticalAlignment="Center">
+                            <TextBlock Text="VK" FontSize="13" FontWeight="Bold" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="MUSIC DESKTOP" Margin="11,0,0,0" FontSize="12"
+                                   FontWeight="Bold" Foreground="#F4F4F5" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="РАЗДЕЛЫ" Margin="22,0,0,10" Foreground="#777B89"
+                               FontSize="10" FontWeight="Bold"/>
+                    <Button x:Name="MusicButton" Content="♫    Музыка" Style="{StaticResource NavButton}"
+                            Background="#29233A" Foreground="#FFFFFF" Click="Music_Click"/>
+                    <Button x:Name="MessagesButton" Content="✉    Сообщения" Style="{StaticResource NavButton}"
+                            Click="Messages_Click"/>
+                    <Button x:Name="YouTubeButton" Content="▶    YouTube" Style="{StaticResource NavButton}"
+                            Click="YouTube_Click"/>
+                    <Button x:Name="InternetButton" Content="◎    Интернет" Style="{StaticResource NavButton}"
+                            Click="Internet_Click"/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
+                    <Button Content="Настройки  ⚙" Style="{StaticResource ToolButton}" Click="Settings_Click"/>
+                    <Button Content="Назад" Style="{StaticResource ToolButton}" Click="Back_Click"/>
+                    <Button Content="Вперёд" Style="{StaticResource ToolButton}" Click="Forward_Click"/>
+                    <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
+                    <Button x:Name="VuMeterToggleButton" Content="VU meter" Style="{StaticResource ToolButton}"
+                            Click="VuMeterToggle_Click"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border x:Name="AppHeader" Grid.Column="1" Grid.Row="0" Background="#050505" BorderThickness="0">
             <Grid Margin="24,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="220"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="30" Height="30" CornerRadius="9" Background="#8B5CF6" VerticalAlignment="Center">
-                        <TextBlock Text="VK" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <TextBlock Text="MUSIC DESKTOP" Margin="11,0,0,0" FontSize="12" FontWeight="Bold" Foreground="#F4F4F5" VerticalAlignment="Center"/>
-                </StackPanel>
-                <TextBlock x:Name="PageTitle" Grid.Column="1" Text="Музыка" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock x:Name="StatusText" Grid.Column="2" Text="Подключение…" Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
+                <TextBlock x:Name="PageTitle" Text="Музыка" FontSize="18" FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusText" Grid.Column="1" Text="Подключение…"
+                           Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
             </Grid>
         </Border>
 
-        <Border x:Name="VuMeterHost" Grid.Row="1" Background="#090A0E" Visibility="Collapsed" Height="190" MinHeight="90" MaxHeight="10000" MaxWidth="10000" HorizontalAlignment="Center">
-            <Grid ClipToBounds="True">
-                <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8"/>
-                <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" Background="#8B5CF6" DragDelta="VuMeterResizeGrip_DragDelta" ToolTip="Изменить размер VU meter"/>
-            </Grid>
-        </Border>
+        <!-- One clipped page viewport keeps the browser surface full-sized while it docks under the VU. -->
 
-        <Grid x:Name="MainContentGrid" Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="220"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Border x:Name="SidebarBorder" Grid.Column="0" Background="#12141B" BorderThickness="0">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
-                        <TextBlock Text="РАЗДЕЛЫ" Margin="22,0,0,10" Foreground="#777B89" FontSize="10" FontWeight="Bold"/>
-                        <Button x:Name="MusicButton" Content="♫    Музыка" Style="{StaticResource NavButton}" Background="#29233A" Foreground="#FFFFFF" Click="Music_Click"/>
-                        <Button x:Name="MessagesButton" Content="✉    Сообщения" Style="{StaticResource NavButton}" Click="Messages_Click"/>
-                        <Button x:Name="YouTubeButton" Content="▶    YouTube" Style="{StaticResource NavButton}" Click="YouTube_Click"/>
-                    </StackPanel>
-                    <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
-                        <Border Height="0" Background="Transparent" Margin="18,0,18,12"/>
-                        <Button Content="Назад" Style="{StaticResource ToolButton}" Click="Back_Click"/>
-                        <Button Content="Вперёд" Style="{StaticResource ToolButton}" Click="Forward_Click"/>
-                        <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
-                        <Button x:Name="VuMeterToggleButton" Content="VU meter" Style="{StaticResource ToolButton}" Click="VuMeterToggle_Click"/>
-                    </StackPanel>
-                </DockPanel>
+
+        <Canvas x:Name="PageViewport" Grid.Column="1" Grid.Row="2" Grid.RowSpan="1"
+                ClipToBounds="True" Background="#0B0C10" SizeChanged="PageViewport_SizeChanged">
+            <Grid x:Name="ContentHost" Width="1140" Height="754" Background="#0B0C10" ClipToBounds="True">
+                <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10"
+                              Visibility="Visible" IsHitTestVisible="True"/>
+                <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10"
+                              Visibility="Hidden" IsHitTestVisible="False"/>
+                <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F"
+                              Visibility="Hidden" IsHitTestVisible="False"/>
+            </Grid>
+            <Border x:Name="VuMeterHost" Width="1140" Height="190" MinWidth="0" MinHeight="90"
+                    Background="#090A0E" Visibility="Collapsed" ClipToBounds="True">
+                <Border x:Name="VuMeterFrame" Width="950" HorizontalAlignment="Center"
+                        Background="Transparent" ClipToBounds="True">
+                    <Grid ClipToBounds="True">
+                        <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Margin="8"/>
+                        <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
+                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
+                               DragStarted="VuMeterResizeGrip_DragStarted"
+                               DragDelta="VuMeterResizeGrip_DragDelta"
+                               DragCompleted="VuMeterResizeGrip_DragCompleted"
+                               ToolTip="Изменить размер VU meter">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="{x:Type Thumb}">
+                                    <Border Background="#000000" BorderBrush="#404040" BorderThickness="1"/>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Grid>
+                </Border>
             </Border>
+            <Border x:Name="InternetToolbar" Width="1140" Height="76" Canvas.Left="0" Canvas.Top="190"
+                    Background="#101116" Padding="12,5" Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="34"/></Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" LastChildFill="True">
+                        <Button x:Name="InternetNewTabButton" DockPanel.Dock="Left" Content="＋"
+                                Width="32" Margin="0,0,6,0" FontSize="18" Background="#242631"
+                                Foreground="#F4F4F5" BorderThickness="0" Click="InternetNewTab_Click"/>
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="InternetTabsPanel" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <Grid Grid.Row="1" Margin="0,3,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="←" Width="34" Margin="0,0,5,0"
+                                Background="#242631" Foreground="White" BorderThickness="0" Click="InternetBack_Click"/>
+                        <Button Grid.Column="1" Content="→" Width="34" Margin="0,0,7,0"
+                                Background="#242631" Foreground="White" BorderThickness="0" Click="InternetForward_Click"/>
+                        <TextBox x:Name="InternetAddressBox" Grid.Column="2" Height="30"
+                                 VerticalContentAlignment="Center" Padding="12,0"
+                                 Background="#20232D" Foreground="#F4F4F5" BorderBrush="#343845"
+                                 FontSize="13" KeyDown="InternetAddressBox_KeyDown"/>
+                        <Button x:Name="InternetGoButton" Grid.Column="3" Content="Перейти"
+                                Margin="7,0,0,0" Padding="13,0" Background="#8B5CF6"
+                                Foreground="White" BorderThickness="0" Click="InternetGo_Click"/>
+                        <Button Grid.Column="4" Content="Закрыть вкладку" Margin="6,0,0,0" Padding="10,0"
+                                Background="#30232A" Foreground="White" BorderThickness="0" Click="InternetCloseTab_Click"/>
+                    </Grid>
+                </Grid>
+            </Border>
+            <ScrollBar x:Name="GlobalScrollBar" Style="{StaticResource UnifiedScrollBarStyle}" Orientation="Vertical" Width="14"
+                       Minimum="0" Maximum="0" ViewportSize="1"
+                       SmallChange="48" LargeChange="600" Visibility="Collapsed"
+                       ValueChanged="GlobalScrollBar_ValueChanged"/>
+        </Canvas>
 
-            <Grid x:Name="ContentHost" Grid.Column="1" Background="#0B0C10" ClipToBounds="True">
-                <!-- Keep all three browser instances alive when switching sections. -->
-                <wv2:WebView2 x:Name="MusicBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Visible" IsHitTestVisible="True"/>
-                <wv2:WebView2 x:Name="MessagesBrowser" DefaultBackgroundColor="#0B0C10" Visibility="Hidden" IsHitTestVisible="False"/>
-                <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F" Visibility="Hidden" IsHitTestVisible="False"/>
-            </Grid>
-        </Grid>
-
-        <Border x:Name="FooterBorder" Grid.Row="3" Background="#12141B" BorderThickness="0">
+        <Border x:Name="SettingsPanel" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
+                Background="#0B0C10" Padding="36" Visibility="Collapsed">
+            <StackPanel MaxWidth="720" HorizontalAlignment="Left">
+                <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
+                <TextBlock Text="Защищённый DNS (DNS-over-HTTPS)" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <TextBlock Text="Настройка DNS только для встроенного браузера. Системный DNS Windows не меняется."
+                           Foreground="#9295A3" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                <ComboBox x:Name="DnsModeCombo" Height="38" FontSize="14" Style="{StaticResource DarkComboBox}"
+                          SelectionChanged="DnsModeCombo_SelectionChanged">
+                    <ComboBoxItem Content="Системный DNS" Tag="system"/>
+                    <ComboBoxItem Content="Свой поставщик защищённого DNS" Tag="custom"/>
+                </ComboBox>
+                <TextBlock Text="Адрес поставщика DNS-over-HTTPS" Foreground="#B8BAC5" Margin="0,18,0,6"/>
+                <TextBox x:Name="DnsProviderBox" Height="38" Padding="10,8" FontSize="13"
+                         Background="#20232D" Foreground="#F4F4F5" CaretBrush="#FFFFFF"
+                         BorderBrush="#454A5A" SelectionBrush="#6D5BD0"
+                         ToolTip="https://api.magicinfo.art/dns-query"/>
+                <TextBlock Text="Адрес сохраняется без изменения пути. Встроенный браузер использует режим Secure DNS без отката на обычные DNS-запросы."
+                           Foreground="#9295A3" TextWrapping="Wrap" Margin="0,8,0,18"/>
+                <Button Content="Сохранить и применить после перезапуска" Width="300" Height="38" HorizontalAlignment="Left"
+                        Background="#8B5CF6" Foreground="White" BorderThickness="0" Click="SaveDnsSettings_Click"/>
+                <TextBlock x:Name="DnsSettingsStatus" Foreground="#9295A3" Margin="0,12,0,0"
+                           Text="Настройка применяется ко всем вкладкам WebView2 после полного перезапуска приложения." TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+        <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
             <DockPanel Margin="22,0">
-                <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
+                <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10"
+                           FontWeight="Bold" VerticalAlignment="Center"/>
                 <TextBlock Text="Вкладки сохраняют открытые страницы при переключении"
-                           Foreground="#858896" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                           Foreground="#858896" FontSize="11" VerticalAlignment="Center"
+                           HorizontalAlignment="Right"/>
             </DockPanel>
         </Border>
     </Grid>

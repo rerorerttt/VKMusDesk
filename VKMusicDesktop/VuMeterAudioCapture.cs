@@ -1,10 +1,12 @@
-using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
 namespace VKMusicDesktop;
 
 internal sealed class VuMeterAudioCapture : IDisposable
 {
+    private static readonly Guid PcmSubFormat = new("00000001-0000-0010-8000-00aa00389b71");
+    private static readonly Guid FloatSubFormat = new("00000003-0000-0010-8000-00aa00389b71");
+
     private WasapiLoopbackCapture? _capture;
     private volatile float _left;
     private volatile float _right;
@@ -28,48 +30,87 @@ internal sealed class VuMeterAudioCapture : IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
-        var format = _capture?.WaveFormat;
-        if (format is null || e.BytesRecorded <= 0) return;
+        var capture = _capture;
+        var format = capture?.WaveFormat;
+        if (format is null || e.BytesRecorded <= 0 || format.BlockAlign <= 0) return;
 
-        int bytesPerSample = Math.Max(1, format.BitsPerSample / 8);
+        int bytesPerSample = (format.BitsPerSample + 7) / 8;
         int channels = Math.Max(1, format.Channels);
-        int sampleCount = e.BytesRecorded / bytesPerSample;
+        if (bytesPerSample is < 1 or > 8 || format.BlockAlign < bytesPerSample * channels) return;
+
+        Guid subFormat = format is WaveFormatExtensible extensible
+            ? extensible.SubFormat : Guid.Empty;
+        bool isFloat = format.Encoding == WaveFormatEncoding.IeeeFloat || subFormat == FloatSubFormat;
+        bool isPcm = format.Encoding == WaveFormatEncoding.Pcm || subFormat == PcmSubFormat;
+        if (!isFloat && !isPcm) return;
+        if (isFloat && bytesPerSample is not (4 or 8)) return;
+        if (isPcm && bytesPerSample is not (1 or 2 or 3 or 4)) return;
+
         double leftSum = 0, rightSum = 0;
         int leftCount = 0, rightCount = 0;
-        float leftPeak = 0, rightPeak = 0;
+        int frameCount = e.BytesRecorded / format.BlockAlign;
 
-        for (int i = 0; i + bytesPerSample <= e.BytesRecorded; i += bytesPerSample)
+        for (int frame = 0; frame < frameCount; frame++)
         {
-            float sample;
-            if (format.Encoding == WaveFormatEncoding.IeeeFloat && bytesPerSample == 4)
-                sample = BitConverter.ToSingle(e.Buffer, i);
-            else if (format.Encoding == WaveFormatEncoding.Pcm && bytesPerSample == 2)
-                sample = BitConverter.ToInt16(e.Buffer, i) / 32768f;
-            else if (format.Encoding == WaveFormatEncoding.Pcm && bytesPerSample == 4)
-                sample = BitConverter.ToInt32(e.Buffer, i) / 2147483648f;
-            else if (format.Encoding == WaveFormatEncoding.Pcm && bytesPerSample == 1)
-                sample = (e.Buffer[i] - 128) / 128f;
-            else
-                continue;
+            int frameOffset = frame * format.BlockAlign;
+            for (int channel = 0; channel < channels; channel++)
+            {
+                int offset = frameOffset + channel * bytesPerSample;
+                float sample;
+                if (isFloat)
+                {
+                    sample = bytesPerSample == 4
+                        ? BitConverter.ToSingle(e.Buffer, offset)
+                        : (float)BitConverter.ToDouble(e.Buffer, offset);
+                }
+                else
+                {
+                    sample = bytesPerSample switch
+                    {
+                        1 => (e.Buffer[offset] - 128) / 128f,
+                        2 => BitConverter.ToInt16(e.Buffer, offset) / 32768f,
+                        3 => ReadInt24(e.Buffer, offset) / 8388608f,
+                        4 => BitConverter.ToInt32(e.Buffer, offset) / 2147483648f,
+                        _ => 0f
+                    };
+                }
 
-            sample = Math.Clamp(sample, -1f, 1f);
-            int channel = (i / bytesPerSample) % channels;
-            if (channel % 2 == 0)
-            {
-                leftSum += sample * sample;
-                leftCount++;
-                leftPeak = Math.Max(leftPeak, Math.Abs(sample));
-            }
-            else
-            {
-                rightSum += sample * sample;
-                rightCount++;
-                rightPeak = Math.Max(rightPeak, Math.Abs(sample));
+                if (!float.IsFinite(sample)) continue;
+                sample = Math.Clamp(sample, -1f, 1f);
+                if ((channel & 1) == 0)
+                {
+                    leftSum += sample * sample;
+                    leftCount++;
+                }
+                else
+                {
+                    rightSum += sample * sample;
+                    rightCount++;
+                }
             }
         }
 
-        if (leftCount > 0) _left = Math.Max((float)Math.Sqrt(leftSum / leftCount), leftPeak * 0.22f);
-        if (rightCount > 0) _right = Math.Max((float)Math.Sqrt(rightSum / rightCount), rightPeak * 0.22f);
+        if (leftCount == 0) return;
+        float leftRms = (float)Math.Sqrt(leftSum / leftCount);
+        float rightRms = rightCount > 0 ? (float)Math.Sqrt(rightSum / rightCount) : leftRms;
+
+        double elapsedSeconds = frameCount / (double)Math.Max(1, format.SampleRate);
+        _left = ApplyBallistics(_left, leftRms, elapsedSeconds);
+        _right = ApplyBallistics(_right, rightRms, elapsedSeconds);
+    }
+
+    private static int ReadInt24(byte[] buffer, int offset)
+    {
+        int value = buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16);
+        return (value & 0x800000) != 0 ? value | unchecked((int)0xFF000000) : value;
+    }
+
+    private static float ApplyBallistics(float current, float target, double elapsedSeconds)
+    {
+        // VU-style response: quick attack, slower release, without peak-triggered jumps.
+        double timeConstant = target > current ? 0.004 : 0.110;
+        double coefficient = 1.0 - Math.Exp(-Math.Max(0, elapsedSeconds) / timeConstant);
+        return Math.Clamp((float)(current + (target - current) * coefficient), 0f, 1f);
     }
 
     public void Dispose()

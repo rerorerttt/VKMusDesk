@@ -4,7 +4,7 @@ A Windows desktop shell with a native dark navigation interface and separate Mus
 
 ## Run
 
-Download the Windows x64 build, extract the ZIP and start `VKMusicDesktop.exe`. The app uses a dedicated WebView2 profile at `%LOCALAPPDATA%\\VKMusicDesktop\\WebView2Profile`; it does not import Chrome/Firefox cookies, extensions, history or sync data. Sign in to VK in this separate profile. If WebView2 Runtime is missing, the app installs the official Microsoft Evergreen Runtime.
+Download the Windows x64 build, extract the ZIP and start `VKMusicDesktop.exe`. The app uses a dedicated WebView2 profile at `%LOCALAPPDATA%\\VKMusicDesktop\\WebView2Profile`; it does not import cookies, extensions, history or sync data from other browser profiles. Sign in to VK in this separate profile. If WebView2 Runtime is missing, the app installs the official Microsoft Evergreen Runtime.
 
 ## Interface and behavior
 

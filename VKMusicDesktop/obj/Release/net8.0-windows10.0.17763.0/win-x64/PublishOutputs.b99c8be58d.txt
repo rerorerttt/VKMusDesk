@@ -1,0 +1,5 @@
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Stable\win-x64\publish\VKMusicDesktop.pdb
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Stable\win-x64\publish\Microsoft.Web.WebView2.Core.xml
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Stable\win-x64\publish\Microsoft.Web.WebView2.WinForms.xml
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Stable\win-x64\publish\Microsoft.Web.WebView2.Wpf.xml
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Stable\win-x64\publish\VKMusicDesktop.exe
