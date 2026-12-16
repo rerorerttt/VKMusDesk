@@ -88,6 +88,8 @@
                                Foreground="#9295A3" FontSize="11" Margin="0,4,0,0"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="＋" Width="34" Height="34" Margin="3" Background="#242631"
+                            Foreground="White" BorderThickness="0" ToolTip="Добавить выбранный трек в очередь" Click="QueueTrack_Click"/>
                     <Button Content="⏮" Width="38" Height="34" Margin="3" Background="#242631"
                             Foreground="White" BorderThickness="0" Click="Previous_Click"/>
                     <Button x:Name="PlayPauseButton" Content="▶" Width="44" Height="34" Margin="3"
