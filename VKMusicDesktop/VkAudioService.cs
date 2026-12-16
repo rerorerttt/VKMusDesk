@@ -242,13 +242,13 @@ public sealed class VkAudioService : IDisposable
     {
         Match root = Regex.Match(
             html,
-            @"<div\\b(?=[^>]*\\bid\\s*=\\s*[""']" + Regex.Escape(elementId) + @"[""'])[^>]*>",
+            @"<div\b(?=[^>]*\bid\s*=\s*[""']" + Regex.Escape(elementId) + @"[""'])[^>]*>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
         if (!root.Success)
             throw new InvalidOperationException("VK не вернул контейнер результатов аудиопоиска. Проверь авторизацию и доступность раздела Музыка.");
 
         int depth = 0;
-        foreach (Match tag in Regex.Matches(html[root.Index..], @"</?div\\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        foreach (Match tag in Regex.Matches(html[root.Index..], @"</?div\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline))
         {
             if (tag.Value.StartsWith("</", StringComparison.Ordinal)) depth--;
             else if (!tag.Value.EndsWith("/>", StringComparison.Ordinal)) depth++;
