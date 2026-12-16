@@ -26,10 +26,15 @@ public partial class VKStreamProbeWindow : Window
             if (!Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri)) return;
 
             var contentType = args.Response.Headers.GetHeader("Content-Type") ?? "";
-            bool isMedia = contentType.Contains("audio", StringComparison.OrdinalIgnoreCase) ||
-                           contentType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) ||
-                           uri.AbsolutePath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ||
-                           uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+            bool isVkMediaHost = IsVkHost(uri.Host) ||
+                uri.Host.EndsWith(".userapi.com", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.EndsWith(".vkuseraudio.net", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.EndsWith(".vk-cdn.net", StringComparison.OrdinalIgnoreCase);
+            bool isMedia = isVkMediaHost &&
+                (contentType.Contains("audio", StringComparison.OrdinalIgnoreCase) ||
+                 contentType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) ||
+                 uri.AbsolutePath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ||
+                 uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase));
             bool isVkMusicApi = IsVkHost(uri.Host) &&
                 (uri.AbsolutePath.Contains("audio", StringComparison.OrdinalIgnoreCase) ||
                  uri.AbsolutePath.Contains("al_audio", StringComparison.OrdinalIgnoreCase) ||
