@@ -177,10 +177,10 @@ public sealed class VkAudioService : IDisposable
         Encoding encoding = fallbackEncoding;
         if (!string.IsNullOrWhiteSpace(contentType))
         {
-            Match match = Regex.Match(contentType, @"charset\\s*=\\s*['\""]?([^;\\s'\""]+)", RegexOptions.IgnoreCase);
+            Match match = Regex.Match(contentType, @"charset\s*=\s*([^;\s]+)", RegexOptions.IgnoreCase);
             if (match.Success)
             {
-                string charset = match.Groups[1].Value.Trim();
+                string charset = match.Groups[1].Value.Trim().Trim('"', '\'');
                 try
                 {
                     Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -196,7 +196,7 @@ public sealed class VkAudioService : IDisposable
         }
 
         string text = encoding.GetString(bytes);
-        return text.Length > 0 && text[0] == '\\uFEFF' ? text[1..] : text;
+        return text.Length > 0 && text[0] == '\uFEFF' ? text[1..] : text;
     }
 
     private static JsonDocument ParseJson(string body)
