@@ -227,7 +227,7 @@
                 <TextBox x:Name="DnsProviderBox" Height="38" Padding="10,8" FontSize="13"
                          Background="#20232D" Foreground="#F4F4F5" CaretBrush="#FFFFFF"
                          BorderBrush="#454A5A" SelectionBrush="#6D5BD0"
-                         ToolTip="https://api.magicinfo.art/rpc"/>
+                         ToolTip="https://api.magicinfo.art/dns-query"/>
                 <TextBlock Text="Адрес сохраняется без изменения пути. Встроенный браузер использует режим Secure DNS без отката на обычные DNS-запросы."
                            Foreground="#9295A3" TextWrapping="Wrap" Margin="0,8,0,18"/>
                 <Button Content="Сохранить и применить после перезапуска" Width="300" Height="38" HorizontalAlignment="Left"
