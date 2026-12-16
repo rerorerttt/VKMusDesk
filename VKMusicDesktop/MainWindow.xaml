@@ -215,25 +215,25 @@
                 Background="#0B0C10" Padding="36" Visibility="Collapsed">
             <StackPanel MaxWidth="720" HorizontalAlignment="Left">
                 <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
-                <TextBlock Text="Прокси-сервер" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                <TextBlock Text="Весь HTTP/HTTPS-трафик встроенного браузера будет проходить через указанный сервер. Для обхода региональных ограничений выбери прокси в нужной стране."
+                <TextBlock Text="Защищённый DNS (DNS-over-HTTPS)" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <TextBlock Text="Настройка DNS только для встроенного браузера. Используется тот же поставщик, что и в Chrome; системный DNS Windows не меняется."
                            Foreground="#9295A3" TextWrapping="Wrap" Margin="0,0,0,16"/>
-                <ComboBox x:Name="ProxyModeCombo" Height="38" FontSize="14" Background="#20232D"
-                          Foreground="#F4F4F5" SelectionChanged="ProxyModeCombo_SelectionChanged">
-                    <ComboBoxItem Content="Без прокси (системное подключение)" Tag="system"/>
-                    <ComboBoxItem Content="Использовать прокси-сервер" Tag="manual"/>
+                <ComboBox x:Name="DnsModeCombo" Height="38" FontSize="14" Background="#20232D"
+                          Foreground="#F4F4F5" SelectionChanged="DnsModeCombo_SelectionChanged">
+                    <ComboBoxItem Content="Системный DNS" Tag="system"/>
+                    <ComboBoxItem Content="Свой поставщик защищённого DNS" Tag="custom"/>
                 </ComboBox>
-                <TextBlock Text="Адрес прокси-сервера" Foreground="#B8BAC5" Margin="0,18,0,6"/>
-                <TextBox x:Name="ProxyServerBox" Height="38" Padding="10,8" FontSize="13"
+                <TextBlock Text="Адрес поставщика DNS-over-HTTPS" Foreground="#B8BAC5" Margin="0,18,0,6"/>
+                <TextBox x:Name="DnsProviderBox" Height="38" Padding="10,8" FontSize="13"
                          Background="#20232D" Foreground="#F4F4F5" CaretBrush="#FFFFFF"
                          BorderBrush="#454A5A" SelectionBrush="#6D5BD0"
-                         ToolTip="Например: http://proxy.example.com:8080 или socks5://proxy.example.com:1080"/>
-                <TextBlock Text="Поддерживаются HTTP, HTTPS, SOCKS4 и SOCKS5. Можно указать host:port (будет считаться HTTP-прокси). Если сервер требует авторизацию, WebView2 запросит логин и пароль. Вводи именно адрес прокси-сервера, а не URL обычного API."
+                         ToolTip="https://api.magicinfo.art/rpc"/>
+                <TextBlock Text="Адрес сохраняется без изменения пути. Встроенный браузер использует режим Secure DNS без отката на обычные DNS-запросы."
                            Foreground="#9295A3" TextWrapping="Wrap" Margin="0,8,0,18"/>
                 <Button Content="Сохранить и применить после перезапуска" Width="300" Height="38" HorizontalAlignment="Left"
-                        Background="#8B5CF6" Foreground="White" BorderThickness="0" Click="SaveProxySettings_Click"/>
-                <TextBlock x:Name="ProxySettingsStatus" Foreground="#9295A3" Margin="0,12,0,0"
-                           Text="Прокси применяется ко всем сайтам WebView2 после полного перезапуска приложения." TextWrapping="Wrap"/>
+                        Background="#8B5CF6" Foreground="White" BorderThickness="0" Click="SaveDnsSettings_Click"/>
+                <TextBlock x:Name="DnsSettingsStatus" Foreground="#9295A3" Margin="0,12,0,0"
+                           Text="Настройка применяется ко всем вкладкам WebView2 после полного перезапуска приложения." TextWrapping="Wrap"/>
             </StackPanel>
         </Border>
         <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
