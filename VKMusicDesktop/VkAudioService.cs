@@ -191,7 +191,7 @@ public sealed class VkAudioService : IDisposable
         response.EnsureSuccessStatusCode();
 
         byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-        if (bytes.Length < 4096)
+        if (bytes.Length < 256)
             throw new InvalidDataException($"VK вернул слишком маленький ответ ({bytes.Length} байт), это не подтверждённый аудиофайл.");
         string contentType = response.Content.Headers.ContentType?.ToString() ?? "не указан";
         string format = DetectAudioFormat(bytes, contentType);
@@ -252,10 +252,11 @@ public sealed class VkAudioService : IDisposable
     private static string DetectAudioFormat(byte[] data, string contentType)
     {
         if (data.Length >= 3 && data[0] == 0x49 && data[1] == 0x44 && data[2] == 0x33) return "mp3";
+        if (data.Length >= 2 && data[0] == 0xFF && (data[1] & 0xF6) == 0xF0 &&
+            (data[1] & 0x06) == 0x00) return "aac";
+        if (data.Length >= 8 && Encoding.ASCII.GetString(data, 4, 4) == "ftyp") return "m4a";
         if (data.Length >= 2 && data[0] == 0xFF && (data[1] & 0xE0) == 0xE0)
             return "mp3";
-        if (data.Length >= 8 && Encoding.ASCII.GetString(data, 4, 4) == "ftyp") return "m4a";
-        if (data.Length >= 2 && data[0] == 0xFF && (data[1] & 0xF6) == 0xF0) return "aac";
         if (contentType.Contains("mpeg", StringComparison.OrdinalIgnoreCase)) return "mp3";
         if (contentType.Contains("aac", StringComparison.OrdinalIgnoreCase)) return "aac";
         if (contentType.Contains("mp4", StringComparison.OrdinalIgnoreCase)) return "m4a";
