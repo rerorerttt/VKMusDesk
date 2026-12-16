@@ -62,7 +62,7 @@ public partial class VkTestPanel : UserControl
 
             if (api)
             {
-                _apiResponses++;
+                Interlocked.Increment(ref _apiResponses);
                 string decoded = DecodeBody(prefix);
                 int trackLike = CountTrackObjects(decoded);
                 var streamHosts = FindStreamHosts(decoded);
@@ -73,11 +73,11 @@ public partial class VkTestPanel : UserControl
 
             if (media)
             {
-                _mediaResponses++;
+                Interlocked.Increment(ref _mediaResponses);
                 string signature = DetectAudioSignature(prefix, contentType);
                 if (signature != "unconfirmed")
                 {
-                    _confirmedAudio++;
+                    Interlocked.Increment(ref _confirmedAudio);
                     details += $" | audio payload confirmed: {signature} | inspected={prefix.Length} bytes";
                 }
                 else
@@ -104,11 +104,14 @@ public partial class VkTestPanel : UserControl
     private static async Task<byte[]> ReadPrefixAsync(Stream stream, int maximum)
     {
         using var output = new MemoryStream(Math.Min(maximum, 8192));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         byte[] buffer = new byte[8192];
         while (output.Length < maximum)
         {
             int wanted = (int)Math.Min(buffer.Length, maximum - output.Length);
-            int read = await stream.ReadAsync(buffer.AsMemory(0, wanted));
+            int read;
+            try { read = await stream.ReadAsync(buffer.AsMemory(0, wanted), timeout.Token); }
+            catch (OperationCanceledException) { break; }
             if (read <= 0) break;
             output.Write(buffer, 0, read);
         }
@@ -215,8 +218,11 @@ public partial class VkTestPanel : UserControl
 
     private void UpdateStatus()
     {
+        int api = Volatile.Read(ref _apiResponses);
+        int media = Volatile.Read(ref _mediaResponses);
+        int audio = Volatile.Read(ref _confirmedAudio);
         Dispatcher.Invoke(() => CaptureStatus.Text =
-            $"VK API: {_apiResponses} | медиаресурсы: {_mediaResponses} | подтверждённые аудиоданные: {_confirmedAudio}");
+            $"VK API: {api} | медиаресурсы: {media} | подтверждённые аудиоданные: {audio}");
     }
 
     private void SaveLog_Click(object sender, RoutedEventArgs e)
@@ -230,9 +236,9 @@ public partial class VkTestPanel : UserControl
             {
                 "VK test capture log",
                 $"Created: {DateTimeOffset.Now:O}",
-                $"API responses: {_apiResponses}",
-                $"Media responses: {_mediaResponses}",
-                $"Confirmed audio payloads: {_confirmedAudio}",
+                $"API responses: {Volatile.Read(ref _apiResponses)}",
+                $"Media responses: {Volatile.Read(ref _mediaResponses)}",
+                $"Confirmed audio payloads: {Volatile.Read(ref _confirmedAudio)}",
                 "Sensitive headers, cookies, URL query strings and full signed URLs are not stored.",
                 ""
             };
