@@ -212,6 +212,7 @@ internal sealed class DohSocks5Proxy : IDisposable
     {
         using var output = new MemoryStream();
         Span<byte> header = stackalloc byte[12];
+        header.Clear();
         BinaryPrimitives.WriteUInt16BigEndian(header, unchecked((ushort)Interlocked.Increment(ref _dnsId)));
         BinaryPrimitives.WriteUInt16BigEndian(header[2..], 0x0100);
         BinaryPrimitives.WriteUInt16BigEndian(header[4..], 1);
@@ -226,6 +227,7 @@ internal sealed class DohSocks5Proxy : IDisposable
         }
         output.WriteByte(0);
         Span<byte> tail = stackalloc byte[4];
+        tail.Clear();
         BinaryPrimitives.WriteUInt16BigEndian(tail, type);
         BinaryPrimitives.WriteUInt16BigEndian(tail[2..], 1);
         output.Write(tail);
