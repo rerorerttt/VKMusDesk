@@ -157,6 +157,13 @@ public partial class VkPlayerPanel : UserControl, IDisposable
         PlayPauseButton.Content = "▶";
     }
 
+    private void QueueTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (TracksList.SelectedItem is not VkTrack track) return;
+        _queue.Add(track);
+        PlayerStatus.Text = $"Добавлено в очередь: {_queue.Count}";
+    }
+
     private async void Next_Click(object sender, RoutedEventArgs e) => await PlayNextAsync();
     private async void Previous_Click(object sender, RoutedEventArgs e)
     {
