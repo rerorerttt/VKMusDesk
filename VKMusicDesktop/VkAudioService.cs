@@ -100,17 +100,78 @@ public sealed class VkAudioService : IDisposable
         EnsureInitialized();
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkTrack>();
 
-        // Use VK's regular site-wide audio search page, not the private al_audio.php
-        // section response whose payload layout changes between VK experiments.
+        // Run the real VK site search in the authenticated WebView session.
+        // This is the same search route the VK website uses, not an imitation API request.
         string searchUrl = BaseUrl + "/search?c%5Bq%5D=" +
             Uri.EscapeDataString(query.Trim()) + "&c%5Bsection%5D=audio";
-        using var request = new HttpRequestMessage(HttpMethod.Get, searchUrl);
-        request.Headers.Referrer = new Uri(BaseUrl + "/audio");
-        request.Headers.TryAddWithoutValidation("Upgrade-Insecure-Requests", "1");
-        using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        string html = await ReadResponseTextAsync(response, Encoding.UTF8, cancellationToken);
-        return ParseSearchResultsFromHtml(html);
+
+        var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+        {
+            _browser.NavigationCompleted -= OnNavigationCompleted;
+            if (args.IsSuccess) navigation.TrySetResult(true);
+            else navigation.TrySetException(new InvalidOperationException(
+                "VK не смог открыть штатную страницу поиска: " + args.WebErrorStatus));
+        }
+
+        _browser.NavigationCompleted += OnNavigationCompleted;
+        try
+        {
+            _browser.Navigate(searchUrl);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
+            using (timeout.Token.Register(() => navigation.TrySetCanceled(timeout.Token)))
+                await navigation.Task;
+
+            // Wait for VK's own search results to be rendered by its frontend.
+            const string script = @"(async () => {
+                const deadline = Date.now() + 18000;
+                while (Date.now() < deadline) {
+                    const root = document.querySelector('#au_search_items');
+                    const rows = root ? [...root.querySelectorAll('.audio_item[data-audio]')] : [];
+                    if (rows.length) {
+                        return JSON.stringify(rows.slice(0, 100).map(row => row.getAttribute('data-audio')));
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 250));
+                }
+                const root = document.querySelector('#au_search_items');
+                return JSON.stringify({ foundContainer: !!root, title: document.title, url: location.href });
+            })()";
+
+            string encoded = await _browser.ExecuteScriptAsync(script);
+            string result = JsonSerializer.Deserialize<string>(encoded) ?? "[]";
+            using var document = JsonDocument.Parse(result);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                bool hasContainer = document.RootElement.TryGetProperty("foundContainer", out var found) &&
+                    found.ValueKind == JsonValueKind.True;
+                string pageTitle = document.RootElement.TryGetProperty("title", out var title) ? title.GetString() ?? "" : "";
+                throw new InvalidOperationException(hasContainer
+                    ? "VK открыл штатный поиск, но не показал аудиозаписи. Проверь доступ к музыке и попробуй другой запрос."
+                    : $"VK не отрисовал результаты аудиопоиска (страница: {pageTitle}). Убедись, что аккаунт авторизован.");
+            }
+
+            var tracks = new List<VkTrack>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                string tuple = item.GetString() ?? "";
+                try
+                {
+                    using var audio = JsonDocument.Parse(WebUtility.HtmlDecode(tuple));
+                    if (TryParseTrack(audio.RootElement, out var track) &&
+                        seen.Add(track.OwnerId + "_" + track.Id))
+                        tracks.Add(track);
+                }
+                catch (JsonException) { }
+            }
+            return tracks;
+        }
+        finally
+        {
+            _browser.NavigationCompleted -= OnNavigationCompleted;
+        }
     }
 
     public async Task<string> ResolveStreamUrlAsync(VkTrack track, CancellationToken cancellationToken = default)
