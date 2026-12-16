@@ -85,6 +85,7 @@
                         <Button x:Name="MusicButton" Content="♫    Музыка" Style="{StaticResource NavButton}" Background="#29233A" Foreground="#FFFFFF" Click="Music_Click"/>
                         <Button x:Name="MessagesButton" Content="✉    Сообщения" Style="{StaticResource NavButton}" Click="Messages_Click"/>
                         <Button x:Name="YouTubeButton" Content="▶    YouTube" Style="{StaticResource NavButton}" Click="YouTube_Click"/>
+                        <Button x:Name="VkStreamProbeButton" Content="♫    Тест потока VK" Style="{StaticResource NavButton}" Click="VkStreamProbe_Click"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
                         <Border Height="0" Background="Transparent" Margin="18,0,18,12"/>
