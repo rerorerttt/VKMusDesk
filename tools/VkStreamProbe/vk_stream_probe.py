@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import getpass
 import json
-import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,6 +18,14 @@ USER_AGENT = "VKMusDesk-VkStreamProbe/1.0"
 
 class ProbeError(RuntimeError):
     pass
+
+
+class VkOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        target = urlparse(new_url)
+        if target.scheme != "https" or target.hostname != "api.vk.com":
+            raise ProbeError("VK API attempted to redirect outside api.vk.com; request blocked.")
+        return super().redirect_request(request, response, code, message, headers, new_url)
 
 
 def api_call(method: str, params: dict[str, str]) -> dict:
@@ -36,11 +43,18 @@ def api_call(method: str, params: dict[str, str]) -> dict:
         method="POST",
     )
 
-    # Do not silently route credentials through a system-configured HTTP proxy.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # Direct connection, certificate validation, and redirects restricted to VK API.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        VkOnlyRedirectHandler(),
+    )
     try:
         with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
+            if urlparse(response.geturl()).hostname != "api.vk.com":
+                raise ProbeError("Unexpected response host; request blocked.")
             payload = json.loads(response.read(2_000_000).decode("utf-8"))
+    except ProbeError:
+        raise
     except urllib.error.HTTPError as exc:
         raise ProbeError(f"VK API returned HTTP {exc.code}.") from None
     except (urllib.error.URLError, TimeoutError):
@@ -50,7 +64,6 @@ def api_call(method: str, params: dict[str, str]) -> dict:
 
     if "error" in payload:
         error = payload["error"]
-        # Never print the request, access token, or full response.
         code = error.get("error_code", "unknown")
         message = error.get("error_msg", "Unknown VK API error")
         raise ProbeError(f"VK API error {code}: {message}")
@@ -59,8 +72,8 @@ def api_call(method: str, params: dict[str, str]) -> dict:
 
 def main() -> int:
     print("VKMusDesk — локальная проверка VK Audio")
-    print("Токен вводится скрыто, используется только в запросах к api.vk.com.")
-    print("Он не записывается в файл, настройки, историю или диагностические логи.")
+    print("Токен вводится скрыто и используется только для запросов к api.vk.com.")
+    print("Он не записывается в файлы, настройки, историю или диагностические логи.")
     print("Пароль VK, cookie браузера и файлы профиля программа не читает.")
     print()
     print("ВАЖНО: используйте только токен, полученный вами законным способом.")
@@ -87,7 +100,7 @@ def main() -> int:
             "q": query,
             "count": "10",
             "sort": "0",
-            "auto_complete": "1",
+            "autocomplete": "1",
         })
         items = result.get("items", []) if isinstance(result, dict) else result
         if not items:
@@ -97,7 +110,7 @@ def main() -> int:
         safe_items = []
         print()
         print("Найденные треки:")
-        for index, item in enumerate(items[:10], start=1):
+        for item in items[:10]:
             title = str(item.get("title", "Без названия"))
             artist = str(item.get("artist", "Неизвестный исполнитель"))
             duration = int(item.get("duration", 0) or 0)
