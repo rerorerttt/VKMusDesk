@@ -1536,6 +1536,7 @@ public partial class MainWindow : Window
         double height = Math.Max(1, PageViewport.ActualHeight);
         ContentHost.Width = width;
         ContentHost.Height = height;
+        VuMeterHost.Width = width;
         Canvas.SetLeft(ContentHost, 0);
         Canvas.SetTop(ContentHost, 0);
         InternetToolbar.Width = width;
