@@ -198,14 +198,14 @@ public sealed class VkAudioService : IDisposable
         var seen = new HashSet<string>(StringComparer.Ordinal);
         MatchCollection elements = Regex.Matches(
             html,
-            @"<div\\b(?=[^>]*\\bclass\\s*=\\s*[""'][^""']*\\baudio_item\\b)(?=[^>]*\\bdata-audio\\s*=\\s*[""'])[^>]*>",
+            @"<div\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\baudio_item\b)(?=[^>]*\bdata-audio\s*=\s*[""'])[^>]*>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
         foreach (Match element in elements)
         {
             Match attribute = Regex.Match(
                 element.Value,
-                @"\\bdata-audio\\s*=\\s*[""'](?<value>.*?)[""']",
+                @"\bdata-audio\s*=\s*[""'](?<value>.*?)[""']",
                 RegexOptions.IgnoreCase | RegexOptions.Singleline);
             if (!attribute.Success) continue;
 
@@ -228,7 +228,7 @@ public sealed class VkAudioService : IDisposable
 
         if (tracks.Count == 0)
         {
-            if (Regex.IsMatch(html, @"(login\\?\\.vk|Введите пароль|Sign in|ВКонтакте.*войти)", RegexOptions.IgnoreCase))
+            if (Regex.IsMatch(html, @"(login\?\.vk|Введите пароль|Sign in|ВКонтакте.*войти)", RegexOptions.IgnoreCase))
                 throw new InvalidOperationException("VK показывает страницу входа. Открой вкладку VK, авторизуйся и повтори поиск.");
             if (!html.Contains("au_search_items", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("VK не отдал обычную страницу аудиопоиска. Проверь, что аккаунт авторизован и раздел Музыка доступен.");
