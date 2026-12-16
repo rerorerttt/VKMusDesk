@@ -103,17 +103,18 @@ public partial class VkPlayerPanel : UserControl, IDisposable
             string url = await _service.ResolveStreamUrlAsync(track);
             StopPlayback();
             var reader = new MediaFoundationReader(url);
+            _reader = reader;
             var output = new WaveOutEvent();
+            _output = output;
             output.Init(reader);
             output.Volume = (float)VolumeSlider.Value;
             output.PlaybackStopped += (_, args) => Dispatcher.BeginInvoke(new Action(() =>
             {
+                if (!ReferenceEquals(_output, output)) return;
                 if (args.Exception is not null)
                     PlayerStatus.Text = "Ошибка аудиопотока: " + args.Exception.Message;
                 PlayPauseButton.Content = "▶";
             }));
-            _reader = reader;
-            _output = output;
             _currentTrack = track;
             NowPlayingTitle.Text = track.Title;
             NowPlayingArtist.Text = track.Artist;
