@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     private const string YouTubeUrl = "https://www.youtube.com/";
     private const string InternetStartUrl = "https://www.google.com/";
     private const string DnsSettingsPathName = "dns-settings.json";
-    private const string DefaultDnsProvider = "https://api.magicinfo.art/rpc";
+    private const string DefaultDnsProvider = "https://api.magicinfo.art/dns-query";
     private sealed class DnsSettings { public string Mode { get; set; } = "custom"; public string Provider { get; set; } = DefaultDnsProvider; }
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -1195,6 +1195,11 @@ public partial class MainWindow : Window
         {
             if (File.Exists(path))
                 _dnsSettings = System.Text.Json.JsonSerializer.Deserialize<DnsSettings>(File.ReadAllText(path)) ?? new();
+
+            // Migrate the previously suggested /rpc URL to the endpoint the user
+            // verified in Firefox. Preserve any custom provider URL.
+            if (string.Equals(_dnsSettings.Provider, "https://api.magicinfo.art/rpc", StringComparison.OrdinalIgnoreCase))
+                _dnsSettings.Provider = DefaultDnsProvider;
         }
         catch { _dnsSettings = new(); }
     }
@@ -1217,18 +1222,30 @@ public partial class MainWindow : Window
             preferences = new JsonObject();
         }
 
-        // Chromium preference names are literal dotted keys, not a nested JSON object.
-        // The previous nested "dns_over_https": { "mode": ..., "templates": ... }
-        // structure is ignored by Chromium, so secure DNS was never enabled.
+        // Chromium stores dotted preference paths as nested JSON dictionaries:
+        // "dns_over_https.mode" => { "dns_over_https": { "mode": ... } }.
+        // Remove the obsolete literal keys written by the previous implementation.
+        preferences.Remove("dns_over_https.mode");
+        preferences.Remove("dns_over_https.templates");
+
         if (_dnsSettings.Mode == "custom")
         {
-            preferences["dns_over_https.mode"] = "secure";
-            preferences["dns_over_https.templates"] = _dnsSettings.Provider.Trim();
+            var dnsPreferences = preferences["dns_over_https"] as JsonObject;
+            if (dnsPreferences is null)
+            {
+                dnsPreferences = new JsonObject();
+                preferences["dns_over_https"] = dnsPreferences;
+            }
+
+            dnsPreferences["mode"] = "secure";
+            dnsPreferences["templates"] = _dnsSettings.Provider.Trim();
         }
-        else
+        else if (preferences["dns_over_https"] is JsonObject dnsPreferences)
         {
-            preferences.Remove("dns_over_https.mode");
-            preferences.Remove("dns_over_https.templates");
+            dnsPreferences.Remove("mode");
+            dnsPreferences.Remove("templates");
+            if (dnsPreferences.Count == 0)
+                preferences.Remove("dns_over_https");
         }
 
         File.WriteAllText(preferencesPath, preferences.ToJsonString());
