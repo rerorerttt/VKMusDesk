@@ -342,6 +342,15 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       color-scheme: dark !important;
     }
+    /* VK supplies the catalogue/search only; audio playback controls belong to this app. */
+    #audio_player, .audio_page_player, .audio_player,
+    .audio_player__wrap, .audio_player__container,
+    .AudioPlayer, [data-testid="audio-player"],
+    [class*="AudioPlayer"], [class*="audioPlayer"] {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
     /* Shift the complete VK document left; keep its original width and scale. */
     body {
       position: relative !important;
@@ -1149,15 +1158,21 @@ public partial class MainWindow : Window
 
     private void SetActiveSection(int section)
     {
+        if (section == 6)
+            VkPlayerPanel.AttachBrowser(MusicBrowser, ContentHost);
+        else
+            VkPlayerPanel.DetachBrowser(MusicBrowser, ContentHost);
+
         _activeSection = section;
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
         VkTestPanelHost.Visibility = section == 5 ? Visibility.Visible : Visibility.Collapsed;
+        VkPlayerPanelHost.Visibility = section == 6 ? Visibility.Visible : Visibility.Collapsed;
         PageViewport.Visibility = section >= 4 ? Visibility.Collapsed : Visibility.Visible;
-        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", 5 => "VK test", _ => "Музыка" };
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", 5 => "VK test", 6 => "VK Player", _ => "Музыка" };
 
-        MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
-        MusicBrowser.IsHitTestVisible = section == 0;
-        Panel.SetZIndex(MusicBrowser, section == 0 ? 1 : 0);
+        MusicBrowser.Visibility = section == 0 || section == 6 ? Visibility.Visible : Visibility.Hidden;
+        MusicBrowser.IsHitTestVisible = section == 0 || section == 6;
+        Panel.SetZIndex(MusicBrowser, section == 0 || section == 6 ? 1 : 0);
 
         MessagesBrowser.Visibility = section == 1 ? Visibility.Visible : Visibility.Hidden;
         MessagesBrowser.IsHitTestVisible = section == 1;
@@ -1201,9 +1216,24 @@ public partial class MainWindow : Window
         InternetButton.Foreground = section == 3 ? Brushes.White : muted;
         VkTestButton.Background = section == 5 ? active : inactive;
         VkTestButton.Foreground = section == 5 ? Brushes.White : muted;
+        VkPlayerButton.Background = section == 6 ? active : inactive;
+        VkPlayerButton.Foreground = section == 6 ? Brushes.White : muted;
     }
 
     private void VkTest_Click(object sender, RoutedEventArgs e) => SetActiveSection(5);
+
+    private async void VkPlayer_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveSection(6);
+        if (MusicBrowser.CoreWebView2 is null)
+        {
+            PlayerStatusFallback("Встроенная вкладка VK ещё не готова.");
+            return;
+        }
+        await VkPlayerPanel.InitializeForBrowserAsync(MusicBrowser.CoreWebView2);
+    }
+
+    private void PlayerStatusFallback(string message) => StatusText.Text = message;
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
@@ -1696,6 +1726,8 @@ public partial class MainWindow : Window
         // Stop app-owned background work before releasing WebView2 controllers.
         _vuMeterTimer?.Stop();
         _vuMeterTimer = null;
+        try { VkPlayerPanel.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic($"VK Player dispose failed: {ex.Message}"); }
 
         try { _vuMeterCapture?.Dispose(); }
         catch (Exception ex) { WriteDiagnostic($"VU capture dispose failed: {ex.Message}"); }

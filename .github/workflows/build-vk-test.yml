@@ -1,11 +1,12 @@
-name: Build VK test branch
+name: Build VK player branch
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, feature/vu-meter-fixed-stack ]
+    branches: [ main, feature/vu-meter-fixed-stack, feature/vk-test-audio-intercept ]
   push:
     branches:
       - feature/vk-test-audio-intercept
+      - feature/vk-native-player
     paths:
       - 'VKMusicDesktop/**'
       - '.github/workflows/build-vk-test.yml'
@@ -36,7 +37,7 @@ jobs:
           if (!(Test-Path 'publish/VKMusicDesktop.exe')) { throw 'Published executable was not found.' }
       - uses: actions/upload-artifact@v4
         with:
-          name: VKMusicDesktop-vk-test-win-x64
+          name: VKMusicDesktop-vk-player-win-x64
           path: publish/
           if-no-files-found: error
           retention-days: 14
