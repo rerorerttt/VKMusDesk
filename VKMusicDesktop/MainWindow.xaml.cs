@@ -1083,15 +1083,14 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(profilePath);
 
             LoadDnsSettings();
+            // Chromium reads profile preferences while the WebView2 environment starts.
+            // Write the exact registered preference keys before CreateAsync.
+            ApplyDnsSettingsToWebViewProfile(profilePath);
             var options = new CoreWebView2EnvironmentOptions
             {
                 AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
-
-            // Create the WebView2 user-data/profile structure first. Writing Preferences
-            // before CreateAsync can be lost when Chromium initializes its profile.
-            ApplyDnsSettingsToWebViewProfile(profilePath);
             WriteDiagnostic($"WebView2 initialized | runtime={CoreWebView2Environment.GetAvailableBrowserVersionString()} | sdk=1.0.4402.50");
             _environment.BrowserProcessExited += (_, _) => WriteDiagnostic("BrowserProcessExited");
             _environment.ProcessInfosChanged += (_, _) => WriteDiagnostic("WebView2 process collection changed");
@@ -1202,8 +1201,6 @@ public partial class MainWindow : Window
 
     private void ApplyDnsSettingsToWebViewProfile(string profilePath)
     {
-        // Secure DNS is a Chromium profile preference. It belongs in
-        // <user-data>\\Default\\Preferences, not in the user-data Local State.
         string defaultProfilePath = Path.Combine(profilePath, "Default");
         string preferencesPath = Path.Combine(defaultProfilePath, "Preferences");
         Directory.CreateDirectory(defaultProfilePath);
@@ -1220,18 +1217,18 @@ public partial class MainWindow : Window
             preferences = new JsonObject();
         }
 
+        // Chromium preference names are literal dotted keys, not a nested JSON object.
+        // The previous nested "dns_over_https": { "mode": ..., "templates": ... }
+        // structure is ignored by Chromium, so secure DNS was never enabled.
         if (_dnsSettings.Mode == "custom")
         {
-            var dns = preferences["dns_over_https"] as JsonObject ?? new JsonObject();
-            dns["mode"] = "secure";
-            dns["templates"] = _dnsSettings.Provider.Trim();
-            preferences["dns_over_https"] = dns;
+            preferences["dns_over_https.mode"] = "secure";
+            preferences["dns_over_https.templates"] = _dnsSettings.Provider.Trim();
         }
-        else if (preferences["dns_over_https"] is JsonObject dns)
+        else
         {
-            dns.Remove("mode");
-            dns.Remove("templates");
-            if (dns.Count == 0) preferences.Remove("dns_over_https");
+            preferences.Remove("dns_over_https.mode");
+            preferences.Remove("dns_over_https.templates");
         }
 
         File.WriteAllText(preferencesPath, preferences.ToJsonString());
