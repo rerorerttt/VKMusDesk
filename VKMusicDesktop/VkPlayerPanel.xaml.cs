@@ -98,6 +98,7 @@ public partial class VkPlayerPanel : UserControl, IDisposable
             _currentTrack = track;
             NowPlayingTitle.Text = track.DisplayTitle;
             output.Play();
+            DownloadButton.IsEnabled = true;
             PlayPauseButton.Content = "Ⅱ";
             PlayerStatus.Text = "Воспроизведение в собственном плеере";
         }
@@ -105,6 +106,35 @@ public partial class VkPlayerPanel : UserControl, IDisposable
         {
             StopPlayback();
             PlayerStatus.Text = "Не удалось воспроизвести: " + ex.Message;
+        }
+    }
+
+    private async void Download_Click(object sender, RoutedEventArgs e)
+    {
+        if (_service is null || _currentTrack is null || _output is null)
+        {
+            PlayerStatus.Text = "Сначала запусти воспроизведение трека.";
+            return;
+        }
+
+        DownloadButton.IsEnabled = false;
+        try
+        {
+            PlayerStatus.Text = "Скачиваю исходные байты, получаемые от VK…";
+            string directory = System.IO.Path.Combine(AppContext.BaseDirectory, "Downloads", "VK");
+            var result = await _service.DownloadTrackAsync(_currentTrack, directory);
+            PlayerStatus.Text = $"Сохранено: {System.IO.Path.GetFileName(result.AudioPath)} | лог рядом";
+            MessageBox.Show($"Аудиофайл и отчёт сохранены без перекодирования:\n\n{result.AudioPath}\n{result.LogPath}",
+                "VK Player — скачивание", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            PlayerStatus.Text = "Ошибка скачивания: " + ex.Message;
+            MessageBox.Show(ex.Message, "VK Player — скачивание", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            DownloadButton.IsEnabled = _currentTrack is not null && _output is not null;
         }
     }
 
@@ -136,6 +166,7 @@ public partial class VkPlayerPanel : UserControl, IDisposable
         _reader?.Dispose();
         _output = null;
         _reader = null;
+        DownloadButton.IsEnabled = false;
         PlayPauseButton.Content = "▶";
     }
 
