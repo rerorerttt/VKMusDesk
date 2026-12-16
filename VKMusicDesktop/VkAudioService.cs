@@ -134,7 +134,7 @@ public sealed class VkAudioService : IDisposable
             ["act"] = "reload_audio",
             ["ids"] = compoundId
         });
-        using var request = new HttpRequestMessage(HttpMethod.Post, BaseUrl + "/audio") { Content = form };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://m.vk.ru/audio") { Content = form };
         request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
         request.Headers.Referrer = new Uri(BaseUrl + "/audio");
         using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
