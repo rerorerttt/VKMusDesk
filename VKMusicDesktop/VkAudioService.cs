@@ -32,6 +32,28 @@ public sealed class VkPlaylist
 public sealed class VkAudioService : IDisposable
 {
     private readonly CoreWebView2 _browser;
+    public event Action<VkTrack>? TrackSelected;
+    private const string TrackCaptureScript = @"(() => {
+        if (window.__vkMusicDesktopCaptureInstalled) return;
+        window.__vkMusicDesktopCaptureInstalled = true;
+        document.addEventListener('click', event => {
+            if (window.__vkmdCaptureEnabled !== true) return;
+            const row = event.target && event.target.closest ? event.target.closest('.audio_item[data-audio], [data-audio].audio_item') : null;
+            if (!row) return;
+            const raw = row.getAttribute('data-audio');
+            if (!raw) return;
+            try {
+                const tuple = JSON.parse(raw);
+                if (!Array.isArray(tuple)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.stopImmediatePropagation();
+                row.classList.add('audio_item--vkdesktop-selected');
+                if (window.chrome && window.chrome.webview)
+                    window.chrome.webview.postMessage(JSON.stringify(tuple));
+            } catch (_) {}
+        }, true);
+    })();";
     private HttpClient? _http;
     private long _userId;
     private string _userAgent = "Mozilla/5.0";
@@ -45,6 +67,10 @@ public sealed class VkAudioService : IDisposable
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         if (_http is not null) return;
+
+        _browser.WebMessageReceived += OnWebMessageReceived;
+        await _browser.AddScriptToExecuteOnDocumentCreatedAsync(TrackCaptureScript);
+        await _browser.ExecuteScriptAsync(TrackCaptureScript);
 
         string scriptResult = await _browser.ExecuteScriptAsync(
             "JSON.stringify({id:window.cur?.userId||window.vk?.id||window.vk?.user_id||document.querySelector('[data-user-id]')?.getAttribute('data-user-id')||null,ua:navigator.userAgent})");
@@ -95,22 +121,19 @@ public sealed class VkAudioService : IDisposable
         _http.DefaultRequestHeaders.Referrer = new Uri(BaseUrl + "/audio");
     }
 
-    public async Task<IReadOnlyList<VkTrack>> SearchAsync(string query, CancellationToken cancellationToken = default)
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
-        EnsureInitialized();
-        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkTrack>();
-
-        // Use VK's regular site-wide audio search page, not the private al_audio.php
-        // section response whose payload layout changes between VK experiments.
-        string searchUrl = BaseUrl + "/search?c%5Bq%5D=" +
-            Uri.EscapeDataString(query.Trim()) + "&c%5Bsection%5D=audio";
-        using var request = new HttpRequestMessage(HttpMethod.Get, searchUrl);
-        request.Headers.Referrer = new Uri(BaseUrl + "/audio");
-        request.Headers.TryAddWithoutValidation("Upgrade-Insecure-Requests", "1");
-        using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        string html = await ReadResponseTextAsync(response, Encoding.UTF8, cancellationToken);
-        return ParseSearchResultsFromHtml(html);
+        try
+        {
+            string payload = args.TryGetWebMessageAsString();
+            using var document = JsonDocument.Parse(payload);
+            if (TryParseTrack(document.RootElement, out var track))
+                TrackSelected?.Invoke(track);
+        }
+        catch (Exception)
+        {
+            // Ignore non-track messages from the VK page.
+        }
     }
 
     public async Task<string> ResolveStreamUrlAsync(VkTrack track, CancellationToken cancellationToken = default)
@@ -187,78 +210,6 @@ public sealed class VkAudioService : IDisposable
         return text.Length > 0 && text[0] == '\uFEFF' ? text[1..] : text;
     }
 
-    private static IReadOnlyList<VkTrack> ParseSearchResultsFromHtml(string html)
-    {
-        if (string.IsNullOrWhiteSpace(html))
-            throw new InvalidOperationException("VK вернул пустую страницу поиска.");
-
-        // The regular VK audio search page renders each result as an audio_item
-        // carrying the same data-audio tuple used by VK's own player.
-        string resultsHtml = ExtractDivById(html, "au_search_items");
-        var tracks = new List<VkTrack>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        MatchCollection elements = Regex.Matches(
-            resultsHtml,
-            @"<div\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\baudio_item\b)(?=[^>]*\bdata-audio\s*=\s*[""'])[^>]*>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline);
-
-        foreach (Match element in elements)
-        {
-            Match attribute = Regex.Match(
-                element.Value,
-                @"\bdata-audio\s*=\s*[""'](?<value>.*?)[""']",
-                RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            if (!attribute.Success) continue;
-
-            string json = WebUtility.HtmlDecode(attribute.Groups["value"].Value);
-            try
-            {
-                using var item = JsonDocument.Parse(json);
-                if (TryParseTrack(item.RootElement, out var track))
-                {
-                    string key = track.OwnerId + "_" + track.Id;
-                    if (seen.Add(key)) tracks.Add(track);
-                    if (tracks.Count >= 100) break;
-                }
-            }
-            catch (JsonException)
-            {
-                // Ignore non-track or malformed page elements; keep valid results.
-            }
-        }
-
-        if (tracks.Count == 0)
-        {
-            if (Regex.IsMatch(html, @"(login\?\.vk|Введите пароль|Sign in|ВКонтакте.*войти)", RegexOptions.IgnoreCase))
-                throw new InvalidOperationException("VK показывает страницу входа. Открой вкладку VK, авторизуйся и повтори поиск.");
-            if (!html.Contains("au_search_items", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("VK не отдал обычную страницу аудиопоиска. Проверь, что аккаунт авторизован и раздел Музыка доступен.");
-        }
-
-        return tracks;
-    }
-
-    private static string ExtractDivById(string html, string elementId)
-    {
-        Match root = Regex.Match(
-            html,
-            @"<div\b(?=[^>]*\bid\s*=\s*[""']" + Regex.Escape(elementId) + @"[""'])[^>]*>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        if (!root.Success)
-            throw new InvalidOperationException("VK не вернул контейнер результатов аудиопоиска. Проверь авторизацию и доступность раздела Музыка.");
-
-        int depth = 0;
-        foreach (Match tag in Regex.Matches(html[root.Index..], @"</?div\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline))
-        {
-            if (tag.Value.StartsWith("</", StringComparison.Ordinal)) depth--;
-            else if (!tag.Value.EndsWith("/>", StringComparison.Ordinal)) depth++;
-            if (depth == 0)
-                return html.Substring(root.Index + root.Length, tag.Index - root.Length);
-        }
-
-        throw new InvalidOperationException("VK вернул незавершённую разметку результатов аудиопоиска.");
-    }
-
     private static bool TryParseTrack(JsonElement item, out VkTrack track)
     {
         track = new VkTrack();
@@ -315,6 +266,8 @@ public sealed class VkAudioService : IDisposable
 
     public void Dispose()
     {
+        _browser.WebMessageReceived -= OnWebMessageReceived;
+        TrackSelected = null;
         _http?.Dispose();
         _http = null;
     }
