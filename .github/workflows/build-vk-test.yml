@@ -1,0 +1,40 @@
+name: Build VK test branch
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/vk-test-audio-intercept
+    paths:
+      - 'VKMusicDesktop/**'
+      - '.github/workflows/build-vk-test.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Remove tracked build outputs
+        shell: pwsh
+        run: |
+          if (Test-Path 'VKMusicDesktop/obj') { Remove-Item 'VKMusicDesktop/obj' -Recurse -Force }
+          if (Test-Path 'VKMusicDesktop/bin') { Remove-Item 'VKMusicDesktop/bin' -Recurse -Force }
+      - name: Restore
+        run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
+      - name: Build
+        run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release --no-restore
+      - name: Publish
+        run: dotnet publish VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'publish/VKMusicDesktop.exe')) { throw 'Published executable was not found.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VKMusicDesktop-vk-test-win-x64
+          path: publish/
+          if-no-files-found: error
+          retention-days: 14
