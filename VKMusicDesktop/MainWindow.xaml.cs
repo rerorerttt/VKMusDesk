@@ -11,7 +11,6 @@ using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Threading;
 using System.Globalization;
-using System.Text.Json.Nodes;
 
 namespace VKMusicDesktop;
 
@@ -28,6 +27,7 @@ public partial class MainWindow : Window
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
+    private DohSocks5Proxy? _dohSocksProxy;
     private static readonly string DiagnosticsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "webview-diagnostics.log");
@@ -1083,12 +1083,22 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(profilePath);
 
             LoadDnsSettings();
-            // Chromium reads profile preferences while the WebView2 environment starts.
-            // Write the exact registered preference keys before CreateAsync.
-            ApplyDnsSettingsToWebViewProfile(profilePath);
+
+            string browserArguments = "--disable-extensions --disable-sync --no-first-run";
+            if (_dnsSettings.Mode == "custom")
+            {
+                // Chromium SOCKS5 performs target-host resolution on the proxy side.
+                // The local proxy resolves every hostname through the selected DoH endpoint.
+                _dohSocksProxy = DohSocks5Proxy.Start(_dnsSettings.Provider);
+                browserArguments += $" --proxy-server=socks5://127.0.0.1:{_dohSocksProxy.Port}" +
+                    " --host-resolver-rules=\\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost\\"" +
+                    " --disable-quic";
+                WriteDiagnostic($"App-local DoH proxy started | endpoint={_dnsSettings.Provider} | port={_dohSocksProxy.Port}");
+            }
+
             var options = new CoreWebView2EnvironmentOptions
             {
-                AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
+                AdditionalBrowserArguments = browserArguments
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
             WriteDiagnostic($"WebView2 initialized | runtime={CoreWebView2Environment.GetAvailableBrowserVersionString()} | sdk=1.0.4402.50");
@@ -1204,53 +1214,6 @@ public partial class MainWindow : Window
         catch { _dnsSettings = new(); }
     }
 
-    private void ApplyDnsSettingsToWebViewProfile(string profilePath)
-    {
-        string defaultProfilePath = Path.Combine(profilePath, "Default");
-        string preferencesPath = Path.Combine(defaultProfilePath, "Preferences");
-        Directory.CreateDirectory(defaultProfilePath);
-
-        JsonObject preferences;
-        try
-        {
-            preferences = File.Exists(preferencesPath)
-                ? JsonNode.Parse(File.ReadAllText(preferencesPath)) as JsonObject ?? new JsonObject()
-                : new JsonObject();
-        }
-        catch
-        {
-            preferences = new JsonObject();
-        }
-
-        // Chromium stores dotted preference paths as nested JSON dictionaries:
-        // "dns_over_https.mode" => { "dns_over_https": { "mode": ... } }.
-        // Remove the obsolete literal keys written by the previous implementation.
-        preferences.Remove("dns_over_https.mode");
-        preferences.Remove("dns_over_https.templates");
-
-        if (_dnsSettings.Mode == "custom")
-        {
-            var dnsPreferences = preferences["dns_over_https"] as JsonObject;
-            if (dnsPreferences is null)
-            {
-                dnsPreferences = new JsonObject();
-                preferences["dns_over_https"] = dnsPreferences;
-            }
-
-            dnsPreferences["mode"] = "secure";
-            dnsPreferences["templates"] = _dnsSettings.Provider.Trim();
-        }
-        else if (preferences["dns_over_https"] is JsonObject dnsPreferences)
-        {
-            dnsPreferences.Remove("mode");
-            dnsPreferences.Remove("templates");
-            if (dnsPreferences.Count == 0)
-                preferences.Remove("dns_over_https");
-        }
-
-        File.WriteAllText(preferencesPath, preferences.ToJsonString());
-    }
-
     private void SaveDnsSettings_Click(object sender, RoutedEventArgs e)
     {
         if (DnsModeCombo.SelectedItem is not ComboBoxItem item) return;
@@ -1273,7 +1236,7 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(_dnsSettings));
         DnsSettingsStatus.Text = mode == "custom"
-            ? "Адрес сохранён без изменений. DNS-over-HTTPS включится во встроенном браузере после полного перезапуска."
+            ? "MagicDNS будет использоваться встроенным браузером после полного перезапуска."
             : "Сохранено. После перезапуска встроенный браузер будет использовать системный DNS.";
     }
 
@@ -1675,6 +1638,7 @@ public partial class MainWindow : Window
         _vuMeterTimer?.Stop();
         _vuMeterCapture?.Dispose();
         _vuMeterRenderer?.Dispose();
+        _dohSocksProxy?.Dispose();
         base.OnClosed(e);
     }
 
