@@ -1275,7 +1275,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = "Ошибка сообщений";
-            MessageBox.Show("Не удалось открыть сообщения.\\n\\n" + ex.Message,
+            MessageBox.Show("Не удалось открыть сообщения.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
