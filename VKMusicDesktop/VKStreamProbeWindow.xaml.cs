@@ -26,6 +26,7 @@ public partial class VKStreamProbeWindow : Window
             if (!Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri)) return;
 
             var contentType = args.Response.Headers.GetHeader("Content-Type") ?? "";
+            // Limit media metadata inspection to VK delivery domains; never expose query strings.
             bool isVkMediaHost = IsVkHost(uri.Host) ||
                 uri.Host.EndsWith(".userapi.com", StringComparison.OrdinalIgnoreCase) ||
                 uri.Host.EndsWith(".vkuseraudio.net", StringComparison.OrdinalIgnoreCase) ||
