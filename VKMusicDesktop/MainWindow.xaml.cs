@@ -1661,10 +1661,49 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        // Stop app-owned background work before releasing WebView2 controllers.
         _vuMeterTimer?.Stop();
-        _vuMeterCapture?.Dispose();
-        _vuMeterRenderer?.Dispose();
-        _dohSocksProxy?.Dispose();
+        _vuMeterTimer = null;
+
+        try { _vuMeterCapture?.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic($"VU capture dispose failed: {ex.Message}"); }
+        _vuMeterCapture = null;
+
+        try { _vuMeterRenderer?.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic($"VU renderer dispose failed: {ex.Message}"); }
+        _vuMeterRenderer = null;
+
+        // Every WebView2 controller belongs to this shared environment. Dispose all of
+        // them explicitly so its browser process can shut down after the last controller.
+        foreach (var tab in _internetTabs.ToArray())
+        {
+            try { tab.Browser.Dispose(); }
+            catch (Exception ex) { WriteDiagnostic($"Internet WebView dispose failed: {ex.Message}"); }
+        }
+        _internetTabs.Clear();
+
+        foreach (var browser in new[]
+        {
+            MusicBrowser, MessagesBrowser, YouTubeBrowser
+        })
+        {
+            try { browser.Dispose(); }
+            catch (Exception ex) { WriteDiagnostic($"WebView dispose failed: {ex.Message}"); }
+        }
+
+        try
+        {
+            var remaining = _environment?.GetProcessInfos();
+            if (remaining is not null)
+                WriteDiagnostic($"WebView2 controllers disposed | environment processes before shutdown={remaining.Count}");
+        }
+        catch (Exception ex) { WriteDiagnostic($"WebView2 process snapshot failed: {ex.Message}"); }
+
+        try { _dohSocksProxy?.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic($"DoH proxy dispose failed: {ex.Message}"); }
+        _dohSocksProxy = null;
+
+        WriteDiagnostic("Application WebView2 shutdown requested");
         base.OnClosed(e);
     }
 
