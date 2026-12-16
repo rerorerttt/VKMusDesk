@@ -100,31 +100,17 @@ public sealed class VkAudioService : IDisposable
         EnsureInitialized();
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkTrack>();
 
-        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["al"] = "1", ["act"] = "section", ["claim"] = "0", ["is_layer"] = "0",
-            ["owner_id"] = _userId.ToString(CultureInfo.InvariantCulture),
-            ["section"] = "search", ["q"] = query.Trim()
-        });
-        using var request = new HttpRequestMessage(HttpMethod.Post, BaseUrl + "/al_audio.php") { Content = form };
-        request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
+        // Use VK's regular site-wide audio search page, not the private al_audio.php
+        // section response whose payload layout changes between VK experiments.
+        string searchUrl = BaseUrl + "/search?c%5Bq%5D=" +
+            Uri.EscapeDataString(query.Trim()) + "&c%5Bsection%5D=audio";
+        using var request = new HttpRequestMessage(HttpMethod.Get, searchUrl);
         request.Headers.Referrer = new Uri(BaseUrl + "/audio");
+        request.Headers.TryAddWithoutValidation("Upgrade-Insecure-Requests", "1");
         using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
         response.EnsureSuccessStatusCode();
-        string body = await ReadResponseTextAsync(response, Encoding.GetEncoding(1251), cancellationToken);
-
-        using var document = ParseJson(body);
-        var list = FindTrackList(document.RootElement);
-        var tracks = new List<VkTrack>();
-        foreach (var item in list.EnumerateArray())
-        {
-            if (TryParseTrack(item, out var track))
-            {
-                tracks.Add(track);
-                if (tracks.Count >= 100) break;
-            }
-        }
-        return tracks;
+        string html = await ReadResponseTextAsync(response, Encoding.UTF8, cancellationToken);
+        return ParseSearchResultsFromHtml(html);
     }
 
     public async Task<string> ResolveStreamUrlAsync(VkTrack track, CancellationToken cancellationToken = default)
@@ -201,55 +187,78 @@ public sealed class VkAudioService : IDisposable
         return text.Length > 0 && text[0] == '\uFEFF' ? text[1..] : text;
     }
 
-    private static JsonDocument ParseJson(string body)
+    private static IReadOnlyList<VkTrack> ParseSearchResultsFromHtml(string html)
     {
-        string clean = body.Trim();
-        if (clean.StartsWith("<!--", StringComparison.Ordinal)) clean = clean[4..];
-        if (clean.EndsWith("-->", StringComparison.Ordinal)) clean = clean[..^3];
-        return JsonDocument.Parse(clean);
-    }
+        if (string.IsNullOrWhiteSpace(html))
+            throw new InvalidOperationException("VK вернул пустую страницу поиска.");
 
-    private static JsonElement FindTrackList(JsonElement root)
-    {
-        if (root.TryGetProperty("payload", out var payload) &&
-            payload.ValueKind == JsonValueKind.Array && payload.GetArrayLength() > 1)
+        // The regular VK audio search page renders each result as an audio_item
+        // carrying the same data-audio tuple used by VK's own player.
+        var tracks = new List<VkTrack>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        MatchCollection elements = Regex.Matches(
+            html,
+            @"<div\\b(?=[^>]*\\bclass\\s*=\\s*[""'][^""']*\\baudio_item\\b)(?=[^>]*\\bdata-audio\\s*=\\s*[""'])[^>]*>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+        foreach (Match element in elements)
         {
-            var section = payload[1];
-            if (section.ValueKind == JsonValueKind.Array && section.GetArrayLength() > 1)
-            {
-                var content = section[1];
-                if (content.ValueKind == JsonValueKind.Object)
-                {
-                    // For the search section VK places actual query matches in
-                    // playlists[0].list. The separate "playlist" field can hold
-                    // a generic/recommended list and must not take precedence.
-                    if (content.TryGetProperty("playlists", out var playlists) &&
-                        playlists.ValueKind == JsonValueKind.Array && playlists.GetArrayLength() > 0)
-                    {
-                        var first = playlists[0];
-                        if (first.ValueKind == JsonValueKind.Object &&
-                            first.TryGetProperty("list", out var searchResults) &&
-                            searchResults.ValueKind == JsonValueKind.Array)
-                            return searchResults;
-                    }
+            Match attribute = Regex.Match(
+                element.Value,
+                @"\\bdata-audio\\s*=\\s*[""'](?<value>.*?)[""']",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (!attribute.Success) continue;
 
-                    if (content.TryGetProperty("playlist", out var playlist) &&
-                        playlist.ValueKind == JsonValueKind.Object &&
-                        playlist.TryGetProperty("list", out var direct) && direct.ValueKind == JsonValueKind.Array)
-                        return direct;
+            string json = WebUtility.HtmlDecode(attribute.Groups["value"].Value);
+            try
+            {
+                using var item = JsonDocument.Parse(json);
+                if (TryParseTrack(item.RootElement, out var track))
+                {
+                    string key = track.OwnerId + "_" + track.Id;
+                    if (seen.Add(key)) tracks.Add(track);
+                    if (tracks.Count >= 100) break;
                 }
             }
+            catch (JsonException)
+            {
+                // Ignore non-track or malformed page elements; keep valid results.
+            }
         }
-        throw new InvalidOperationException("VK вернул ответ без списка результатов поиска. Проверь авторизацию и доступность аудиопоиска.");
+
+        if (tracks.Count == 0)
+        {
+            if (Regex.IsMatch(html, @"(login\\?\\.vk|Введите пароль|Sign in|ВКонтакте.*войти)", RegexOptions.IgnoreCase))
+                throw new InvalidOperationException("VK показывает страницу входа. Открой вкладку VK, авторизуйся и повтори поиск.");
+            if (!html.Contains("au_search_items", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("VK не отдал обычную страницу аудиопоиска. Проверь, что аккаунт авторизован и раздел Музыка доступен.");
+        }
+
+        return tracks;
     }
 
     private static bool TryParseTrack(JsonElement item, out VkTrack track)
     {
         track = new VkTrack();
+        if (item.ValueKind == JsonValueKind.Object)
+        {
+            string owner = item.TryGetProperty("owner_id", out var ownerValue) ? ownerValue.ToString() : "";
+            string audioId = item.TryGetProperty("id", out var idValue) ? idValue.ToString() : "";
+            string actionHash = item.TryGetProperty("actionHash", out var actionValue) ? actionValue.ToString() : "";
+            string urlHash = item.TryGetProperty("urlHash", out var urlValue) ? urlValue.ToString() : "";
+            if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(audioId) ||
+                string.IsNullOrWhiteSpace(actionHash) || string.IsNullOrWhiteSpace(urlHash)) return false;
+            track = new VkTrack
+            {
+                OwnerId = owner, Id = audioId, ActionHash = actionHash, UrlHash = urlHash,
+                Title = CleanText(item.TryGetProperty("title", out var titleValue) ? titleValue.ToString() : ""),
+                Artist = CleanText(item.TryGetProperty("artist", out var artistValue) ? artistValue.ToString() : ""),
+                DurationSeconds = int.TryParse(item.TryGetProperty("duration", out var durationValue) ? durationValue.ToString() : "0", out int objectDuration) ? objectDuration : 0
+            };
+            return !string.IsNullOrWhiteSpace(track.Title);
+        }
         if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() < 14) return false;
-        // VK audio tuple order: [owner_id, audio_id, ..., title, artist, duration, ..., hashes].
-        // reload_audio requires owner_id_audio_id, while its response tuple
-        // uses [audio_id, owner_id, url, title, artist, duration, ...].
+        // VK data-audio tuple: [owner_id, audio_id, ..., title, artist, duration, ..., hashes].
         string ownerId = item[0].ToString();
         string id = item[1].ToString();
         string hashPack = item[13].ValueKind == JsonValueKind.String ? item[13].GetString() ?? "" : "";
