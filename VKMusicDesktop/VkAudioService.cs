@@ -38,22 +38,29 @@ public sealed class VkAudioService : IDisposable
     private const string TrackCaptureScript = @"(() => {
         if (window.__vkMusicDesktopCaptureInstalled) return;
         window.__vkMusicDesktopCaptureInstalled = true;
+        const findAudioElement = target => {
+            if (!(target instanceof Element)) return null;
+            return target.closest('[data-audio]');
+        };
         document.addEventListener('click', event => {
             if (window.__vkmdCaptureEnabled !== true) return;
-            const row = event.target && event.target.closest ? event.target.closest('.audio_item[data-audio], [data-audio].audio_item') : null;
+            const row = findAudioElement(event.target);
             if (!row) return;
             const raw = row.getAttribute('data-audio');
             if (!raw) return;
-            try {
-                const tuple = JSON.parse(raw);
-                if (!Array.isArray(tuple)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                event.stopImmediatePropagation();
-                row.classList.add('audio_item--vkdesktop-selected');
-                if (window.chrome && window.chrome.webview)
-                    window.chrome.webview.postMessage(JSON.stringify(tuple));
-            } catch (_) {}
+            let tuple;
+            try { tuple = JSON.parse(raw); } catch (_) { return; }
+            if (!Array.isArray(tuple) || tuple.length < 14) return;
+            const text = value => (value || '').toString().replace(/<[^>]*>/g, '').trim();
+            const title = text(tuple[3]);
+            if (!title) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            row.classList.add('audio_item--vkdesktop-selected');
+            if (window.chrome && window.chrome.webview) {
+                window.chrome.webview.postMessage(JSON.stringify(tuple));
+            }
         }, true);
     })();";
     private HttpClient? _http;
