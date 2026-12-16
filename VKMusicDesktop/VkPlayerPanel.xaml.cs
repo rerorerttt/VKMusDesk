@@ -32,6 +32,8 @@ public partial class VkPlayerPanel : UserControl, IDisposable
         if (browser.Parent is Panel oldHost) oldHost.Children.Remove(browser);
         else throw new InvalidOperationException("Не удалось перенести окно VK в VK Player: неизвестный родитель WebView2.");
         BrowserHost.Children.Add(browser);
+        if (browser.CoreWebView2 is not null)
+            _ = browser.CoreWebView2.ExecuteScriptAsync("window.__vkmdCaptureEnabled = true;");
         browser.Visibility = Visibility.Visible;
         browser.IsHitTestVisible = true;
     }
@@ -39,6 +41,8 @@ public partial class VkPlayerPanel : UserControl, IDisposable
     public void DetachBrowser(WebView2 browser, Panel originalHost)
     {
         if (!ReferenceEquals(browser.Parent, BrowserHost)) return;
+        if (browser.CoreWebView2 is not null)
+            _ = browser.CoreWebView2.ExecuteScriptAsync("window.__vkmdCaptureEnabled = false;");
         BrowserHost.Children.Remove(browser);
         originalHost.Children.Add(browser);
     }
