@@ -992,6 +992,11 @@ public partial class MainWindow : Window
         browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(15, 15, 15);
         await browser.EnsureCoreWebView2Async(_environment);
         var core = browser.CoreWebView2;
+        if (ReferenceEquals(browser, MusicBrowser))
+        {
+            core.WebResourceResponseReceived += async (_, args) =>
+                await VkTestPanel.ObserveResponseAsync(args);
+        }
         if (ReferenceEquals(browser, YouTubeBrowser))
         {
             core.ContainsFullScreenElementChanged += (_, _) =>
@@ -1146,8 +1151,9 @@ public partial class MainWindow : Window
     {
         _activeSection = section;
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
-        PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
-        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
+        VkTestPanelHost.Visibility = section == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PageViewport.Visibility = section >= 4 ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", 5 => "VK test", _ => "Музыка" };
 
         MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
         MusicBrowser.IsHitTestVisible = section == 0;
@@ -1193,7 +1199,11 @@ public partial class MainWindow : Window
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
         InternetButton.Background = section == 3 ? active : inactive;
         InternetButton.Foreground = section == 3 ? Brushes.White : muted;
+        VkTestButton.Background = section == 5 ? active : inactive;
+        VkTestButton.Foreground = section == 5 ? Brushes.White : muted;
     }
+
+    private void VkTest_Click(object sender, RoutedEventArgs e) => SetActiveSection(5);
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
@@ -1445,15 +1455,20 @@ public partial class MainWindow : Window
 
     private void Back_Click(object sender, RoutedEventArgs e)
     {
+        if (_activeSection >= 4) return;
         if (ActiveBrowser.CanGoBack) ActiveBrowser.GoBack();
     }
 
     private void Forward_Click(object sender, RoutedEventArgs e)
     {
+        if (_activeSection >= 4) return;
         if (ActiveBrowser.CanGoForward) ActiveBrowser.GoForward();
     }
 
-    private void Reload_Click(object sender, RoutedEventArgs e) => ActiveBrowser.Reload();
+    private void Reload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeSection < 4) ActiveBrowser.Reload();
+    }
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
