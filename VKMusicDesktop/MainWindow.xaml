@@ -204,6 +204,8 @@
                             Click="Internet_Click"/>
                     <Button x:Name="VkTestButton" Content="⌁    VK test" Style="{StaticResource NavButton}"
                             Click="VkTest_Click"/>
+                    <Button x:Name="VkPlayerButton" Content="♫    VK Player" Style="{StaticResource NavButton}"
+                            Click="VkPlayer_Click"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
                     <Button Content="Настройки  ⚙" Style="{StaticResource ToolButton}" Click="Settings_Click"/>
@@ -332,6 +334,10 @@
         <Border x:Name="VkTestPanelHost" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
                 Background="#0B0C10" Visibility="Collapsed">
             <local:VkTestPanel x:Name="VkTestPanel"/>
+        </Border>
+        <Border x:Name="VkPlayerPanelHost" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
+                Background="#0B0C10" Visibility="Collapsed">
+            <local:VkPlayerPanel x:Name="VkPlayerPanel"/>
         </Border>
         <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
             <DockPanel Margin="22,0">
