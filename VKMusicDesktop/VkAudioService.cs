@@ -274,7 +274,7 @@ internal static class VkAudioUrlDecoder
                     text = new string(text.Select(ch => (char)(ch ^ argument[0])).ToArray());
                     break;
                 case "s": text = Shuffle(text, int.Parse(argument, CultureInfo.InvariantCulture)); break;
-                case "i": text = Shuffle(text, (int)(int.Parse(argument, CultureInfo.InvariantCulture) ^ userId)); break;
+                case "i": text = Shuffle(text, (long)int.Parse(argument, CultureInfo.InvariantCulture) ^ userId); break;
                 default: throw new FormatException("Unknown VK audio URL operation.");
             }
         }
@@ -322,17 +322,17 @@ internal static class VkAudioUrlDecoder
         return result.ToString();
     }
 
-    private static string Shuffle(string value, int seed)
+    private static string Shuffle(string value, long seed)
     {
         int length = value.Length;
         if (length == 0) return value;
         int[] order = new int[length];
-        int state = seed;
+        long state = seed;
         for (int a = length - 1; a >= 0; a--)
         {
-            state = ((length * (a + 1)) ^ (state + a)) % length;
+            state = ((length * (long)(a + 1)) ^ (state + a)) % length;
             if (state < 0) state += length;
-            order[a] = state;
+            order[a] = (int)state;
         }
 
         var chars = value.ToList();
