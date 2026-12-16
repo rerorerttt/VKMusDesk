@@ -70,7 +70,13 @@ public partial class VkPlayerPanel : UserControl, IDisposable
 
     private async void OnTrackSelected(VkTrack track)
     {
-        await Dispatcher.InvokeAsync(() => PlayerStatus.Text = $"Загружаю: {track.Artist} — {track.Title}");
+        await Dispatcher.InvokeAsync(() =>
+        {
+            _currentTrack = track;
+            NowPlayingTitle.Text = track.DisplayTitle;
+            DownloadButton.IsEnabled = _service is not null;
+            PlayerStatus.Text = $"Выбрано: {track.DisplayTitle}. Получаю адрес аудиопотока…";
+        });
         await PlayTrackAsync(track);
     }
 
@@ -105,7 +111,8 @@ public partial class VkPlayerPanel : UserControl, IDisposable
         catch (Exception ex)
         {
             StopPlayback();
-            PlayerStatus.Text = "Не удалось воспроизвести: " + ex.Message;
+            DownloadButton.IsEnabled = _currentTrack is not null && _service is not null;
+            PlayerStatus.Text = "Воспроизведение не запустилось; скачивание доступно для выбранного трека. " + ex.Message;
         }
     }
 
