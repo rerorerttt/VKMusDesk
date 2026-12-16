@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private VuMeterRenderer? _vuMeterRenderer;
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
+    private VKStreamProbeWindow? _streamProbeWindow;
 
     private bool _youtubeFullscreen;
     private WindowState _preFullscreenWindowState;
@@ -843,6 +844,15 @@ public partial class MainWindow : Window
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(documentScript);
 
+        if (ReferenceEquals(browser, MusicBrowser))
+        {
+            core.WebResourceResponseReceived += (_, args) =>
+            {
+                var probe = _streamProbeWindow;
+                if (probe is not null) probe.Observe(args);
+            };
+        }
+
         if (blockVkAds)
         {
             core.AddWebResourceRequestedFilter("*://ad.mail.ru/*", CoreWebView2WebResourceContext.All);
@@ -928,6 +938,17 @@ public partial class MainWindow : Window
         MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
         YouTubeButton.Background = section == 2 ? active : inactive;
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
+    }
+
+    private void VkStreamProbe_Click(object sender, RoutedEventArgs e)
+    {
+        if (_streamProbeWindow is null)
+        {
+            _streamProbeWindow = new VKStreamProbeWindow { Owner = this };
+            _streamProbeWindow.Closed += (_, _) => _streamProbeWindow = null;
+        }
+        _streamProbeWindow.Show();
+        _streamProbeWindow.Activate();
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
