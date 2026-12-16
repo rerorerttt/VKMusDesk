@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     }
     private int _activeSection;
     private bool _youtubeInitialized;
+    private bool _messagesInitialized;
     private readonly double[] _vuScrollPositions = new double[4];
     private readonly List<InternetTab> _internetTabs = new();
     private int _activeInternetTab = -1;
@@ -1128,7 +1129,7 @@ public partial class MainWindow : Window
             // Each section has its own live WebView. The shared private profile keeps site sign-in
             // consistent while switching surfaces without navigating away from playing media.
             await ConfigureBrowserAsync(MusicBrowser, MusicUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
-            await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
+            // Messages are initialized on first visit, avoiding a second VK renderer at startup.
             // YouTube is initialized only when first opened. This avoids loading its heavy home feed
             // and video recommendations during application startup when the tab is not in use.
         }
@@ -1261,7 +1262,23 @@ public partial class MainWindow : Window
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
-    private void Messages_Click(object sender, RoutedEventArgs e) => SetActiveSection(1);
+    private async void Messages_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveSection(1);
+        if (_messagesInitialized) return;
+        try
+        {
+            StatusText.Text = "Загрузка сообщений…";
+            await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
+            _messagesInitialized = true;
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Ошибка сообщений";
+            MessageBox.Show("Не удалось открыть сообщения.\\n\\n" + ex.Message,
+                "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
     private async void Internet_Click(object sender, RoutedEventArgs e)
     {
         SetActiveSection(3);
