@@ -20,9 +20,9 @@ public partial class MainWindow : Window
     private const string MessagesUrl = "https://vk.com/im";
     private const string YouTubeUrl = "https://www.youtube.com/";
     private const string InternetStartUrl = "https://www.google.com/";
-    private const string DnsSettingsPathName = "dns-settings.json";
-    private sealed class DnsSettings { public string Provider { get; set; } = "system"; public string CustomUrl { get; set; } = ""; }
-    private DnsSettings _dnsSettings = new();
+    private const string ProxySettingsPathName = "proxy-settings.json";
+    private sealed class ProxySettings { public string Mode { get; set; } = "system"; public string Server { get; set; } = ""; }
+    private ProxySettings _proxySettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
@@ -1080,7 +1080,7 @@ public partial class MainWindow : Window
             string profilePath = GetPrivateProfilePath();
             Directory.CreateDirectory(profilePath);
 
-            LoadDnsSettings();
+            LoadProxySettings();
             var options = new CoreWebView2EnvironmentOptions
             {
                 AdditionalBrowserArguments = BuildBrowserArguments()
@@ -1161,63 +1161,82 @@ public partial class MainWindow : Window
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        DnsProviderCombo.SelectionChanged -= DnsProviderCombo_SelectionChanged;
-        SelectDnsProviderInUi();
-        DnsProviderCombo.SelectionChanged += DnsProviderCombo_SelectionChanged;
+        ProxyModeCombo.SelectionChanged -= ProxyModeCombo_SelectionChanged;
+        SelectProxySettingsInUi();
+        ProxyModeCombo.SelectionChanged += ProxyModeCombo_SelectionChanged;
         SetActiveSection(4);
     }
 
-    private void DnsProviderCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ProxyModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (DnsProviderCombo.SelectedItem is not ComboBoxItem item) return;
-        CustomDnsUrlBox.IsEnabled = Equals(item.Tag?.ToString(), "custom");
+        if (ProxyModeCombo.SelectedItem is not ComboBoxItem item) return;
+        ProxyServerBox.IsEnabled = Equals(item.Tag?.ToString(), "manual");
     }
 
-    private void SelectDnsProviderInUi()
+    private void SelectProxySettingsInUi()
     {
-        string selected = _dnsSettings.Provider == "custom" ? "custom" :
-                          _dnsSettings.Provider == "system" ? "system" : _dnsSettings.Provider;
-        foreach (ComboBoxItem item in DnsProviderCombo.Items)
-            if (Equals(item.Tag?.ToString(), selected)) { DnsProviderCombo.SelectedItem = item; break; }
-        CustomDnsUrlBox.Text = _dnsSettings.CustomUrl;
-        CustomDnsUrlBox.IsEnabled = selected == "custom";
+        string mode = _proxySettings.Mode == "manual" ? "manual" : "system";
+        foreach (ComboBoxItem item in ProxyModeCombo.Items)
+            if (Equals(item.Tag?.ToString(), mode)) { ProxyModeCombo.SelectedItem = item; break; }
+        ProxyServerBox.Text = _proxySettings.Server;
+        ProxyServerBox.IsEnabled = mode == "manual";
     }
 
-    private void LoadDnsSettings()
+    private void LoadProxySettings()
     {
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VKMusicDesktop", DnsSettingsPathName);
-        try { if (File.Exists(path)) _dnsSettings = System.Text.Json.JsonSerializer.Deserialize<DnsSettings>(File.ReadAllText(path)) ?? new(); }
-        catch { _dnsSettings = new(); }
+            "VKMusicDesktop", ProxySettingsPathName);
+        try { if (File.Exists(path)) _proxySettings = System.Text.Json.JsonSerializer.Deserialize<ProxySettings>(File.ReadAllText(path)) ?? new(); }
+        catch { _proxySettings = new(); }
     }
 
     private string BuildBrowserArguments()
     {
         const string baseArgs = "--disable-extensions --disable-sync --no-first-run";
-        string template = _dnsSettings.Provider == "custom" ? _dnsSettings.CustomUrl : _dnsSettings.Provider;
-        if (string.IsNullOrWhiteSpace(template) || template == "system" ||
-            !Uri.TryCreate(template, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        if (_proxySettings.Mode != "manual" || string.IsNullOrWhiteSpace(_proxySettings.Server))
             return baseArgs;
-        return baseArgs + " --dns-over-https-mode=secure --dns-over-https-templates=" + template;
+
+        string server = _proxySettings.Server.Trim();
+        if (!server.Contains("://", StringComparison.Ordinal))
+            server = "http://" + server;
+
+        if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != "http" && uri.Scheme != "https" && uri.Scheme != "socks4" && uri.Scheme != "socks5") ||
+            string.IsNullOrWhiteSpace(uri.Host) || uri.Port < 1 ||
+            (uri.AbsolutePath != "/" && uri.AbsolutePath.Length > 1) ||
+            !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            return baseArgs;
+
+        return baseArgs + " --proxy-server=\"" + uri.GetLeftPart(UriPartial.Authority) + "\"";
     }
 
-    private void SaveDnsSettings_Click(object sender, RoutedEventArgs e)
+    private void SaveProxySettings_Click(object sender, RoutedEventArgs e)
     {
-        if (DnsProviderCombo.SelectedItem is not ComboBoxItem item) return;
-        string provider = item.Tag?.ToString() ?? "system";
-        string customUrl = CustomDnsUrlBox.Text.Trim();
-        if (provider == "custom" &&
-            (!Uri.TryCreate(customUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
+        if (ProxyModeCombo.SelectedItem is not ComboBoxItem item) return;
+        string mode = item.Tag?.ToString() == "manual" ? "manual" : "system";
+        string server = ProxyServerBox.Text.Trim();
+        if (mode == "manual")
         {
-            DnsSettingsStatus.Text = "Укажи корректный HTTPS URL DoH-поставщика.";
-            return;
+            string candidate = server.Contains("://", StringComparison.Ordinal) ? server : "http://" + server;
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != "http" && uri.Scheme != "https" && uri.Scheme != "socks4" && uri.Scheme != "socks5") ||
+                string.IsNullOrWhiteSpace(uri.Host) || uri.Port < 1 ||
+                (uri.AbsolutePath != "/" && uri.AbsolutePath.Length > 1) ||
+                !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            {
+                ProxySettingsStatus.Text = "Неверный адрес. Укажи HTTP(S)/SOCKS-прокси в формате host:port или scheme://host:port.";
+                return;
+            }
         }
-        _dnsSettings = new DnsSettings { Provider = provider, CustomUrl = customUrl };
+
+        _proxySettings = new ProxySettings { Mode = mode, Server = server };
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VKMusicDesktop", DnsSettingsPathName);
+            "VKMusicDesktop", ProxySettingsPathName);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(_dnsSettings));
-        DnsSettingsStatus.Text = "Настройки сохранены. Защищённый DNS будет включён после полного перезапуска приложения.";
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(_proxySettings));
+        ProxySettingsStatus.Text = mode == "manual"
+            ? "Адрес сохранён. Прокси будет использоваться браузером после полного перезапуска приложения."
+            : "Сохранено. После перезапуска браузер будет использовать системное подключение без заданного прокси.";
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
