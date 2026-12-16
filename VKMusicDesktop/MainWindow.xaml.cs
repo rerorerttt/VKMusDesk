@@ -1083,12 +1083,15 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(profilePath);
 
             LoadDnsSettings();
-            ApplyDnsSettingsToWebViewProfile(profilePath);
             var options = new CoreWebView2EnvironmentOptions
             {
                 AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
+
+            // Create the WebView2 user-data/profile structure first. Writing Preferences
+            // before CreateAsync can be lost when Chromium initializes its profile.
+            ApplyDnsSettingsToWebViewProfile(profilePath);
             WriteDiagnostic($"WebView2 initialized | runtime={CoreWebView2Environment.GetAvailableBrowserVersionString()} | sdk=1.0.4402.50");
             _environment.BrowserProcessExited += (_, _) => WriteDiagnostic("BrowserProcessExited");
             _environment.ProcessInfosChanged += (_, _) => WriteDiagnostic("WebView2 process collection changed");
