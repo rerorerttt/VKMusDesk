@@ -1547,6 +1547,22 @@ public partial class MainWindow : Window
         ApplyVuMeterScrollPosition(_activeSection);
     }
 
+    private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // The VU meter is a WPF overlay above WebView2, so its surface (including
+        // the black margins around the image) does not deliver wheel events to the page.
+        // Forward only wheel input over that overlay; browser content keeps native routing.
+        if (e.Delta == 0 || !VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver ||
+            Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
+            ActiveBrowser.CoreWebView2 is null)
+            return;
+
+        e.Handled = true;
+        double delta = -(double)e.Delta / 120.0 * 96.0;
+        string value = delta.ToString(CultureInfo.InvariantCulture);
+        _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdScrollBy?.({value});");
+    }
+
     private void GlobalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingGlobalScrollBar || ActiveBrowser.CoreWebView2 is null) return;
