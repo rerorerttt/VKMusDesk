@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 namespace VKMusicDesktop;
@@ -176,6 +177,98 @@ public sealed class VkAudioService : IDisposable
         return url;
     }
 
+
+
+    public async Task<(string AudioPath, string LogPath)> DownloadTrackAsync(
+        VkTrack track, string directory, CancellationToken cancellationToken = default)
+    {
+        EnsureInitialized();
+        string url = await ResolveStreamUrlAsync(track, cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Referrer = new Uri(BaseUrl + "/audio");
+        request.Headers.TryAddWithoutValidation("Accept", "*/*");
+        using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        if (bytes.Length < 4096)
+            throw new InvalidDataException($"VK вернул слишком маленький ответ ({bytes.Length} байт), это не подтверждённый аудиофайл.");
+        string contentType = response.Content.Headers.ContentType?.ToString() ?? "не указан";
+        string format = DetectAudioFormat(bytes, contentType);
+        if (format == "unknown")
+            throw new InvalidDataException($"Ответ VK не распознан как аудио. Content-Type: {contentType}. Файл не сохранён.");
+
+        Directory.CreateDirectory(directory);
+        string safeName = MakeSafeFileName($"{track.Artist} - {track.Title}");
+        string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        string audioPath = Path.Combine(directory, $"{safeName}_{stamp}.{format}");
+        string logPath = Path.ChangeExtension(audioPath, ".log.txt");
+        await File.WriteAllBytesAsync(audioPath, bytes, cancellationToken);
+
+        string sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+        double? averageBitrateKbps = track.DurationSeconds > 0
+            ? Math.Round(bytes.LongLength * 8d / track.DurationSeconds / 1000d, 1)
+            : null;
+        var report = new
+        {
+            saved_at_local = DateTimeOffset.Now.ToString("O"),
+            track = new { artist = track.Artist, title = track.Title, owner_id = track.OwnerId, audio_id = track.Id,
+                declared_duration_seconds = track.DurationSeconds },
+            source = new
+            {
+                provider = "VK",
+                method = "reload_audio URL followed by direct HTTP GET",
+                url_host = new Uri(url).Host,
+                url_path = new Uri(url).AbsolutePath,
+                response_status = (int)response.StatusCode,
+                response_reason = response.ReasonPhrase,
+                content_type = contentType,
+                content_length_header = response.Content.Headers.ContentLength,
+                downloaded_bytes = bytes.LongLength,
+                content_range = response.Content.Headers.ContentRange?.ToString(),
+                accept_ranges = response.Headers.AcceptRanges.ToArray(),
+                last_modified = response.Content.Headers.LastModified?.ToString("O"),
+                etag = response.Headers.ETag?.ToString(),
+                server = response.Headers.Server?.ToString()
+            },
+            audio_inspection = new
+            {
+                detected_container_or_codec = format,
+                signature_hex_first_32_bytes = Convert.ToHexString(bytes.Take(32).ToArray()),
+                sha256,
+                estimated_average_bitrate_kbps = averageBitrateKbps,
+                bitrate_note = "Оценка по размеру всего ответа и длительности; не является измерением исходного кодека/битрейта.",
+                original_master_verification = "Не подтверждается этим скачиванием. Сохранены байты, фактически отданные VK по URL воспроизведения; серверная обработка/перекодирование до выдачи файла неизвестны."
+            },
+            saved_file = new { path = audioPath, size_bytes = bytes.LongLength }
+        };
+        await File.WriteAllTextAsync(logPath, JsonSerializer.Serialize(report, new JsonSerializerOptions
+        {
+            WriteIndented = true
+        }), new UTF8Encoding(false), cancellationToken);
+        return (audioPath, logPath);
+    }
+
+    private static string DetectAudioFormat(byte[] data, string contentType)
+    {
+        if (data.Length >= 3 && data[0] == 0x49 && data[1] == 0x44 && data[2] == 0x33) return "mp3";
+        if (data.Length >= 2 && data[0] == 0xFF && (data[1] & 0xE0) == 0xE0)
+            return "mp3";
+        if (data.Length >= 8 && Encoding.ASCII.GetString(data, 4, 4) == "ftyp") return "m4a";
+        if (data.Length >= 2 && data[0] == 0xFF && (data[1] & 0xF6) == 0xF0) return "aac";
+        if (contentType.Contains("mpeg", StringComparison.OrdinalIgnoreCase)) return "mp3";
+        if (contentType.Contains("aac", StringComparison.OrdinalIgnoreCase)) return "aac";
+        if (contentType.Contains("mp4", StringComparison.OrdinalIgnoreCase)) return "m4a";
+        return "unknown";
+    }
+
+    private static string MakeSafeFileName(string value)
+    {
+        string safe = string.Join("_", value.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
+        safe = Regex.Replace(safe, @"\s+", " ").Trim().Trim('.');
+        if (safe.Length > 120) safe = safe[..120].Trim();
+        return string.IsNullOrWhiteSpace(safe) ? "VK_track" : safe;
+    }
 
     private static async Task<string> ReadResponseTextAsync(
         HttpResponseMessage response, Encoding fallbackEncoding, CancellationToken cancellationToken)
