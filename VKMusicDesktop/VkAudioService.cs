@@ -184,61 +184,153 @@ public sealed class VkAudioService : IDisposable
     {
         EnsureInitialized();
         string url = await ResolveStreamUrlAsync(track, cancellationToken);
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Referrer = new Uri(BaseUrl + "/audio");
-        request.Headers.TryAddWithoutValidation("Accept", "*/*");
-        using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        var uri = new Uri(url);
+        using var output = new MemoryStream();
+        var transfers = new List<object>();
+        long? totalLength = null;
+        const int maxBytes = 512 * 1024 * 1024;
+        const int rangeSize = 1024 * 1024;
+        long offset = 0;
 
-        byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        // A normal GET should return the complete resource. If VK/CDN responds with
+        // 206, assemble the complete representation using explicit byte ranges.
+        while (true)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Referrer = new Uri(BaseUrl + "/audio");
+            request.Headers.TryAddWithoutValidation("Accept", "*/*");
+            if (offset > 0 || totalLength.HasValue)
+            {
+                long end = totalLength.HasValue
+                    ? Math.Min(totalLength.Value - 1, offset + rangeSize - 1)
+                    : offset + rangeSize - 1;
+                request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(offset, end);
+            }
+
+            using var response = await _http!.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException($"VK CDN вернул HTTP {(int)response.StatusCode} {response.ReasonPhrase}.");
+
+            var contentRange = response.Content.Headers.ContentRange;
+            if (response.StatusCode == HttpStatusCode.PartialContent)
+            {
+                if (contentRange?.From is null || contentRange.To is null || contentRange.Length is null)
+                    throw new InvalidDataException("VK вернул 206 без полного Content-Range; нельзя доказать полноту скачанного файла.");
+                if (contentRange.From.Value != offset)
+                    throw new InvalidDataException($"Нарушена последовательность диапазонов: ожидали {offset}, получили {contentRange.From.Value}.");
+                if (totalLength.HasValue && totalLength.Value != contentRange.Length.Value)
+                    throw new InvalidDataException("Размер ресурса изменился во время скачивания.");
+                totalLength = contentRange.Length.Value;
+            }
+            else if (offset > 0)
+            {
+                throw new InvalidDataException("VK проигнорировал Range-запрос после частичной выдачи; файл не будет склеен из несовместимых ответов.");
+            }
+            else
+            {
+                totalLength = response.Content.Headers.ContentLength;
+            }
+
+            await using (var stream = await response.Content.ReadAsStreamAsync(cancellationToken))
+            {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                long responseBytes = 0;
+                while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    if (output.Length + read > maxBytes)
+                        throw new InvalidDataException("Скачивание остановлено: аудиоресурс превышает безопасный лимит 512 МБ.");
+                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    responseBytes += read;
+                }
+
+                transfers.Add(new
+                {
+                    status = (int)response.StatusCode,
+                    content_range = contentRange?.ToString(),
+                    content_type = response.Content.Headers.ContentType?.ToString(),
+                    declared_content_length = response.Content.Headers.ContentLength,
+                    received_bytes = responseBytes,
+                    etag = response.Headers.ETag?.ToString(),
+                    last_modified = response.Content.Headers.LastModified?.ToString("O")
+                });
+            }
+
+            offset = output.Length;
+            if (totalLength.HasValue && offset == totalLength.Value) break;
+            if (totalLength.HasValue && offset > totalLength.Value)
+                throw new InvalidDataException("Получено больше байтов, чем заявлено в Content-Range.");
+            if (!totalLength.HasValue)
+            {
+                // A 200 response without Content-Length is complete when the stream closes.
+                break;
+            }
+            if (offset >= maxBytes)
+                throw new InvalidDataException("Скачивание превысило безопасный лимит 512 МБ.");
+        }
+
+        byte[] bytes = output.ToArray();
         if (bytes.Length < 256)
             throw new InvalidDataException($"VK вернул слишком маленький ответ ({bytes.Length} байт), это не подтверждённый аудиофайл.");
-        string contentType = response.Content.Headers.ContentType?.ToString() ?? "не указан";
-        string format = DetectAudioFormat(bytes, contentType);
+        if (totalLength.HasValue && bytes.LongLength != totalLength.Value)
+            throw new InvalidDataException($"Неполная загрузка: получено {bytes.LongLength} из {totalLength.Value} байт.");
+
+        string contentTypeFinal = transfers.Count == 0 ? "не указан" :
+            (transfers[0].GetType().GetProperty("content_type")?.GetValue(transfers[0])?.ToString() ?? "не указан");
+        string format = DetectAudioFormat(bytes, contentTypeFinal);
         if (format == "unknown")
-            throw new InvalidDataException($"Ответ VK не распознан как аудио. Content-Type: {contentType}. Файл не сохранён.");
+            throw new InvalidDataException($"Ответ VK не распознан как поддерживаемый аудиоформат. Content-Type: {contentTypeFinal}. Файл не сохранён.");
 
         Directory.CreateDirectory(directory);
         string safeName = MakeSafeFileName($"{track.Artist} - {track.Title}");
         string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
         string audioPath = Path.Combine(directory, $"{safeName}_{stamp}.{format}");
         string logPath = Path.ChangeExtension(audioPath, ".log.txt");
-        await File.WriteAllBytesAsync(audioPath, bytes, cancellationToken);
+        string tempPath = audioPath + ".part";
+        try
+        {
+            await File.WriteAllBytesAsync(tempPath, bytes, cancellationToken);
+            File.Move(tempPath, audioPath);
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
 
         string sha256 = Convert.ToHexString(SHA256.HashData(bytes));
-        double? averageBitrateKbps = track.DurationSeconds > 0
-            ? Math.Round(bytes.LongLength * 8d / track.DurationSeconds / 1000d, 1)
-            : null;
+        var inspection = InspectAudioBytes(bytes, format);
         var report = new
         {
+            report_version = 2,
             saved_at_local = DateTimeOffset.Now.ToString("O"),
-            track = new { artist = track.Artist, title = track.Title, owner_id = track.OwnerId, audio_id = track.Id,
-                declared_duration_seconds = track.DurationSeconds },
-            source = new
+            track = new
+            {
+                artist = track.Artist, title = track.Title, owner_id = track.OwnerId,
+                audio_id = track.Id, declared_duration_seconds = track.DurationSeconds
+            },
+            retrieval = new
             {
                 provider = "VK",
-                method = "reload_audio URL followed by direct HTTP GET",
-                url_host = new Uri(url).Host,
-                url_path = new Uri(url).AbsolutePath,
-                response_status = (int)response.StatusCode,
-                response_reason = response.ReasonPhrase,
-                content_type = contentType,
-                content_length_header = response.Content.Headers.ContentLength,
-                downloaded_bytes = bytes.LongLength,
-                content_range = response.Content.Headers.ContentRange?.ToString(),
-                accept_ranges = response.Headers.AcceptRanges.ToArray(),
-                last_modified = response.Content.Headers.LastModified?.ToString("O"),
-                etag = response.Headers.ETag?.ToString(),
-                server = response.Headers.Server?.ToString()
+                method = "VK reload_audio URL + direct CDN HTTP GET",
+                url_host = uri.Host,
+                url_path = uri.AbsolutePath,
+                signed_query_values_saved = false,
+                complete_resource_verified = !totalLength.HasValue || bytes.LongLength == totalLength.Value,
+                total_bytes = bytes.LongLength,
+                transfer_responses = transfers
             },
             audio_inspection = new
             {
                 detected_container_or_codec = format,
-                signature_hex_first_32_bytes = Convert.ToHexString(bytes.Take(32).ToArray()),
+                content_type = contentTypeFinal,
+                file_signature_hex_first_64_bytes = Convert.ToHexString(bytes.Take(64).ToArray()),
                 sha256,
-                estimated_average_bitrate_kbps = averageBitrateKbps,
-                bitrate_note = "Оценка по размеру всего ответа и длительности; не является измерением исходного кодека/битрейта.",
-                original_master_verification = "Не подтверждается этим скачиванием. Сохранены байты, фактически отданные VK по URL воспроизведения; серверная обработка/перекодирование до выдачи файла неизвестны."
+                measured = inspection,
+                estimated_average_bitrate_kbps = track.DurationSeconds > 0
+                    ? Math.Round(bytes.LongLength * 8d / track.DurationSeconds / 1000d, 1) : (double?)null,
+                average_bitrate_note = "Оценка по размеру файла и длительности; не заменяет измерение битрейта каждого аудиофрейма.",
+                original_master_verification = "NOT_VERIFIED: сохранены байты, отданные VK по URL воспроизведения. Невозможно установить, перекодировал ли VK исходную загрузку до выдачи этого потока без независимого эталонного мастера."
             },
             saved_file = new { path = audioPath, size_bytes = bytes.LongLength }
         };
@@ -247,6 +339,81 @@ public sealed class VkAudioService : IDisposable
             WriteIndented = true
         }), new UTF8Encoding(false), cancellationToken);
         return (audioPath, logPath);
+    }
+
+    private static Dictionary<string, object?> InspectAudioBytes(byte[] data, string format)
+    {
+        var result = new Dictionary<string, object?>
+        {
+            ["inspected_bytes"] = data.LongLength,
+            ["frame_analysis"] = "not_available"
+        };
+
+        if (format == "mp3")
+        {
+            int limit = Math.Min(data.Length - 4, 256 * 1024);
+            for (int i = 0; i < limit; i++)
+            {
+                uint h = ((uint)data[i] << 24) | ((uint)data[i + 1] << 16) |
+                         ((uint)data[i + 2] << 8) | data[i + 3];
+                if ((h & 0xFFE00000) != 0xFFE00000) continue;
+                int version = (int)((h >> 19) & 3);
+                int layer = (int)((h >> 17) & 3);
+                int bitrateIndex = (int)((h >> 12) & 15);
+                int sampleIndex = (int)((h >> 10) & 3);
+                int channelMode = (int)((h >> 6) & 3);
+                if (version == 1 || layer == 0 || bitrateIndex is 0 or 15 || sampleIndex == 3) continue;
+
+                int[,] rates =
+                {
+                    { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 },
+                    { 0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0 },
+                    { 0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 0 }
+                };
+                int rateRow = layer == 3 ? 0 : layer == 2 ? 1 : 2;
+                int bitrate = rates[rateRow, bitrateIndex];
+                int sampleRate = new[] { 44100, 48000, 32000 }[sampleIndex];
+                if (version == 2) sampleRate /= 2;
+                else if (version == 0) sampleRate /= 4;
+
+                result["frame_analysis"] = "first_valid_mpeg_audio_frame";
+                result["mpeg_version"] = version == 3 ? "1" : version == 2 ? "2" : "2.5";
+                result["mpeg_layer"] = layer == 3 ? "III" : layer == 2 ? "II" : "I";
+                result["first_frame_bitrate_kbps"] = bitrate;
+                result["sample_rate_hz"] = sampleRate;
+                result["channels"] = channelMode == 3 ? 1 : 2;
+                result["first_frame_offset_bytes"] = i;
+                return result;
+            }
+        }
+        else if (format == "aac")
+        {
+            int limit = Math.Min(data.Length - 7, 256 * 1024);
+            for (int i = 0; i < limit; i++)
+            {
+                if (data[i] != 0xFF || (data[i + 1] & 0xF6) != 0xF0) continue;
+                int profile = ((data[i + 2] >> 6) & 3) + 1;
+                int frequencyIndex = (data[i + 2] >> 2) & 15;
+                int[] rates = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
+                                16000, 12000, 11025, 8000, 7350 };
+                if (frequencyIndex >= rates.Length) continue;
+                int channels = ((data[i + 2] & 1) << 2) | ((data[i + 3] >> 6) & 3);
+                result["frame_analysis"] = "first_valid_adts_frame";
+                result["aac_profile"] = profile;
+                result["sample_rate_hz"] = rates[frequencyIndex];
+                result["channels"] = channels;
+                result["first_frame_offset_bytes"] = i;
+                result["bitrate_note"] = "ADTS bitrate varies by frame; average can be estimated from complete file size and duration.";
+                return result;
+            }
+        }
+        else if (format == "m4a")
+        {
+            result["frame_analysis"] = "ISO_base_media_container";
+            result["codec_details"] = "Container detected by ftyp box; codec/sample rate require parsing the sample description (stsd) box.";
+        }
+
+        return result;
     }
 
     private static string DetectAudioFormat(byte[] data, string contentType)
