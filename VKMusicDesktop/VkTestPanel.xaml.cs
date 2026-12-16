@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Threading;
 
 namespace VKMusicDesktop;
 
@@ -45,7 +46,6 @@ public partial class VkTestPanel : UserControl
             string hostPath = SafeHostPath(requestUri);
             string details = $"HTTP {status} | {contentType}";
             byte[] prefix = Array.Empty<byte>();
-            string? mediaPlaylist = null;
 
             // Read only a bounded copy of the response body. Never touch request headers,
             // cookies, authorization data, or URL query parameters.
@@ -88,7 +88,6 @@ public partial class VkTestPanel : UserControl
                 if (contentType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) ||
                     DecodeBody(prefix).StartsWith("#EXTM3U", StringComparison.Ordinal))
                 {
-                    mediaPlaylist = "HLS playlist";
                     details += " | HLS manifest";
                 }
             }
@@ -118,7 +117,11 @@ public partial class VkTestPanel : UserControl
 
     private static string SafeHeader(CoreWebView2HttpResponseHeaders headers, string name)
     {
-        try { return headers.GetHeader(name) ?? "unknown"; }
+        try
+        {
+            string value = headers.GetHeader(name) ?? "unknown";
+            return value.Replace("\r", "").Replace("\n", "").Trim();
+        }
         catch { return "unknown"; }
     }
 
@@ -151,7 +154,11 @@ public partial class VkTestPanel : UserControl
         path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase);
 
-    private static string SafeHostPath(Uri uri) => uri.Host + uri.AbsolutePath;
+    private static string SafeHostPath(Uri uri)
+    {
+        if (IsVkApiPath(uri.AbsolutePath)) return uri.Host + uri.AbsolutePath;
+        return uri.Host + "/[audio-resource]";
+    }
 
     private static string DecodeBody(byte[] bytes)
     {
@@ -202,7 +209,7 @@ public partial class VkTestPanel : UserControl
             _log.Add(message);
             while (_items.Count > 500) _items.RemoveAt(0);
             while (_log.Count > 5000) _log.RemoveAt(0);
-            if (EventsList.Items.Count > 0) EventsList.ScrollIntoView(EventsList.Items[^1]);
+            if (EventsList.Items.Count > 0) EventsList.ScrollIntoView(EventsList.Items[EventsList.Items.Count - 1]);
         });
     }
 
