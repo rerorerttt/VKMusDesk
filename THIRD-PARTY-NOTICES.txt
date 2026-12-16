@@ -1,0 +1,8 @@
+This product includes an adapted implementation of the VK audio URL decoding algorithm from python273/vk_api.
+
+Upstream project: https://github.com/python273/vk_api
+Source file: vk_api/audio_url_decoder.py
+Copyright: python273 and contributors
+License: Apache License, Version 2.0 (see LICENSE-APACHE-2.0.txt)
+
+The decoder in VkAudioService.cs is a C# adaptation. The remainder of VK Player is original project code.
