@@ -1199,39 +1199,39 @@ public partial class MainWindow : Window
 
     private void ApplyDnsSettingsToWebViewProfile(string profilePath)
     {
-        // Chromium stores the Windows Secure DNS resolver configuration in the
-        // WebView2 user-data folder's Local State, not in an individual profile's
-        // Preferences file. This keeps the setting isolated from Chrome and Edge.
-        string localStatePath = Path.Combine(profilePath, "Local State");
-        Directory.CreateDirectory(profilePath);
+        // Secure DNS is a Chromium profile preference. It belongs in
+        // <user-data>\\Default\\Preferences, not in the user-data Local State.
+        string defaultProfilePath = Path.Combine(profilePath, "Default");
+        string preferencesPath = Path.Combine(defaultProfilePath, "Preferences");
+        Directory.CreateDirectory(defaultProfilePath);
 
-        JsonObject localState;
+        JsonObject preferences;
         try
         {
-            localState = File.Exists(localStatePath)
-                ? JsonNode.Parse(File.ReadAllText(localStatePath)) as JsonObject ?? new JsonObject()
+            preferences = File.Exists(preferencesPath)
+                ? JsonNode.Parse(File.ReadAllText(preferencesPath)) as JsonObject ?? new JsonObject()
                 : new JsonObject();
         }
         catch
         {
-            localState = new JsonObject();
+            preferences = new JsonObject();
         }
 
         if (_dnsSettings.Mode == "custom")
         {
-            var dns = localState["dns_over_https"] as JsonObject ?? new JsonObject();
+            var dns = preferences["dns_over_https"] as JsonObject ?? new JsonObject();
             dns["mode"] = "secure";
             dns["templates"] = _dnsSettings.Provider.Trim();
-            localState["dns_over_https"] = dns;
+            preferences["dns_over_https"] = dns;
         }
-        else if (localState["dns_over_https"] is JsonObject dns)
+        else if (preferences["dns_over_https"] is JsonObject dns)
         {
             dns.Remove("mode");
             dns.Remove("templates");
-            if (dns.Count == 0) localState.Remove("dns_over_https");
+            if (dns.Count == 0) preferences.Remove("dns_over_https");
         }
 
-        File.WriteAllText(localStatePath, localState.ToJsonString());
+        File.WriteAllText(preferencesPath, preferences.ToJsonString());
     }
 
     private void SaveDnsSettings_Click(object sender, RoutedEventArgs e)
