@@ -67,7 +67,7 @@ public partial class MainWindow : Window
 
     private const string VuMeterScrollScript = """
 (() => {
-  if (window.__vkmdVuScrollInstalled || !window.chrome?.webview) return;
+  if (window.__vkmdVuScrollInstalled || !window.chrome?.webview || window !== window.top) return;
   window.__vkmdVuScrollInstalled = true;
 
   let vuHeight = 0;
@@ -133,8 +133,28 @@ public partial class MainWindow : Window
 
   window.__vkmdScrollBy = delta => changeGlobalScroll(Number(delta) || 0);
 
+  const canScrollNestedElement = event => {
+    if (!event.deltaY) return false;
+    const path = typeof event.composedPath === 'function'
+      ? event.composedPath()
+      : [event.target];
+    for (const node of path) {
+      if (!(node instanceof Element) ||
+          node === document.documentElement || node === document.body)
+        continue;
+      const overflowY = getComputedStyle(node).overflowY;
+      if (overflowY !== 'auto' && overflowY !== 'scroll' && overflowY !== 'overlay')
+        continue;
+      const maximum = node.scrollHeight - node.clientHeight;
+      if (maximum <= 1) continue;
+      if (event.deltaY > 0 ? node.scrollTop < maximum - 1 : node.scrollTop > 1)
+        return true;
+    }
+    return false;
+  };
+
   window.addEventListener('wheel', event => {
-    if (!event.deltaY || event.ctrlKey) return;
+    if (!event.deltaY || event.ctrlKey || canScrollNestedElement(event)) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
@@ -1525,19 +1545,6 @@ public partial class MainWindow : Window
         Canvas.SetLeft(GlobalScrollBar, width);
         Canvas.SetTop(GlobalScrollBar, 0);
         ApplyVuMeterScrollPosition(_activeSection);
-    }
-
-    private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (_activeSection >= 4 || e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
-            SidebarBorder.IsMouseOver)
-            return;
-
-        e.Handled = true;
-        if (ActiveBrowser.CoreWebView2 is null) return;
-        double delta = -(double)e.Delta / 120.0 * 96.0;
-        string value = delta.ToString(CultureInfo.InvariantCulture);
-        _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdScrollBy?.({value});");
     }
 
     private void GlobalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
