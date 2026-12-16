@@ -30,6 +30,9 @@
                             Background="#8B5CF6" Foreground="White" BorderThickness="0" Click="PlayPause_Click"/>
                     <Button Content="■" Width="38" Height="34" Margin="3" Background="#242631"
                             Foreground="White" BorderThickness="0" Click="Stop_Click"/>
+                    <Button x:Name="DownloadButton" Content="↓ Скачать" MinWidth="88" Height="34" Margin="3"
+                            Padding="10,0" Background="#245B48" Foreground="White" BorderThickness="0"
+                            IsEnabled="False" Click="Download_Click" ToolTip="Сохранить полученные от VK аудиоданные без перекодирования"/>
                     <Button Content="⏭" Width="38" Height="34" Margin="3" Background="#242631"
                             Foreground="White" BorderThickness="0" Click="Next_Click"/>
                 </StackPanel>
