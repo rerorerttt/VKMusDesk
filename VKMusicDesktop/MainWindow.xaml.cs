@@ -1149,11 +1149,6 @@ public partial class MainWindow : Window
 
     private void SetActiveSection(int section)
     {
-        if (section == 6)
-            VkPlayerPanel.AttachBrowser(MusicBrowser, ContentHost);
-        else
-            VkPlayerPanel.DetachBrowser(MusicBrowser, ContentHost);
-
         _activeSection = section;
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
         VkTestPanelHost.Visibility = section == 5 ? Visibility.Visible : Visibility.Collapsed;
@@ -1161,9 +1156,9 @@ public partial class MainWindow : Window
         PageViewport.Visibility = section >= 4 ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", 5 => "VK test", 6 => "VK Player", _ => "Музыка" };
 
-        MusicBrowser.Visibility = section == 0 || section == 6 ? Visibility.Visible : Visibility.Hidden;
-        MusicBrowser.IsHitTestVisible = section == 0 || section == 6;
-        Panel.SetZIndex(MusicBrowser, section == 0 || section == 6 ? 1 : 0);
+        MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
+        MusicBrowser.IsHitTestVisible = section == 0;
+        Panel.SetZIndex(MusicBrowser, section == 0 ? 1 : 0);
 
         MessagesBrowser.Visibility = section == 1 ? Visibility.Visible : Visibility.Hidden;
         MessagesBrowser.IsHitTestVisible = section == 1;
