@@ -303,7 +303,7 @@
             <StackPanel MaxWidth="720" HorizontalAlignment="Left">
                 <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
                 <TextBlock Text="Защищённый DNS (DNS-over-HTTPS)" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                <TextBlock Text="Настройка DNS только для встроенного браузера. Используется тот же поставщик, что и в Chrome; системный DNS Windows не меняется."
+                <TextBlock Text="Настройка DNS только для встроенного браузера. Системный DNS Windows не меняется."
                            Foreground="#9295A3" TextWrapping="Wrap" Margin="0,0,0,16"/>
                 <ComboBox x:Name="DnsModeCombo" Height="38" FontSize="14" Style="{StaticResource DarkComboBox}"
                           SelectionChanged="DnsModeCombo_SelectionChanged">
