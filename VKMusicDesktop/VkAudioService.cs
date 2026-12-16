@@ -220,31 +220,38 @@ public sealed class VkAudioService : IDisposable
                 var content = section[1];
                 if (content.ValueKind == JsonValueKind.Object)
                 {
+                    // For the search section VK places actual query matches in
+                    // playlists[0].list. The separate "playlist" field can hold
+                    // a generic/recommended list and must not take precedence.
+                    if (content.TryGetProperty("playlists", out var playlists) &&
+                        playlists.ValueKind == JsonValueKind.Array && playlists.GetArrayLength() > 0)
+                    {
+                        var first = playlists[0];
+                        if (first.ValueKind == JsonValueKind.Object &&
+                            first.TryGetProperty("list", out var searchResults) &&
+                            searchResults.ValueKind == JsonValueKind.Array)
+                            return searchResults;
+                    }
+
                     if (content.TryGetProperty("playlist", out var playlist) &&
                         playlist.ValueKind == JsonValueKind.Object &&
                         playlist.TryGetProperty("list", out var direct) && direct.ValueKind == JsonValueKind.Array)
                         return direct;
-
-                    if (content.TryGetProperty("playlists", out var playlists) &&
-                        playlists.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var candidate in playlists.EnumerateArray())
-                            if (candidate.ValueKind == JsonValueKind.Object &&
-                                candidate.TryGetProperty("list", out var nested) && nested.ValueKind == JsonValueKind.Array)
-                                return nested;
-                    }
                 }
             }
         }
-        throw new InvalidOperationException("Ответ VK получен, но структура списка треков изменилась или поиск недоступен для этой сессии.");
+        throw new InvalidOperationException("VK вернул ответ без списка результатов поиска. Проверь авторизацию и доступность аудиопоиска.");
     }
 
     private static bool TryParseTrack(JsonElement item, out VkTrack track)
     {
         track = new VkTrack();
         if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() < 14) return false;
-        string id = item[0].ToString();
-        string ownerId = item[1].ToString();
+        // VK audio tuple order: [owner_id, audio_id, ..., title, artist, duration, ..., hashes].
+        // reload_audio requires owner_id_audio_id, while its response tuple
+        // uses [audio_id, owner_id, url, title, artist, duration, ...].
+        string ownerId = item[0].ToString();
+        string id = item[1].ToString();
         string hashPack = item[13].ValueKind == JsonValueKind.String ? item[13].GetString() ?? "" : "";
         string[] hashes = hashPack.Split('/');
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(ownerId) ||
