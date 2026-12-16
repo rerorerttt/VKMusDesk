@@ -106,12 +106,12 @@ public partial class VkPlayerPanel : UserControl, IDisposable
             var output = new WaveOutEvent();
             output.Init(reader);
             output.Volume = (float)VolumeSlider.Value;
-            output.PlaybackStopped += (_, args) => Dispatcher.BeginInvoke(() =>
+            output.PlaybackStopped += (_, args) => Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (args.Exception is not null)
                     PlayerStatus.Text = "Ошибка аудиопотока: " + args.Exception.Message;
                 PlayPauseButton.Content = "▶";
-            });
+            }));
             _reader = reader;
             _output = output;
             _currentTrack = track;
