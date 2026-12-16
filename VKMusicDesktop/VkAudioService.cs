@@ -38,29 +38,49 @@ public sealed class VkAudioService : IDisposable
     private const string TrackCaptureScript = @"(() => {
         if (window.__vkMusicDesktopCaptureInstalled) return;
         window.__vkMusicDesktopCaptureInstalled = true;
-        const findAudioElement = target => {
-            if (!(target instanceof Element)) return null;
-            return target.closest('[data-audio]');
+        const selectors = '[data-audio], .audio_row, .audio_item, [class*=""audio_row""], [data-testid*=""audio""]';
+        const clean = value => (value || '').toString().replace(/<[^>]*>/g, '').trim();
+        const getPayload = row => {
+            const nodes = [row, ...Array.from(row.querySelectorAll('[data-audio]'))];
+            for (const node of nodes) {
+                const raw = node.getAttribute('data-audio');
+                if (!raw) continue;
+                try {
+                    const value = JSON.parse(raw);
+                    if (Array.isArray(value) && value.length >= 14 && clean(value[3])) return value;
+                    if (value && typeof value === 'object' &&
+                        clean(value.title) && (value.owner_id || value.ownerId) &&
+                        (value.id || value.audio_id) &&
+                        (value.actionHash || value.action_hash) &&
+                        (value.urlHash || value.url_hash)) return {
+                            owner_id: value.owner_id || value.ownerId,
+                            id: value.id || value.audio_id,
+                            actionHash: value.actionHash || value.action_hash,
+                            urlHash: value.urlHash || value.url_hash,
+                            title: value.title,
+                            artist: value.artist || '',
+                            duration: value.duration || 0
+                        };
+                } catch (_) {}
+            }
+            return null;
         };
         document.addEventListener('click', event => {
-            if (window.__vkmdCaptureEnabled !== true) return;
-            const row = findAudioElement(event.target);
+            if (window.__vkmdCaptureEnabled !== true || !(event.target instanceof Element)) return;
+            const row = event.target.closest(selectors);
             if (!row) return;
-            const raw = row.getAttribute('data-audio');
-            if (!raw) return;
-            let tuple;
-            try { tuple = JSON.parse(raw); } catch (_) { return; }
-            if (!Array.isArray(tuple) || tuple.length < 14) return;
-            const text = value => (value || '').toString().replace(/<[^>]*>/g, '').trim();
-            const title = text(tuple[3]);
-            if (!title) return;
+            const payload = getPayload(row);
+            if (!payload) {
+                if (window.chrome && window.chrome.webview)
+                    window.chrome.webview.postMessage('VKMD_CAPTURE_NO_PAYLOAD');
+                return;
+            }
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
             row.classList.add('audio_item--vkdesktop-selected');
-            if (window.chrome && window.chrome.webview) {
-                window.chrome.webview.postMessage(JSON.stringify(tuple));
-            }
+            if (window.chrome && window.chrome.webview)
+                window.chrome.webview.postMessage(JSON.stringify(payload));
         }, true);
     })();";
     private HttpClient? _http;
