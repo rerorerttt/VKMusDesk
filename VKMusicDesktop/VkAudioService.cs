@@ -108,8 +108,8 @@ public sealed class VkAudioService : IDisposable
         request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
         request.Headers.Referrer = new Uri(BaseUrl + "/audio");
         using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
-        string body = await response.Content.ReadAsStringAsync(cancellationToken);
         response.EnsureSuccessStatusCode();
+        string body = await ReadResponseTextAsync(response, Encoding.GetEncoding(1251), cancellationToken);
 
         using var document = ParseJson(body);
         var list = FindTrackList(document.RootElement);
@@ -138,8 +138,8 @@ public sealed class VkAudioService : IDisposable
         request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
         request.Headers.Referrer = new Uri(BaseUrl + "/audio");
         using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
-        string body = await response.Content.ReadAsStringAsync(cancellationToken);
         response.EnsureSuccessStatusCode();
+        string body = await ReadResponseTextAsync(response, Encoding.UTF8, cancellationToken);
 
         using var document = JsonDocument.Parse(body);
         if (!document.RootElement.TryGetProperty("data", out var data) ||
@@ -163,6 +163,40 @@ public sealed class VkAudioService : IDisposable
             throw new NotSupportedException("VK вернул HLS-плейлист. Его сегменты пока не подключены к этому декодеру; исходный поток не будет заменён перекодированной копией.");
 
         return url;
+    }
+
+
+    private static async Task<string> ReadResponseTextAsync(
+        HttpResponseMessage response, Encoding fallbackEncoding, CancellationToken cancellationToken)
+    {
+        byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        string? contentType = null;
+        if (response.Content.Headers.TryGetValues("Content-Type", out var values))
+            contentType = values.FirstOrDefault();
+
+        Encoding encoding = fallbackEncoding;
+        if (!string.IsNullOrWhiteSpace(contentType))
+        {
+            Match match = Regex.Match(contentType, @"charset\\s*=\\s*['\""]?([^;\\s'\""]+)", RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                string charset = match.Groups[1].Value.Trim();
+                try
+                {
+                    Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+                    encoding = Encoding.GetEncoding(charset);
+                }
+                catch (ArgumentException)
+                {
+                    // VK sometimes sends malformed/unsupported charset labels.
+                    // Keep the endpoint-specific fallback instead of failing the search.
+                    encoding = fallbackEncoding;
+                }
+            }
+        }
+
+        string text = encoding.GetString(bytes);
+        return text.Length > 0 && text[0] == '\\uFEFF' ? text[1..] : text;
     }
 
     private static JsonDocument ParseJson(string body)
