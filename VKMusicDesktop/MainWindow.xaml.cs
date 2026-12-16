@@ -1091,7 +1091,7 @@ public partial class MainWindow : Window
                 // The local proxy resolves every hostname through the selected DoH endpoint.
                 _dohSocksProxy = DohSocks5Proxy.Start(_dnsSettings.Provider);
                 browserArguments += $" --proxy-server=socks5://127.0.0.1:{_dohSocksProxy.Port}" +
-                    " --host-resolver-rules=\\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost\\"" +
+                    " --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost\"" +
                     " --disable-quic";
                 WriteDiagnostic($"App-local DoH proxy started | endpoint={_dnsSettings.Provider} | port={_dohSocksProxy.Port}");
             }
