@@ -342,6 +342,15 @@ public partial class MainWindow : Window
       color: #e8e9ef !important;
       color-scheme: dark !important;
     }
+    /* VK supplies the catalogue/search only; audio playback controls belong to this app. */
+    #audio_player, .audio_page_player, .audio_player,
+    .audio_player__wrap, .audio_player__container,
+    .AudioPlayer, [data-testid="audio-player"],
+    [class*="AudioPlayer"], [class*="audioPlayer"] {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
     /* Shift the complete VK document left; keep its original width and scale. */
     body {
       position: relative !important;
