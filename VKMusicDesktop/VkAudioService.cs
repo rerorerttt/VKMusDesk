@@ -38,6 +38,8 @@ public sealed class VkAudioService : IDisposable
     private const string BaseUrl = "https://vk.ru";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
+    static VkAudioService() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
     public VkAudioService(CoreWebView2 browser) => _browser = browser;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
