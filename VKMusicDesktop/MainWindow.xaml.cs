@@ -11,6 +11,7 @@ using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Threading;
 using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace VKMusicDesktop;
 
@@ -20,9 +21,10 @@ public partial class MainWindow : Window
     private const string MessagesUrl = "https://vk.com/im";
     private const string YouTubeUrl = "https://www.youtube.com/";
     private const string InternetStartUrl = "https://www.google.com/";
-    private const string ProxySettingsPathName = "proxy-settings.json";
-    private sealed class ProxySettings { public string Mode { get; set; } = "system"; public string Server { get; set; } = ""; }
-    private ProxySettings _proxySettings = new();
+    private const string DnsSettingsPathName = "dns-settings.json";
+    private const string DefaultDnsProvider = "https://api.magicinfo.art/rpc";
+    private sealed class DnsSettings { public string Mode { get; set; } = "system"; public string Provider { get; set; } = DefaultDnsProvider; }
+    private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
@@ -1080,10 +1082,11 @@ public partial class MainWindow : Window
             string profilePath = GetPrivateProfilePath();
             Directory.CreateDirectory(profilePath);
 
-            LoadProxySettings();
+            LoadDnsSettings();
+            ApplyDnsSettingsToWebViewProfile(profilePath);
             var options = new CoreWebView2EnvironmentOptions
             {
-                AdditionalBrowserArguments = BuildBrowserArguments()
+                AdditionalBrowserArguments = "--disable-extensions --disable-sync --no-first-run"
             };
             _environment = await CoreWebView2Environment.CreateAsync(null, profilePath, options);
             WriteDiagnostic($"WebView2 initialized | runtime={CoreWebView2Environment.GetAvailableBrowserVersionString()} | sdk=1.0.4402.50");
@@ -1161,82 +1164,97 @@ public partial class MainWindow : Window
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        ProxyModeCombo.SelectionChanged -= ProxyModeCombo_SelectionChanged;
-        SelectProxySettingsInUi();
-        ProxyModeCombo.SelectionChanged += ProxyModeCombo_SelectionChanged;
+        DnsModeCombo.SelectionChanged -= DnsModeCombo_SelectionChanged;
+        SelectDnsSettingsInUi();
+        DnsModeCombo.SelectionChanged += DnsModeCombo_SelectionChanged;
         SetActiveSection(4);
     }
 
-    private void ProxyModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void DnsModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ProxyModeCombo.SelectedItem is not ComboBoxItem item) return;
-        ProxyServerBox.IsEnabled = Equals(item.Tag?.ToString(), "manual");
+        if (DnsModeCombo.SelectedItem is not ComboBoxItem item) return;
+        DnsProviderBox.IsEnabled = Equals(item.Tag?.ToString(), "custom");
     }
 
-    private void SelectProxySettingsInUi()
+    private void SelectDnsSettingsInUi()
     {
-        string mode = _proxySettings.Mode == "manual" ? "manual" : "system";
-        foreach (ComboBoxItem item in ProxyModeCombo.Items)
-            if (Equals(item.Tag?.ToString(), mode)) { ProxyModeCombo.SelectedItem = item; break; }
-        ProxyServerBox.Text = _proxySettings.Server;
-        ProxyServerBox.IsEnabled = mode == "manual";
+        string mode = _dnsSettings.Mode == "custom" ? "custom" : "system";
+        foreach (ComboBoxItem item in DnsModeCombo.Items)
+            if (Equals(item.Tag?.ToString(), mode)) { DnsModeCombo.SelectedItem = item; break; }
+        DnsProviderBox.Text = _dnsSettings.Provider;
+        DnsProviderBox.IsEnabled = mode == "custom";
     }
 
-    private void LoadProxySettings()
+    private void LoadDnsSettings()
     {
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VKMusicDesktop", ProxySettingsPathName);
-        try { if (File.Exists(path)) _proxySettings = System.Text.Json.JsonSerializer.Deserialize<ProxySettings>(File.ReadAllText(path)) ?? new(); }
-        catch { _proxySettings = new(); }
-    }
-
-    private string BuildBrowserArguments()
-    {
-        const string baseArgs = "--disable-extensions --disable-sync --no-first-run";
-        if (_proxySettings.Mode != "manual" || string.IsNullOrWhiteSpace(_proxySettings.Server))
-            return baseArgs;
-
-        string server = _proxySettings.Server.Trim();
-        if (!server.Contains("://", StringComparison.Ordinal))
-            server = "http://" + server;
-
-        if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != "http" && uri.Scheme != "https" && uri.Scheme != "socks4" && uri.Scheme != "socks5") ||
-            string.IsNullOrWhiteSpace(uri.Host) || uri.Port < 1 ||
-            (uri.AbsolutePath != "/" && uri.AbsolutePath.Length > 1) ||
-            !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-            return baseArgs;
-
-        return baseArgs + " --proxy-server=\"" + uri.GetLeftPart(UriPartial.Authority) + "\"";
-    }
-
-    private void SaveProxySettings_Click(object sender, RoutedEventArgs e)
-    {
-        if (ProxyModeCombo.SelectedItem is not ComboBoxItem item) return;
-        string mode = item.Tag?.ToString() == "manual" ? "manual" : "system";
-        string server = ProxyServerBox.Text.Trim();
-        if (mode == "manual")
+            "VKMusicDesktop", DnsSettingsPathName);
+        try
         {
-            string candidate = server.Contains("://", StringComparison.Ordinal) ? server : "http://" + server;
-            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
-                (uri.Scheme != "http" && uri.Scheme != "https" && uri.Scheme != "socks4" && uri.Scheme != "socks5") ||
-                string.IsNullOrWhiteSpace(uri.Host) || uri.Port < 1 ||
-                (uri.AbsolutePath != "/" && uri.AbsolutePath.Length > 1) ||
-                !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-            {
-                ProxySettingsStatus.Text = "Неверный адрес. Укажи HTTP(S)/SOCKS-прокси в формате host:port или scheme://host:port.";
-                return;
-            }
+            if (File.Exists(path))
+                _dnsSettings = System.Text.Json.JsonSerializer.Deserialize<DnsSettings>(File.ReadAllText(path)) ?? new();
+        }
+        catch { _dnsSettings = new(); }
+    }
+
+    private void ApplyDnsSettingsToWebViewProfile(string profilePath)
+    {
+        string preferencesPath = Path.Combine(profilePath, "Default", "Preferences");
+        Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath)!);
+
+        JsonObject preferences;
+        try
+        {
+            preferences = File.Exists(preferencesPath)
+                ? JsonNode.Parse(File.ReadAllText(preferencesPath)) as JsonObject ?? new JsonObject()
+                : new JsonObject();
+        }
+        catch
+        {
+            preferences = new JsonObject();
         }
 
-        _proxySettings = new ProxySettings { Mode = mode, Server = server };
+        if (_dnsSettings.Mode == "custom")
+        {
+            var dns = preferences["dns_over_https"] as JsonObject ?? new JsonObject();
+            dns["mode"] = "secure";
+            dns["templates"] = _dnsSettings.Provider.Trim();
+            preferences["dns_over_https"] = dns;
+        }
+        else if (preferences["dns_over_https"] is JsonObject dns)
+        {
+            dns.Remove("mode");
+            dns.Remove("templates");
+            if (dns.Count == 0) preferences.Remove("dns_over_https");
+        }
+
+        File.WriteAllText(preferencesPath, preferences.ToJsonString());
+    }
+
+    private void SaveDnsSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (DnsModeCombo.SelectedItem is not ComboBoxItem item) return;
+        string mode = item.Tag?.ToString() == "custom" ? "custom" : "system";
+        string provider = DnsProviderBox.Text.Trim();
+
+        if (mode == "custom" &&
+            (!Uri.TryCreate(provider, UriKind.Absolute, out var uri) ||
+             uri.Scheme != Uri.UriSchemeHttps ||
+             string.IsNullOrWhiteSpace(uri.Host) ||
+             !string.IsNullOrEmpty(uri.Fragment)))
+        {
+            DnsSettingsStatus.Text = "Укажи корректный HTTPS-адрес поставщика DNS.";
+            return;
+        }
+
+        _dnsSettings = new DnsSettings { Mode = mode, Provider = provider };
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VKMusicDesktop", ProxySettingsPathName);
+            "VKMusicDesktop", DnsSettingsPathName);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(_proxySettings));
-        ProxySettingsStatus.Text = mode == "manual"
-            ? "Адрес сохранён. Прокси будет использоваться браузером после полного перезапуска приложения."
-            : "Сохранено. После перезапуска браузер будет использовать системное подключение без заданного прокси.";
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(_dnsSettings));
+        DnsSettingsStatus.Text = mode == "custom"
+            ? "Адрес сохранён без изменений. DNS-over-HTTPS включится во встроенном браузере после полного перезапуска."
+            : "Сохранено. После перезапуска встроенный браузер будет использовать системный DNS.";
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
