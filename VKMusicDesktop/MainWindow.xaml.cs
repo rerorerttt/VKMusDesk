@@ -1695,7 +1695,7 @@ public partial class MainWindow : Window
         {
             var remaining = _environment?.GetProcessInfos();
             if (remaining is not null)
-                WriteDiagnostic($"WebView2 controllers disposed | environment processes before shutdown={remaining.Count}");
+                WriteDiagnostic($"WebView2 controllers disposed | remaining environment processes={remaining.Count}");
         }
         catch (Exception ex) { WriteDiagnostic($"WebView2 process snapshot failed: {ex.Message}"); }
 
