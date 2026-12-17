@@ -173,20 +173,21 @@ internal sealed class VkMusicWorkspace : UserControl
         var volumePanel = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#A1A1A1") };
         volumePanel.Children.Add(volumeLabel);
-        volume = new Slider
+        var volumeControl = new Slider
         {
             Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22,
             Foreground = Brush("#C4C4C4"), IsMoveToPointEnabled = true
         };
-        volume.PreviewMouseLeftButtonDown += (_, e) =>
+        volume = volumeControl;
+        volumeControl.PreviewMouseLeftButtonDown += (_, e) =>
         {
             _volumeUserInteracting = true;
-            SetSliderValueFromPointer(volume, e);
+            SetSliderValueFromPointer(volumeControl, e);
         };
-        volume.PreviewMouseLeftButtonUp += (_, _) => _volumeUserInteracting = false;
-        volume.LostMouseCapture += (_, _) => _volumeUserInteracting = false;
-        volume.ValueChanged += (_, e) => { if (!_updatingSeek) _volume(e.NewValue); };
-        volumePanel.Children.Add(volume);
+        volumeControl.PreviewMouseLeftButtonUp += (_, _) => _volumeUserInteracting = false;
+        volumeControl.LostMouseCapture += (_, _) => _volumeUserInteracting = false;
+        volumeControl.ValueChanged += (_, e) => { if (!_updatingSeek) _volume(e.NewValue); };
+        volumePanel.Children.Add(volumeControl);
         Grid.SetColumn(volumePanel, 3);
         grid.Children.Add(volumePanel);
 
