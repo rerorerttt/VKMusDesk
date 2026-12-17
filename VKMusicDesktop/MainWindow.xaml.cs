@@ -1786,6 +1786,8 @@ public partial class MainWindow : Window
         // Keep the VK global offset when switching tabs; the VU and workspace
         // are re-positioned from this single saved value when Music is shown again.
         _activeSection = section;
+        Grid.SetRow(GlobalScrollBar, section == 0 ? 2 : 1);
+        Grid.SetRowSpan(GlobalScrollBar, section == 0 ? 1 : 2);
         UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
         if (section == 4) GlobalScrollBar.Visibility = Visibility.Collapsed;
