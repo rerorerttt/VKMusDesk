@@ -732,7 +732,7 @@ public partial class MainWindow : Window
     const current = window.scrollY || 0;
     if (Math.abs(current - expectedPageScroll) < 1) return;
     expectedPageScroll = current;
-    globalScroll = vuHeight + current;
+    globalScroll = pinVuAtTop ? current : vuHeight + current;
     targetScroll = globalScroll;
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
