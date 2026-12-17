@@ -28,7 +28,7 @@ internal sealed class VkMusicLibraryService
         await EnsureApiReadyAsync(cancellationToken);
         const string script = "String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)";
         string raw = await _web.ExecuteScriptAsync(script);
-        string value = JsonSerializer.Deserialize<string>(raw) ?? "0";
+        string value = ReadScriptValue(raw);
         if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _userId) || _userId <= 0)
             throw new InvalidOperationException("VK не предоставил ID авторизованного пользователя.");
         return _userId;
@@ -156,8 +156,8 @@ internal sealed class VkMusicLibraryService
         {
             cancellationToken.ThrowIfCancellationRequested();
             string readyRaw = await _web.ExecuteScriptAsync(
-                "String(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)");
-            string ready = JsonSerializer.Deserialize<string>(readyRaw) ?? "";
+                "Boolean(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)");
+            string ready = ReadScriptValue(readyRaw);
             if (string.Equals(ready, "true", StringComparison.OrdinalIgnoreCase)) return;
             await Task.Delay(250, cancellationToken);
         }
@@ -172,12 +172,44 @@ internal sealed class VkMusicLibraryService
         string argsJson = JsonSerializer.Serialize(parameters);
         string script = $"(async()=>{{if(typeof window.vkApi?.api!=='function')throw new Error('VK authenticated API is not ready');const r=await window.vkApi.api({methodJson},{argsJson});return JSON.stringify(r);}})()";
         string raw = await _web.ExecuteScriptAsync(script);
-        string json = JsonSerializer.Deserialize<string>(raw) ?? throw new InvalidOperationException("VK вернул пустой ответ.");
+        string json = ReadScriptValue(raw);
+        if (string.IsNullOrWhiteSpace(json) || json == "null")
+            throw new InvalidOperationException("VK вернул пустой ответ.");
+
+        using (JsonDocument envelope = JsonDocument.Parse(json))
+        {
+            if (envelope.RootElement.ValueKind == JsonValueKind.String)
+            {
+                string? nested = envelope.RootElement.GetString();
+                if (!string.IsNullOrWhiteSpace(nested) && LooksLikeJson(nested)) json = nested;
+            }
+        }
+
         using JsonDocument parsed = JsonDocument.Parse(json);
         if (parsed.RootElement.ValueKind == JsonValueKind.Object &&
             parsed.RootElement.TryGetProperty("error", out JsonElement error))
             throw new InvalidOperationException("VK API: " + error.ToString());
         return JsonDocument.Parse(json);
+    }
+
+    private static string ReadScriptValue(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        using JsonDocument value = JsonDocument.Parse(raw);
+        return value.RootElement.ValueKind switch
+        {
+            JsonValueKind.String => value.RootElement.GetString() ?? "",
+            JsonValueKind.Null or JsonValueKind.Undefined => "",
+            _ => value.RootElement.GetRawText()
+        };
+    }
+
+    private static bool LooksLikeJson(string value)
+    {
+        string trimmed = value.TrimStart();
+        return trimmed.StartsWith("{", StringComparison.Ordinal) ||
+               trimmed.StartsWith("[", StringComparison.Ordinal) ||
+               trimmed.StartsWith("\"", StringComparison.Ordinal);
     }
 
     private static IReadOnlyList<VkMusicTrack> ParseTracks(JsonElement root)
