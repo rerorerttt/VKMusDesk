@@ -233,6 +233,7 @@ internal sealed class VkMusicWorkspace : UserControl
             SelectedIndex = 0, IsEditable = false,
             Background = Brush("#20232D"), Foreground = Brush("#F4F4F5"),
             BorderBrush = Brush("#343845"), VerticalContentAlignment = VerticalAlignment.Center,
+            Template = CreateDarkComboBoxTemplate(),
             ItemContainerStyle = new Style(typeof(ComboBoxItem))
             {
                 Setters =
@@ -508,6 +509,73 @@ internal sealed class VkMusicWorkspace : UserControl
         int next = _queueIndex < 0 ? (direction > 0 ? 0 : _queue.Count - 1) :
             (_queueIndex + direction + _queue.Count) % _queue.Count;
         await PlayAtAsync(next);
+    }
+
+    private static ControlTemplate CreateDarkComboBoxTemplate()
+    {
+        var root = new FrameworkElementFactory(typeof(Grid));
+
+        var toggle = new FrameworkElementFactory(typeof(ToggleButton));
+        toggle.Name = "PART_DropDownToggle";
+        toggle.Focusable = false;
+        toggle.SetValue(ToggleButton.BackgroundProperty, Brush("#20232D"));
+        toggle.SetValue(ToggleButton.BorderBrushProperty, Brush("#343845"));
+        toggle.SetValue(ToggleButton.BorderThicknessProperty, new Thickness(1));
+        toggle.SetBinding(ToggleButton.IsCheckedProperty, new Binding("IsDropDownOpen")
+        {
+            RelativeSource = RelativeSource.TemplatedParent,
+            Mode = BindingMode.TwoWay
+        });
+        var toggleBorder = new FrameworkElementFactory(typeof(Border));
+        toggleBorder.SetValue(Border.BackgroundProperty, Brush("#20232D"));
+        toggleBorder.SetValue(Border.BorderBrushProperty, Brush("#343845"));
+        toggleBorder.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        var toggleGrid = new FrameworkElementFactory(typeof(Grid));
+        toggleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        toggleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        var selected = new FrameworkElementFactory(typeof(ContentPresenter));
+        selected.Name = "ContentSite";
+        selected.SetValue(ContentPresenter.MarginProperty, new Thickness(8, 0, 4, 0));
+        selected.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        selected.SetBinding(ContentPresenter.ContentProperty, new Binding("SelectionBoxItem") { RelativeSource = RelativeSource.TemplatedParent });
+        selected.SetBinding(ContentPresenter.ContentTemplateProperty, new Binding("SelectionBoxItemTemplate") { RelativeSource = RelativeSource.TemplatedParent });
+        selected.SetBinding(ContentPresenter.ContentStringFormatProperty, new Binding("SelectionBoxItemStringFormat") { RelativeSource = RelativeSource.TemplatedParent });
+        Grid.SetColumn(selected, 0);
+        toggleGrid.AppendChild(selected);
+        var arrow = new FrameworkElementFactory(typeof(TextBlock));
+        arrow.SetValue(TextBlock.TextProperty, "▾");
+        arrow.SetValue(TextBlock.ForegroundProperty, Brush("#C4B5FD"));
+        arrow.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        arrow.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        Grid.SetColumn(arrow, 1);
+        toggleGrid.AppendChild(arrow);
+        toggleBorder.AppendChild(toggleGrid);
+        toggle.AppendChild(toggleBorder);
+        root.AppendChild(toggle);
+
+        var popup = new FrameworkElementFactory(typeof(Popup));
+        popup.Name = "PART_Popup";
+        popup.SetValue(Popup.PlacementProperty, PlacementMode.Bottom);
+        popup.SetValue(Popup.AllowsTransparencyProperty, true);
+        popup.SetValue(Popup.FocusableProperty, false);
+        popup.SetValue(Popup.PopupAnimationProperty, PopupAnimation.None);
+        popup.SetBinding(Popup.IsOpenProperty, new Binding("IsDropDownOpen") { RelativeSource = RelativeSource.TemplatedParent });
+        popup.SetBinding(Popup.PlacementTargetProperty, new Binding { RelativeSource = RelativeSource.TemplatedParent });
+        var popupBorder = new FrameworkElementFactory(typeof(Border));
+        popupBorder.SetValue(Border.BackgroundProperty, Brush("#20232D"));
+        popupBorder.SetValue(Border.BorderBrushProperty, Brush("#454958"));
+        popupBorder.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        popupBorder.SetValue(Border.PaddingProperty, new Thickness(2));
+        var scroll = new FrameworkElementFactory(typeof(ScrollViewer));
+        scroll.SetValue(ScrollViewer.CanContentScrollProperty, true);
+        scroll.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
+        var items = new FrameworkElementFactory(typeof(ItemsPresenter));
+        scroll.AppendChild(items);
+        popupBorder.AppendChild(scroll);
+        popup.AppendChild(popupBorder);
+        root.AppendChild(popup);
+
+        return new ControlTemplate(typeof(ComboBox)) { VisualTree = root };
     }
 
     private static ControlTemplate CreateSearchTextBoxTemplate()
