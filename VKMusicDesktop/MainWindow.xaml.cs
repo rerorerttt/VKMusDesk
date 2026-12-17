@@ -260,19 +260,12 @@ public partial class MainWindow : Window
       ids = pageTrackId;
       ownerId = pageTrackId.slice(0, pageTrackId.lastIndexOf('_'));
     }
+    // The current VK API resolver needs only the canonical owner_id/audio_id pair.
+    // Keep signed legacy hashes out of the ID so stale data-audio payloads cannot override it.
     if (Array.isArray(data)) {
-      ownerId = String(data[0] ?? ownerId);
-      const hashes = String(data[13] || '').split('/');
-      if (data.length >= 14 && hashes.length >= 6) {
-        const parts = [data[1], data[0], hashes[2], hashes[5]];
-        if (parts.every(v => v !== null && v !== undefined && String(v) !== '')) ids = parts.join('_');
-      }
       title = String(data[3] || '');
       artist = String(data[4] || '');
     } else if (data && typeof data === 'object') {
-      ownerId = String(data.owner_id ?? ownerId);
-      const parts = [data.id, data.owner_id, data.actionHash, data.urlHash];
-      if (parts.every(v => v !== null && v !== undefined && String(v) !== '')) ids = parts.join('_');
       title = String(data.title || '');
       artist = String(data.artist || data.performer || '');
     }
