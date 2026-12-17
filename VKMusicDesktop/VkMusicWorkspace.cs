@@ -19,6 +19,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Action<double> _seek;
     private readonly Action<double> _volume;
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(11, 12, 16)) };
+    private ScrollViewer _scrollViewer = null!;
     private readonly TextBlock _status = new();
     private readonly TextBlock _nowPlaying = new();
     private readonly TextBlock _artist = new();
@@ -69,7 +70,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetRow(navigation, 1);
         root.Children.Add(navigation);
 
-        var scroll = new ScrollViewer
+        _scrollViewer = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -78,9 +79,9 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#F4F4F5")
         };
         _content.Background = Brush("#0B0C10");
-        scroll.Content = _content;
-        Grid.SetRow(scroll, 2);
-        root.Children.Add(scroll);
+        _scrollViewer.Content = _content;
+        Grid.SetRow(_scrollViewer, 2);
+        root.Children.Add(_scrollViewer);
 
         _status.Foreground = Brush("#9295A3");
         _status.FontSize = 11;
@@ -298,6 +299,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
+    public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);
+    public void ScrollToVerticalOffset(double offset) =>
+        _scrollViewer.ScrollToVerticalOffset(Math.Clamp(offset, 0, ScrollableHeight));
 
     private static string FormatTime(double seconds)
     {
