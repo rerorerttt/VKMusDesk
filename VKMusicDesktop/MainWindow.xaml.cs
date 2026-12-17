@@ -2071,68 +2071,30 @@ public partial class MainWindow : Window
 
     private void EnsureVkTestMediaPlayer()
     {
-        string mode = _audioOutputSettings.Mode == "asio" ? "asio" : "standard";
-        if (mode == "asio" && string.IsNullOrWhiteSpace(_audioOutputSettings.AsioDriver))
-            throw new InvalidOperationException("В настройках не выбран ASIO-драйвер.");
-
-        if (_vkTestMediaPlayer is not null && _vkTestPlayerOutputMode == mode &&
-            (mode != "asio" || (_vkTestAsioOutput is not null &&
-             string.Equals(_vkTestPlayerAsioDriver, _audioOutputSettings.AsioDriver, StringComparison.Ordinal))))
+        if (_vkTestMediaPlayer is not null && _vkTestPlayerOutputMode == "standard")
             return;
 
-        VkTestLog($"PLAYER_RECREATE requestedMode={mode} requestedDriver={_audioOutputSettings.AsioDriver} oldMode={_vkTestPlayerOutputMode} oldDriver={_vkTestPlayerAsioDriver} oldPlayerExists={_vkTestMediaPlayer is not null}");
-        try { _vkTestMediaPlayer?.Stop(); } catch (Exception stopError) { VkTestLog("OLD_PLAYER_STOP_FAILED " + stopError); }
-        try { _vkTestMediaPlayer?.Dispose(); } catch (Exception disposeError) { VkTestLog("OLD_PLAYER_DISPOSE_FAILED " + disposeError); }
+        VkTestLog($"PLAYER_RECREATE requestedMode=standard oldMode={_vkTestPlayerOutputMode} oldPlayerExists={_vkTestMediaPlayer is not null}");
+        try { _vkTestMediaPlayer?.Stop(); } catch (Exception ex) { VkTestLog("OLD_PLAYER_STOP_FAILED " + ex); }
+        try { _vkTestMediaPlayer?.Dispose(); } catch (Exception ex) { VkTestLog("OLD_PLAYER_DISPOSE_FAILED " + ex); }
         _vkTestMediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_vkTestLibVlc!);
-        _vkTestPlayerOutputMode = mode;
-        _vkTestPlayerAsioDriver = mode == "asio" ? _audioOutputSettings.AsioDriver : "";
-        _vkTestAsioOutput?.Dispose();
+        _vkTestPlayerOutputMode = "standard";
+        _vkTestPlayerAsioDriver = "";
+        try { _vkTestAsioOutput?.Dispose(); } catch { }
         _vkTestAsioOutput = null;
 
-        if (mode == "asio")
-        {
-            _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
-            _vkTestAsioOutput.StatusChanged += message =>
-            {
-                VkTestLog(message);
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    if (message.StartsWith("ASIO_SETUP_OK", StringComparison.Ordinal))
-                        StatusText.Text = $"ASIO: драйвер открыт ({_audioOutputSettings.AsioDriver}), ожидание PCM.";
-                    else if (message.StartsWith("ASIO_PCM_RECEIVED", StringComparison.Ordinal))
-                        StatusText.Text = $"ASIO активен: PCM поступает в {_audioOutputSettings.AsioDriver}.";
-                    else if (message.StartsWith("ASIO_SETUP_FAILED", StringComparison.Ordinal) ||
-                             message.StartsWith("ASIO_PCM_FAILED", StringComparison.Ordinal))
-                        StatusText.Text = "ASIO не запущен: " + message;
-                }));
-            };
-            _vkTestAsioOutput.Attach(_vkTestMediaPlayer);
-            VkTestLog($"AUDIO_CALLBACKS_ATTACHED playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} driver={_audioOutputSettings.AsioDriver} callbackOutputOverridesLibVlcAout=true");
-            VkTestLog("AUDIO_OUTPUT mode=ASIO driver=" + _audioOutputSettings.AsioDriver);
-        }
-        else
-        {
-            VkTestLog($"AUDIO_OUTPUT mode=STANDARD playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)}");
-        }
-
-        _vkTestMediaPlayer.Opening += (_, _) => VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode={_vkTestPlayerOutputMode}");
+        _vkTestMediaPlayer.Opening += (_, _) =>
+            VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Playing += (_, _) =>
-        {
-            VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode={_vkTestPlayerOutputMode} asioSnapshot={_vkTestAsioOutput?.GetDiagnosticsSnapshot() ?? "none"}");
-            if (_vkTestPlayerOutputMode == "asio")
-                VkTestLog("ASIO_PLAYBACK_STARTED_WAITING_FOR_CALLBACK_CONFIRMATION");
-        };
+            VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
         {
-            VkTestLog("LIBVLC_EVENT EncounteredError" +
-                (_vkTestAsioOutput?.LastError is string error && error.Length > 0 ? " asio=" + error : ""));
-            Dispatcher.BeginInvoke(new Action(() =>
-                StatusText.Text = _vkTestPlayerOutputMode == "asio"
-                    ? "Ошибка запуска ASIO-драйвера или аудиопотока"
-                    : "Ошибка декодирования или получения аудиопотока"));
+            VkTestLog("LIBVLC_EVENT EncounteredError");
+            Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
         };
+        VkTestLog($"AUDIO_OUTPUT mode=STANDARD playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)}");
     }
 
     private void StartVkTestPlayback(string url)
