@@ -1762,7 +1762,7 @@ public partial class MainWindow : Window
 
         InternetToolbar.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
         Canvas.SetLeft(InternetToolbar, 0);
-        Canvas.SetTop(InternetToolbar, VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0);
+        Canvas.SetTop(InternetToolbar, 0);
         InternetToolbar.Width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
         foreach (var tab in _internetTabs)
         {
@@ -2909,50 +2909,29 @@ public partial class MainWindow : Window
         VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
     }
 
-    private void UpdateVuMeterSize(
-        double requestedHeight,
-        bool adjustPagePosition = true,
-        bool applyBrowserState = true)
+    private void UpdateVuMeterSize(double requestedHeight, bool adjustPagePosition = true, bool applyBrowserState = true)
     {
-        double oldHeight = VuMeterHost.Height;
-        double oldOffset = _vuScrollPositions[_activeSection];
-        double availableWidth = Math.Max(1, ContentHost.ActualWidth - 24);
+        double availableWidth = Math.Max(1, PageViewport.ActualWidth - 24);
         double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
-        double height = Math.Clamp(requestedHeight, minimumHeight,
-            Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
-
+        double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
-        VuMeterFrame.Width = height * _vuMeterAspectRatio;
-        VuMeterHost.Width = Math.Max(1, ContentHost.ActualWidth);
+        VuMeterFrame.Width = Math.Min(availableWidth, height * _vuMeterAspectRatio);
         VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
         VuMeterImage.Height = Math.Max(1, height - 16);
-
-        if (adjustPagePosition && oldHeight > 0 && oldOffset >= oldHeight)
-            _vuScrollPositions[_activeSection] = oldOffset - oldHeight + height;
-
-        ApplyVuMeterScrollPosition(_activeSection);
-        if (applyBrowserState)
-            ApplyVuMeterScrollState(ActiveBrowser);
     }
 
     private void PageViewport_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         double width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
         double height = Math.Max(1, PageViewport.ActualHeight);
-        ContentHost.Width = width;
-        ContentHost.Height = height;
-        VuMeterHost.Width = width;
-        Canvas.SetLeft(ContentHost, 0);
-        Canvas.SetTop(ContentHost, 0);
-        InternetToolbar.Width = width;
-        Canvas.SetLeft(InternetToolbar, 0);
-        Canvas.SetLeft(VuMeterHost, 0);
-        GlobalScrollBar.Height = height;
-        GlobalScrollBar.ViewportSize = height;
-        Canvas.SetLeft(GlobalScrollBar, width);
-        Canvas.SetTop(GlobalScrollBar, 0);
+        ContentHost.Width = width; ContentHost.Height = height;
+        Canvas.SetLeft(ContentHost, 0); Canvas.SetTop(ContentHost, 0);
+        InternetToolbar.Width = width; Canvas.SetLeft(InternetToolbar, 0);
+        GlobalScrollBar.Height = height; GlobalScrollBar.ViewportSize = height;
+        Canvas.SetLeft(GlobalScrollBar, width); Canvas.SetTop(GlobalScrollBar, 0);
+        if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
     }
 
@@ -2979,38 +2958,22 @@ public partial class MainWindow : Window
         _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdSetGlobalScroll?.({value});");
     }
 
-    private void ApplyVuMeterScrollPosition(
-        int section, double? displayHeight = null, double? displayOffset = null)
+    private void ApplyVuMeterScrollPosition(int section, double? displayHeight = null, double? displayOffset = null)
     {
         if (section != _activeSection || section < 0 || section >= _vuScrollPositions.Length) return;
-        if (VuMeterHost.Visibility != Visibility.Visible)
-        {
-            Canvas.SetTop(VuMeterHost, 0);
-            if (section == 3) Canvas.SetTop(InternetToolbar, -Math.Min(displayOffset ?? _vuScrollPositions[section], InternetToolbar.Height));
-            Canvas.SetTop(ContentHost, (section == 3 ? InternetToolbar.Height : 0) -
-                (section == 3 ? Math.Min(displayOffset ?? _vuScrollPositions[section], InternetToolbar.Height) : 0));
-            return;
-        }
-
-        double height = displayHeight ?? VuMeterHost.Height;
         double offset = displayOffset ?? _vuScrollPositions[section];
-        double toolbarHeight = section == 3 ? InternetToolbar.Height : 0;
-        double clippedOffset = Math.Min(offset, height + toolbarHeight);
-        Canvas.SetTop(VuMeterHost, -Math.Min(clippedOffset, height));
-        if (section == 3)
-            Canvas.SetTop(InternetToolbar, height - clippedOffset);
-        Canvas.SetTop(ContentHost, height + toolbarHeight - clippedOffset);
-        double visibleWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
-        Canvas.SetLeft(VuMeterHost, 0);
+        if (section == 3) {
+            Canvas.SetTop(InternetToolbar, -Math.Min(offset, InternetToolbar.Height));
+            Canvas.SetTop(ContentHost, InternetToolbar.Height - Math.Min(offset, InternetToolbar.Height));
+        } else Canvas.SetTop(ContentHost, 0);
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
     {
         if (_activeSection < 0 || _activeSection >= _vuScrollPositions.Length || browser.CoreWebView2 is null) return;
-        double height = VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0;
-        if (_activeSection == 3) height += InternetToolbar.Height;
+        double toolbarHeight = _activeSection == 3 ? InternetToolbar.Height : 0;
         double offset = _vuScrollPositions[_activeSection];
-        string script = $"window.__vkmdSetScrollState?.({height.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
+        string script = $"window.__vkmdSetScrollState?.({toolbarHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
         _ = browser.CoreWebView2.ExecuteScriptAsync(script);
     }
 
@@ -3044,26 +3007,18 @@ public partial class MainWindow : Window
         double newHeight = ClampVuMeterHeight(oldHeight + e.VerticalChange);
         double newWidth = newHeight * _vuMeterAspectRatio;
 
-        if (_vuScrollPositions[_activeSection] >= oldHeight)
-            _vuScrollPositions[_activeSection] += newHeight - oldHeight;
-
         VuMeterHost.Height = newHeight;
-        VuMeterFrame.Width = newWidth;
-        VuMeterHost.Width = Math.Max(1, ContentHost.ActualWidth);
+        VuMeterFrame.Width = Math.Min(Math.Max(1, PageViewport.ActualWidth - 24), newWidth);
         VuMeterImage.Width = Math.Max(1, newWidth - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
-        // Center the meter against the visible page area at every size.
-        double viewportWidth = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
-        Canvas.SetLeft(VuMeterHost, 0);
-        ApplyVuMeterScrollPosition(_activeSection);
+        // The meter has its own dock row; resizing does not affect page scroll.
     }
 
     private void VuMeterResizeGrip_DragCompleted(
         object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
     {
         _vuResizeStartHeight = 0;
-        ApplyVuMeterScrollState(ActiveBrowser);
     }
 
     protected override void OnClosed(EventArgs e)
