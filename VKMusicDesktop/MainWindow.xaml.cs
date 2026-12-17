@@ -608,7 +608,7 @@ public partial class MainWindow : Window
   };
 
   window.addEventListener('wheel', event => {
-    if (!event.deltaY || event.ctrlKey || canScrollNestedElement(event)) return;
+    if (!event.deltaY || event.ctrlKey) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
