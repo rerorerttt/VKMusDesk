@@ -1817,6 +1817,18 @@ public partial class MainWindow : Window
             _vkMusicWorkspace.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
             Panel.SetZIndex(_vkMusicWorkspace, section == 0 ? 10 : 0);
         }
+        if (section == 0 && _vkMusicWorkspace is not null)
+        {
+            double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
+            GlobalScrollBar.Minimum = 0;
+            GlobalScrollBar.Maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
+            GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+            GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+            ApplyVkWorkspaceGlobalScroll(_vkWorkspaceGlobalScrollOffset);
+            _updatingGlobalScrollBar = true;
+            try { GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset; }
+            finally { _updatingGlobalScrollBar = false; }
+        }
         PageTitle.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
         StatusText.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
 
@@ -1833,10 +1845,10 @@ public partial class MainWindow : Window
             tab.TabButton.Background = isActiveTab
                 ? new SolidColorBrush(Color.FromRgb(41, 41, 41)) : Brushes.Transparent;
             tab.TabButton.Foreground = isActiveTab ? Brushes.White :
-                new SolidColorBrush(Color.FromRgb(184, 186, 197));
+                new SolidColorBrush(Color.FromRgb(168, 168, 168));
         }
 
-        var active = new SolidColorBrush(Color.FromRgb(41, 35, 58));
+        var active = new SolidColorBrush(Color.FromRgb(48, 48, 48));
         var inactive = Brushes.Transparent;
         var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
         if (section < 4)
