@@ -1537,13 +1537,14 @@ public partial class MainWindow : Window
         try
         {
             var parsed = await media.Parse(MediaParseOptions.ParseNetwork, 12000);
-            var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
-            if (audio.TrackType != TrackType.Audio)
+            var audioTracks = media.Tracks.Where(track => track.TrackType == TrackType.Audio).ToArray();
+            if (audioTracks.Length == 0)
             {
                 Dispatcher.BeginInvoke(new Action(() =>
-                    VkTestFormatInfo.Text = "Поток открыт · аудиодорожка ещё не описана сервером"));
+                    VkTestFormatInfo.Text = "Поток получен · LibVLC не обнаружил аудиодорожку · " + parsed));
                 return;
             }
+            var audio = audioTracks[0];
 
             string codec = media.CodecDescription(TrackType.Audio, audio.Codec);
             uint rate = audio.Data.Audio.Rate;
