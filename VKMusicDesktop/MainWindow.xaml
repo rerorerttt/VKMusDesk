@@ -227,6 +227,7 @@
                     <TextBlock x:Name="VkTestFormatInfo" Text="Формат потока: не определён" Width="310" Foreground="#9295A3" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" ToolTip="Кодек, частота дискретизации, каналы и битрейт по данным LibVLC"/>
                     <Button x:Name="VkTestPlayPauseButton" Content="Пауза" MinWidth="64" Padding="10,5" Background="#29233A" Foreground="White" BorderThickness="0" Click="VkTestPlayPause_Click"/>
                     <Button Content="Стоп" MinWidth="54" Padding="10,5" Margin="6,0,0,0" Background="#242631" Foreground="White" BorderThickness="0" Click="VkTestStop_Click"/>
+                    <Button x:Name="VkTestSaveLogButton" Content="Сохранить лог" MinWidth="92" Padding="10,5" Margin="6,0,0,0" Background="#29233A" Foreground="White" BorderThickness="0" Click="VkTestSaveLog_Click"/>
                 </StackPanel>
                 <TextBlock x:Name="StatusText" Grid.Column="2" Text="Подключение…" Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
             </Grid>
