@@ -14,8 +14,8 @@ cp "$ROOT/SpekSource/spek-window.cc" "$BUILD_DIR/src/spek-window.cc"
 # The pinned upstream header uses int64_t without including its defining header.
 sed -i '/^[[:space:]]*#include <ostream>$/a #include <cstdint>' "$BUILD_DIR/src/spek-audio.h"
 # Replace legacy wxWidgets event declaration macros that import the symbol on MinGW.
-sed -i 's/DECLARE_EVENT_TYPE(SPEK_HAVE_SAMPLE, wxID_ANY)/wxDECLARE_EVENT(SPEK_HAVE_SAMPLE, SpekHaveSampleEvent)/' "$BUILD_DIR/src/spek-events.h"
-sed -i 's/DEFINE_EVENT_TYPE(SPEK_HAVE_SAMPLE)/wxDEFINE_EVENT(SPEK_HAVE_SAMPLE, SpekHaveSampleEvent)/' "$BUILD_DIR/src/spek-events.cc"
+sed -i 's/DECLARE_EVENT_TYPE(SPEK_HAVE_SAMPLE, wxID_ANY)/wxDECLARE_EVENT(SPEK_HAVE_SAMPLE, SpekHaveSampleEvent);/' "$BUILD_DIR/src/spek-events.h"
+sed -i 's/DEFINE_EVENT_TYPE(SPEK_HAVE_SAMPLE)/wxDEFINE_EVENT(SPEK_HAVE_SAMPLE, SpekHaveSampleEvent);/' "$BUILD_DIR/src/spek-events.cc"
 cp "$ROOT/SpekSource/spek-window.h" "$BUILD_DIR/src/spek-window.h"
 cp "$ROOT/SpekSource/spek.cc" "$BUILD_DIR/src/spek.cc"
 cp "$ROOT/SpekSource/spek-fft.cc" "$BUILD_DIR/src/spek-fft.cc"
