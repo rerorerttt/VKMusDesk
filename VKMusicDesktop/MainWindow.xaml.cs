@@ -484,7 +484,7 @@ public partial class MainWindow : Window
     });
     if (nonPlaybackAction) return;
     const clickedLink = path.find(node => node instanceof HTMLAnchorElement);
-    if (clickedLink && !/^\\/audio-/.test(new URL(clickedLink.href, location.origin).pathname)) return;
+    if (clickedLink && !/^\/audio-/.test(new URL(clickedLink.href, location.origin).pathname)) return;
     const now = Date.now();
     if (row === lastRow && now - lastAt < 700) return;
     lastRow = row; lastAt = now;
