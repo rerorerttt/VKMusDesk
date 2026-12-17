@@ -10,17 +10,45 @@ namespace VKMusicDesktop;
 internal static class AppLog
 {
     private static readonly object Sync = new();
+    private static readonly string SettingsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusicDesktop", "diagnostics-enabled.txt");
+    private static int _enabled = LoadEnabled() ? 1 : 0;
     public static readonly string DirectoryPath = AppContext.BaseDirectory;
     public static readonly string LogPath = Path.Combine(DirectoryPath, "VK_TEST_diagnostics.log");
     public static readonly string CrashDumpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusicDesktop", "CrashDumps");
+    public static bool IsEnabled => Volatile.Read(ref _enabled) != 0;
+
+    private static bool LoadEnabled()
+    {
+        try
+        {
+            return !File.Exists(SettingsPath) ||
+                !bool.TryParse(File.ReadAllText(SettingsPath).Trim(), out bool enabled) || enabled;
+        }
+        catch { return true; }
+    }
+
+    public static void SetEnabled(bool enabled)
+    {
+        Volatile.Write(ref _enabled, enabled ? 1 : 0);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath, enabled ? "true" : "false", new UTF8Encoding(false));
+        }
+        catch { }
+    }
 
     public static void Write(string source, string details)
     {
+        if (!IsEnabled) return;
         try
         {
             string entry = "[" + DateTimeOffset.Now.ToString("O") + "] [" + Environment.ProcessId + "] " + source + Environment.NewLine + details + Environment.NewLine;
             lock (Sync)
             {
+                if (!IsEnabled) return;
                 Directory.CreateDirectory(DirectoryPath);
                 using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false));
