@@ -1614,7 +1614,7 @@ public partial class MainWindow : Window
             string ids = root.GetProperty("ids").GetString() ?? "";
             string title = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
             string artist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
-            VkTestLog($"TRACK_PARSED ids={ids} title={title} artist={artist} userId={userId}");
+            VkTestLog($"TRACK_PARSED ids={ids} title={title} artist={artist}");
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
             VkTestFormatInfo.Text = "VK: получаю прямой адрес аудиопотока…";
             StatusText.Text = "Запрашиваю аудиопоток VK…";
