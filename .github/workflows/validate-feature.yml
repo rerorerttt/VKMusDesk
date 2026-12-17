@@ -23,7 +23,7 @@ jobs:
           install: >-
             base-devel
             mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-wxwidgets3.2-msw
+            mingw-w64-x86_64-wxwidgets-msw
             mingw-w64-x86_64-ffmpeg
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-gettext
