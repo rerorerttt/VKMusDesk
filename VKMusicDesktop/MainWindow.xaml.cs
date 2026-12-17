@@ -2330,6 +2330,7 @@ public partial class MainWindow : Window
             }
         }
 
+        _vuMeterCapture?.Start();
         VkTestOutputInfo.Text = "Windows · " + GetStandardAudioOutputName();
         VkTestLog("PLAYBACK_STAGE libvlc_initialize_begin");
         Core.Initialize();
@@ -2887,7 +2888,7 @@ public partial class MainWindow : Window
             _vuMeterRenderer ??= new VuMeterRenderer();
             _vuMeterAspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
             _vuMeterCapture ??= new VuMeterAudioCapture();
-            if (_vkTestPlayerOutputMode != "asio")
+            if (_audioOutputSettings.Mode != "asio")
                 _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
             UpdateTopDockLayout();
