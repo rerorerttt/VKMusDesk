@@ -1625,9 +1625,17 @@ public partial class MainWindow : Window
             await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(fetchScript);
             VkTestLog("VK_AUDIO_REQUEST_SENT ids=" + ids);
             string responseText = await completion.Task.WaitAsync(TimeSpan.FromSeconds(25));
-            VkTestLog("VK_AUDIO_RESPONSE length=" + responseText.Length + " body=" + responseText);
             _vkTestResolveTcs = null;
-            using var response = JsonDocument.Parse(responseText);
+            using var transport = JsonDocument.Parse(responseText);
+            if (transport.RootElement.TryGetProperty("error", out var transportError))
+                throw new InvalidOperationException("Ошибка HTTP-запроса VK: " + transportError.GetString());
+            int httpStatus = transport.RootElement.TryGetProperty("status", out var statusElement) ? statusElement.GetInt32() : 0;
+            string contentType = transport.RootElement.TryGetProperty("contentType", out var contentTypeElement) ? contentTypeElement.GetString() ?? "" : "";
+            string vkBody = transport.RootElement.TryGetProperty("body", out var bodyElement) ? bodyElement.GetString() ?? "" : "";
+            VkTestLog($"VK_AUDIO_RESPONSE status={httpStatus} contentType={contentType} length={vkBody.Length} body={vkBody}");
+            if (httpStatus < 200 || httpStatus >= 300)
+                throw new InvalidOperationException("VK вернул HTTP " + httpStatus + " при получении аудиопотока.");
+            using var response = JsonDocument.Parse(vkBody);
             if (response.RootElement.TryGetProperty("error", out var apiError))
                 throw new InvalidOperationException("Ошибка запроса VK: " + apiError.GetString());
             if (!response.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array ||
