@@ -21,6 +21,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Action<double> _seek;
     private readonly Action<double> _volume;
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
+    private readonly StackPanel _pageContent = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
     private ScrollViewer _scrollViewer = null!;
     private readonly TextBlock _status = new();
     private readonly TextBlock _nowPlaying = new();
@@ -69,46 +70,53 @@ internal sealed class VkMusicWorkspace : UserControl
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
-        var root = new Grid { Background = Background, UseLayoutRounding = true, SnapsToDevicePixels = true };
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(120) });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(58) });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
-
         var player = BuildPlayer(out _playPauseButton, out _seekSlider, out _volumeSlider);
-        Grid.SetRow(player, 0);
-        root.Children.Add(player);
-
         var navigation = BuildNavigation(out _searchBox, out _backButton, out _searchScope);
-        Grid.SetRow(navigation, 1);
-        root.Children.Add(navigation);
+        _content.Background = Brush("#090909");
+
+        _status.Foreground = Brush("#A1A1A1");
+        _status.FontSize = 11;
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        _status.Margin = new Thickness(20, 10, 20, 14);
+
+        var contentLayer = new Grid { Background = Brush("#090909") };
+        contentLayer.Children.Add(_content);
+        BuildCoverPreviewOverlay(contentLayer);
+
+        _pageContent.Children.Add(player);
+        _pageContent.Children.Add(navigation);
+        _pageContent.Children.Add(contentLayer);
+        _pageContent.Children.Add(_status);
 
         _scrollViewer = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Padding = new Thickness(26, 22, 26, 24),
+            Padding = new Thickness(0),
             Background = Brush("#090909"),
-            Foreground = Brush("#F5F5F5")
+            Foreground = Brush("#F5F5F5"),
+            Content = _pageContent
         };
-        _content.Background = Brush("#090909");
-        _scrollViewer.Content = _content;
-        Grid.SetRow(_scrollViewer, 2);
-        root.Children.Add(_scrollViewer);
-
-        _status.Foreground = Brush("#A1A1A1");
-        _status.FontSize = 11;
-        _status.VerticalAlignment = VerticalAlignment.Center;
-        _status.Margin = new Thickness(20, 0, 20, 0);
-        Grid.SetRow(_status, 3);
-        root.Children.Add(_status);
-
-        BuildCoverPreviewOverlay(root);
-        Content = root;
+        Content = _scrollViewer;
         _scrollViewer.ScrollChanged += (_, _) =>
             ScrollMetricsChanged?.Invoke(_scrollViewer.VerticalOffset, _scrollViewer.ScrollableHeight);
         Loaded += async (_, _) => await LoadMyMusicAsync();
     }
+
+    public void AttachVuMeterHost(Border host)
+    {
+        if (ReferenceEquals(host.Parent, _pageContent)) return;
+        if (host.Parent is Panel oldParent) oldParent.Children.Remove(host);
+        _pageContent.Children.Insert(0, host);
+    }
+
+    public void DetachVuMeterHost(Border host)
+    {
+        if (ReferenceEquals(host.Parent, _pageContent))
+            _pageContent.Children.Remove(host);
+    }
+
+    public bool ContainsVuMeterHost(Border host) => ReferenceEquals(host.Parent, _pageContent);
 
     private Border BuildPlayer(out Button playPause, out Slider seek, out Slider volume)
     {
@@ -226,12 +234,14 @@ internal sealed class VkMusicWorkspace : UserControl
             _isSeeking = true;
             SetSliderValueFromPointer(seekControl, e);
         };
-        seekControl.PreviewMouseLeftButtonUp += (_, _) =>
+        void CommitSeek()
         {
+            if (!_isSeeking) return;
             _seek(seekControl.Value);
             _isSeeking = false;
-        };
-        seekControl.LostMouseCapture += (_, _) => _isSeeking = false;
+        }
+        seekControl.PreviewMouseLeftButtonUp += (_, _) => CommitSeek();
+        seekControl.LostMouseCapture += (_, _) => CommitSeek();
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
         Grid.SetColumn(seekControl, 1);
@@ -273,7 +283,10 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         Grid.SetColumn(back, 2); grid.Children.Add(back);
 
-        var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(8, 0, 0, 0), MinWidth = 300 };
+        var searchPanel = new Grid { Margin = new Thickness(8, 0, 0, 0), MinWidth = 300 };
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) };
         scope = new ComboBox
         {
             Width = 92, Height = 34, Margin = new Thickness(0, 0, 6, 0),
@@ -293,12 +306,15 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
             }
         };
-        DockPanel.SetDock(scope, Dock.Left);
+        scope.Width = 88;
+        Grid.SetColumn(scope, 0);
         searchPanel.Children.Add(scope);
-        var searchButton = MakeButton("Поиск", 84, true);
-        searchButton.MinWidth = 84;
+        var searchButton = MakeButton("Поиск", 92, true);
+        searchButton.Width = 92;
+        searchButton.MinWidth = 92;
+        searchButton.HorizontalContentAlignment = HorizontalAlignment.Center;
         searchButton.Click += async (_, _) => await SearchAsync();
-        DockPanel.SetDock(searchButton, Dock.Right);
+        Grid.SetColumn(searchButton, 2);
         searchPanel.Children.Add(searchButton);
         search = new TextBox
         {
@@ -313,6 +329,8 @@ internal sealed class VkMusicWorkspace : UserControl
         search.Text = "";
         search.ToolTip = "Поиск музыки VK";
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
+        search.MinWidth = 120;
+        Grid.SetColumn(search, 1);
         searchPanel.Children.Add(search);
         Grid.SetColumn(searchPanel, 4); grid.Children.Add(searchPanel);
 
@@ -656,7 +674,6 @@ internal sealed class VkMusicWorkspace : UserControl
             Visibility = Visibility.Collapsed,
             Focusable = true
         };
-        Grid.SetRowSpan(overlay, 4);
         var layout = new Grid { Margin = new Thickness(24), ClipToBounds = false };
         _coverPreviewImage = new Image
         {
@@ -753,7 +770,16 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 Width = 168, Height = 168, CornerRadius = new CornerRadius(10),
                 Background = Brush("#202020"), BorderBrush = Brush("#363636"),
-                BorderThickness = new Thickness(1), ClipToBounds = true, Child = image
+                BorderThickness = new Thickness(1), ClipToBounds = true, Child = image,
+                Cursor = Cursors.Hand
+            };
+            cover.MouseLeftButtonUp += (_, e) =>
+            {
+                if (!string.IsNullOrWhiteSpace(playlist.CoverUrl))
+                {
+                    ShowCoverPreview(playlist);
+                    e.Handled = true;
+                }
             };
             card.Children.Add(cover);
             card.Children.Add(new TextBlock
