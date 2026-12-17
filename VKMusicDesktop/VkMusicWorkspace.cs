@@ -207,9 +207,8 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
 
         var my = MakeNavButton("Моя музыка");
         my.Click += async (_, _) => await LoadMyMusicAsync();
@@ -217,9 +216,6 @@ internal sealed class VkMusicWorkspace : UserControl
         var playlists = MakeNavButton("Плейлисты");
         playlists.Click += async (_, _) => await LoadPlaylistsAsync();
         Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
-        var albums = MakeNavButton("Альбомы");
-        albums.Click += async (_, _) => await LoadAlbumsAsync();
-        Grid.SetColumn(albums, 2); grid.Children.Add(albums);
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += async (_, _) =>
@@ -227,7 +223,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _openedPlaylist = null;
             await LoadPlaylistsAsync();
         };
-        Grid.SetColumn(back, 3); grid.Children.Add(back);
+        Grid.SetColumn(back, 2); grid.Children.Add(back);
 
         var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 0, 0, 0) };
         scope = new ComboBox
@@ -258,14 +254,17 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Height = 34, Padding = new Thickness(10, 5, 10, 5),
             Background = Brush("#20232D"), Foreground = Brush("#F4F4F5"),
-            BorderBrush = Brush("#343845"), FontSize = 12,
-            VerticalContentAlignment = VerticalAlignment.Center
+            BorderBrush = Brush("#343845"), BorderThickness = new Thickness(1),
+            CaretBrush = Brush("#F4F4F5"), SelectionBrush = Brush("#6D5AA6"),
+            SelectionOpacity = 0.65, FontSize = 12,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Template = CreateSearchTextBoxTemplate()
         };
         search.Text = "";
         search.ToolTip = "Поиск музыки VK";
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
         searchPanel.Children.Add(search);
-        Grid.SetColumn(searchPanel, 5); grid.Children.Add(searchPanel);
+        Grid.SetColumn(searchPanel, 4); grid.Children.Add(searchPanel);
 
         return new Border { Background = Brush("#101219"), BorderBrush = Brush("#252833"), BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
     }
@@ -336,17 +335,6 @@ internal sealed class VkMusicWorkspace : UserControl
         }, "Загрузка плейлистов…");
     }
 
-    private async Task LoadAlbumsAsync()
-    {
-        _openedPlaylist = null;
-        _backButton.Visibility = Visibility.Collapsed;
-        await RunLoadAsync(async () =>
-        {
-            var albums = await _library.GetMyAlbumsAsync();
-            ShowPlaylists(albums, true);
-        }, "Загрузка альбомов…");
-    }
-
     private async Task SearchAsync()
     {
         string query = _searchBox.Text.Trim();
@@ -361,13 +349,6 @@ internal sealed class VkMusicWorkspace : UserControl
                     var items = await _library.SearchPlaylistsAsync(query);
                     ShowPlaylists(items, false, "Плейлисты: " + query);
                 }, "Поиск плейлистов VK…");
-                break;
-            case 2:
-                await RunLoadAsync(async () =>
-                {
-                    var items = await _library.SearchAlbumsAsync(query);
-                    ShowPlaylists(items, true, "Альбомы: " + query);
-                }, "Поиск альбомов VK…");
                 break;
             default:
                 await RunLoadAsync(async () =>
@@ -527,6 +508,20 @@ internal sealed class VkMusicWorkspace : UserControl
         int next = _queueIndex < 0 ? (direction > 0 ? 0 : _queue.Count - 1) :
             (_queueIndex + direction + _queue.Count) % _queue.Count;
         await PlayAtAsync(next);
+    }
+
+    private static ControlTemplate CreateSearchTextBoxTemplate()
+    {
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetBinding(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        border.SetBinding(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+        border.SetBinding(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+        var host = new FrameworkElementFactory(typeof(ScrollViewer));
+        host.Name = "PART_ContentHost";
+        host.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
+        host.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
+        border.AppendChild(host);
+        return new ControlTemplate(typeof(TextBox)) { VisualTree = border };
     }
 
     private static Button MakeButton(string text, double width, bool accent = false)
