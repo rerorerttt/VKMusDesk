@@ -803,7 +803,7 @@ public partial class MainWindow : Window
       button[aria-label*="воспроизв" i], [role="button"][aria-label*="воспроизв" i]
     ) { display: none !important; }
     body .vkmd-selected-track {
-      background: #292433 !important; border-radius: 8px !important;
+      background: #2A2A2A !important; border-radius: 8px !important;
       box-shadow: inset 3px 0 #8b5cf6 !important;
     }
     body .vkmd-selected-track :is(span, a, div, p) { color: #f4f1ff !important; }
@@ -835,7 +835,7 @@ public partial class MainWindow : Window
     [class*="im-page--"], [class*="vkuiCard"], [class*="vkuiPanel"] {
       background-color: #12141b !important;
       color: #e8e9ef !important;
-      border-color: #343845 !important;
+      border-color: #343434 !important;
     }
     /* Normalize the visible separators between VK content panels. */
     /* The thin panel outlines in VK must never inherit the legacy white edge/shadow. */
@@ -852,8 +852,8 @@ public partial class MainWindow : Window
     html body [class*="vkuiCard"],
     html body [class*="vkuiPanel"],
     html body [class*="CatalogPage"] {
-      border-color: #343845 !important;
-      outline-color: #343845 !important;
+      border-color: #343434 !important;
+      outline-color: #343434 !important;
     }
     html body .page_block::before,
     html body .page_block::after,
@@ -871,8 +871,8 @@ public partial class MainWindow : Window
     html body [class*="audio_page__"]::after,
     html body [class*="im-page--"]::before,
     html body [class*="im-page--"]::after {
-      border-color: #343845 !important;
-      outline-color: #343845 !important;
+      border-color: #343434 !important;
+      outline-color: #343434 !important;
     }
     html body hr,
     html body [class*="separator"],
@@ -893,7 +893,7 @@ public partial class MainWindow : Window
     [class*="PageBlock"], [class*="audio_catalog"], [class*="audioCatalog"] {
       background-color: #12141b !important;
       color: #e8e9ef !important;
-      border-color: #343845 !important;
+      border-color: #343434 !important;
     }
     [style*="255, 255, 255"], [style*="rgb(255,255,255)"],
     [style*="background: white"], [style*="background-color: white"],
@@ -902,7 +902,7 @@ public partial class MainWindow : Window
     [style*="background: rgb(255"], [style*="background-color: rgb(255"] {
       background-color: #171a22 !important;
       color: #e8e9ef !important;
-      border-color: #343845 !important;
+      border-color: #343434 !important;
     }
     /* Style only actual VK panel shells. Do not assign borders to every descendant. */
     html body :is(
@@ -914,7 +914,7 @@ public partial class MainWindow : Window
       [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"],
       [class*="im-page--chat-header"], [class*="im-page--chat-input"]
     ) {
-      border-color: #343845 !important;
+      border-color: #343434 !important;
     }
     html body :is(
       .page_block, .page_block_header,
@@ -932,14 +932,14 @@ public partial class MainWindow : Window
       [class*="vkuiCard"], [class*="vkuiPanel"],
       [class*="im-page--dialogs-wrapper"], [class*="im-page--history-wrapper"]
     )::after {
-      border-color: #343845 !important;
-      outline-color: #343845 !important;
+      border-color: #343434 !important;
+      outline-color: #343434 !important;
     }
     /* Preserve pseudo-element geometry while changing only its existing light edge. */
     [data-vkmd-recolor-outline]::before,
     [data-vkmd-recolor-outline]::after {
-      border-color: #343845 !important;
-      outline-color: #343845 !important;
+      border-color: #343434 !important;
+      outline-color: #343434 !important;
     }
     [data-vkmd-recolor-outline]::before { box-shadow: var(--vkmd-before-shadow, none) !important; }
     [data-vkmd-recolor-outline]::after { box-shadow: var(--vkmd-after-shadow, none) !important; }
@@ -1023,7 +1023,7 @@ public partial class MainWindow : Window
       if (r > 242 && g > 242 && b > 242) {
         el.style.setProperty('background-color', '#171a22', 'important');
         el.style.setProperty('color', '#e8e9ef', 'important');
-        el.style.setProperty('border-color', '#343845', 'important');
+        el.style.setProperty('border-color', '#343434', 'important');
       }
     }
   };
@@ -1053,13 +1053,13 @@ public partial class MainWindow : Window
           parseFloat(cs['border' + side + 'Width']) > 0 && isBright(cs['border' + side + 'Color']));
         const hasOutline = parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== 'none' && isBright(cs.outlineColor);
         const hasBrightShadow = isBright((cs.boxShadow.match(/rgba?\([^)]*\)/g) || []).join(' '));
-        if (hasFrame) el.style.setProperty('border-color', '#343845', 'important');
-        if (hasOutline) el.style.setProperty('outline-color', '#343845', 'important');
+        if (hasFrame) el.style.setProperty('border-color', '#343434', 'important');
+        if (hasOutline) el.style.setProperty('outline-color', '#343434', 'important');
         if (hasBrightShadow) {
           const recoloredShadow = cs.boxShadow.replace(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi, color => {
             const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
             if (m && +m[1] > 190 && +m[2] > 190 && +m[3] > 190) return 'rgb(52, 56, 69)';
-            if (/^#(?:fff|ffffff|fefefe)$/i.test(color)) return '#343845';
+            if (/^#(?:fff|ffffff|fefefe)$/i.test(color)) return '#343434';
             return color;
           });
           el.style.setProperty('box-shadow', recoloredShadow, 'important');
@@ -1079,7 +1079,7 @@ public partial class MainWindow : Window
             const pseudoShadow = ps.boxShadow.replace(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi, color => {
               const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
               if (m && +m[1] > 190 && +m[2] > 190 && +m[3] > 190) return 'rgb(52, 56, 69)';
-              if (/^#(?:fff|ffffff|fefefe)$/i.test(color)) return '#343845';
+              if (/^#(?:fff|ffffff|fefefe)$/i.test(color)) return '#343434';
               return color;
             });
             el.style.setProperty(key, pseudoShadow);
