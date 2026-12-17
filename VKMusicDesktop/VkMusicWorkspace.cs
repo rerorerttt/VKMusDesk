@@ -890,7 +890,7 @@ internal sealed class VkMusicWorkspace : UserControl
             BorderBrush = accent ? Brush("#E5E5E5") : Brush("#3A3A3A"),
             BorderThickness = new Thickness(1),
             FontSize = accent ? 13 : 14, FontWeight = FontWeights.SemiBold,
-            Cursor = Cursors.Hand, Padding = new Thickness(4, 0, 4, 0)
+            Cursor = Cursors.Hand, Padding = new Thickness(4, 0, 4, 0), SnapsToDevicePixels = true
         };
     }
 
@@ -898,7 +898,8 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         Content = text, Padding = new Thickness(13, 7, 13, 7), Margin = new Thickness(0, 0, 5, 0),
         Background = Brush("#1B1B1B"), Foreground = Brush("#E4E4E4"),
-        BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1), FontSize = 12, Cursor = Cursors.Hand
+        BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1), FontSize = 12, Cursor = Cursors.Hand,
+        SnapsToDevicePixels = true
     };
 
     private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
