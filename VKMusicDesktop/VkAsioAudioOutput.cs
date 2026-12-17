@@ -52,7 +52,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public event Action<int, int, int>? FormatDetected;
     public event Action<float, float>? AudioLevelsAvailable;
 
-    private readonly record struct Packet(byte[]? Data, int Command);
+    private readonly record struct Packet(byte[]? Data, int Command, float Volume = 0f);
 
     private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(
         new BoundedChannelOptions(96)
@@ -107,8 +107,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void SetVolume(float volume)
     {
-        int percent = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
+        float normalized = Math.Clamp(volume, 0f, 1f);
+        int percent = (int)Math.Round(normalized * 100f);
         Interlocked.Exchange(ref _volumePercent, percent);
+        // Apply gain in the ASIO host, after its PCM buffer. This avoids waiting
+        // for already-decoded packets to drain when the user moves the slider.
+        _controlQueue.Writer.TryWrite(new Packet(null, -5, normalized));
     }
 
     public void Seek(double seconds)
@@ -174,7 +178,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     if (remainingBytes > 0)
                     {
                         byte[] floatPcm = ConvertPcm16ToStereoFloat(decoded, offsetBytes, remainingBytes,
-                            decoder.OutputFormat.Channels, Volatile.Read(ref _volumePercent) / 100f);
+                            decoder.OutputFormat.Channels, 1f);
                         ReportAudioLevels(floatPcm);
                         await _queue.Writer.WriteAsync(new Packet(floatPcm, 0), token).ConfigureAwait(false);
                     long frameCount = floatPcm.Length / (sizeof(float) * 2);
@@ -353,6 +357,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             {
                 writer.Write(packet.Data?.Length ?? packet.Command);
                 if (packet.Data is not null) writer.Write(packet.Data);
+                else if (packet.Command == -5) writer.Write(packet.Volume);
                 writer.Flush();
                 return reader.ReadInt32();
             }
