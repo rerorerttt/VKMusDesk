@@ -325,12 +325,12 @@ public partial class MainWindow : Window
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const rawBody = await response.text();
       let jsonBody = rawBody.trim();
-      const taggedJson = jsonBody.match(/<!json>\\s*([\\s\\S]*?)\\s*<!>/i);
+      const taggedJson = jsonBody.match(/<!json>\s*([\s\S]*?)\s*<!>/i);
       if (taggedJson) {
         jsonBody = taggedJson[1];
       } else {
-        jsonBody = jsonBody.replace(/^\\s*<!--/, '').replace(/-->\\s*$/, '').trim();
-        jsonBody = jsonBody.replace(/^<!json>/i, '').replace(/<!>\\s*$/i, '').trim();
+        jsonBody = jsonBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '').trim();
+        jsonBody = jsonBody.replace(/^<!json>/i, '').replace(/<!>\s*$/i, '').trim();
       }
       const data = JSON.parse(jsonBody);
       track = findResolvedTrack(data, ownerId, audioId);
@@ -1839,7 +1839,7 @@ public partial class MainWindow : Window
         {
             string json = body.Trim();
             var tagged = System.Text.RegularExpressions.Regex.Match(
-                json, @"<!json>\\s*([\\s\\S]*?)\\s*<!>",
+                json, @"<!json>\s*([\s\S]*?)\s*<!>",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (tagged.Success)
             {
