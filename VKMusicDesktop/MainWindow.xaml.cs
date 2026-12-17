@@ -38,6 +38,11 @@ public partial class MainWindow : Window
     private string _vkPendingTrackArtist = "";
     private long _vkCurrentUserId;
     private TaskCompletionSource<VkApiAudioTrack>? _vkPendingTrackCompletion;
+    private long _vkPendingTrackGeneration;
+    private string _vkCurrentStreamUrl = "";
+    private string _vkCurrentTrackTitle = "";
+    private string _vkCurrentTrackArtist = "";
+    private bool _vkDownloadInProgress;
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
@@ -55,6 +60,7 @@ public partial class MainWindow : Window
 
     private void VkTestLog(string message)
     {
+        if (!AppLog.IsEnabled) return;
         string safe = System.Text.RegularExpressions.Regex.Replace(message ?? "", @"https?://[^\s\""<>]+", m =>
         {
             if (!Uri.TryCreate(m.Value.TrimEnd(',', ';', ')', ']'), UriKind.Absolute, out var u)) return "[URL REDACTED]";
@@ -108,50 +114,67 @@ public partial class MainWindow : Window
         VkTestLog("========== ASIO DIAGNOSTIC SNAPSHOT END ==========");
     }
 
-    private void VkTestSaveLog_Click(object sender, RoutedEventArgs e)
+    private void VkTestLogToggle_Click(object sender, RoutedEventArgs e)
     {
-        string savedPath = VkTestLogPath;
+        bool enabled = !AppLog.IsEnabled;
+        AppLog.SetEnabled(enabled);
+        VkTestLogToggleButton.Content = enabled ? "Лог: вкл" : "Лог: выкл";
+        if (enabled) VkTestLog("DIAGNOSTICS_ENABLED_BY_USER");
+    }
+
+    private async void VkTestDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vkDownloadInProgress || string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
+        _vkDownloadInProgress = true;
+        VkTestDownloadButton.IsEnabled = false;
+        VkTestDownloadButton.Content = "Скачивание…";
         try
         {
-            VkTestLog("========== SAVE REQUESTED ==========");
-            AppendVkAsioDiagnosticsSnapshot();
-            // All events are already appended continuously to this same file by AppLog.
-            // The button only adds a fresh snapshot; it must never truncate crash history.
-            var info = new FileInfo(savedPath);
-            if (!info.Exists || info.Length == 0)
-                throw new IOException("Файл лога не создан или пуст. Путь: " + savedPath);
+            string safeArtist = SanitizeDownloadName(_vkCurrentTrackArtist);
+            string safeTitle = SanitizeDownloadName(_vkCurrentTrackTitle);
+            string baseName = string.Join(" - ", new[] { safeArtist, safeTitle }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (string.IsNullOrWhiteSpace(baseName)) baseName = "VK audio";
+            string directory = Path.Combine(AppContext.BaseDirectory, "Downloads");
+            Directory.CreateDirectory(directory);
+            string filePath = Path.Combine(directory, baseName + ".mp3");
+            for (int suffix = 2; File.Exists(filePath); suffix++)
+                filePath = Path.Combine(directory, baseName + " (" + suffix.ToString(CultureInfo.InvariantCulture) + ").mp3");
 
-            VkTestSaveLogButton.Content = "Лог сохранён";
-            StatusText.Text = "VK Test: " + savedPath;
-            MessageBox.Show(
-                $"Лог записан и проверен. Размер: {info.Length:N0} байт.\n\n{savedPath}",
-                "VK Test — лог сохранён", MessageBoxButton.OK, MessageBoxImage.Information);
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = "/select,\"" + savedPath + "\"",
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception revealError)
-            {
-                VkTestLog("EXPLORER_REVEAL_FAILED " + revealError);
-            }
+            using var response = await Http.GetAsync(_vkCurrentStreamUrl, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            await using var source = await response.Content.ReadAsStreamAsync();
+            await using var destination = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            await source.CopyToAsync(destination);
+            await destination.FlushAsync();
+            VkTestDownloadButton.Content = "Скачано";
+            StatusText.Text = "Сохранено: " + filePath;
         }
         catch (Exception ex)
         {
-            VkTestSaveLogButton.Content = "Ошибка сохранения";
-            StatusText.Text = "VK Test: ошибка сохранения лога";
-            MessageBox.Show(
-                "Не удалось записать лог.\n\nПуть: " + savedPath + "\n\n" + ex,
-                "VK Test — ошибка сохранения", MessageBoxButton.OK, MessageBoxImage.Error);
+            VkTestDownloadButton.Content = "Ошибка";
+            StatusText.Text = "Не удалось скачать трек: " + ex.Message;
+            VkTestLog("TRACK_DOWNLOAD_FAILED " + ex);
         }
+        finally
+        {
+            _vkDownloadInProgress = false;
+            VkTestDownloadButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
+        }
+    }
+
+    private static string SanitizeDownloadName(string value)
+    {
+        string name = string.IsNullOrWhiteSpace(value) ? "" : value.Trim();
+        foreach (char invalid in Path.GetInvalidFileNameChars())
+            name = name.Replace(invalid, '_');
+        name = System.Text.RegularExpressions.Regex.Replace(name, @"\\s+", " ");
+        name = name.Trim(' ', '.', '_');
+        return name[..Math.Min(name.Length, 100)];
     }
 
     private static void WriteDiagnostic(string message)
     {
+        if (!AppLog.IsEnabled) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(DiagnosticsPath)!);
@@ -1293,6 +1316,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        VkTestLogToggleButton.Content = AppLog.IsEnabled ? "Лог: вкл" : "Лог: выкл";
+        VkTestDownloadButton.IsEnabled = false;
         ContentHost.SizeChanged += (_, _) =>
         {
             double width = ContentHost.ActualWidth;
@@ -1439,7 +1464,11 @@ public partial class MainWindow : Window
                     var root = resolved.RootElement;
                     string resolvedId = root.GetProperty("ids").GetString() ?? "";
                     string resolvedUrl = root.GetProperty("url").GetString() ?? "";
-                    if (resolvedId == _vkPendingTrackId && !string.IsNullOrWhiteSpace(resolvedUrl))
+                    long resolvedGeneration = root.TryGetProperty("generation", out var generationValue)
+                        ? generationValue.GetInt64() : 0;
+                    if (resolvedId == _vkPendingTrackId &&
+                        resolvedGeneration == _vkPendingTrackGeneration &&
+                        !string.IsNullOrWhiteSpace(resolvedUrl))
                     {
                         var track = new VkApiAudioTrack(resolvedUrl,
                             root.TryGetProperty("title", out var title) ? title.GetString() ?? "" : "",
@@ -1461,6 +1490,9 @@ public partial class MainWindow : Window
                 {
                     using var captured = JsonDocument.Parse(payload);
                     _vkPendingTrackId = captured.RootElement.GetProperty("ids").GetString() ?? "";
+                    _vkPendingTrackGeneration = captured.RootElement.TryGetProperty("generation", out var generationValue)
+                        ? generationValue.GetInt64() : 0;
+                    try { _vkPendingTrackCompletion?.TrySetCanceled(); } catch { }
                     _vkPendingTrackCompletion = new TaskCompletionSource<VkApiAudioTrack>(
                         TaskCreationOptions.RunContinuationsAsynchronously);
                 }
@@ -1928,21 +1960,23 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(ids))
                 throw new InvalidOperationException("VK не передал ID выбранного трека.");
 
+            long generation = root.TryGetProperty("generation", out var generationElement)
+                ? generationElement.GetInt64() : _vkPendingTrackGeneration;
+            if (generation != _vkPendingTrackGeneration) return;
             _vkPendingTrackId = ids;
             _vkPendingTrackTitle = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
             _vkPendingTrackArtist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
-            _vkPendingTrackCompletion ??= new TaskCompletionSource<VkApiAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completion = _vkPendingTrackCompletion;
+            if (completion is null) return;
             if (root.TryGetProperty("userId", out var userIdElement))
                 long.TryParse(userIdElement.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _vkCurrentUserId);
 
-            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(_vkPendingTrackArtist)
-                ? _vkPendingTrackTitle : _vkPendingTrackArtist + " — " + _vkPendingTrackTitle;
-            VkTestFormatInfo.Text = "Получаю прямой URL из ответа VK…";
             StatusText.Text = "Ожидаю аудиоданные VK…";
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            using (timeout.Token.Register(() => _vkPendingTrackCompletion.TrySetCanceled(timeout.Token)))
+            using (timeout.Token.Register(() => completion.TrySetCanceled(timeout.Token)))
             {
-                VkApiAudioTrack track = await _vkPendingTrackCompletion.Task;
+                VkApiAudioTrack track = await completion.Task;
+                if (generation != _vkPendingTrackGeneration) return;
                 if (!Uri.TryCreate(track.Url, UriKind.Absolute, out var streamUri) ||
                     (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                     throw new InvalidOperationException("VK не вернул прямой HTTP(S) URL аудиопотока.");
@@ -1953,27 +1987,34 @@ public partial class MainWindow : Window
                 if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out streamUri) ||
                     (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                     throw new InvalidOperationException("VK вернул защищённый URL, который не удалось преобразовать в прямую ссылку.");
+                if (generation != _vkPendingTrackGeneration) return;
                 string title = string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle;
                 string artist = string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist;
-                VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
                 VkTestLog("STREAM_URL_CAPTURED host=" + streamUri.Host);
-                VkTestFormatInfo.Text = "Прямой поток VK · " + streamUri.Host + " · LibVLC";
                 StartVkTestPlayback(streamUrl);
+                if (generation != _vkPendingTrackGeneration) return;
+                _vkCurrentStreamUrl = streamUrl;
+                _vkCurrentTrackTitle = title;
+                _vkCurrentTrackArtist = artist;
+                VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
+                VkTestDownloadButton.Content = "Скачать";
+                VkTestDownloadButton.IsEnabled = true;
                 StatusText.Text = "Собственный плеер воспроизводит поток VK";
             }
         }
         catch (OperationCanceledException)
         {
+            if (generation != _vkPendingTrackGeneration) return;
             VkTestLog("STREAM_CAPTURE_TIMEOUT id=" + _vkPendingTrackId);
             StatusText.Text = "VK не вернул прямой поток";
-            VkTestFormatInfo.Text = "Ответ с URL не перехвачен. Штатный звук VK заблокирован.";
         }
         catch (Exception ex)
         {
+            if (generation != _vkPendingTrackGeneration) return;
             VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex);
-            StopVkTestPlayback();
+            VkTestNowPlaying.Text = "Не удалось запустить выбранный трек";
+            VkTestDownloadButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
             StatusText.Text = "VK Test: ошибка потока";
-            VkTestFormatInfo.Text = "Ошибка: " + ex.Message;
             WriteDiagnostic("VK stream failure: " + ex.Message);
         }
     }
@@ -2116,6 +2157,14 @@ public partial class MainWindow : Window
                 _vkTestMediaPlayer = null;
                 try { _vkTestAsioOutput?.Dispose(); } catch { }
                 _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
+                _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
+                {
+                    string rateText = (sampleRate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz";
+                    string bitrateText = (bitRate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps";
+                    string channelText = channels == 1 ? "Mono" : "Stereo";
+                    Dispatcher.BeginInvoke(new Action(() =>
+                        VkTestFormatInfo.Text = $"MP3 · {bitrateText} · {rateText} · {channelText}"));
+                };
                 _vkTestPlayerOutputMode = "asio";
                 _vkTestPlayerAsioDriver = _audioOutputSettings.AsioDriver;
                 _vkTestAsioOutput.StatusChanged += message =>
@@ -2124,7 +2173,10 @@ public partial class MainWindow : Window
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (message.StartsWith("ASIO_HOST_READY", StringComparison.Ordinal))
+                        {
                             StatusText.Text = $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
+                            VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
+                        }
                         else if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
                             StatusText.Text = $"ASIO активен: PCM поступает напрямую в {_audioOutputSettings.AsioDriver}.";
                         else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
@@ -2150,6 +2202,7 @@ public partial class MainWindow : Window
             }
         }
 
+        VkTestOutputInfo.Text = "Windows · " + GetStandardAudioOutputName();
         VkTestLog("PLAYBACK_STAGE libvlc_initialize_begin");
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
@@ -2167,6 +2220,18 @@ public partial class MainWindow : Window
         VkTestLog("LIBVLC_PLAY_RETURNED_TRUE mode=standard");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
+    }
+
+    private static string GetStandardAudioOutputName()
+    {
+        try
+        {
+            var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            var endpoint = enumerator.GetDefaultAudioEndpoint(
+                NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
+            return endpoint.FriendlyName;
+        }
+        catch { return "системное устройство по умолчанию"; }
     }
 
     private async Task InspectVkTestMediaAsync(Media media)
@@ -2227,6 +2292,10 @@ public partial class MainWindow : Window
     private void StopVkTestPlayback()
     {
         _vkTestPaused = false;
+        _vkCurrentStreamUrl = "";
+        _vkCurrentTrackTitle = "";
+        _vkCurrentTrackArtist = "";
+        if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
         try { _vkTestAsioOutput?.Stop(); } catch (Exception ex) { VkTestLog("ASIO_STOP_FAILED " + ex); }
         try { _vkTestMediaPlayer?.Stop(); } catch { }
         try { _vkTestMedia?.Dispose(); } catch { }
