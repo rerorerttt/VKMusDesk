@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using System.IO;
 using System.IO.Pipes;
 using System.Net;
@@ -24,6 +25,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private readonly string _driverName;
     private Channel<Packet> _queue = CreateQueue();
+    private Channel<Packet> _controlQueue = CreateControlQueue();
     private NamedPipeClientStream? _pipe;
     private Process? _host;
     private Task? _writerTask;
@@ -48,6 +50,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
     public event Action<int, int, int>? FormatDetected;
+    public event Action<float, float>? AudioLevelsAvailable;
 
     private readonly record struct Packet(byte[]? Data, int Command);
 
@@ -57,6 +60,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
             SingleReader = true,
             SingleWriter = false,
             FullMode = BoundedChannelFullMode.Wait
+        });
+
+    private static Channel<Packet> CreateControlQueue() =>
+        Channel.CreateUnbounded<Packet>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false
         });
 
     public VkAsioAudioOutput(string driverName) => _driverName = driverName;
@@ -165,6 +175,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     {
                         byte[] floatPcm = ConvertPcm16ToStereoFloat(decoded, offsetBytes, remainingBytes,
                             decoder.OutputFormat.Channels, Volatile.Read(ref _volumePercent) / 100f);
+                        ReportAudioLevels(floatPcm);
                         await _queue.Writer.WriteAsync(new Packet(floatPcm, 0), token).ConfigureAwait(false);
                     long frameCount = floatPcm.Length / (sizeof(float) * 2);
                     Interlocked.Add(ref _frames, frameCount);
@@ -242,7 +253,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         StopHost();
         _queue = CreateQueue();
-        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
+        _controlQueue = CreateControlQueue();
+        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 8, 8192);
         _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate application executable.");
         var start = new ProcessStartInfo(exe)
@@ -281,7 +293,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
         var pipe = _pipe;
         var queue = _queue;
-        _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
+        var controls = _controlQueue;
+        _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, controls.Reader, generation));
         if (_pauseAfterNextStart)
         {
             _resumeEvent.Reset();
@@ -299,36 +312,92 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private void QueueCommand(int command)
     {
-        if (!_queue.Writer.TryWrite(new Packet(null, command)))
+        if (!_controlQueue.Writer.TryWrite(new Packet(null, command)))
             Interlocked.Increment(ref _dropped);
     }
 
-    private async Task WriterLoop(NamedPipeClientStream pipe, ChannelReader<Packet> packets, int generation)
+    private void ReportAudioLevels(byte[] stereoFloatPcm)
+    {
+        int frames = stereoFloatPcm.Length / (sizeof(float) * 2);
+        if (frames <= 0) return;
+        double left = 0, right = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            float l = BitConverter.ToSingle(stereoFloatPcm, i * 8);
+            float r = BitConverter.ToSingle(stereoFloatPcm, i * 8 + 4);
+            left += l * l;
+            right += r * r;
+        }
+        try
+        {
+            AudioLevelsAvailable?.Invoke(
+                (float)Math.Sqrt(left / frames),
+                (float)Math.Sqrt(right / frames));
+        }
+        catch { }
+    }
+
+    private async Task WriterLoop(
+        NamedPipeClientStream pipe,
+        ChannelReader<Packet> packets,
+        ChannelReader<Packet> controls,
+        int generation)
     {
         try
         {
             using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
             using var reader = new BinaryReader(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
-            await foreach (var packet in packets.ReadAllAsync().ConfigureAwait(false))
+            bool dataCompleted = false, controlsCompleted = false;
+
+            async Task<int> SendAsync(Packet packet)
             {
                 writer.Write(packet.Data?.Length ?? packet.Command);
                 if (packet.Data is not null) writer.Write(packet.Data);
                 writer.Flush();
+                return reader.ReadInt32();
+            }
 
-                int bufferedBytes = reader.ReadInt32();
-                while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
+            while (!dataCompleted || !controlsCompleted)
+            {
+                if (controls.TryRead(out var control))
                 {
-                    await Task.Delay(25).ConfigureAwait(false);
-                    writer.Write(-4);
-                    writer.Flush();
-                    bufferedBytes = reader.ReadInt32();
+                    _ = await SendAsync(control).ConfigureAwait(false);
+                    continue;
                 }
+
+                if (packets.TryRead(out var packet))
+                {
+                    int bufferedBytes = await SendAsync(packet).ConfigureAwait(false);
+                    while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
+                    {
+                        if (controls.TryRead(out control))
+                        {
+                            bufferedBytes = await SendAsync(control).ConfigureAwait(false);
+                            continue;
+                        }
+                        await Task.Delay(10).ConfigureAwait(false);
+                        writer.Write(-4);
+                        writer.Flush();
+                        bufferedBytes = reader.ReadInt32();
+                    }
+                    continue;
+                }
+
+                Task<bool>? controlWait = controlsCompleted ? null : controls.WaitToReadAsync().AsTask();
+                Task<bool>? dataWait = dataCompleted ? null : packets.WaitToReadAsync().AsTask();
+                if (controlWait is null && dataWait is null) break;
+                if (controlWait is not null && dataWait is not null)
+                    await Task.WhenAny(controlWait, dataWait).ConfigureAwait(false);
+                else
+                    await (controlWait ?? dataWait)!.ConfigureAwait(false);
+                if (controlWait?.IsCompletedSuccessfully == true && !controlWait.Result)
+                    controlsCompleted = true;
+                if (dataWait?.IsCompletedSuccessfully == true && !dataWait.Result)
+                    dataCompleted = true;
             }
         }
         catch (Exception ex)
         {
-            // Closing the old pipe while switching tracks can interrupt a pending
-            // acknowledgement. That is expected once Stop() advances generation.
             if (generation == Volatile.Read(ref _generation) && Volatile.Read(ref _disposed) == 0)
             {
                 LastError = ex.ToString();
@@ -340,15 +409,18 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private void StopHost()
     {
         try { _queue.Writer.TryComplete(); } catch { }
-        try { _writerTask?.Wait(1500); } catch { }
-        try { _pipe?.Dispose(); } catch { }
+        try { _controlQueue.Writer.TryComplete(); } catch { }
+
+        // Closing the pipe first releases a writer waiting for an ASIO acknowledgement.
+        // Control commands use a priority queue, so pause/stop never sit behind PCM backlog.
+        var pipe = _pipe;
         _pipe = null;
+        try { pipe?.Dispose(); } catch { }
+        try { _writerTask?.Wait(250); } catch { }
         try
         {
-            if (_host is { HasExited: false })
-            {
-                if (!_host.WaitForExit(1500)) _host.Kill(entireProcessTree: true);
-            }
+            if (_host is { HasExited: false } && !_host.WaitForExit(250))
+                _host.Kill(entireProcessTree: true);
         }
         catch { }
         try { _host?.Dispose(); } catch { }
