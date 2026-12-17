@@ -115,33 +115,8 @@ public partial class MainWindow : Window
         {
             VkTestLog("========== SAVE REQUESTED ==========");
             AppendVkAsioDiagnosticsSnapshot();
-            string content;
-            lock (_vkTestLogLock) content = _vkTestLog.ToString();
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(savedPath)!);
-                using var stream = new FileStream(savedPath, FileMode.Create, FileAccess.Write, FileShare.Read);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(content);
-                writer.Flush();
-                stream.Flush(true);
-            }
-            catch (Exception appFolderError)
-            {
-                string fallbackDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    "VKMusDesk Logs");
-                Directory.CreateDirectory(fallbackDirectory);
-                savedPath = Path.Combine(fallbackDirectory, "VK_TEST_diagnostics.log");
-                using var stream = new FileStream(savedPath, FileMode.Create, FileAccess.Write, FileShare.Read);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(content);
-                writer.Flush();
-                stream.Flush(true);
-                VkTestLog("APP_FOLDER_WRITE_FAILED path=" + VkTestLogPath + " error=" + appFolderError);
-            }
-
+            // All events are already appended continuously to this same file by AppLog.
+            // The button only adds a fresh snapshot; it must never truncate crash history.
             var info = new FileInfo(savedPath);
             if (!info.Exists || info.Length == 0)
                 throw new IOException("Файл лога не создан или пуст. Путь: " + savedPath);
