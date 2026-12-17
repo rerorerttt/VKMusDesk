@@ -184,6 +184,7 @@ public partial class MainWindow : Window
     private double _vuMeterAspectRatio = 5.0;
     private double _vuResizeStartHeight;
     private double _vuResizePreviewHeight;
+    private double _lastVuMeterScrollHeight;
     private double _vuResizeStartOffset;
     private bool _updatingGlobalScrollBar;
     private double _lastContentWidth;
@@ -3076,6 +3077,7 @@ public partial class MainWindow : Window
         double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
+        double previousHeight = VuMeterHost.Height;
         double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
@@ -3102,6 +3104,13 @@ public partial class MainWindow : Window
             : Math.Max(1, RootLayoutGrid.RowDefinitions[2].ActualHeight + vuViewport);
         if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
+        if (VuMeterHost.Visibility == Visibility.Visible &&
+            _activeSection > 0 && _activeSection < 4 &&
+            Math.Abs(VuMeterHost.Height - _lastVuMeterScrollHeight) > 1)
+        {
+            _lastVuMeterScrollHeight = VuMeterHost.Height;
+            ApplyVuMeterScrollState(ActiveBrowser);
+        }
     }
 
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -3245,6 +3254,12 @@ public partial class MainWindow : Window
         VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
+        if (_activeSection > 0 && _activeSection < 4)
+        {
+            ApplyVuMeterScrollPosition(_activeSection);
+            ApplyVuMeterScrollState(ActiveBrowser);
+            _lastVuMeterScrollHeight = newHeight;
+        }
     }
 
     private void VuMeterResizeGrip_DragCompleted(
