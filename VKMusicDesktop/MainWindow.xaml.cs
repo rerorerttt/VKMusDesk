@@ -2957,6 +2957,7 @@ public partial class MainWindow : Window
         _vkWorkspaceGlobalScrollOffset = 0;
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
+        if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         if (_activeSection >= 4) return;
         if (VuMeterHost.Visibility == Visibility.Visible)
