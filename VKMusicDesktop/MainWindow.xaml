@@ -128,6 +128,42 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="VolumeSliderStyle" TargetType="{x:Type Slider}">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Slider}">
+                        <Grid Height="22" VerticalAlignment="Center">
+                            <Border Height="3" Margin="6,0" Background="#454545"
+                                    CornerRadius="2" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track" Margin="6,0"
+                                   Minimum="{TemplateBinding Minimum}"
+                                   Maximum="{TemplateBinding Maximum}"
+                                   Value="{TemplateBinding Value}"
+                                   IsDirectionReversed="False">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton IsHitTestVisible="False" Focusable="False"
+                                                  BorderThickness="0" Background="#C4C4C4"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="12" Height="12" Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                <Ellipse Fill="#E5E5E5" Stroke="#777777" StrokeThickness="0.7"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton IsHitTestVisible="False" Focusable="False"
+                                                  BorderThickness="0" Background="Transparent"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource UnifiedScrollBarStyle}"/>
         <Style x:Key="DarkComboBoxItem" TargetType="{x:Type ComboBoxItem}">
             <Setter Property="Foreground" Value="#F5F5F5"/>
@@ -316,6 +352,7 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="230"/>
                     <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="32"/>
                     <ColumnDefinition Width="94"/>
                 </Grid.ColumnDefinitions>
                 <Border Grid.Row="0" Grid.Column="0" Width="54" Height="54" CornerRadius="8"
@@ -357,15 +394,16 @@
                         <TextBlock x:Name="VkPlayerVolumeText" Text="100%" FontSize="10"
                                    Foreground="#E4E4E4" HorizontalAlignment="Right"/>
                     </DockPanel>
-                    <Slider x:Name="VkPlayerVolumeSlider" Minimum="0" Maximum="1" Value="1"
-                            Height="22" Margin="0,3,0,0" Foreground="#C4C4C4"
+                    <Slider x:Name="VkPlayerVolumeSlider" Style="{StaticResource VolumeSliderStyle}"
+                            Minimum="0" Maximum="1" Value="1" Height="22" Margin="0,3,0,0"
+                            HorizontalAlignment="Stretch" Foreground="#C4C4C4"
                             ValueChanged="VkPlayerVolume_ValueChanged" ToolTip="Громкость нашего плеера"/>
                 </StackPanel>
-                <Button x:Name="VkTestDownloadButton" Grid.Row="0" Grid.Column="4" Content="↓  Скачать"
+                <Button x:Name="VkTestDownloadButton" Grid.Row="0" Grid.Column="5" Content="↓  Скачать"
                         MinWidth="82" Height="34" Margin="12,0,0,0" Padding="8,0" VerticalAlignment="Center"
                         Background="#292929" Foreground="#F5F5F5" BorderBrush="#505050"
                         BorderThickness="1" IsEnabled="False" Click="VkTestDownload_Click"/>
-                <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="5" Margin="0,4,0,0">
+                <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="6" Margin="0,4,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="48"/>
                         <ColumnDefinition Width="*"/>
