@@ -202,7 +202,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         var seekControl = new Slider
         {
-            Minimum = 0, Maximum = 1, Value = 0, Height = 20,
+            Minimum = 0, Maximum = 1, Value = 0,
             Margin = new Thickness(0, 0, 0, 0), Foreground = Brush("#C4C4C4"),
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
