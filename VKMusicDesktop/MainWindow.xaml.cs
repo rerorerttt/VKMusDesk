@@ -504,8 +504,9 @@ public partial class MainWindow : Window
 """;
     private const string VuMeterScrollScript = """
 (() => {
-  if (window.__vkmdVuScrollInstalled || !window.chrome?.webview || window !== window.top) return;
+  if (window.__vkmdVuScrollInstalled || !window.chrome?.webview) return;
   window.__vkmdVuScrollInstalled = true;
+  const isTopFrame = window === window.top;
 
   let vuHeight = 0;
   let globalScroll = 0;
@@ -526,6 +527,7 @@ public partial class MainWindow : Window
   const clampScroll = value => Math.max(0, Math.min(value, maxGlobalScroll()));
 
   const publish = () => {
+    if (!isTopFrame) return;
     const maximum = maxGlobalScroll();
     if (Math.abs(globalScroll - lastSent) < 0.15 && Math.abs(maximum - lastMaximumSent) < 1) return;
     lastSent = globalScroll;
@@ -623,6 +625,10 @@ public partial class MainWindow : Window
     if (wheelPath.some(node => node instanceof Element &&
         node.matches('input,textarea,select,[contenteditable="true"]'))) return;
     if (scrollNestedElement(event)) return;
+    // Let iframe documents use their own native page scroll when no nested
+    // scroll container can consume the wheel. Only the top frame owns the
+    // application's unified scrollbar and global page offset.
+    if (!isTopFrame) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
@@ -1518,7 +1524,7 @@ public partial class MainWindow : Window
     {
         if (_environment is null) throw new InvalidOperationException("WebView2 environment is not initialized.");
         // Set the native WebView surface before controller creation to prevent its default white flash.
-        browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(15, 15, 15);
+        browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 9, 9);
         await browser.EnsureCoreWebView2Async(_environment);
         var core = browser.CoreWebView2;
         if (ReferenceEquals(browser, YouTubeBrowser))
@@ -2611,6 +2617,9 @@ public partial class MainWindow : Window
         _vkCurrentTrackTitle = resolved.Title;
         _vkCurrentTrackArtist = resolved.Artist;
         _vkCurrentTrackDurationSeconds = resolved.Duration;
+        // StopVkTestPlayback disarms end detection while replacing a track;
+        // re-arm it only after the new stream and its identity are installed.
+        _vkAutoAdvanceTriggered = false;
         _vkPlaybackStopped = false;
         _vkTestPaused = false;
         _vkPlayerPositionSeconds = 0;
@@ -3276,13 +3285,20 @@ public partial class MainWindow : Window
             ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
         double dockOffset = Math.Min(offset, vuHeight);
         double pageOffset = Math.Max(0, offset - vuHeight);
-        if (section == 3) {
-            // Keep the toolbar and browser surfaces on the same physical pixel
-            // boundary; fractional Canvas offsets exposed a flashing dark seam.
-            double toolbarOffset = Math.Round(Math.Min(pageOffset, InternetToolbar.Height));
+        if (section == 3)
+        {
+            // Snap both adjoining surfaces to the same physical-pixel grid.
+            // Rounding DIPs directly is insufficient at 125%/150% display scaling.
+            double scaleY = Math.Max(0.1, VisualTreeHelper.GetDpi(PageViewport).DpiScaleY);
+            double toolbarHeightDip = InternetToolbar.ActualHeight > 0
+                ? InternetToolbar.ActualHeight : InternetToolbar.Height;
+            double toolbarHeight = Math.Round(toolbarHeightDip * scaleY) / scaleY;
+            double toolbarOffset = Math.Round(
+                Math.Min(pageOffset, toolbarHeightDip) * scaleY) / scaleY;
             Canvas.SetTop(InternetToolbar, -toolbarOffset);
-            Canvas.SetTop(ContentHost, InternetToolbar.Height - toolbarOffset);
-        } else Canvas.SetTop(ContentHost, 0);
+            Canvas.SetTop(ContentHost, toolbarHeight - toolbarOffset);
+        }
+        else Canvas.SetTop(ContentHost, 0);
 
         if (section == 4 && ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent))
         {
