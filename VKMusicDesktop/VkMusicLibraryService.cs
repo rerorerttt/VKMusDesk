@@ -128,8 +128,9 @@ internal sealed class VkMusicLibraryService
         while (started.Elapsed < TimeSpan.FromSeconds(45))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string ready = await _web.ExecuteScriptAsync(
+            string readyRaw = await _web.ExecuteScriptAsync(
                 "String(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)");
+            string ready = JsonSerializer.Deserialize<string>(readyRaw) ?? "";
             if (string.Equals(ready, "true", StringComparison.OrdinalIgnoreCase)) return;
             await Task.Delay(250, cancellationToken);
         }
@@ -173,7 +174,8 @@ internal sealed class VkMusicLibraryService
             TryString(node, "title", out string title) &&
             TryString(node, "artist", out string artist) &&
             long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
-            long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+            (node.TryGetProperty("duration", out _) || node.TryGetProperty("url", out _)))
         {
             string key = owner + "_" + id;
             if (seen.Add(key))
