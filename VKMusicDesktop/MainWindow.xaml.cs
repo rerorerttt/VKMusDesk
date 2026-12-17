@@ -1784,9 +1784,8 @@ public partial class MainWindow : Window
         PageViewport.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         VuMeterHost.Clip = null;
-        _vkWorkspaceGlobalScrollOffset = section == 0 && _vkMusicWorkspace is not null
-            ? (VuMeterHost.IsVisible ? VuMeterHost.Height : 0) + _vkMusicWorkspace.VerticalOffset
-            : 0;
+        // Keep the VK global offset when switching tabs; the VU and workspace
+        // are re-positioned from this single saved value when Music is shown again.
         _activeSection = section;
         UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
