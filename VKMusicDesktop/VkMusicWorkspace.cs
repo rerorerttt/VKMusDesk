@@ -540,14 +540,14 @@ internal sealed class VkMusicWorkspace : UserControl
         selected.SetBinding(ContentPresenter.ContentProperty, new Binding("SelectionBoxItem") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetBinding(ContentPresenter.ContentTemplateProperty, new Binding("SelectionBoxItemTemplate") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetBinding(ContentPresenter.ContentStringFormatProperty, new Binding("SelectionBoxItemStringFormat") { RelativeSource = RelativeSource.TemplatedParent });
-        Grid.SetColumn(selected, 0);
+        selected.SetValue(Grid.ColumnProperty, 0);
         toggleGrid.AppendChild(selected);
         var arrow = new FrameworkElementFactory(typeof(TextBlock));
         arrow.SetValue(TextBlock.TextProperty, "▾");
         arrow.SetValue(TextBlock.ForegroundProperty, Brush("#C4B5FD"));
         arrow.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
         arrow.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
-        Grid.SetColumn(arrow, 1);
+        arrow.SetValue(Grid.ColumnProperty, 1);
         toggleGrid.AppendChild(arrow);
         toggleBorder.AppendChild(toggleGrid);
         toggle.AppendChild(toggleBorder);
