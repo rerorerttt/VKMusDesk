@@ -346,7 +346,8 @@
                 <TextBlock Text="Установленные ASIO-драйверы" Foreground="#B8BAC5" Margin="0,16,0,6"/>
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <ComboBox x:Name="AsioDriverCombo" Height="38" FontSize="13" Style="{StaticResource DarkComboBox}"/>
+                    <ComboBox x:Name="AsioDriverCombo" Height="38" FontSize="13" Style="{StaticResource DarkComboBox}"
+                              SelectionChanged="AsioDriverCombo_SelectionChanged"/>
                     <Button Grid.Column="1" Content="Обновить список" Margin="8,0,0,0" Padding="12,0"
                             Background="#242631" Foreground="White" BorderThickness="0" Click="RefreshAsioDrivers_Click"/>
                 </Grid>
