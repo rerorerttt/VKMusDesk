@@ -746,6 +746,8 @@ public partial class MainWindow : Window
     private WindowState _preFullscreenWindowState;
     private WindowStyle _preFullscreenWindowStyle;
     private ResizeMode _preFullscreenResizeMode;
+    private bool _preFullscreenTopmost;
+    private Rect _preFullscreenBounds;
     private GridLength _preFullscreenSidebarWidth;
     private GridLength _preFullscreenHeaderHeight;
     private GridLength _preFullscreenVuRowHeight;
@@ -760,6 +762,42 @@ public partial class MainWindow : Window
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+    private const uint SwpFrameChanged = 0x0020;
+    private const uint SwpShowWindow = 0x0040;
+    private static readonly IntPtr HwndTopmost = new(-1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
     {
@@ -788,11 +826,18 @@ public partial class MainWindow : Window
     private void SetYouTubeFullscreen(bool enabled)
     {
         if (_youtubeFullscreen == enabled) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
         if (enabled)
         {
             _preFullscreenWindowState = WindowState;
             _preFullscreenWindowStyle = WindowStyle;
             _preFullscreenResizeMode = ResizeMode;
+            _preFullscreenTopmost = Topmost;
+            _preFullscreenBounds = RestoreBounds;
+            if (_preFullscreenBounds.Width <= 0 || _preFullscreenBounds.Height <= 0)
+                _preFullscreenBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
             _preFullscreenSidebarWidth = RootLayoutGrid.ColumnDefinitions[0].Width;
             _preFullscreenHeaderHeight = RootLayoutGrid.RowDefinitions[0].Height;
             _preFullscreenVuRowHeight = RootLayoutGrid.RowDefinitions[1].Height;
@@ -802,8 +847,6 @@ public partial class MainWindow : Window
             _preFullscreenScrollbarVisibility = GlobalScrollBar.Visibility;
             _youtubeFullscreen = true;
 
-            // Make the actual WebView2 viewport occupy the entire window. Maximizing
-            // the app alone leaves the navigation rail and reserved header/footer rows.
             SidebarBorder.Visibility = Visibility.Collapsed;
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
@@ -817,16 +860,51 @@ public partial class MainWindow : Window
             Grid.SetColumnSpan(PageViewport, 2);
             Grid.SetRow(PageViewport, 0);
             Grid.SetRowSpan(PageViewport, 4);
+
+            // A maximized borderless WPF window is still constrained to the
+            // work area. Use the selected monitor's full bounds and explicitly
+            // mark the HWND topmost so the Windows taskbar is covered too.
+            WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
-            WindowState = WindowState.Maximized;
+            Topmost = true;
+            PageViewport.InvalidateMeasure();
+            UpdateLayout();
+
+            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            var info = new NativeMonitorInfo { Size = Marshal.SizeOf<NativeMonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info))
+            {
+                _youtubeFullscreen = false;
+                Topmost = _preFullscreenTopmost;
+                WindowStyle = _preFullscreenWindowStyle;
+                ResizeMode = _preFullscreenResizeMode;
+                WindowState = _preFullscreenWindowState;
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                    "Не удалось получить размеры монитора для полноэкранного режима YouTube.");
+            }
+
+            int width = info.Monitor.Right - info.Monitor.Left;
+            int height = info.Monitor.Bottom - info.Monitor.Top;
+            if (!SetWindowPos(hwnd, HwndTopmost, info.Monitor.Left, info.Monitor.Top,
+                    width, height, SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                    "Не удалось развернуть окно YouTube на весь монитор.");
+            PageViewport.InvalidateMeasure();
+            PageViewport.UpdateLayout();
         }
         else
         {
             _youtubeFullscreen = false;
+            Topmost = _preFullscreenTopmost;
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
-            WindowState = _preFullscreenWindowState;
+            WindowState = WindowState.Normal;
+            Left = _preFullscreenBounds.Left;
+            Top = _preFullscreenBounds.Top;
+            Width = _preFullscreenBounds.Width;
+            Height = _preFullscreenBounds.Height;
+
             RootLayoutGrid.ColumnDefinitions[0].Width = _preFullscreenSidebarWidth;
             RootLayoutGrid.RowDefinitions[0].Height = _preFullscreenHeaderHeight;
             RootLayoutGrid.RowDefinitions[1].Height = _preFullscreenVuRowHeight;
@@ -840,6 +918,7 @@ public partial class MainWindow : Window
             Grid.SetColumnSpan(PageViewport, 1);
             Grid.SetRow(PageViewport, 2);
             Grid.SetRowSpan(PageViewport, 1);
+            WindowState = _preFullscreenWindowState;
             Window_SourceInitialized(this, EventArgs.Empty);
             PageViewport.InvalidateMeasure();
             PageViewport.UpdateLayout();
@@ -1326,7 +1405,14 @@ public partial class MainWindow : Window
         }
         .ui_scroll_outer { margin:0 !important; }
         .ui_scroll_content { transform:none !important; }
-        .ui_scroll_bar_container, .ui_scroll_resize_sensor { display:none !important; }
+        .ui_scroll_bar_container, .ui_scroll_resize_sensor,
+        [role="scrollbar"], [class*="scroll_bar"], [class*="scrollbar"],
+        [class*="ScrollBar"], [class*="scrollBar"] {
+          display:none !important;
+          visibility:hidden !important;
+          width:0 !important;
+          height:0 !important;
+        }
       `;
       root.appendChild(style);
     }
@@ -1338,11 +1424,15 @@ public partial class MainWindow : Window
       if (!(port instanceof HTMLElement) || port === document.body || port === root)
         continue;
       const css = getComputedStyle(port);
-      const hasIndependentViewport = port.scrollHeight > port.clientHeight + 2 &&
-        ['auto', 'scroll', 'overlay', 'hidden', 'clip'].includes(css.overflowY);
-      const hasFixedViewport = port.clientHeight > 0 &&
-        css.height !== 'auto' && css.maxHeight !== 'none' &&
+      const overflowCanScroll = ['auto', 'scroll', 'overlay', 'hidden', 'clip'].includes(css.overflowY);
+      const hasIndependentViewport = overflowCanScroll &&
         port.scrollHeight > port.clientHeight + 2;
+      // VK's compact dialogs layout can create a fixed-height scrollport before
+      // its content overflows. Expand it proactively so resizing the app cannot
+      // reveal a second scrollbar that the initial full-width layout did not have.
+      const hasFixedViewport = port.clientHeight > 0 &&
+        (css.height !== 'auto' || css.maxHeight !== 'none') &&
+        (overflowCanScroll || port.scrollHeight > port.clientHeight + 2);
       if (!hasIndependentViewport && !hasFixedViewport) continue;
 
       // VK switches between different dialog-list implementations at narrow
@@ -1387,6 +1477,15 @@ public partial class MainWindow : Window
     childList: true, subtree: true, attributes: true,
     attributeFilter: ['class', 'style', 'data-testid']
   });
+  // Re-evaluate the compact dialog DOM when the application window is resized.
+  window.addEventListener('resize', () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      install();
+    });
+  }, { passive: true });
 })();
 """;
 
