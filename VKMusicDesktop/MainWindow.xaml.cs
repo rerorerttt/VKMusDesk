@@ -1430,7 +1430,7 @@ public partial class MainWindow : Window
     {
         StopVkTestPlayback();
         Core.Initialize();
-        _vkTestLibVlc ??= new LibVLC("--no-video", "--quiet");
+        _vkTestLibVlc ??= new LibVLC();
         _vkTestMediaPlayer ??= new MediaPlayer(_vkTestLibVlc);
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
             Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
