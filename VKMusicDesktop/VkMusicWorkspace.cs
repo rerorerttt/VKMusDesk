@@ -530,9 +530,16 @@ internal sealed class VkMusicWorkspace : UserControl
         toggleBorder.SetValue(Border.BackgroundProperty, Brush("#20232D"));
         toggleBorder.SetValue(Border.BorderBrushProperty, Brush("#343845"));
         toggleBorder.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        var toggleGrid = new FrameworkElementFactory(typeof(Grid));
-        toggleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        toggleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        var togglePanel = new FrameworkElementFactory(typeof(DockPanel));
+        togglePanel.SetValue(DockPanel.LastChildFillProperty, true);
+        var arrow = new FrameworkElementFactory(typeof(TextBlock));
+        arrow.SetValue(TextBlock.TextProperty, "▾");
+        arrow.SetValue(TextBlock.ForegroundProperty, Brush("#C4B5FD"));
+        arrow.SetValue(TextBlock.WidthProperty, 24d);
+        arrow.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        arrow.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        arrow.SetValue(DockPanel.DockProperty, Dock.Right);
+        togglePanel.AppendChild(arrow);
         var selected = new FrameworkElementFactory(typeof(ContentPresenter));
         selected.Name = "ContentSite";
         selected.SetValue(ContentPresenter.MarginProperty, new Thickness(8, 0, 4, 0));
@@ -540,16 +547,8 @@ internal sealed class VkMusicWorkspace : UserControl
         selected.SetBinding(ContentPresenter.ContentProperty, new Binding("SelectionBoxItem") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetBinding(ContentPresenter.ContentTemplateProperty, new Binding("SelectionBoxItemTemplate") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetBinding(ContentPresenter.ContentStringFormatProperty, new Binding("SelectionBoxItemStringFormat") { RelativeSource = RelativeSource.TemplatedParent });
-        selected.SetValue(Grid.ColumnProperty, 0);
-        toggleGrid.AppendChild(selected);
-        var arrow = new FrameworkElementFactory(typeof(TextBlock));
-        arrow.SetValue(TextBlock.TextProperty, "▾");
-        arrow.SetValue(TextBlock.ForegroundProperty, Brush("#C4B5FD"));
-        arrow.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        arrow.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
-        arrow.SetValue(Grid.ColumnProperty, 1);
-        toggleGrid.AppendChild(arrow);
-        toggleBorder.AppendChild(toggleGrid);
+        togglePanel.AppendChild(selected);
+        toggleBorder.AppendChild(togglePanel);
         toggle.AppendChild(toggleBorder);
         root.AppendChild(toggle);
 
