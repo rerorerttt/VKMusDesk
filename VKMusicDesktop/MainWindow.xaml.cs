@@ -183,9 +183,13 @@ public partial class MainWindow : Window
         string text = time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
         _vkSeekPreviewToolTip ??= new ToolTip
         {
-            Placement = PlacementMode.Mouse,
+            PlacementTarget = VkPlayerSeekSlider,
+            Placement = PlacementMode.Relative,
             StaysOpen = true,
         };
+        _vkSeekPreviewToolTip.PlacementTarget = VkPlayerSeekSlider;
+        _vkSeekPreviewToolTip.HorizontalOffset = e.GetPosition(VkPlayerSeekSlider).X;
+        _vkSeekPreviewToolTip.VerticalOffset = -24;
         _vkSeekPreviewToolTip.Content = text;
         VkPlayerSeekSlider.ToolTip = _vkSeekPreviewToolTip;
         if (!_vkSeekPreviewToolTip.IsOpen) _vkSeekPreviewToolTip.IsOpen = true;
@@ -573,7 +577,7 @@ public partial class MainWindow : Window
   let animationFrame = 0;
   let lastSent = -1;
   let lastMaximumSent = -1;
-  let baseViewportHeight = window.innerHeight || 1;
+  let baseViewportHeight = Math.max(1, (window.innerHeight || 1) - vuHeight);
   let extraContentHeight = 0;
 
   const pageHeight = () => Math.max(
@@ -634,7 +638,7 @@ public partial class MainWindow : Window
     vuHeight = Math.max(0, Number(height) || 0);
     extraContentHeight = Math.max(0, Number(extraHeight) || 0);
     const requestedOffset = Math.max(0, Number(offset) || 0);
-    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(requestedOffset, vuHeight - extraContentHeight));
+    baseViewportHeight = Math.max(1, window.innerHeight - vuHeight);
     targetScroll = clampScroll(requestedOffset);
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
@@ -648,50 +652,31 @@ public partial class MainWindow : Window
 
   window.__vkmdScrollBy = delta => changeGlobalScroll(Number(delta) || 0);
 
-  const scrollNestedElement = event => {
-    if (!event.deltaY) return false;
-    const path = typeof event.composedPath === 'function'
-      ? event.composedPath()
-      : [event.target];
-    const scale = event.deltaMode === 1 ? 16 :
-                  event.deltaMode === 2 ? window.innerHeight : 1;
-    const delta = event.deltaY * scale;
-    for (const node of path) {
-      if (!(node instanceof Element) ||
-          node === document.documentElement || node === document.body)
-        continue;
-      const overflowY = getComputedStyle(node).overflowY;
-      if (overflowY !== 'auto' && overflowY !== 'scroll' && overflowY !== 'overlay')
-        continue;
-      const maximum = node.scrollHeight - node.clientHeight;
-      if (maximum <= 1) continue;
-      const current = node.scrollTop;
-      const next = Math.max(0, Math.min(maximum, current + delta));
-      if (Math.abs(next - current) < 0.5) continue;
-      // Apply the scroll directly instead of relying on VK's nested wheel
-      // handlers, which can swallow wheel events in the messages history.
-      event.preventDefault();
-      node.scrollTop = next;
-      return true;
-    }
-    return false;
-  };
-
   window.addEventListener('wheel', event => {
     if (!event.deltaY || event.ctrlKey) return;
     const wheelPath = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
     if (wheelPath.some(node => node instanceof Element &&
         node.matches('input,textarea,select,[contenteditable="true"]'))) return;
-    if (scrollNestedElement(event)) return;
-    // Let iframe documents use their own native page scroll when no nested
-    // scroll container can consume the wheel. Only the top frame owns the
-    // application's unified scrollbar and global page offset.
-    if (!isTopFrame) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
+    const delta = event.deltaY * scale;
     event.preventDefault();
-    changeGlobalScroll(event.deltaY * scale);
+    if (!isTopFrame) {
+      // A frame must scroll the same outer page as the rest of the window.
+      window.top.postMessage({ __vkmdUnifiedWheelDelta: delta }, '*');
+      return;
+    }
+    changeGlobalScroll(delta);
   }, { passive: false });
+
+  window.addEventListener('message', event => {
+    if (!isTopFrame || !event.data ||
+        typeof event.data !== 'object' ||
+        !('__vkmdUnifiedWheelDelta' in event.data)) return;
+    const delta = Number(event.data.__vkmdUnifiedWheelDelta);
+    if (Number.isFinite(delta) && delta !== 0) changeGlobalScroll(delta);
+  });
+
 
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey ||
@@ -743,7 +728,7 @@ public partial class MainWindow : Window
   if (document.body) sizeObserver.observe(document.body);
   window.addEventListener('load', publish, { once:true });
   window.addEventListener('resize', () => {
-    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(globalScroll, vuHeight - extraContentHeight));
+    baseViewportHeight = Math.max(1, window.innerHeight - vuHeight);
     publish();
   });
   publish();
@@ -3300,7 +3285,8 @@ public partial class MainWindow : Window
         }
 
         if (_activeSection == 4 || !VuMeterHost.IsVisible ||
-            (!VuMeterHost.IsMouseOver && !GlobalScrollBar.IsMouseOver) || ActiveBrowser.CoreWebView2 is null)
+            (!PageViewport.IsMouseOver && !VuMeterHost.IsMouseOver && !GlobalScrollBar.IsMouseOver) ||
+            ActiveBrowser.CoreWebView2 is null)
             return;
         e.Handled = true;
         double browserDelta = -(double)e.Delta / 120.0 * 96.0;
