@@ -1,5 +1,6 @@
 #include <wx/dcbuffer.h>
 #include <wx/filename.h>
+#include <wx/dnd.h>
 
 #ifdef __WXMSW__
 #include <wx/msw/wrapwin.h>
