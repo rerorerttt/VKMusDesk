@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Pipes;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 
 namespace VKMusicDesktop;
 
@@ -28,6 +29,10 @@ internal static class AsioHostMode
                 DiscardOnBufferOverflow = true,
                 ReadFully = true
             };
+            var volumeProvider = new VolumeSampleProvider(buffer.ToSampleProvider())
+            {
+                Volume = 1f
+            };
             long receivedFrames = 0;
             long receivedBytes = 0;
             using var asio = new AsioOut(driverName);
@@ -35,7 +40,7 @@ internal static class AsioHostMode
                 AppLog.Write("ASIO_HOST_PLAYBACK_STOPPED", e.Exception?.ToString() ?? "No exception supplied.");
             if (!asio.IsSampleRateSupported(rate))
                 throw new InvalidOperationException($"ASIO driver '{driverName}' does not support {rate} Hz.");
-            asio.Init(buffer);
+            asio.Init(new SampleToWaveProvider(volumeProvider));
             bool asioStarted = false;
             bool paused = false;
             int startThresholdBytes = Math.Max(format.AverageBytesPerSecond / 4, format.BlockAlign * 256);
@@ -73,6 +78,13 @@ internal static class AsioHostMode
                 }
                 if (length == -4)
                 {
+                    writer.Write(buffer.BufferedBytes);
+                    writer.Flush();
+                    continue;
+                }
+                if (length == -5)
+                {
+                    volumeProvider.Volume = Math.Clamp(reader.ReadSingle(), 0f, 1f);
                     writer.Write(buffer.BufferedBytes);
                     writer.Flush();
                     continue;
