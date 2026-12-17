@@ -16,6 +16,7 @@ internal sealed class VkMusicWorkspace : UserControl
 {
     private readonly VkMusicLibraryService _library;
     private readonly Func<VkMusicTrack, Task> _playTrack;
+    private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
@@ -78,7 +79,8 @@ internal sealed class VkMusicWorkspace : UserControl
         Action stop,
         Action download,
         Action<double> seek,
-        Action<double> volume)
+        Action<double> volume,
+        Func<VkMusicTrack, Task>? showSpectrogram = null)
     {
         _library = library;
         _playTrack = playTrack;
@@ -87,6 +89,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _download = download;
         _seek = seek;
         _volume = volume;
+        _showSpectrogram = showSpectrogram;
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
@@ -840,6 +843,7 @@ internal sealed class VkMusicWorkspace : UserControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
 
         var playButton = new Button
@@ -884,7 +888,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#A1A1A1"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 16, 0)
         };
-        Grid.SetColumn(durationText, 3);
+        Grid.SetColumn(durationText, 4);
         row.Children.Add(durationText);
 
         bool saved = IsTrackSaved(track);
@@ -904,21 +908,51 @@ internal sealed class VkMusicWorkspace : UserControl
             e.Handled = true;
             await ToggleTrackSavedAsync(track, saveButton);
         };
-        Grid.SetColumn(saveButton, 2);
+        Grid.SetColumn(saveButton, 3);
         row.Children.Add(saveButton);
+
+        var spectrumButton = new Button
+        {
+            Content = "∿", Width = 28, Height = 28, Padding = new Thickness(0),
+            FontSize = 20, Foreground = Brush("#A1A1A1"),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
+            ToolTip = "Показать спектрограмму полного трека",
+            IsEnabled = _showSpectrogram is not null
+        };
+        spectrumButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            if (_showSpectrogram is not null)
+            {
+                spectrumButton.IsEnabled = false;
+                try { await _showSpectrogram(track); }
+                finally { spectrumButton.IsEnabled = true; }
+            }
+        };
+        Grid.SetColumn(spectrumButton, 2);
+        row.Children.Add(spectrumButton);
 
         row.MouseEnter += (_, _) =>
         {
             if (_currentTrackId != trackId) row.Background = Brush("#202020");
             saveButton.Opacity = 1;
             saveButton.IsHitTestVisible = true;
+            spectrumButton.Opacity = 1;
+            spectrumButton.IsHitTestVisible = true;
         };
         row.MouseLeave += (_, _) =>
         {
             if (_currentTrackId != trackId) row.Background = Brush("#141414");
             saveButton.Opacity = 0;
             saveButton.IsHitTestVisible = false;
+            spectrumButton.Opacity = 0;
+            spectrumButton.IsHitTestVisible = false;
         };
+        spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
+        spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
         saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
         row.MouseLeftButtonUp += async (_, e) =>
