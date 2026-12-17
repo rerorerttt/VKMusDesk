@@ -1750,12 +1750,16 @@ public partial class MainWindow : Window
   } catch (error) {
     return { ok:false, stage:'exception', error:String(error?.stack || error) };
   }
-})()
+})().then(result => window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:' + encodeURIComponent(JSON.stringify(result))));
 """.Replace("__IDS_JSON__", serializedIds);
 
-        string resultJson = await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(script);
-        using var resultDocument = JsonDocument.Parse(resultJson);
-        var result = resultDocument.RootElement;
+        _vkTestResolveTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(script);
+            string resultJson = await _vkTestResolveTcs.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            using var resultDocument = JsonDocument.Parse(resultJson);
+            var result = resultDocument.RootElement;
         string stage = result.TryGetProperty("stage", out var stageElement) ? stageElement.GetString() ?? "unknown" : "unknown";
         string finalPath = result.TryGetProperty("finalPath", out var pathElement) ? pathElement.GetString() ?? "" : "";
         int status = result.TryGetProperty("status", out var statusElement) && statusElement.TryGetInt32(out int parsedStatus) ? parsedStatus : 0;
@@ -1770,7 +1774,12 @@ public partial class MainWindow : Window
 
         if (!result.TryGetProperty("body", out var bodyElement))
             throw new InvalidOperationException("VK не вернул тело ответа reload_audio.");
-        return bodyElement.GetString() ?? "";
+            return bodyElement.GetString() ?? "";
+        }
+        finally
+        {
+            _vkTestResolveTcs = null;
+        }
     }
 
     private static string StripVkHtml(string? value)
