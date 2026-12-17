@@ -188,14 +188,13 @@ public partial class MainWindow : Window
             StaysOpen = true,
         };
         _vkSeekPreviewToolTip.PlacementTarget = VkPlayerSeekSlider;
-        _vkSeekPreviewToolTip.Placement = PlacementMode.MousePoint;
+        _vkSeekPreviewToolTip.Placement = PlacementMode.RelativePoint;
+        _vkSeekPreviewToolTip.PlacementRectangle = new Rect(e.GetPosition(VkPlayerSeekSlider), new Size(0, 0));
         _vkSeekPreviewToolTip.HorizontalOffset = 14;
         _vkSeekPreviewToolTip.VerticalOffset = -26;
         _vkSeekPreviewToolTip.Content = text;
         VkPlayerSeekSlider.ToolTip = _vkSeekPreviewToolTip;
-        // Reopen to recalculate MousePoint placement at the current cursor position.
-        _vkSeekPreviewToolTip.IsOpen = false;
-        _vkSeekPreviewToolTip.IsOpen = true;
+        if (!_vkSeekPreviewToolTip.IsOpen) _vkSeekPreviewToolTip.IsOpen = true;
     }
 
     private void VkPlayerSeek_MouseLeave(object sender, MouseEventArgs e)
@@ -1813,7 +1812,7 @@ public partial class MainWindow : Window
                 _updatingGlobalScrollBar = true;
                 GlobalScrollBar.Maximum = globalMaximum;
                 double visibleVuHeight = Math.Max(0, RootLayoutGrid.RowDefinitions[1].ActualHeight);
-                GlobalScrollBar.ViewportSize = RootLayoutGrid.RowDefinitions[2].ActualHeight + (section == 3 ? 0 : visibleVuHeight);
+                GlobalScrollBar.ViewportSize = RootLayoutGrid.RowDefinitions[2].ActualHeight + visibleVuHeight;
                 GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, globalMaximum);
                 GlobalScrollBar.Visibility = globalMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
                 GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
@@ -3458,16 +3457,6 @@ public partial class MainWindow : Window
         bool workspaceOwnsVuMeter = section == 0 &&
             _vkMusicWorkspace is not null &&
             _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
-        if (section == 3)
-        {
-            // Internet keeps the VU meters docked above the page; only the browser document scrolls.
-            VuMeterHost.RenderTransform = Transform.Identity;
-            RootLayoutGrid.RowDefinitions[1].Height = vuHeight > 0 ? new GridLength(vuHeight) : new GridLength(0);
-            PageViewport.RenderTransform = Transform.Identity;
-            PageViewport.ClearValue(FrameworkElement.HeightProperty);
-            return;
-        }
-
         if (!workspaceOwnsVuMeter)
         {
             VuMeterHost.RenderTransform = vuHeight > 0
@@ -3495,7 +3484,7 @@ public partial class MainWindow : Window
         double vuHeight = VuMeterHost.Visibility == Visibility.Visible
             ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
         double toolbarHeight = 0;
-        bool pinVuAtTop = _activeSection == 3;
+        bool pinVuAtTop = false;
         double totalHeaderHeight = vuHeight + toolbarHeight;
         double offset = _vuScrollPositions[_activeSection];
         string script = $"window.__vkmdSetScrollState?.({totalHeaderHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)}, {toolbarHeight.ToString(CultureInfo.InvariantCulture)}, {(pinVuAtTop ? "true" : "false")});";
