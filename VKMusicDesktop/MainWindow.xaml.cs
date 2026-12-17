@@ -185,7 +185,6 @@ public partial class MainWindow : Window
         {
             Placement = PlacementMode.Mouse,
             StaysOpen = true,
-            InitialShowDelay = 0
         };
         _vkSeekPreviewToolTip.Content = text;
         VkPlayerSeekSlider.ToolTip = _vkSeekPreviewToolTip;

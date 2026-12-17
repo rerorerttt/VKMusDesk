@@ -258,7 +258,7 @@ internal sealed class VkMusicWorkspace : UserControl
             SetSliderValueFromPointer(seekControl, e);
             e.Handled = true;
         };
-        var seekPreview = new ToolTip { Placement = PlacementMode.Mouse, StaysOpen = true, InitialShowDelay = 0 };
+        var seekPreview = new ToolTip { Placement = PlacementMode.Mouse, StaysOpen = true };
         seekControl.ToolTip = seekPreview;
         seekControl.PreviewMouseMove += (_, e) =>
         {
