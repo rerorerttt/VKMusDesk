@@ -1723,6 +1723,23 @@ public partial class MainWindow : Window
                 () => VkTestDownload_Click(this, new RoutedEventArgs()),
                 ApplyVkPlayerSeek,
                 ApplyVkPlayerVolume);
+            _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_activeSection != 0 || _vkMusicWorkspace is null) return;
+                    double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
+                    _vkWorkspaceGlobalScrollOffset =
+                        Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) +
+                        Math.Clamp(offset, 0, maximum);
+                    _updatingGlobalScrollBar = true;
+                    GlobalScrollBar.Minimum = 0;
+                    GlobalScrollBar.Maximum = vuHeight + maximum;
+                    GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+                    GlobalScrollBar.Value = Math.Clamp(_vkWorkspaceGlobalScrollOffset, 0, GlobalScrollBar.Maximum);
+                    GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    _updatingGlobalScrollBar = false;
+                }));
             ContentHost.Children.Add(_vkMusicWorkspace);
             Panel.SetZIndex(_vkMusicWorkspace, 10);
             SetActiveSection(0);
@@ -3031,9 +3048,56 @@ public partial class MainWindow : Window
 
     private void GlobalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_updatingGlobalScrollBar || ActiveBrowser.CoreWebView2 is null) return;
+        if (_updatingGlobalScrollBar) return;
+        if (_activeSection == 0 && _vkMusicWorkspace is not null)
+        {
+            ApplyVkWorkspaceGlobalScroll(e.NewValue);
+            return;
+        }
+        if (ActiveBrowser.CoreWebView2 is null) return;
         string value = e.NewValue.ToString(CultureInfo.InvariantCulture);
         _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdSetGlobalScroll?.({value});");
+    }
+
+    private void ApplyVkWorkspaceGlobalScroll(double value)
+    {
+        if (_activeSection != 0 || _vkMusicWorkspace is null) return;
+        double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
+        double maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
+        _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, maximum);
+        double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
+
+        if (VuMeterHost.IsVisible)
+        {
+            VuMeterHost.RenderTransform = new TranslateTransform(0, -vuOffset);
+            RootLayoutGrid.RowDefinitions[1].Height =
+                new GridLength(Math.Max(0, vuHeight - vuOffset));
+        }
+        else
+        {
+            VuMeterHost.RenderTransform = Transform.Identity;
+            RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+        }
+
+        _vkMusicWorkspace.ScrollToVerticalOffset(
+            Math.Max(0, _vkWorkspaceGlobalScrollOffset - vuHeight));
+    }
+
+    private void GlobalScrollBar_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not ScrollBar scrollBar ||
+            scrollBar.Template.FindName("PART_Track", scrollBar) is not System.Windows.Controls.Primitives.Track track ||
+            track.Thumb is null || track.Thumb.IsMouseOver)
+            return;
+
+        double trackLength = track.ActualHeight;
+        double thumbLength = track.Thumb.ActualHeight;
+        double available = Math.Max(1, trackLength - thumbLength);
+        double pointer = e.GetPosition(track).Y;
+        double thumbTop = Math.Clamp(pointer - thumbLength / 2, 0, available);
+        double fraction = thumbTop / available;
+        scrollBar.Value = scrollBar.Minimum + fraction * (scrollBar.Maximum - scrollBar.Minimum);
+        e.Handled = true;
     }
 
     private void ApplyVuMeterScrollPosition(int section, double? displayHeight = null, double? displayOffset = null)
