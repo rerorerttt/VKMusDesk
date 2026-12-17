@@ -1834,7 +1834,7 @@ public partial class MainWindow : Window
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
         InternetButton.Background = section == 3 ? active : inactive;
         InternetButton.Foreground = section == 3 ? Brushes.White : muted;
-remove duplicate test nav references    }
+    }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
