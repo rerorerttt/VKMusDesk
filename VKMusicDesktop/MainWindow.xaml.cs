@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     private double _vkPlayerPositionSeconds;
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
+    private double _vkWorkspaceGlobalScrollOffset;
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
@@ -1749,6 +1750,9 @@ public partial class MainWindow : Window
     }
     private void SetActiveSection(int section)
     {
+        _vkWorkspaceGlobalScrollOffset = 0;
+        VuMeterHost.RenderTransform = Transform.Identity;
+        RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         VuMeterHost.RenderTransform = Transform.Identity;
         VuMeterHost.Clip = null;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
@@ -2901,6 +2905,9 @@ public partial class MainWindow : Window
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
+        _vkWorkspaceGlobalScrollOffset = 0;
+        VuMeterHost.RenderTransform = Transform.Identity;
+        RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         if (_activeSection >= 4) return;
         VuMeterHost.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
@@ -2985,13 +2992,31 @@ public partial class MainWindow : Window
         if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             return;
 
-        // VK Music has a fixed VU dock above the workspace. Wheel input over either
-        // surface scrolls the workspace only; the VU never gets translated or clipped.
+        // The app-owned VK page is one continuous surface: scroll the VU out first,
+        // then continue through the music list instead of scrolling only its inner panel.
         if (_activeSection == 0 && _vkMusicWorkspace is not null &&
             (PageViewport.IsMouseOver || VuMeterHost.IsMouseOver))
         {
             e.Handled = true;
-            _vkMusicWorkspace.ScrollByWheel(-(double)e.Delta / 120.0 * 96.0);
+            double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
+            double delta = -(double)e.Delta / 120.0 * 96.0;
+            double maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
+            _vkWorkspaceGlobalScrollOffset = Math.Clamp(
+                _vkWorkspaceGlobalScrollOffset + delta, 0, maximum);
+            double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
+
+            if (VuMeterHost.IsVisible)
+            {
+                VuMeterHost.RenderTransform = new TranslateTransform(0, -vuOffset);
+                RootLayoutGrid.RowDefinitions[1].Height = new GridLength(Math.Max(0, vuHeight - vuOffset));
+            }
+            else
+            {
+                VuMeterHost.RenderTransform = Transform.Identity;
+                RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+            }
+
+            _vkMusicWorkspace.ScrollToVerticalOffset(Math.Max(0, _vkWorkspaceGlobalScrollOffset - vuHeight));
             return;
         }
 
