@@ -15,7 +15,6 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using System.Globalization;
 using System.Text;
-using System.Security.Cryptography;
 
 namespace VKMusicDesktop;
 
@@ -26,12 +25,13 @@ public partial class MainWindow : Window
     private const string YouTubeUrl = "https://www.youtube.com/";
     private const string InternetStartUrl = "https://www.google.com/";
     private const string DnsSettingsPathName = "dns-settings.json";
-    private const string VkApiTokenFileName = "vk-api-token.bin";
-    private static readonly byte[] VkApiTokenEntropy = Encoding.UTF8.GetBytes("VKMusicDesktop.VKAudio.v1");
-    private string? _vkApiToken;
     private const string DefaultDnsProvider = "https://api.magicinfo.art/dns-query";
     private sealed class DnsSettings { public string Mode { get; set; } = "custom"; public string Provider { get; set; } = DefaultDnsProvider; }
     private sealed record VkApiAudioTrack(string Url, string Title, string Artist);
+    private string _vkPendingTrackId = "";
+    private string _vkPendingTrackTitle = "";
+    private string _vkPendingTrackArtist = "";
+    private TaskCompletionSource<VkApiAudioTrack>? _vkPendingTrackCompletion;
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
@@ -278,9 +278,6 @@ public partial class MainWindow : Window
     const row = findRow(event);
     reportEvent(row ? "AUDIO_GESTURE" : "PAGE_GESTURE", event, row);
     if (!row) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
     const now = Date.now();
     if (row === lastRow && now - lastAt < 700) return;
     lastRow = row; lastAt = now;
@@ -302,8 +299,6 @@ public partial class MainWindow : Window
   };
 
   // Pointer-down is the earliest reliable point for VK's player gesture.
-  window.addEventListener('pointerdown', capture, true);
-  window.addEventListener('mousedown', capture, true);
   window.addEventListener('click', capture, true);
   window.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -1365,7 +1360,10 @@ public partial class MainWindow : Window
                         null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
             };
             core.WebResourceResponseReceived += (_, args) =>
+            {
                 VkTestLog($"WEB_RESPONSE status={args.Response.StatusCode} uri={args.Request.Uri}");
+                _ = CaptureVkAudioResponseAsync(args);
+            };
         }
 
         if (blockVkAds)
@@ -1411,7 +1409,6 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(profilePath);
 
             LoadDnsSettings();
-            LoadVkApiToken();
 
             string browserArguments = "--disable-extensions --disable-sync --no-first-run";
             if (_dnsSettings.Mode == "custom")
@@ -1606,187 +1603,135 @@ public partial class MainWindow : Window
 
     private async Task HandleVkTestTrackAsync(string payload)
     {
-        VkTestLog("TRACK_PIPELINE_BEGIN payloadLength=" + payload.Length);
         try
         {
             using var document = JsonDocument.Parse(payload);
             var root = document.RootElement;
             string ids = root.GetProperty("ids").GetString() ?? "";
-            string title = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
-            string artist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
-            VkTestLog($"TRACK_PARSED ids={ids} title={title} artist={artist}");
-            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
-            VkTestFormatInfo.Text = "VK: получаю прямой адрес аудиопотока…";
-            StatusText.Text = "Запрашиваю аудиопоток VK…";
+            if (string.IsNullOrWhiteSpace(ids))
+                throw new InvalidOperationException("VK не передал ID выбранного трека.");
 
-            // Follow the DTF project's VKPyMusic flow: audio.getById returns the
-            // resolved stream URL in the track object. No HTML scraping, reload_audio,
-            // native VK playback, file download or transcoding is involved.
-            VkApiAudioTrack track = await FetchVkAudioTrackAsync(ids);
-            string url = track.Url;
-            if (string.IsNullOrWhiteSpace(title)) title = StripVkHtml(track.Title);
-            if (string.IsNullOrWhiteSpace(artist)) artist = StripVkHtml(track.Artist);
-            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ||
-                (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
-                throw new InvalidOperationException("VK не вернул корректный URL аудиопотока.");
+            _vkPendingTrackId = ids;
+            _vkPendingTrackTitle = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
+            _vkPendingTrackArtist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
+            _vkPendingTrackCompletion = new TaskCompletionSource<VkApiAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            VkTestLog($"STREAM_URL_RESOLVED host={streamUri.Host} path={streamUri.AbsolutePath}");
-            VkTestFormatInfo.Text = "Поток получен · CDN: " + streamUri.Host + " · запускаю собственный плеер…";
-            StartVkTestPlayback(url);
-            StatusText.Text = "Собственный плеер воспроизводит поток VK";
+            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(_vkPendingTrackArtist)
+                ? _vkPendingTrackTitle : _vkPendingTrackArtist + " — " + _vkPendingTrackTitle;
+            VkTestFormatInfo.Text = "Получаю прямой URL из ответа VK…";
+            StatusText.Text = "Ожидаю аудиоданные VK…";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using (timeout.Token.Register(() => _vkPendingTrackCompletion.TrySetCanceled(timeout.Token)))
+            {
+                VkApiAudioTrack track = await _vkPendingTrackCompletion.Task;
+                if (!Uri.TryCreate(track.Url, UriKind.Absolute, out var streamUri) ||
+                    (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
+                    throw new InvalidOperationException("VK не вернул прямой HTTP(S) URL аудиопотока.");
+
+                string title = string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle;
+                string artist = string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist;
+                VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
+                VkTestLog("STREAM_URL_CAPTURED host=" + streamUri.Host);
+                VkTestFormatInfo.Text = "Прямой поток VK · " + streamUri.Host + " · LibVLC";
+                StartVkTestPlayback(track.Url);
+                StatusText.Text = "Собственный плеер воспроизводит поток VK";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            VkTestLog("STREAM_CAPTURE_TIMEOUT id=" + _vkPendingTrackId);
+            StatusText.Text = "VK не вернул прямой поток";
+            VkTestFormatInfo.Text = "Ответ с URL не перехвачен. Штатный звук VK заблокирован.";
         }
         catch (Exception ex)
         {
-            VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex);
+            VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex.GetType().Name + ": " + ex.Message);
             StopVkTestPlayback();
             StatusText.Text = "VK Test: ошибка потока";
             VkTestFormatInfo.Text = "Ошибка: " + ex.Message;
-            WriteDiagnostic("VK stream failure: " + ex);
-            MessageBox.Show(ex.Message, "VK Test", MessageBoxButton.OK, MessageBoxImage.Warning);
+            WriteDiagnostic("VK stream failure: " + ex.Message);
         }
     }
 
-    private async Task<VkApiAudioTrack> FetchVkAudioTrackAsync(string ids)
+    private async Task CaptureVkAudioResponseAsync(CoreWebView2WebResourceResponseReceivedEventArgs args)
     {
-        if (string.IsNullOrWhiteSpace(_vkApiToken))
-            throw new InvalidOperationException("Сначала сохрани VK API token в Настройках приложения для вызова audio.getById.");
-
-        string[] idParts = ids.Split('_');
-        if (idParts.Length < 2 ||
-            !long.TryParse(idParts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long ownerId) ||
-            !long.TryParse(idParts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long audioId))
-            throw new InvalidOperationException("VK передал некорректный ID аудиозаписи.");
-
-        string canonicalId = ownerId.ToString(CultureInfo.InvariantCulture) + "_" +
-                            audioId.ToString(CultureInfo.InvariantCulture);
-        string query = "audios=" + Uri.EscapeDataString(canonicalId) +
-                       "&access_token=" + Uri.EscapeDataString(_vkApiToken) +
-                       "&v=5.131";
-        using var request = new HttpRequestMessage(HttpMethod.Get,
-            "https://api.vk.com/method/audio.getById?" + query);
-        request.Headers.UserAgent.ParseAdd("VKAndroidApp/5.52-4543");
-        request.Headers.Accept.ParseAdd("application/json");
-
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseContentRead);
-        string body = await response.Content.ReadAsStringAsync();
-        VkTestLog($"VK_AUDIO_GETBYID status={(int)response.StatusCode} contentType={response.Content.Headers.ContentType} bodyLength={body.Length}");
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"VK audio.getById вернул HTTP {(int)response.StatusCode}.");
-
-        using var document = JsonDocument.Parse(body);
-        JsonElement root = document.RootElement;
-        if (root.TryGetProperty("error", out JsonElement apiError))
-        {
-            string message = apiError.TryGetProperty("error_msg", out JsonElement errorMessage)
-                ? errorMessage.GetString() ?? "неизвестная ошибка"
-                : "неизвестная ошибка";
-            string code = apiError.TryGetProperty("error_code", out JsonElement errorCode)
-                ? errorCode.ToString()
-                : "?";
-            throw new InvalidOperationException($"VK audio.getById: {message} (код {code}). Проверь права токена и доступ к аудиозаписи.");
-        }
-
-        if (!root.TryGetProperty("response", out JsonElement apiResponse))
-            throw new InvalidOperationException("VK audio.getById не вернул поле response.");
-
-        JsonElement items;
-        if (apiResponse.ValueKind == JsonValueKind.Array)
-            items = apiResponse;
-        else if (apiResponse.ValueKind == JsonValueKind.Object &&
-                 apiResponse.TryGetProperty("items", out JsonElement responseItems))
-            items = responseItems;
-        else
-            throw new InvalidOperationException("VK audio.getById вернул неизвестную структуру ответа.");
-
-        if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() == 0)
-            throw new InvalidOperationException("VK не вернул выбранную аудиозапись.");
-
-        JsonElement selected = default;
-        foreach (JsonElement item in items.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object) continue;
-            string itemId = item.TryGetProperty("id", out JsonElement idValue) ? idValue.ToString() : "";
-            string itemOwner = item.TryGetProperty("owner_id", out JsonElement ownerValue) ? ownerValue.ToString() : "";
-            if (itemId == audioId.ToString(CultureInfo.InvariantCulture) &&
-                itemOwner == ownerId.ToString(CultureInfo.InvariantCulture))
-            {
-                selected = item;
-                break;
-            }
-        }
-        if (selected.ValueKind != JsonValueKind.Object)
-            selected = items[0];
-
-        string streamUrl = selected.TryGetProperty("url", out JsonElement urlValue)
-            ? urlValue.GetString() ?? ""
-            : "";
-        string trackTitle = selected.TryGetProperty("title", out JsonElement titleValue)
-            ? titleValue.GetString() ?? ""
-            : "";
-        string trackArtist = selected.TryGetProperty("artist", out JsonElement artistValue)
-            ? artistValue.GetString() ?? ""
-            : "";
-
-        if (string.IsNullOrWhiteSpace(streamUrl))
-            throw new InvalidOperationException("VK audio.getById вернул запись без прямого URL.");
-
-        VkTestLog("VK_AUDIO_URL_RESOLVED owner=" + ownerId + " audio=" + audioId);
-        return new VkApiAudioTrack(streamUrl, trackTitle, trackArtist);
-    }
-
-    private string GetVkApiTokenPath() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VKMusicDesktop", VkApiTokenFileName);
-
-    private void LoadVkApiToken()
-    {
-        try
-        {
-            string path = GetVkApiTokenPath();
-            if (!File.Exists(path))
-            {
-                _vkApiToken = null;
-                VkApiTokenStatus.Text = "VK API token не настроен. Он нужен для прямых ссылок audio.getById.";
-                return;
-            }
-
-            byte[] encrypted = File.ReadAllBytes(path);
-            byte[] plain = ProtectedData.Unprotect(encrypted, VkApiTokenEntropy, DataProtectionScope.CurrentUser);
-            _vkApiToken = Encoding.UTF8.GetString(plain);
-            VkApiTokenStatus.Text = "VK API token сохранён и защищён Windows DPAPI для текущей учётной записи.";
-        }
-        catch (Exception ex)
-        {
-            _vkApiToken = null;
-            VkApiTokenStatus.Text = "Не удалось прочитать сохранённый VK API token: " + ex.Message;
-        }
-    }
-
-    private void SaveVkApiToken_Click(object sender, RoutedEventArgs e)
-    {
-        string token = VkApiTokenBox.Password.Trim();
-        if (token.Length < 20)
-        {
-            VkApiTokenStatus.Text = "Введённый VK API token выглядит неполным.";
-            return;
-        }
+        string uri = args.Request.Uri;
+        bool audioResponse = uri.Contains("audio.getById", StringComparison.OrdinalIgnoreCase) ||
+            uri.Contains("reload_audio", StringComparison.OrdinalIgnoreCase) ||
+            uri.Contains("/al_audio.php", StringComparison.OrdinalIgnoreCase) ||
+            (uri.Contains("/audio", StringComparison.OrdinalIgnoreCase) &&
+             args.Response.MimeType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true);
+        if (!audioResponse || string.IsNullOrWhiteSpace(_vkPendingTrackId)) return;
 
         try
         {
-            byte[] encrypted = ProtectedData.Protect(
-                Encoding.UTF8.GetBytes(token), VkApiTokenEntropy, DataProtectionScope.CurrentUser);
-            string path = GetVkApiTokenPath();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllBytes(path, encrypted);
-            _vkApiToken = token;
-            VkApiTokenBox.Clear();
-            VkApiTokenStatus.Text = "VK API token сохранён в зашифрованном виде. Его можно использовать в VK Test.";
+            using Stream content = await args.Response.GetContentAsync();
+            using var reader = new StreamReader(content, Encoding.UTF8, true);
+            string body = await reader.ReadToEndAsync();
+            if (body.Length == 0 || body.Length > 8_000_000) return;
+            if (!TryFindVkTrackInResponse(body, _vkPendingTrackId, out var track)) return;
+
+            VkTestLog($"VK_AUDIO_RESPONSE_MATCH status={args.Response.StatusCode} id={_vkPendingTrackId} bodyLength={body.Length}");
+            Dispatcher.BeginInvoke(new Action(() =>
+                _vkPendingTrackCompletion?.TrySetResult(track)));
         }
         catch (Exception ex)
         {
-            VkApiTokenStatus.Text = "Не удалось сохранить VK API token: " + ex.Message;
+            VkTestLog("VK_AUDIO_RESPONSE_READ_FAILED " + ex.GetType().Name);
         }
+    }
+
+    private static bool TryFindVkTrackInResponse(string body, string expectedId, out VkApiAudioTrack track)
+    {
+        track = new VkApiAudioTrack("", "", "");
+        string[] ids = expectedId.Split('_');
+        if (ids.Length < 2) return false;
+        try
+        {
+            int start = body.IndexOf('{');
+            if (start < 0) return false;
+            using var document = JsonDocument.Parse(body[start..]);
+            return FindVkTrack(document.RootElement, ids[0], ids[1], out track);
+        }
+        catch { return false; }
+    }
+
+    private static bool FindVkTrack(JsonElement element, string ownerId, string audioId, out VkApiAudioTrack track)
+    {
+        track = new VkApiAudioTrack("", "", "");
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            string id = element.TryGetProperty("id", out var idValue) ? idValue.ToString() : "";
+            string owner = element.TryGetProperty("owner_id", out var ownerValue) ? ownerValue.ToString() : "";
+            if (id == audioId && owner == ownerId &&
+                element.TryGetProperty("url", out var urlValue) &&
+                urlValue.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(urlValue.GetString()))
+            {
+                track = new VkApiAudioTrack(urlValue.GetString()!,
+                    element.TryGetProperty("title", out var title) ? title.ToString() : "",
+                    element.TryGetProperty("artist", out var artist) ? artist.ToString() : "");
+                return true;
+            }
+            foreach (var property in element.EnumerateObject())
+                if (FindVkTrack(property.Value, ownerId, audioId, out track)) return true;
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            if (element.GetArrayLength() >= 3 &&
+                element[0].ToString() == audioId && element[1].ToString() == ownerId &&
+                element[2].ValueKind == JsonValueKind.String &&
+                Uri.TryCreate(element[2].GetString(), UriKind.Absolute, out var url))
+            {
+                track = new VkApiAudioTrack(url.ToString(),
+                    element.GetArrayLength() > 3 ? element[3].ToString() : "",
+                    element.GetArrayLength() > 4 ? element[4].ToString() : "");
+                return true;
+            }
+            foreach (var child in element.EnumerateArray())
+                if (FindVkTrack(child, ownerId, audioId, out track)) return true;
+        }
+        return false;
     }
 
     private static string StripVkHtml(string? value)
