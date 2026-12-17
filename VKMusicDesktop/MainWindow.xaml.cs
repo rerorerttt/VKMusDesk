@@ -306,41 +306,39 @@ public partial class MainWindow : Window
     if (!info?.ids || !info?.signedIds) return;
     const [ownerId, audioId] = info.ids.split('_');
     if (!ownerId || !audioId) return;
-    const requestBody = new URLSearchParams({ act: 'reload_audio', ids: info.signedIds });
-    const endpoints = [
-      // VK's working reload_audio endpoint is served by the mobile audio backend.
-      // The desktop SPA route at vk.ru/audio is a page endpoint and can return a
-      // successful HTTP response without the selected audio payload.
-      { url: 'https://m.vk.ru/audio', body: requestBody },
-      { url: location.origin + '/al_audio.php', body: new URLSearchParams({ al: '1', act: 'reload_audio', ids: info.signedIds }) }
-    ];
+    // VK's current reload_audio response from al_audio.php is commonly wrapped
+    // in the legacy <!json>...<!> envelope. m.vk.ru/audio returns HTTP 418 in
+    // the current WebView session, so use the authenticated desktop endpoint.
+    const requestBody = new URLSearchParams({
+      al: '1', act: 'reload_audio', ids: info.signedIds
+    });
     let track = null, lastError = '';
-    for (const endpoint of endpoints) {
-      try {
-        const response = await fetch(endpoint.url, {
-          method: 'POST', credentials: 'include',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
-          body: endpoint.body
-        });
-        if (!response.ok) { lastError = 'HTTP ' + response.status; continue; }
-        const rawBody = await response.text();
-        const jsonBody = rawBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '');
-        const data = JSON.parse(jsonBody);
-        track = findResolvedTrack(data, ownerId, audioId);
-        if (track?.url) break;
-        lastError = 'response did not contain selected track';
-      } catch (error) { lastError = String(error?.message || error); }
+    try {
+      const response = await fetch(location.origin + '/al_audio.php', {
+        method: 'POST', credentials: 'include',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: requestBody
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const rawBody = await response.text();
+      let jsonBody = rawBody.trim();
+      const taggedJson = jsonBody.match(/<!json>\\s*([\\s\\S]*?)\\s*<!>/i);
+      if (taggedJson) {
+        jsonBody = taggedJson[1];
+      } else {
+        jsonBody = jsonBody.replace(/^\\s*<!--/, '').replace(/-->\\s*$/, '').trim();
+        jsonBody = jsonBody.replace(/^<!json>/i, '').replace(/<!>\\s*$/i, '').trim();
+      }
+      const data = JSON.parse(jsonBody);
+      track = findResolvedTrack(data, ownerId, audioId);
+      if (!track?.url) lastError = 'VK response parsed, but selected track was absent';
+    } catch (error) {
+      lastError = String(error?.message || error);
     }
     if (!track?.url) throw new Error('VK reload_audio failed: ' + lastError);
-    window.chrome.webview.postMessage('VKMD_TEST_STREAM:' + JSON.stringify({
-      ids: info.ids, url: track.url, title: track.title || info.title,
-      artist: track.artist || info.artist,
-      userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
-    }));
-  };
   const capture = event => {
     const row = findRow(event);
     if (!row) return;
@@ -1839,11 +1837,27 @@ public partial class MainWindow : Window
         if (ids.Length < 2) return false;
         try
         {
-            int objectStart = body.IndexOf('{');
-            int arrayStart = body.IndexOf('[');
-            int start = objectStart < 0 ? arrayStart : arrayStart < 0 ? objectStart : Math.Min(objectStart, arrayStart);
-            if (start < 0) return false;
-            using var document = JsonDocument.Parse(body[start..]);
+            string json = body.Trim();
+            var tagged = System.Text.RegularExpressions.Regex.Match(
+                json, @"<!json>\\s*([\\s\\S]*?)\\s*<!>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (tagged.Success)
+            {
+                json = tagged.Groups[1].Value;
+            }
+            else
+            {
+                json = json.Trim();
+                if (json.StartsWith("<!--", StringComparison.Ordinal)) json = json[4..];
+                if (json.EndsWith("-->", StringComparison.Ordinal)) json = json[..^3];
+                json = json.Trim();
+                if (json.StartsWith("<!json>", StringComparison.OrdinalIgnoreCase))
+                    json = json[7..];
+                if (json.EndsWith("<!>", StringComparison.Ordinal))
+                    json = json[..^3];
+                json = json.Trim();
+            }
+            using var document = JsonDocument.Parse(json);
             return FindVkTrack(document.RootElement, ids[0], ids[1], out track);
         }
         catch { return false; }
