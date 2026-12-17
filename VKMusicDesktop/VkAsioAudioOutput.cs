@@ -1,15 +1,15 @@
-using System.Buffers;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Threading.Channels;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using LibVLCSharp.Shared;
-using NAudio.Wave;
 
 namespace VKMusicDesktop;
 
 /// <summary>
-/// Routes LibVLC decoded PCM directly to the selected ASIO driver.
-/// LibVLC's own audio output is disabled while these callbacks are attached.
+/// Keeps the ASIO driver out of the player process. LibVLC PCM is copied into a
+/// bounded queue; a background writer forwards it to an isolated ASIO host.
 /// </summary>
 internal sealed class VkAsioAudioOutput : IDisposable
 {
@@ -21,46 +21,39 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private readonly MediaPlayer.LibVLCAudioDrainCb _drainCallback;
     private readonly MediaPlayer.LibVLCAudioSetupCb _setupCallback;
     private readonly MediaPlayer.LibVLCAudioCleanupCb _cleanupCallback;
-    private readonly object _sync = new();
-    private AsioOut? _asio;
-    private BufferedWaveProvider? _buffer;
+    private readonly Channel<Packet> _queue = Channel.CreateBounded<Packet>(new BoundedChannelOptions(48)
+    {
+        SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.DropOldest
+    });
+    private NamedPipeClientStream? _pipe;
+    private Process? _host;
+    private Task? _writerTask;
     private int _channels = 2;
-    private int _firstPcmReported;
-    private long _receivedSampleFrames;
-    private long _receivedBytes;
-    private int _playCallbackCount;
-    private uint _inputRate;
-    private uint _inputChannels;
-    private string _inputFormat = "(unknown)";
-    private string _outputFormat = "(not initialized)";
-    private int _framesPerBuffer;
-    private int _driverOutputChannels;
-    private int _selectedOutputChannels;
-    private int _playbackLatencySamples;
-    private string _outputWaveFormat = "(unknown)";
-    private bool _inputRateSupported;
-    private bool _playbackStarted;
-    private bool _disposed;
-
+    private int _playCallbacks;
+    private long _frames;
+    private long _bytes;
+    private long _dropped;
+    private int _disposed;
+    private string _pipeName = "";
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
+
+    private readonly record struct Packet(byte[]? Data, int Command);
 
     public VkAsioAudioOutput(string driverName)
     {
         _driverName = driverName;
         _playCallback = OnPlay;
-        _pauseCallback = OnPause;
-        _resumeCallback = OnResume;
-        _flushCallback = OnFlush;
-        _drainCallback = OnDrain;
+        _pauseCallback = (_, _) => QueueCommand(-1);
+        _resumeCallback = (_, _) => QueueCommand(-2);
+        _flushCallback = (_, _) => QueueCommand(-3);
+        _drainCallback = _ => { };
         _setupCallback = OnSetup;
         _cleanupCallback = OnCleanup;
     }
 
     public void Attach(MediaPlayer player)
     {
-        // Per LibVLCSharp documentation, setting audio callbacks overrides every
-        // other LibVLC audio output. There is deliberately no Windows-output fallback.
         player.SetAudioCallbacks(_playCallback, _pauseCallback, _resumeCallback, _flushCallback, _drainCallback);
         player.SetAudioFormatCallback(_setupCallback, _cleanupCallback);
     }
@@ -69,200 +62,150 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         try
         {
-            lock (_sync)
-            {
-                DisposeDevice();
-                if (rate < 8000 || rate > 384000)
-                    throw new InvalidOperationException($"Недопустимая частота потока: {rate} Гц.");
-                _inputRate = rate;
-                _inputChannels = channels;
-                if (format == IntPtr.Zero)
-                    throw new InvalidOperationException("LibVLC передал пустой указатель audio format.");
-                byte[] originalFormatBytes = new byte[4];
-                Marshal.Copy(format, originalFormatBytes, 0, 4);
-                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=validated_format rate={rate} channels={channels} format={Encoding.ASCII.GetString(originalFormatBytes)}");
-                _inputFormat = Encoding.ASCII.GetString(originalFormatBytes).TrimEnd('\0');
-                _channels = 2;
-                channels = (uint)_channels;
-                Marshal.Copy(Encoding.ASCII.GetBytes("FL32"), 0, format, 4);
-                _outputFormat = "FL32 IEEE_FLOAT 32-bit little-endian";
-                var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat((int)rate, _channels);
-                _buffer = new BufferedWaveProvider(waveFormat)
-                {
-                    BufferDuration = TimeSpan.FromSeconds(2),
-                    DiscardOnBufferOverflow = true,
-                    ReadFully = true
-                };
-                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=create_driver");
-                _asio = new AsioOut(_driverName);
-                _asio.PlaybackStopped += (_, args) =>
-                {
-                    LastError = args.Exception?.ToString() ?? "ASIO driver stopped unexpectedly.";
-                    ReportStatus("ASIO_DRIVER_STOPPED error=" + LastError);
-                };
-                _asio.DriverResetRequest += (_, _) =>
-                {
-                    LastError = "ASIO driver requested reset while playing.";
-                    ReportStatus("ASIO_DRIVER_RESET_REQUESTED");
-                };
-                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=check_sample_rate rate={rate}");
-                bool rateSupported = _asio.IsSampleRateSupported((int)rate);
-                _inputRateSupported = rateSupported;
-                if (!rateSupported)
-                    throw new InvalidOperationException($"ASIO-драйвер {_driverName} не поддерживает частоту потока {rate} Гц.");
-                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=init_enter rate={rate}");
-                _asio.Init(_buffer);
-                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=init_complete");
-                _framesPerBuffer = _asio.FramesPerBuffer;
-                _driverOutputChannels = _asio.DriverOutputChannelCount;
-                _selectedOutputChannels = _asio.NumberOfOutputChannels;
-                _outputWaveFormat = _asio.OutputWaveFormat.ToString();
-                _playbackLatencySamples = _asio.PlaybackLatency;
-                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=play_enter framesPerBuffer={_framesPerBuffer}");
-                _asio.Play();
-                _playbackStarted = true;
-                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=play_complete");
-                LastError = "";
-                Interlocked.Exchange(ref _firstPcmReported, 0);
-                Interlocked.Exchange(ref _receivedSampleFrames, 0);
-                Interlocked.Exchange(ref _receivedBytes, 0);
-                Interlocked.Exchange(ref _playCallbackCount, 0);
-            }
-
-            ReportStatus($"ASIO_SETUP_OK driver={_driverName} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} outputFormat={_outputFormat} outputRate={rate} outputChannels={channels} driverChannels={_driverOutputChannels} selectedOutputChannels={_selectedOutputChannels} outputWaveFormat={_outputWaveFormat} framesPerBuffer={_framesPerBuffer} latencySamples={_playbackLatencySamples}");
+            if (rate < 8000 || rate > 384000 || channels is 0 or > 8 || format == IntPtr.Zero)
+                throw new InvalidOperationException($"Invalid LibVLC audio format: rate={rate}, channels={channels}.");
+            byte[] original = new byte[4];
+            Marshal.Copy(format, original, 0, 4);
+            _channels = 2;
+            channels = 2;
+            Marshal.Copy(Encoding.ASCII.GetBytes("FL32"), 0, format, 4);
+            StartHost((int)rate, _channels);
+            ReportStatus($"ASIO_SETUP_OK driver={_driverName} isolatedHost=true inputFormat={Encoding.ASCII.GetString(original)} inputRate={rate} inputChannels={channels} outputFormat=FL32");
             return 0;
         }
         catch (Exception ex)
         {
-            LastError = ex.Message;
-            lock (_sync) DisposeDevice();
-            ReportStatus($"ASIO_SETUP_FAILED driver={_driverName} error={LastError}");
-            // LibVLC skips audio when setup returns non-zero; it must not silently
-            // route this stream through the Windows audio output.
+            LastError = ex.ToString();
+            StopHost();
+            ReportStatus("ASIO_SETUP_FAILED driver=" + _driverName + " error=" + LastError);
             return -1;
         }
+    }
+
+    private void StartHost(int rate, int channels)
+    {
+        StopHost();
+        _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
+        string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate application executable.");
+        var start = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = AppContext.BaseDirectory
+        };
+        start.ArgumentList.Add("--asio-host");
+        start.ArgumentList.Add(_pipeName);
+        start.ArgumentList.Add(_driverName);
+        _host = Process.Start(start) ?? throw new InvalidOperationException("Could not start isolated ASIO host.");
+        _host.EnableRaisingEvents = true;
+        _host.Exited += (_, _) => ReportStatus($"ASIO_HOST_EXITED exitCode={SafeExitCode()}");
+        _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
+        _pipe.Connect(12000);
+        using (var writer = new BinaryWriter(_pipe, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(rate);
+            writer.Write(channels);
+            writer.Flush();
+        }
+        int ready = _pipe.ReadByte();
+        if (ready != 1)
+            throw new InvalidOperationException("ASIO host did not confirm successful driver initialization.");
+        _writerTask = Task.Run(WriterLoop);
+        LastError = "";
+        ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={_host.Id} rate={rate} channels={channels}");
+    }
+
+    private int SafeExitCode()
+    {
+        try { return _host?.ExitCode ?? -1; } catch { return -1; }
     }
 
     private void OnPlay(IntPtr data, IntPtr samples, uint count, long pts)
     {
         try
         {
-            int byteCount = checked((int)count * _channels * sizeof(float));
-            if (byteCount <= 0 || samples == IntPtr.Zero) return;
-
-            byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
-            try
-            {
-                Marshal.Copy(samples, rented, 0, byteCount);
-                lock (_sync)
-                {
-                    if (_buffer is null)
-                        throw new InvalidOperationException("LibVLC передал PCM, но ASIO-буфер уже закрыт.");
-                    _buffer.AddSamples(rented, 0, byteCount);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(rented);
-            }
-
-            long totalFrames = Interlocked.Add(ref _receivedSampleFrames, count);
-            long totalBytes = Interlocked.Add(ref _receivedBytes, byteCount);
-            int callbackNumber = Interlocked.Increment(ref _playCallbackCount);
-            if (Interlocked.Exchange(ref _firstPcmReported, 1) == 0)
-                ReportStatus($"ASIO_PCM_FIRST_CALLBACK driver={_driverName} callbackFrames={count} totalFrames={totalFrames} bytes={totalBytes} pts={pts}");
-            else if (callbackNumber % 250 == 0)
-                ReportStatus($"ASIO_PCM_PROGRESS driver={_driverName} callbacks={callbackNumber} totalFrames={totalFrames} bytes={totalBytes} bufferBytes={_buffer?.BufferedBytes} pts={pts}");
-        }
-        catch (Exception ex)
-        {
-            LastError = ex.Message;
-            ReportStatus($"ASIO_PCM_FAILED driver={_driverName} error={LastError}");
-        }
-    }
-
-    private void OnPause(IntPtr data, long pts)
-    {
-        try { lock (_sync) _asio?.Pause(); }
-        catch (Exception ex) { LastError = ex.ToString(); ReportStatus("ASIO_PAUSE_FAILED error=" + LastError); }
-    }
-
-    private void OnResume(IntPtr data, long pts)
-    {
-        try { lock (_sync) _asio?.Play(); }
-        catch (Exception ex) { LastError = ex.ToString(); ReportStatus("ASIO_RESUME_FAILED error=" + LastError); }
-    }
-
-    private void OnFlush(IntPtr data, long pts)
-    {
-        try
-        {
-            lock (_sync) _buffer?.ClearBuffer();
-            ReportStatus("ASIO_FLUSH pts=" + pts);
+            if (Volatile.Read(ref _disposed) != 0 || samples == IntPtr.Zero || count == 0) return;
+            int length = checked((int)count * _channels * sizeof(float));
+            var copy = new byte[length];
+            Marshal.Copy(samples, copy, 0, length);
+            if (!_queue.Writer.TryWrite(new Packet(copy, 0)))
+                Interlocked.Increment(ref _dropped);
+            Interlocked.Add(ref _frames, count);
+            Interlocked.Add(ref _bytes, length);
+            int callbacks = Interlocked.Increment(ref _playCallbacks);
+            if (callbacks == 1)
+                ReportStatus($"ASIO_PCM_FIRST_CALLBACK driver={_driverName} frames={count} bytes={length} pts={pts}");
+            else if (callbacks % 250 == 0)
+                ReportStatus($"ASIO_PCM_PROGRESS callbacks={callbacks} frames={Interlocked.Read(ref _frames)} bytes={Interlocked.Read(ref _bytes)} dropped={Interlocked.Read(ref _dropped)}");
         }
         catch (Exception ex)
         {
             LastError = ex.ToString();
-            ReportStatus("ASIO_FLUSH_FAILED error=" + LastError);
+            ReportStatus("ASIO_PCM_FAILED error=" + LastError);
         }
     }
 
-    private void OnDrain(IntPtr data)
+    private void QueueCommand(int command)
     {
-        ReportStatus("ASIO_DRAIN");
+        if (!_queue.Writer.TryWrite(new Packet(null, command)))
+            Interlocked.Increment(ref _dropped);
+    }
+
+    private async Task WriterLoop()
+    {
+        try
+        {
+            if (_pipe is null) return;
+            using var writer = new BinaryWriter(_pipe, Encoding.UTF8, leaveOpen: true);
+            await foreach (var packet in _queue.Reader.ReadAllAsync())
+            {
+                writer.Write(packet.Data?.Length ?? packet.Command);
+                if (packet.Data is not null) writer.Write(packet.Data);
+                writer.Flush();
+                if (packet.Command == int.MinValue) break;
+            }
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.ToString();
+            ReportStatus("ASIO_PIPE_FAILED error=" + LastError);
+        }
+    }
+
+    private void OnCleanup(IntPtr opaque) => StopHost();
+
+    private void StopHost()
+    {
+        try { _queue.Writer.TryWrite(new Packet(null, 0)); } catch { }
+        try { _queue.Writer.TryComplete(); } catch { }
+        try { _writerTask?.Wait(500); } catch { }
+        try { _pipe?.Dispose(); } catch { }
+        _pipe = null;
+        try
+        {
+            if (_host is { HasExited: false })
+            {
+                if (!_host.WaitForExit(1500)) _host.Kill(entireProcessTree: true);
+            }
+        }
+        catch { }
+        try { _host?.Dispose(); } catch { }
+        _host = null;
+        _writerTask = null;
     }
 
     private void ReportStatus(string message)
     {
-        try { StatusChanged?.Invoke(message); }
-        catch (Exception ex) { LastError = "StatusChanged handler failed: " + ex; }
+        try { StatusChanged?.Invoke(message); } catch { }
+        AppLog.Write("ASIO", message);
     }
 
-    public string GetDiagnosticsSnapshot()
-    {
-        lock (_sync)
-        {
-            if (_asio is null)
-                return $"ASIO_RUNTIME opened=false bitPerfectStatus=NOT_PROVEN driver={_driverName} lastError={LastError} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes}";
-
-            string rateSupport = _inputRate + ":" + _inputRateSupported;
-            string buffer = _buffer is null ? "none" :
-                $"bufferedBytes={_buffer.BufferedBytes} bufferLength={_buffer.BufferLength} bufferDurationMs={_buffer.BufferDuration.TotalMilliseconds:0.##}";
-            string device = $"driverName={_driverName} driverOutputChannels={_driverOutputChannels} selectedOutputChannels={_selectedOutputChannels} outputWaveFormat={_outputWaveFormat} framesPerBuffer={_framesPerBuffer} playbackLatencySamples={_playbackLatencySamples} playbackState={(_playbackStarted ? "Playing" : "Stopped")}";
-            return $"ASIO_RUNTIME opened=true bitPerfectStatus=NOT_PROVEN reason=LibVLC_PCM_is_forced_to_FL32_and_NAudio_ASIO_converts_to_driver_sample_type {device} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbackOutputFormat={_outputFormat} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes} {buffer} supportedRatesHz=[{rateSupport}] lastError={LastError}";
-        }
-    }
-
-    private void OnCleanup(IntPtr opaque)
-    {
-        try
-        {
-            lock (_sync) DisposeDevice();
-            ReportStatus("ASIO_OUTPUT_CLOSED");
-        }
-        catch (Exception ex)
-        {
-            LastError = ex.ToString();
-            ReportStatus("ASIO_CLEANUP_FAILED error=" + LastError);
-        }
-    }
-
-    private void DisposeDevice()
-    {
-        try { _asio?.Stop(); } catch { }
-        try { _asio?.Dispose(); } catch { }
-        _asio = null;
-        _buffer = null;
-        _playbackStarted = false;
-    }
+    public string GetDiagnosticsSnapshot() =>
+        $"ASIO_RUNTIME isolatedHost={(_host is { HasExited: false })} pid={(_host is { HasExited: false } ? _host.Id : 0)} callbacks={Interlocked.CompareExchange(ref _playCallbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} lastError={LastError}";
 
     public void Dispose()
     {
-        lock (_sync)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            DisposeDevice();
-        }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        StopHost();
     }
 }
