@@ -299,6 +299,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         var queue = _queue;
         var controls = _controlQueue;
         _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, controls.Reader, generation));
+        controls.Writer.TryWrite(new Packet(null, -5, Volatile.Read(ref _volumePercent) / 100f));
         if (_pauseAfterNextStart)
         {
             _resumeEvent.Reset();
@@ -332,11 +333,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
             left += l * l;
             right += r * r;
         }
+        float gain = Volatile.Read(ref _volumePercent) / 100f;
         try
         {
             AudioLevelsAvailable?.Invoke(
-                (float)Math.Sqrt(left / frames),
-                (float)Math.Sqrt(right / frames));
+                (float)Math.Sqrt(left / frames) * gain,
+                (float)Math.Sqrt(right / frames) * gain);
         }
         catch { }
     }
