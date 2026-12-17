@@ -1,9 +1,9 @@
 #include <cmath>
 #include <stdexcept>
-#include <vector>
 
 #define __STDC_CONSTANT_MACROS
 extern "C" {
+#include <libavutil/mem.h>
 #include <libavutil/tx.h>
 }
 
@@ -20,7 +20,7 @@ public:
 private:
     AVTXContext *cx;
     av_tx_fn transform;
-    std::vector<AVComplexFloat> output;
+    AVComplexFloat *output;
 };
 
 std::unique_ptr<FFTPlan> FFT::create(int nbits)
@@ -32,8 +32,13 @@ FFTPlanImpl::FFTPlanImpl(int nbits)
     : FFTPlan(nbits),
       cx(nullptr),
       transform(nullptr),
-      output((1 << (nbits - 1)) + 1)
+      output(static_cast<AVComplexFloat *>(
+          av_malloc(sizeof(AVComplexFloat) * ((1 << (nbits - 1)) + 1))))
 {
+    if (!this->output) {
+        throw std::bad_alloc();
+    }
+
     const int result = av_tx_init(
         &this->cx,
         &this->transform,
@@ -44,6 +49,7 @@ FFTPlanImpl::FFTPlanImpl(int nbits)
         0
     );
     if (result < 0) {
+        av_freep(&this->output);
         throw std::runtime_error("FFmpeg could not initialize the real FFT.");
     }
 }
@@ -51,13 +57,14 @@ FFTPlanImpl::FFTPlanImpl(int nbits)
 FFTPlanImpl::~FFTPlanImpl()
 {
     av_tx_uninit(&this->cx);
+    av_freep(&this->output);
 }
 
 void FFTPlanImpl::execute()
 {
     this->transform(
         this->cx,
-        this->output.data(),
+        this->output,
         this->get_input(),
         sizeof(float)
     );
