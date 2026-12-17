@@ -468,7 +468,7 @@
                 Background="#090909" Padding="0" Visibility="Collapsed">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           Padding="36,24,36,24">
-                <StackPanel MaxWidth="720" HorizontalAlignment="Left">
+                <StackPanel x:Name="SettingsContentStack" MaxWidth="720" HorizontalAlignment="Left">
                 <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
                 <TextBlock Text="Защищённый DNS (DNS-over-HTTPS)" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <TextBlock Text="Настройка DNS только для встроенного браузера. Системный DNS Windows не меняется."
