@@ -3232,8 +3232,7 @@ public partial class MainWindow : Window
                 _vkWorkspaceGlobalScrollOffset = Math.Max(0, _vkWorkspaceGlobalScrollOffset - removedHeight);
             if (_settingsScrollOffset > 0)
                 _settingsScrollOffset = Math.Max(0, _settingsScrollOffset - removedHeight);
-            if (_activeSection > 0 && _activeSection < 4)
-                if (_activeSection != 3)
+            if (_activeSection > 0 && _activeSection < 4 && _activeSection != 3)
                 _vuScrollPositions[_activeSection] = Math.Max(0, _vuScrollPositions[_activeSection] - removedHeight);
             if (_activeSection == 0 && _vkMusicWorkspace is not null)
                 _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
