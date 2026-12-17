@@ -2288,6 +2288,7 @@ remove duplicate test nav references    }
                 };
                 _vkTestPlayerOutputMode = "asio";
                 _vkTestPlayerAsioDriver = _audioOutputSettings.AsioDriver;
+                _vkTestAsioOutput.SetVolume((float)_vkPlaybackVolume);
                 var firstPcm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _vkTestAsioOutput.StatusChanged += message =>
                 {
@@ -2357,6 +2358,7 @@ remove duplicate test nav references    }
         _vkTestLibVlc ??= new LibVLC();
         VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
         EnsureVkTestMediaPlayer();
+        _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
         VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
 
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
@@ -2456,28 +2458,96 @@ remove duplicate test nav references    }
                 SetVkPlaybackPaused(true);
                 break;
             case "play":
-                if (!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+                if (_vkPlaybackStopped && !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+                    _ = RestartStoppedVkTrackAsync();
+                else if (!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
                     SetVkPlaybackPaused(false);
                 break;
             case "stop":
-                StopVkTestPlayback();
+                StopVkTestPlayback(clearTrack: false);
+                StatusText.Text = "Воспроизведение остановлено";
+                break;
+            // VK itself advances its selected track; the capture observer resolves
+            // that new track and hands it to this same playback pipeline.
+            case "next":
+            case "previous":
                 break;
         }
     }
 
-    private void VkTestStop_Click(object sender, RoutedEventArgs e)
+    private async Task RestartStoppedVkTrackAsync()
     {
-        StopVkTestPlayback(); StatusText.Text = "Воспроизведение остановлено";
+        string url = _vkCurrentStreamUrl;
+        string id = _vkCurrentTrackId;
+        string title = _vkCurrentTrackTitle;
+        string artist = _vkCurrentTrackArtist;
+        double duration = _vkCurrentTrackDurationSeconds;
+        long generation = _vkCurrentPlaybackGeneration;
+        try
+        {
+            await StartVkTestPlaybackAsync(url, generation);
+            if (generation != _vkCurrentPlaybackGeneration) return;
+            _vkCurrentStreamUrl = url;
+            _vkCurrentTrackId = id;
+            _vkCurrentTrackTitle = title;
+            _vkCurrentTrackArtist = artist;
+            _vkCurrentTrackDurationSeconds = duration;
+            _vkPlaybackStopped = false;
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось продолжить трек: " + ex.Message;
+            VkTestLog("STOPPED_TRACK_RESTART_FAILED " + ex);
+        }
     }
 
-    private void StopVkTestPlayback()
+    private void ApplyVkNativeVolume(double volume)
+    {
+        _vkPlaybackVolume = Math.Clamp(volume, 0, 1);
+        int percent = (int)Math.Round(_vkPlaybackVolume * 100);
+        if (_vkTestPlayerOutputMode == "asio")
+            _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
+        else if (_vkTestMediaPlayer is not null)
+            _vkTestMediaPlayer.Volume = percent;
+    }
+
+    private void ApplyVkNativeSeek(double ratio)
+    {
+        ratio = Math.Clamp(ratio, 0, 1);
+        double duration = _vkCurrentTrackDurationSeconds;
+        if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
+        {
+            if (duration > 0) _vkTestAsioOutput.Seek(duration * ratio);
+            else StatusText.Text = "VK не сообщил длительность трека — перемотка недоступна";
+            return;
+        }
+
+        if (_vkTestMediaPlayer is null) return;
+        long length = _vkTestMediaPlayer.Length;
+        if (length <= 0 && duration > 0) length = (long)(duration * 1000);
+        if (length > 0)
+            _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
+    }
+
+    private void VkTestStop_Click(object sender, RoutedEventArgs e)
+    {
+        StopVkTestPlayback(clearTrack: false);
+        StatusText.Text = "Воспроизведение остановлено";
+    }
+
+    private void StopVkTestPlayback(bool clearTrack = true)
     {
         _vkTestPaused = false;
-        _vkCurrentStreamUrl = "";
-        _vkCurrentTrackId = "";
-        _vkCurrentTrackTitle = "";
-        _vkCurrentTrackArtist = "";
-        if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
+        _vkPlaybackStopped = !clearTrack;
+        if (clearTrack)
+        {
+            _vkCurrentStreamUrl = "";
+            _vkCurrentTrackId = "";
+            _vkCurrentTrackTitle = "";
+            _vkCurrentTrackArtist = "";
+            _vkCurrentTrackDurationSeconds = 0;
+            if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
+        }
         try { _vkTestAsioOutput?.Stop(); } catch (Exception ex) { VkTestLog("ASIO_STOP_FAILED " + ex); }
         try { _vkTestMediaPlayer?.Stop(); } catch { }
         try { _vkTestMedia?.Dispose(); } catch { }
