@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="VK Music Desktop" Width="1360" Height="860" MinWidth="980" MinHeight="650"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
         Background="#090909" Foreground="#F5F5F5" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen"
         SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseWheel="Window_PreviewMouseWheel">
     <Window.Resources>
@@ -20,8 +21,9 @@
                     <ControlTemplate TargetType="{x:Type Button}">
                         <Border x:Name="Surface" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
-                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter SnapsToDevicePixels="True" Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                               RecognizesAccessKey="True"/>
