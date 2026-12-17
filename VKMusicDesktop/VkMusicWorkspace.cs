@@ -475,6 +475,7 @@ internal sealed class VkMusicWorkspace : UserControl
             try { playlists = await playlistsTask; }
             catch (Exception ex) { playlistsError = ex.Message; }
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
+            _loadedPlaylistKeys.Clear();
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
             _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
             if (tracksError is null && playlistsError is null)
