@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     private string _vkCurrentTrackId = "";
     private string _vkCurrentTrackTitle = "";
     private string _vkCurrentTrackArtist = "";
+    private double _vkCurrentTrackDurationSeconds;
+    private bool _vkPlaybackStopped;
     private bool _vkDownloadInProgress;
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -217,6 +219,7 @@ public partial class MainWindow : Window
   });
   let lastRow = null, lastAt = 0;
   let selectionGeneration = 0;
+  let lastDispatchedTrackId = '';
   const isAudioNode = el => {
     if (!(el instanceof Element)) return false;
     const cls = typeof el.className === 'string' ? el.className : '';
@@ -255,7 +258,7 @@ public partial class MainWindow : Window
     }
     let data = null;
     try { if (raw) data = JSON.parse(raw); } catch {}
-    let ids = '', title = '', artist = '', ownerId = '', signedIds = '', accessKey = '';
+    let ids = '', title = '', artist = '', ownerId = '', signedIds = '', accessKey = '', duration = 0;
     const validPair = (owner, audio) =>
       owner != null && audio != null &&
       /^-?[0-9]+$/.test(String(owner)) && /^[0-9]+$/.test(String(audio));
@@ -268,6 +271,7 @@ public partial class MainWindow : Window
       title = String(data[3] || '');
       artist = String(data[4] || '');
       accessKey = String(data[24] || '');
+      duration = Number(data[5] || 0);
       const hashParts = String(data[13] || '').split('/');
       if (hashParts.length > 5 && hashParts[2] && hashParts[5])
         signedIds = ids + '_' + hashParts[2] + '_' + hashParts[5];
@@ -277,6 +281,7 @@ public partial class MainWindow : Window
       title = String(data.title || '');
       artist = String(data.artist || data.performer || '');
       accessKey = String(data.access_key || data.accessKey || '');
+      duration = Number(data.duration || 0);
       if (data.actionHash && data.urlHash)
         signedIds = ids + '_' + String(data.actionHash) + '_' + String(data.urlHash);
     }
@@ -291,7 +296,7 @@ public partial class MainWindow : Window
     if (!title) title = row?.querySelector?.('a[href^="/audio-"]')?.textContent?.trim() ||
       row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
     if (!artist) artist = row?.querySelector?.('a[href*="performer"], [class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
-    return { ids, signedIds, accessKey, title, artist, ownerId, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
+    return { ids, signedIds, accessKey, title, artist, ownerId, duration, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
   };
   const findResolvedTrack = (value, ownerId, audioId) => {
     if (Array.isArray(value)) {
@@ -375,7 +380,7 @@ public partial class MainWindow : Window
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
     }));
   };
-  const findPlayerAction = event => {
+  const playerPath = event => {
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
     const inPlayer = path.some(node => {
       if (!(node instanceof Element)) return false;
@@ -383,28 +388,66 @@ public partial class MainWindow : Window
       return /audio.*player|player.*audio/i.test(cls) ||
         (node.getAttribute('data-testid') || '').toLowerCase().includes('audio-player');
     });
+    return inPlayer ? path.filter(node => node instanceof Element) : [];
+  };
+  const elementLabel = node => {
+    const parts = [node.className, node.getAttribute('aria-label'), node.getAttribute('title'),
+      node.getAttribute('data-testid'), node.getAttribute('data-action'), node.getAttribute('data-testid')];
+    for (const child of node.querySelectorAll?.('svg,[aria-label],[title],[data-testid]') || []) {
+      parts.push(child.className, child.getAttribute('aria-label'), child.getAttribute('title'),
+        child.getAttribute('data-testid'));
+    }
+    return parts.filter(Boolean).join(' ').toLowerCase();
+  };
+  const findPlayerAction = event => {
+    const path = playerPath(event);
     for (const node of path) {
-      if (!(node instanceof Element)) continue;
-      const cls = typeof node.className === 'string' ? node.className : '';
-      if (!inPlayer && !/audio.*(play|pause|next|prev)|(play|pause|next|prev).*audio/i.test(cls)) continue;
-      if (!node.matches('button,[role="button"],[class*="audio_page_player"],[class*="audio_player"],[class*="play_btn"]') &&
-          !/audio.*(play|pause|next|prev)|(play|pause|next|prev).*audio/i.test(cls)) continue;
-      const label = [
-        cls, node.getAttribute('aria-label') || '', node.getAttribute('title') || '',
-        node.getAttribute('data-testid') || '', node.getAttribute('data-action') || ''
-      ].join(' ').toLowerCase();
-      if (/previous|prev|предыдущ/.test(label)) return 'previous';
+      const label = elementLabel(node);
+      if (/previous|prev|предыдущ|назад/.test(label)) return 'previous';
       if (/next|следующ/.test(label)) return 'next';
       if (/pause|пауза/.test(label)) return 'pause';
-      if (/play|воспроизвести|слушать/.test(label)) return 'play';
       if (/stop|стоп/.test(label)) return 'stop';
+      if (/play|воспроизвести|слушать/.test(label)) return 'play';
     }
     return '';
   };
+  const findPlayerSlider = event => {
+    const path = playerPath(event);
+    for (const node of path) {
+      const label = elementLabel(node);
+      const slider = node.matches('input[type="range"],[role="slider"]') ||
+        /volume|громк|звук|progress|seek|timeline|перемот|ползунок/.test(label);
+      if (!slider) continue;
+      const volume = /volume|громк|звук/.test(label);
+      const value = Number(node.value ?? node.getAttribute('aria-valuenow'));
+      const min = Number(node.min ?? node.getAttribute('aria-valuemin') ?? 0);
+      const max = Number(node.max ?? node.getAttribute('aria-valuemax') ?? 1);
+      let ratio = Number.isFinite(value) && Number.isFinite(max) && max > min
+        ? (value - min) / (max - min) : NaN;
+      if (!Number.isFinite(ratio) && event.clientX != null) {
+        const rect = node.getBoundingClientRect();
+        if (rect.width > 0) ratio = (event.clientX - rect.left) / rect.width;
+      }
+      if (!Number.isFinite(ratio)) continue;
+      ratio = Math.max(0, Math.min(1, ratio));
+      return { kind: volume ? 'volume' : 'seek', ratio };
+    }
+    return null;
+  };
+  const sendSlider = event => {
+    const value = findPlayerSlider(event);
+    if (!value) return;
+    try {
+      window.chrome.webview.postMessage('VKMD_TEST_' + value.kind.toUpperCase() + ':' +
+        value.ratio.toString());
+    } catch {}
+  };
   const dispatchTrack = info => {
+    if (!info?.ids || info.ids === lastDispatchedTrackId) return;
+    lastDispatchedTrackId = info.ids;
     const generation = ++selectionGeneration;
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
-      ids: info.ids, generation, title: info.title, artist: info.artist,
+      ids: info.ids, generation, title: info.title, artist: info.artist, duration: info.duration || 0,
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
       ownerId: info.ownerId
     }));
@@ -423,15 +466,20 @@ public partial class MainWindow : Window
     if (info.ids) dispatchTrack(info);
   };
   const capture = event => {
-    const row = findRow(event);
-    if (!row) {
-      const action = findPlayerAction(event);
-      if (!action) return;
+    const action = findPlayerAction(event);
+    if (action) {
       try { window.chrome.webview.postMessage('VKMD_TEST_CONTROL:' + action); } catch {}
-      if (action === 'next' || action === 'previous' || action === 'play')
-        setTimeout(captureCurrentPlayerTrack, 280);
+      if (action === 'next' || action === 'previous')
+        [250, 650, 1300].forEach(delay => setTimeout(captureCurrentPlayerTrack, delay));
       return;
     }
+    const slider = findPlayerSlider(event);
+    if (slider && (slider.kind === 'seek' || event.type === 'input' || event.type === 'change')) {
+      sendSlider(event);
+      if (slider.kind === 'seek') return;
+    }
+    const row = findRow(event);
+    if (!row) return;
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
     const nonPlaybackAction = path.some(node => {
       if (!(node instanceof Element)) return false;
@@ -463,6 +511,9 @@ public partial class MainWindow : Window
 
   // Pointer-down is the earliest reliable point for VK's player gesture.
   window.addEventListener('click', capture, true);
+  window.addEventListener('input', sendSlider, true);
+  window.addEventListener('change', sendSlider, true);
+  window.addEventListener('pointerup', sendSlider, true);
   window.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     capture(event);
