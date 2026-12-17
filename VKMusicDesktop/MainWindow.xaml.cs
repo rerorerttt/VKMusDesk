@@ -188,14 +188,14 @@ public partial class MainWindow : Window
             StaysOpen = true,
         };
         _vkSeekPreviewToolTip.PlacementTarget = VkPlayerSeekSlider;
-        _vkSeekPreviewToolTip.Placement = PlacementMode.RelativePoint;
-        Point cursorPoint = e.GetPosition(VkPlayerSeekSlider);
-        _vkSeekPreviewToolTip.PlacementRectangle = new Rect(cursorPoint, new Size(0, 0));
-        _vkSeekPreviewToolTip.HorizontalOffset = 12;
-        _vkSeekPreviewToolTip.VerticalOffset = -28;
+        _vkSeekPreviewToolTip.Placement = PlacementMode.MousePoint;
+        _vkSeekPreviewToolTip.HorizontalOffset = 14;
+        _vkSeekPreviewToolTip.VerticalOffset = -26;
         _vkSeekPreviewToolTip.Content = text;
         VkPlayerSeekSlider.ToolTip = _vkSeekPreviewToolTip;
-        if (!_vkSeekPreviewToolTip.IsOpen) _vkSeekPreviewToolTip.IsOpen = true;
+        // Reopen to recalculate MousePoint placement at the current cursor position.
+        _vkSeekPreviewToolTip.IsOpen = false;
+        _vkSeekPreviewToolTip.IsOpen = true;
     }
 
     private void VkPlayerSeek_MouseLeave(object sender, MouseEventArgs e)
@@ -643,7 +643,7 @@ public partial class MainWindow : Window
     pinVuAtTop = keepVuPinned === true;
     extraContentHeight = Math.max(0, Number(extraHeight) || 0);
     const requestedOffset = Math.max(0, Number(offset) || 0);
-    baseViewportHeight = Math.max(1, window.innerHeight - vuHeight);
+    baseViewportHeight = Math.max(1, window.innerHeight - (pinVuAtTop ? 0 : vuHeight));
     targetScroll = clampScroll(requestedOffset);
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
@@ -757,7 +757,7 @@ public partial class MainWindow : Window
   if (document.body) sizeObserver.observe(document.body);
   window.addEventListener('load', publish, { once:true });
   window.addEventListener('resize', () => {
-    baseViewportHeight = Math.max(1, window.innerHeight - vuHeight);
+    baseViewportHeight = Math.max(1, window.innerHeight - (pinVuAtTop ? 0 : vuHeight));
     publish();
   });
   publish();
@@ -1262,11 +1262,7 @@ public partial class MainWindow : Window
 (() => {
   if (window.__vkmdMessagesSinglePage) return;
   window.__vkmdMessagesSinglePage = true;
-  const dialogRoots = [
-    '.im-page--dialogs-wrapper', '.im-page--dialogs', '#im_dialogs',
-    '.im-dialogs', '[class*="dialogs" i]', '[id*="dialogs" i]',
-    '[data-testid*="dialogs" i]'
-  ].join(',');
+
   const install = () => {
     if (!document.documentElement) return;
     let style = document.getElementById('__vkmd_messages_single_page');
@@ -1281,38 +1277,41 @@ public partial class MainWindow : Window
           overflow-y: auto !important;
           overflow-x: hidden !important;
         }
-        #page_wrap, #page_layout, #page_body, #content, #page_content,
-        #app, #root, .vkui__root, .vkuiAppRoot, .im-page,
-        .im-page--dialogs-wrapper, .im-page--dialogs,
-        .im-page--history-wrapper, .im-page--history,
-        .im-page--chat-body, .im-page--chat-content {
-          height: auto !important;
-          min-height: 0 !important;
-          max-height: none !important;
-          overflow-y: visible !important;
-        }
       `;
       document.documentElement.appendChild(style);
     }
-    // Remove nested vertical scrollports only inside the dialogs pane.
-    // The document remains the sole scroll owner for the Messages page.
-    for (const root of document.querySelectorAll(dialogRoots)) {
-      for (const node of [root, ...root.querySelectorAll('*')]) {
-        if (!(node instanceof HTMLElement)) continue;
-        const css = getComputedStyle(node);
-        const hasOwnVerticalScroll =
-          (css.overflowY === 'auto' || css.overflowY === 'scroll' ||
-           css.overflowY === 'overlay') &&
-          node.scrollHeight > node.clientHeight + 2;
-        if (!hasOwnVerticalScroll) continue;
-        node.style.setProperty('overflow-y', 'visible', 'important');
-        node.style.setProperty('max-height', 'none', 'important');
-        node.style.setProperty('height', 'auto', 'important');
-      }
+
+    // VK changes dialog DOM/classes. Find actual nested vertical scrollports
+    // instead of relying on guessed selectors, and return them to document flow.
+    for (const node of document.querySelectorAll('*')) {
+      if (!(node instanceof HTMLElement) || node === document.body ||
+          node === document.documentElement) continue;
+      const css = getComputedStyle(node);
+      const verticalOverflow = css.overflowY === 'auto' ||
+        css.overflowY === 'scroll' || css.overflowY === 'overlay';
+      if (!verticalOverflow || node.scrollHeight <= node.clientHeight + 2) continue;
+
+      node.style.setProperty('overflow-y', 'visible', 'important');
+      node.style.setProperty('overflow-x', 'visible', 'important');
+      node.style.setProperty('height', 'auto', 'important');
+      node.style.setProperty('max-height', 'none', 'important');
+      node.style.setProperty('min-height', 'max-content', 'important');
+      node.style.setProperty('flex', '0 0 auto', 'important');
+      node.style.setProperty('overscroll-behavior', 'auto', 'important');
     }
   };
+
   install();
-  new MutationObserver(install).observe(document, {
+  let scheduled = false;
+  const observer = new MutationObserver(() => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      install();
+    });
+  });
+  observer.observe(document.documentElement, {
     childList: true, subtree: true, attributes: true,
     attributeFilter: ['class', 'style', 'data-testid']
   });
