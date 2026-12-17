@@ -1726,9 +1726,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateTopDockLayout()
+    {
+        bool showHeader = _activeSection != 0 && VuMeterHost.Visibility != Visibility.Visible;
+        AppHeader.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+        RootLayoutGrid.RowDefinitions[0].Height = showHeader ? new GridLength(64) : new GridLength(0);
+    }
     private void SetActiveSection(int section)
     {
         _activeSection = section;
+        UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
         PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
@@ -2865,6 +2872,7 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
             VuMeterHost.Visibility = Visibility.Collapsed;
+            UpdateTopDockLayout();
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
@@ -2879,6 +2887,7 @@ public partial class MainWindow : Window
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
+            UpdateTopDockLayout();
             UpdateVuMeterSize(VuMeterHost.Height);
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
@@ -2893,6 +2902,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             VuMeterHost.Visibility = Visibility.Collapsed;
+            UpdateTopDockLayout();
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
