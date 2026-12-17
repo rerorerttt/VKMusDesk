@@ -350,6 +350,15 @@ public partial class MainWindow : Window
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
       ownerId: info.ownerId
     }));
+    // Resolve the selected track directly instead of waiting only for VK's
+    // unrelated background player requests to expose a matching response.
+    resolveDirectTrack(info).catch(error => {
+      try {
+        window.chrome.webview.postMessage('VKMD_TEST_RESOLVE_ERROR:' + JSON.stringify({
+          ids: info.ids, reason: String(error?.message || error).slice(0, 240)
+        }));
+      } catch {}
+    });
   };
 
   // Pointer-down is the earliest reliable point for VK's player gesture.
@@ -1341,6 +1350,20 @@ public partial class MainWindow : Window
                 WriteDiagnostic(message);
                 VkTestLog("CAPTURE_ERROR " + message);
                 try { VkTestFormatInfo.Text = "Перехват сработал; данные строки: " + message.Substring(captureErrorPrefix.Length); } catch { }
+                return;
+            }
+
+            const string resolveErrorPrefix = "VKMD_TEST_RESOLVE_ERROR:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(resolveErrorPrefix, StringComparison.Ordinal))
+            {
+                try
+                {
+                    using var failure = JsonDocument.Parse(message[resolveErrorPrefix.Length..]);
+                    string failedId = failure.RootElement.TryGetProperty("ids", out var failedIdValue) ? failedIdValue.GetString() ?? "" : "";
+                    string reason = failure.RootElement.TryGetProperty("reason", out var reasonValue) ? reasonValue.GetString() ?? "" : "";
+                    VkTestLog("VK_DIRECT_RESOLVE_FAILED id=" + failedId + " reason=" + reason);
+                }
+                catch (Exception ex) { VkTestLog("VK_DIRECT_RESOLVE_ERROR_MESSAGE_FAILED " + ex.GetType().Name); }
                 return;
             }
 
