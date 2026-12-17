@@ -91,6 +91,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private void StartHost(int rate, int channels)
     {
         StopHost();
+        _queue = CreateQueue();
         _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate application executable.");
         var start = new ProcessStartInfo(exe)
