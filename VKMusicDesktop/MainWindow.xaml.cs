@@ -146,6 +146,7 @@ public partial class MainWindow : Window
     private LibVLCSharp.Shared.MediaPlayer? _vkTestMediaPlayer;
     private VkAsioAudioOutput? _vkTestAsioOutput;
     private string _vkTestPlayerOutputMode = "";
+    private string _vkTestPlayerAsioDriver = "";
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
     private readonly double[] _vuScrollPositions = new double[4];
@@ -2011,13 +2012,15 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("В настройках не выбран ASIO-драйвер.");
 
         if (_vkTestMediaPlayer is not null && _vkTestPlayerOutputMode == mode &&
-            (mode != "asio" || _vkTestAsioOutput is not null))
+            (mode != "asio" || (_vkTestAsioOutput is not null &&
+             string.Equals(_vkTestPlayerAsioDriver, _audioOutputSettings.AsioDriver, StringComparison.Ordinal))))
             return;
 
         try { _vkTestMediaPlayer?.Stop(); } catch { }
         try { _vkTestMediaPlayer?.Dispose(); } catch { }
         _vkTestMediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_vkTestLibVlc!);
         _vkTestPlayerOutputMode = mode;
+        _vkTestPlayerAsioDriver = mode == "asio" ? _audioOutputSettings.AsioDriver : "";
         _vkTestAsioOutput?.Dispose();
         _vkTestAsioOutput = null;
 
@@ -2057,6 +2060,7 @@ public partial class MainWindow : Window
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("LIBVLC_START host=" + safeHost);
         StopVkTestPlayback();
+        LoadAudioOutputSettings();
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
         EnsureVkTestMediaPlayer();
