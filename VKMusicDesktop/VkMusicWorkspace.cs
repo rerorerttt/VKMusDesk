@@ -187,6 +187,13 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
+        seekControl.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.OriginalSource is Thumb) return;
+            double width = seekControl.ActualWidth;
+            if (width <= 0) return;
+            seekControl.Value = Math.Clamp(e.GetPosition(seekControl).X / width, 0, 1);
+        };
         seekControl.PreviewMouseLeftButtonUp += (_, _) => _seek(seekControl.Value);
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
@@ -546,6 +553,10 @@ internal sealed class VkMusicWorkspace : UserControl
         selected.Name = "ContentSite";
         selected.SetValue(ContentPresenter.MarginProperty, new Thickness(8, 0, 4, 0));
         selected.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        selected.SetBinding(TextElement.ForegroundProperty, new Binding("Foreground")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
         selected.SetBinding(ContentPresenter.ContentProperty, new Binding("SelectionBoxItem") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetBinding(ContentPresenter.ContentTemplateProperty, new Binding("SelectionBoxItemTemplate") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetBinding(ContentPresenter.ContentStringFormatProperty, new Binding("SelectionBoxItemStringFormat") { RelativeSource = RelativeSource.TemplatedParent });
@@ -589,6 +600,14 @@ internal sealed class VkMusicWorkspace : UserControl
         host.Name = "PART_ContentHost";
         host.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
         host.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
+        host.SetBinding(Control.ForegroundProperty, new Binding("Foreground")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        host.SetBinding(TextElement.ForegroundProperty, new Binding("Foreground")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
         border.AppendChild(host);
         return new ControlTemplate(typeof(TextBox)) { VisualTree = border };
     }
