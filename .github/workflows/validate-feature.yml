@@ -20,17 +20,11 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: >-
-            base-devel
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-wxwidgets-msw
-            mingw-w64-x86_64-ffmpeg
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-gettext
-            autoconf
-            automake
-            libtool
-            gettext-devel
+      - name: Install native Spek build dependencies
+        shell: msys2 {0}
+        run: |
+          pacman -Ss wxwidgets
+          pacman -S --noconfirm --needed base-devel mingw-w64-x86_64-gcc mingw-w64-x86_64-wxwidgets3.2-msw mingw-w64-x86_64-ffmpeg mingw-w64-x86_64-pkgconf mingw-w64-x86_64-gettext autoconf automake libtool gettext-devel
       - name: Build custom Spek
         shell: msys2 {0}
         run: bash tools/build_spek_windows.sh
