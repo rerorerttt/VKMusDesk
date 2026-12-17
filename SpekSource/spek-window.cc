@@ -12,6 +12,24 @@
 static const ULONG_PTR SPEK_COPYDATA_ID = 0x564B4D44;
 #endif
 
+class SpekDropTarget : public wxFileDropTarget
+{
+public:
+    explicit SpekDropTarget(SpekWindow *window) : wxFileDropTarget(), window(window) {}
+
+    bool OnDropFiles(wxCoord, wxCoord, const wxArrayString& filenames) override
+    {
+        if (filenames.GetCount() == 1) {
+            window->open(filenames[0]);
+            return true;
+        }
+        return false;
+    }
+
+private:
+    SpekWindow *window;
+};
+
 class SpekCloseButton : public wxPanel
 {
 public:
@@ -67,6 +85,7 @@ SpekWindow::SpekWindow(const wxString& path)
     root->Add(this->spectrogram, 1, wxEXPAND);
 
     SetSizer(root);
+    SetDropTarget(new SpekDropTarget(this));
     Layout();
 
     if (!path.IsEmpty()) {
