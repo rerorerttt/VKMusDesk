@@ -44,6 +44,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _currentTrackPaused;
     private int _queueIndex = -1;
     private bool _updatingSeek;
+    private bool _isSeeking;
     private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
     private Image? _coverPreviewImage;
@@ -170,7 +171,12 @@ internal sealed class VkMusicWorkspace : UserControl
         var volumePanel = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#A1A1A1") };
         volumePanel.Children.Add(volumeLabel);
-        volume = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22, Foreground = Brush("#C4C4C4") };
+        volume = new Slider
+        {
+            Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22,
+            Foreground = Brush("#C4C4C4"), IsMoveToPointEnabled = true
+        };
+        volume.PreviewMouseLeftButtonDown += (_, e) => SetSliderValueFromPointer(volume, e);
         volume.ValueChanged += (_, e) => { if (!_updatingSeek) _volume(e.NewValue); };
         volumePanel.Children.Add(volume);
         Grid.SetColumn(volumePanel, 3);
@@ -207,7 +213,17 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
-        seekControl.PreviewMouseLeftButtonUp += (_, _) => _seek(seekControl.Value);
+        seekControl.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _isSeeking = true;
+            SetSliderValueFromPointer(seekControl, e);
+        };
+        seekControl.PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            _seek(seekControl.Value);
+            _isSeeking = false;
+        };
+        seekControl.LostMouseCapture += (_, _) => _isSeeking = false;
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
         Grid.SetColumn(seekControl, 1);
@@ -249,7 +265,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         Grid.SetColumn(back, 2); grid.Children.Add(back);
 
-        var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(8, 0, 0, 0) };
+        var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(8, 0, 0, 0), MinWidth = 300 };
         scope = new ComboBox
         {
             Width = 92, Height = 34, Margin = new Thickness(0, 0, 6, 0),
@@ -271,13 +287,14 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         DockPanel.SetDock(scope, Dock.Left);
         searchPanel.Children.Add(scope);
-        var searchButton = MakeButton("Поиск", 76, true);
+        var searchButton = MakeButton("Поиск", 84, true);
+        searchButton.MinWidth = 84;
         searchButton.Click += async (_, _) => await SearchAsync();
         DockPanel.SetDock(searchButton, Dock.Right);
         searchPanel.Children.Add(searchButton);
         search = new TextBox
         {
-            Height = 36, MinWidth = 100, Padding = new Thickness(10, 5, 10, 5),
+            Height = 36, MinWidth = 120, Padding = new Thickness(10, 5, 10, 5),
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
             BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1),
             CaretBrush = Brush("#F5F5F5"), SelectionBrush = Brush("#A1A1A1"),
@@ -306,7 +323,7 @@ internal sealed class VkMusicWorkspace : UserControl
         for (int i = 0; i < _trackPlayButtons.Count; i++)
         {
             bool active = i < _trackIds.Count && _trackIds[i] == _currentTrackId && !string.IsNullOrEmpty(_currentTrackId);
-            _trackPlayButtons[i].Content = active && !stopped && !paused ? "■" : "▶";
+            _trackPlayButtons[i].Content = active && !stopped && !paused ? "Ⅱ" : "▶";
             _trackPlayButtons[i].Foreground = active ? Brush("#FFFFFF") : Brush("#A1A1A1");
             if (i < _trackRowVisuals.Count)
                 _trackRowVisuals[i].Background = active ? Brush("#292929") : Brush("#141414");
@@ -314,7 +331,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _updatingSeek = true;
         try
         {
-            if (!_seekSlider.IsMouseCaptureWithin)
+            if (!_isSeeking && !_seekSlider.IsMouseCaptureWithin)
                 _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             _volumeSlider.Value = Math.Clamp(volume, 0, 1);
             _positionLabel.Text = FormatTime(position);
@@ -490,8 +507,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 if (_currentTrackId == trackId && !_currentTrackStopped)
                 {
-                    if (_currentTrackPaused) _playPause();
-                    else _stop();
+                    _playPause();
                 }
                 else
                     await PlayAtAsync(index);
@@ -890,6 +906,17 @@ internal sealed class VkMusicWorkspace : UserControl
             VerticalContentAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true
         };
+    }
+
+    private static void SetSliderValueFromPointer(Slider slider, MouseButtonEventArgs e)
+    {
+        if (slider.Template.FindName("PART_Track", slider) is not Track track || track.ActualWidth <= 0)
+            return;
+        double thumbWidth = track.Thumb?.ActualWidth ?? 0;
+        double usableWidth = Math.Max(1, track.ActualWidth - thumbWidth);
+        double x = e.GetPosition(track).X - thumbWidth / 2;
+        double ratio = Math.Clamp(x / usableWidth, 0, 1);
+        slider.Value = slider.Minimum + ratio * (slider.Maximum - slider.Minimum);
     }
 
     private static Button MakeButton(string text, double width, bool accent = false)
