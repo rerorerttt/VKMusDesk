@@ -1780,7 +1780,8 @@ public partial class MainWindow : Window
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
         if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
-        RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+        RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
+            ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
         VuMeterHost.Clip = null;
         // Keep the VK global offset when switching tabs; the VU and workspace
         // are re-positioned from this single saved value when Music is shown again.
@@ -3039,7 +3040,7 @@ public partial class MainWindow : Window
         ContentHost.Width = width; ContentHost.Height = height;
         Canvas.SetLeft(ContentHost, 0); Canvas.SetTop(ContentHost, 0);
         InternetToolbar.Width = width; Canvas.SetLeft(InternetToolbar, 0);
-        GlobalScrollBar.ViewportSize = Math.Max(1, RootLayoutGrid.RowDefinitions[1].ActualHeight + height);
+        GlobalScrollBar.ViewportSize = Math.Max(1, height);
         if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
     }
