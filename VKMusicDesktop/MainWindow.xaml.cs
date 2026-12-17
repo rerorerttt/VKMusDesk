@@ -512,13 +512,14 @@ public partial class MainWindow : Window
   let animationFrame = 0;
   let lastSent = -1;
   let lastMaximumSent = -1;
+  let baseViewportHeight = window.innerHeight || 1;
 
   const pageHeight = () => Math.max(
     document.documentElement?.scrollHeight || 0,
     document.body?.scrollHeight || 0
   );
   const maxGlobalScroll = () =>
-    vuHeight + Math.max(0, pageHeight() - window.innerHeight);
+    Math.max(0, pageHeight() - baseViewportHeight);
   const clampScroll = value => Math.max(0, Math.min(value, maxGlobalScroll()));
 
   const publish = () => {
@@ -568,6 +569,7 @@ public partial class MainWindow : Window
 
   window.__vkmdSetScrollState = (height, offset) => {
     vuHeight = Math.max(0, Number(height) || 0);
+    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(globalScroll, vuHeight));
     targetScroll = clampScroll(Number(offset) || 0);
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
@@ -658,7 +660,10 @@ public partial class MainWindow : Window
   if (document.documentElement) sizeObserver.observe(document.documentElement);
   if (document.body) sizeObserver.observe(document.body);
   window.addEventListener('load', publish, { once:true });
-  window.addEventListener('resize', publish);
+  window.addEventListener('resize', () => {
+    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(globalScroll, vuHeight));
+    publish();
+  });
   publish();
 })();
 """;
@@ -1788,6 +1793,7 @@ public partial class MainWindow : Window
         // Keep the VK global offset when switching tabs; the VU and workspace
         // are re-positioned from this single saved value when Music is shown again.
         _activeSection = section;
+        PageViewport.ClearValue(FrameworkElement.HeightProperty);
         if (_vkMusicWorkspace is not null)
         {
             if (section == 0)
@@ -3131,27 +3137,49 @@ public partial class MainWindow : Window
     private void ApplyVuMeterScrollPosition(int section, double? displayHeight = null, double? displayOffset = null)
     {
         if (section != _activeSection || section < 0 || section >= _vuScrollPositions.Length) return;
-        double offset = displayOffset ?? _vuScrollPositions[section];
+        double offset = Math.Max(0, displayOffset ?? _vuScrollPositions[section]);
+        double vuHeight = VuMeterHost.Visibility == Visibility.Visible
+            ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
+        double dockOffset = Math.Min(offset, vuHeight);
+        double pageOffset = Math.Max(0, offset - vuHeight);
         if (section == 3) {
-            Canvas.SetTop(InternetToolbar, -Math.Min(offset, InternetToolbar.Height));
-            Canvas.SetTop(ContentHost, InternetToolbar.Height - Math.Min(offset, InternetToolbar.Height));
+            double toolbarOffset = Math.Min(pageOffset, InternetToolbar.Height);
+            Canvas.SetTop(InternetToolbar, -toolbarOffset);
+            Canvas.SetTop(ContentHost, InternetToolbar.Height - toolbarOffset);
         } else Canvas.SetTop(ContentHost, 0);
 
         bool workspaceOwnsVuMeter = section == 0 &&
             _vkMusicWorkspace is not null &&
             _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         if (!workspaceOwnsVuMeter)
-            VuMeterHost.RenderTransform = VuMeterHost.Visibility == Visibility.Visible
-                ? new TranslateTransform(0, -Math.Max(0, offset))
+        {
+            VuMeterHost.RenderTransform = vuHeight > 0
+                ? new TranslateTransform(0, -offset)
                 : Transform.Identity;
+            PageViewport.RenderTransform = dockOffset > 0
+                ? new TranslateTransform(0, -dockOffset)
+                : Transform.Identity;
+            if (dockOffset > 0)
+                PageViewport.Height = RootLayoutGrid.RowDefinitions[2].ActualHeight + dockOffset;
+            else
+                PageViewport.ClearValue(FrameworkElement.HeightProperty);
+        }
+        else
+        {
+            PageViewport.RenderTransform = Transform.Identity;
+            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+        }
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
     {
         if (_activeSection < 0 || _activeSection >= _vuScrollPositions.Length || browser.CoreWebView2 is null) return;
+        double vuHeight = VuMeterHost.Visibility == Visibility.Visible
+            ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
         double toolbarHeight = _activeSection == 3 ? InternetToolbar.Height : 0;
+        double totalHeaderHeight = vuHeight + toolbarHeight;
         double offset = _vuScrollPositions[_activeSection];
-        string script = $"window.__vkmdSetScrollState?.({toolbarHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
+        string script = $"window.__vkmdSetScrollState?.({totalHeaderHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
         _ = browser.CoreWebView2.ExecuteScriptAsync(script);
     }
 
