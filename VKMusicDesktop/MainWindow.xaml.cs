@@ -3049,8 +3049,16 @@ public partial class MainWindow : Window
         {
             double removedHeight = VuMeterHost.ActualHeight;
             VuMeterHost.Visibility = Visibility.Collapsed;
-            if (_activeSection > 0 && _activeSection < 4)
-                _vuScrollPositions[_activeSection] = Math.Max(0, _vuScrollPositions[_activeSection] - removedHeight);
+            if (_activeSection == 0 && _vkMusicWorkspace is not null && _vkWorkspaceGlobalScrollOffset > 0)
+            {
+                _vkWorkspaceGlobalScrollOffset = Math.Max(0, _vkWorkspaceGlobalScrollOffset - removedHeight);
+                _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
+            }
+            else if (_activeSection == 4 && _settingsScrollOffset > 0)
+            {
+                _settingsScrollOffset = Math.Max(0, _settingsScrollOffset - removedHeight);
+                SettingsScrollViewer.ScrollToVerticalOffset(_settingsScrollOffset);
+            }
             PageViewport.RenderTransform = Transform.Identity;
             PageViewport.ClearValue(FrameworkElement.HeightProperty);
             VuMeterHost.RenderTransform = Transform.Identity;
@@ -3077,6 +3085,16 @@ public partial class MainWindow : Window
             VuMeterHost.Visibility = Visibility.Visible;
             UpdateTopDockLayout();
             UpdateVuMeterSize(VuMeterHost.Height);
+            if (_activeSection == 0 && _vkMusicWorkspace is not null && _vkWorkspaceGlobalScrollOffset > 0)
+            {
+                _vkWorkspaceGlobalScrollOffset += VuMeterHost.ActualHeight;
+                _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
+            }
+            else if (_activeSection == 4 && _settingsScrollOffset > 0)
+            {
+                _settingsScrollOffset += VuMeterHost.ActualHeight;
+                SettingsScrollViewer.ScrollToVerticalOffset(_settingsScrollOffset);
+            }
             ApplyVuMeterScrollPosition(_activeSection);
             if (_activeSection > 0 && _activeSection < 4)
                 ApplyVuMeterScrollState(ActiveBrowser);
