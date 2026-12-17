@@ -48,7 +48,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         new BoundedChannelOptions(96)
         {
             SingleReader = true,
-            SingleWriter = true,
+            SingleWriter = false,
             FullMode = BoundedChannelFullMode.Wait
         });
 
@@ -256,9 +256,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private void StopHost()
     {
         try { _queue.Writer.TryComplete(); } catch { }
+        try { _writerTask?.Wait(1500); } catch { }
         try { _pipe?.Dispose(); } catch { }
         _pipe = null;
-        try { _writerTask?.Wait(1000); } catch { }
         try
         {
             if (_host is { HasExited: false })
