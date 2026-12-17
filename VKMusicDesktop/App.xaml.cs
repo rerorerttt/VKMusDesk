@@ -60,7 +60,9 @@ internal static class AppLog
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, enabled ? "true" : "false", new UTF8Encoding(false));
+            string temporaryPath = SettingsPath + ".tmp";
+            File.WriteAllText(temporaryPath, enabled ? "true" : "false", new UTF8Encoding(false));
+            File.Move(temporaryPath, SettingsPath, overwrite: true);
         }
         catch { }
         finally
