@@ -771,34 +771,34 @@ public partial class MainWindow : Window
   const css = `
     :root {
       color-scheme: dark !important;
-      --vkui--color_background: #0b0c10 !important;
-      --vkui--color_background_content: #12141b !important;
-      --vkui--color_background_secondary: #191b24 !important;
-      --vkui--color_background_tertiary: #20232d !important;
-      --vkui--color_text_primary: #f4f4f5 !important;
-      --vkui--color_text_secondary: #a4a7b3 !important;
-      --vkui--color_text_tertiary: #858896 !important;
-      --vkui--color_separator_primary: #303440 !important;
-      --vkui--color_accent: #d4d4d8 !important;
+      --vkui--color_background: #0b0b0b !important;
+      --vkui--color_background_content: #121212 !important;
+      --vkui--color_background_secondary: #191919 !important;
+      --vkui--color_background_tertiary: #202020 !important;
+      --vkui--color_text_primary: #f5f5f5 !important;
+      --vkui--color_text_secondary: #a4a4a4 !important;
+      --vkui--color_text_tertiary: #858585 !important;
+      --vkui--color_separator_primary: #303030 !important;
+      --vkui--color_accent: #d4d4d4 !important;
       --vkui--theme_name: dark !important;
     }
     html, body {
       min-height: 100% !important;
-      background: #0b0c10 !important;
-      color: #e8e9ef !important;
+      background: #0b0b0b !important;
+      color: #e9e9e9 !important;
       color-scheme: dark !important;
     }
     /* VK search fields must keep a light foreground on their dark input surface. */
     input, textarea, [contenteditable="true"], [role="textbox"] {
-      background-color: #20232d !important;
-      color: #f4f4f5 !important;
-      -webkit-text-fill-color: #f4f4f5 !important;
-      caret-color: #f4f4f5 !important;
-      border-color: #454a5a !important;
+      background-color: #202020 !important;
+      color: #f5f5f5 !important;
+      -webkit-text-fill-color: #f5f5f5 !important;
+      caret-color: #f5f5f5 !important;
+      border-color: #454545 !important;
     }
     input::placeholder, textarea::placeholder {
-      color: #9295a3 !important;
-      -webkit-text-fill-color: #9295a3 !important;
+      color: #959595 !important;
+      -webkit-text-fill-color: #959595 !important;
       opacity: 1 !important;
     }
     /* Shift the complete VK document left; keep its original width and scale. */
@@ -817,9 +817,9 @@ public partial class MainWindow : Window
     ) { display: none !important; }
     body .vkmd-selected-track {
       background: #2A2A2A !important; border-radius: 8px !important;
-      box-shadow: inset 3px 0 #d4d4d8 !important;
+      box-shadow: inset 3px 0 #d4d4d4 !important;
     }
-    body .vkmd-selected-track :is(span, a, div, p) { color: #f4f1ff !important; }
+    body .vkmd-selected-track :is(span, a, div, p) { color: #f4f4f4 !important; }
     body {
       position: relative !important;
       left: -174px !important;
@@ -831,23 +831,23 @@ public partial class MainWindow : Window
              [class*="title"],[class*="name"],[class*="label"],
              [class*="value"],[class*="description"],[class*="subtitle"],
              [class*="counter"],[class*="hint"]) {
-      color: #e8e9ef !important;
+      color: #e9e9e9 !important;
     }
-    body a, body a :is(span,div) { color: #d4d4d8 !important; }
+    body a, body a :is(span,div) { color: #d4d4d4 !important; }
     #app, #root, #page_wrap, #page_body, #page_layout, #page_header,
     #page_footer, #content, #page_content, .page_layout, .page_block_inner,
     .vkui__root, .vkuiAppRoot, [class*="vkui"], .CatalogPage,
     [class*="CatalogPage"], .audio_page_layout, [class*="audio_page"],
     .im-page, [class*="im-page"] {
-      background-color: #0b0c10 !important;
-      color: #e8e9ef !important;
+      background-color: #0b0b0b !important;
+      color: #e9e9e9 !important;
       color-scheme: dark !important;
-      border-color: #303440 !important;
+      border-color: #303030 !important;
     }
     .page_block, .page_block_header, [class*="audio_page__"],
     [class*="im-page--"], [class*="vkuiCard"], [class*="vkuiPanel"] {
-      background-color: #12141b !important;
-      color: #e8e9ef !important;
+      background-color: #121212 !important;
+      color: #e9e9e9 !important;
       border-color: #343434 !important;
     }
     /* Normalize the visible separators between VK content panels. */
@@ -904,8 +904,8 @@ public partial class MainWindow : Window
     [class*="audio_page"], [class*="audioPage"], [class*="AudioPage"],
     [class*="CatalogPage"], [class*="catalog_page"], [class*="page_block"],
     [class*="PageBlock"], [class*="audio_catalog"], [class*="audioCatalog"] {
-      background-color: #12141b !important;
-      color: #e8e9ef !important;
+      background-color: #121212 !important;
+      color: #e9e9e9 !important;
       border-color: #343434 !important;
     }
     [style*="255, 255, 255"], [style*="rgb(255,255,255)"],
@@ -913,8 +913,8 @@ public partial class MainWindow : Window
     [style*="background:#fff"], [style*="background: #fff"],
     [style*="background-color:#fff"], [style*="background-color: #fff"],
     [style*="background: rgb(255"], [style*="background-color: rgb(255"] {
-      background-color: #171a22 !important;
-      color: #e8e9ef !important;
+      background-color: #171717 !important;
+      color: #e9e9e9 !important;
       border-color: #343434 !important;
     }
     /* Style only actual VK panel shells. Do not assign borders to every descendant. */
@@ -980,7 +980,7 @@ public partial class MainWindow : Window
       background: transparent !important;
       box-shadow: none !important;
     }
-    a { color: #d4d4d8; }
+    a { color: #d4d4d4; }
     [data-testid*="advert" i], [data-testid*="sponsor" i],
     [class*="advertisement" i], [class*="ad-banner" i],
     [id*="advertisement" i], iframe[src*="ad.mail.ru"],
@@ -1034,8 +1034,8 @@ public partial class MainWindow : Window
       if (!m) continue;
       const r=+m[1], g=+m[2], b=+m[3];
       if (r > 242 && g > 242 && b > 242) {
-        el.style.setProperty('background-color', '#171a22', 'important');
-        el.style.setProperty('color', '#e8e9ef', 'important');
+        el.style.setProperty('background-color', '#171717', 'important');
+        el.style.setProperty('color', '#e9e9e9', 'important');
         el.style.setProperty('border-color', '#343434', 'important');
       }
     }
@@ -1127,8 +1127,8 @@ public partial class MainWindow : Window
     }
   };
   const start = () => {
-    if (document.documentElement) document.documentElement.style.backgroundColor = '#0b0c10';
-    if (document.body) document.body.style.backgroundColor = '#0b0c10';
+    if (document.documentElement) document.documentElement.style.backgroundColor = '#0b0b0b';
+    if (document.body) document.body.style.backgroundColor = '#0b0b0b';
     installStyle();
     hideLabeledAds(document);
     recolorWhiteSurfaces(document);
@@ -1171,7 +1171,7 @@ public partial class MainWindow : Window
       --yt-spec-general-background-c: #282828 !important;
       --yt-spec-text-primary: #f1f1f1 !important;
       --yt-spec-text-secondary: #aaaaaa !important;
-      --yt-spec-call-to-action: #d4d4d8 !important;
+      --yt-spec-call-to-action: #d4d4d4 !important;
       --yt-spec-10-percent-layer: rgba(255,255,255,.1) !important;
       background: #0f0f0f !important;
     }
