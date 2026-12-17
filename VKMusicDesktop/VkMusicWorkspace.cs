@@ -303,6 +303,8 @@ internal sealed class VkMusicWorkspace : UserControl
     public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);
     public void ScrollToVerticalOffset(double offset) =>
         _scrollViewer.ScrollToVerticalOffset(Math.Clamp(offset, 0, ScrollableHeight));
+    public void ScrollByWheel(double delta) =>
+        _scrollViewer.ScrollToVerticalOffset(Math.Clamp(_scrollViewer.VerticalOffset + delta, 0, ScrollableHeight));
 
     private static string FormatTime(double seconds)
     {
