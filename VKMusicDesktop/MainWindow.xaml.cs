@@ -90,6 +90,7 @@ public partial class MainWindow : Window
         if (_vkDownloadInProgress || string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
         string requestedUrl = _vkCurrentStreamUrl;
         _vkDownloadInProgress = true;
+        _vkMusicWorkspace?.SetDownloadEnabled(false);
         VkTestDownloadButton.IsEnabled = false;
         VkTestDownloadButton.Content = "Скачивание…";
         try
@@ -116,18 +117,21 @@ public partial class MainWindow : Window
             if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
                 VkTestDownloadButton.Content = "Скачано";
             StatusText.Text = "Сохранено: " + filePath;
+            _vkMusicWorkspace?.SetStatus("Сохранено: " + filePath);
         }
         catch (Exception ex)
         {
             if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
                 VkTestDownloadButton.Content = "Ошибка";
             StatusText.Text = "Не удалось скачать трек: " + ex.Message;
+            _vkMusicWorkspace?.SetStatus("Ошибка скачивания: " + ex.Message);
             VkTestLog("TRACK_DOWNLOAD_FAILED " + ex);
         }
         finally
         {
             _vkDownloadInProgress = false;
             VkTestDownloadButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
+            _vkMusicWorkspace?.SetDownloadEnabled(!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl));
         }
     }
 
