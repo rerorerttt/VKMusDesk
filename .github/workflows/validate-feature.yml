@@ -31,6 +31,27 @@ jobs:
       - name: Build custom Spek
         shell: msys2 {0}
         run: bash tools/build_spek_windows.sh
+      - name: Smoke test the actual Spek GUI process
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'SpekSource/spek.exe'
+          if (-not (Test-Path $exe)) { throw "Spek executable missing: $exe" }
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "Spek exited during startup with code $($process.ExitCode)."
+            }
+            Write-Host "Spek stayed alive after startup. PID=$($process.Id)"
+          }
+          finally {
+            $process.Refresh()
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+              Wait-Process -Id $process.Id -ErrorAction SilentlyContinue
+            }
+          }
       - name: Commit the rebuilt Spek executable for local git pulls
         shell: pwsh
         run: |
