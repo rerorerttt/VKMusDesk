@@ -257,6 +257,7 @@ public partial class MainWindow : Window
     try { window.chrome.webview.postMessage('VKMD_TEST_PROMISE_ERROR:' + String(e.reason?.stack || e.reason)); } catch {}
   });
   let lastRow = null, lastAt = 0;
+  let selectionGeneration = 0;
   const isAudioNode = el => {
     if (!(el instanceof Element)) return false;
     const cls = typeof el.className === 'string' ? el.className : '';
@@ -371,7 +372,7 @@ public partial class MainWindow : Window
     }
     return null;
   };
-  const resolveDirectTrack = async info => {
+  const resolveDirectTrack = async (info, generation) => {
     if (!info?.ids) return;
     const [ownerId, audioId] = info.ids.split('_');
     if (!ownerId || !audioId) return;
@@ -410,7 +411,7 @@ public partial class MainWindow : Window
     }
     if (!track?.url) throw new Error('VK audio resolution failed: ' + lastError);
     window.chrome.webview.postMessage('VKMD_TEST_STREAM:' + JSON.stringify({
-      ids: info.ids, url: track.url, title: track.title || info.title,
+      ids: info.ids, generation, url: track.url, title: track.title || info.title,
       artist: track.artist || info.artist,
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
     }));
@@ -431,14 +432,15 @@ public partial class MainWindow : Window
       }));
       return;
     }
+    const generation = ++selectionGeneration;
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
-      ids: info.ids, title: info.title, artist: info.artist,
+      ids: info.ids, generation, title: info.title, artist: info.artist,
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
       ownerId: info.ownerId
     }));
     // Resolve the selected track directly instead of waiting only for VK's
     // unrelated background player requests to expose a matching response.
-    resolveDirectTrack(info).catch(error => {
+    resolveDirectTrack(info, generation).catch(error => {
       try {
         window.chrome.webview.postMessage('VKMD_TEST_RESOLVE_ERROR:' + JSON.stringify({
           ids: info.ids, reason: String(error?.message || error).slice(0, 240)
@@ -1660,7 +1662,13 @@ public partial class MainWindow : Window
 
             // Each section has its own live WebView. The shared private profile keeps site sign-in
             // consistent while switching surfaces without navigating away from playing media.
-            await ConfigureBrowserAsync(MusicBrowser, MusicUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
+            await ConfigureBrowserAsync(VkTestBrowser, MusicUrl, IsAllowedVkNavigation,
+                VkDarkThemeScript + Environment.NewLine + VkTestCaptureScript, blockVkAds: true);
+            _vkTestInitialized = true;
+            SetActiveSection(5);
+            VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
+                ? "ASIO · " + _audioOutputSettings.AsioDriver
+                : "Windows · " + GetStandardAudioOutputName();
             // Messages are initialized on first visit, avoiding a second VK renderer at startup.
             // YouTube is initialized only when first opened. This avoids loading its heavy home feed
             // and video recommendations during application startup when the tab is not in use.
@@ -1952,6 +1960,7 @@ public partial class MainWindow : Window
 
     private async Task HandleVkTestTrackAsync(string payload)
     {
+        long generation = 0;
         try
         {
             using var document = JsonDocument.Parse(payload);
@@ -1960,7 +1969,7 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(ids))
                 throw new InvalidOperationException("VK не передал ID выбранного трека.");
 
-            long generation = root.TryGetProperty("generation", out var generationElement)
+            generation = root.TryGetProperty("generation", out var generationElement)
                 ? generationElement.GetInt64() : _vkPendingTrackGeneration;
             if (generation != _vkPendingTrackGeneration) return;
             _vkPendingTrackId = ids;
@@ -1991,7 +2000,7 @@ public partial class MainWindow : Window
                 string title = string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle;
                 string artist = string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist;
                 VkTestLog("STREAM_URL_CAPTURED host=" + streamUri.Host);
-                StartVkTestPlayback(streamUrl);
+                StartVkTestPlayback(streamUrl, generation);
                 if (generation != _vkPendingTrackGeneration) return;
                 _vkCurrentStreamUrl = streamUrl;
                 _vkCurrentTrackTitle = title;
@@ -2138,11 +2147,14 @@ public partial class MainWindow : Window
         VkTestLog($"AUDIO_OUTPUT mode=STANDARD playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)}");
     }
 
-    private void StartVkTestPlayback(string url)
+    private long _vkCurrentPlaybackGeneration;
+
+    private void StartVkTestPlayback(string url, long generation)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
+        _vkCurrentPlaybackGeneration = generation;
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
 
@@ -2163,7 +2175,10 @@ public partial class MainWindow : Window
                     string bitrateText = (bitRate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps";
                     string channelText = channels == 1 ? "Mono" : "Stereo";
                     Dispatcher.BeginInvoke(new Action(() =>
-                        VkTestFormatInfo.Text = $"MP3 · {bitrateText} · {rateText} · {channelText}"));
+                    {
+                        if (_vkCurrentPlaybackGeneration == generation)
+                            VkTestFormatInfo.Text = $"MP3 · {bitrateText} · {rateText} · {channelText}";
+                    }));
                 };
                 _vkTestPlayerOutputMode = "asio";
                 _vkTestPlayerAsioDriver = _audioOutputSettings.AsioDriver;
@@ -2175,7 +2190,8 @@ public partial class MainWindow : Window
                         if (message.StartsWith("ASIO_HOST_READY", StringComparison.Ordinal))
                         {
                             StatusText.Text = $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
-                            VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
+                            if (_vkCurrentPlaybackGeneration == generation)
+                                VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
                         }
                         else if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
                             StatusText.Text = $"ASIO активен: PCM поступает напрямую в {_audioOutputSettings.AsioDriver}.";
@@ -2213,7 +2229,7 @@ public partial class MainWindow : Window
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
-        _ = InspectVkTestMediaAsync(_vkTestMedia);
+        _ = InspectVkTestMediaAsync(_vkTestMedia, generation);
         VkTestLog($"LIBVLC_PLAY_CALL playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)} mode=standard");
         if (!_vkTestMediaPlayer.Play(_vkTestMedia))
             throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
@@ -2234,7 +2250,7 @@ public partial class MainWindow : Window
         catch { return "системное устройство по умолчанию"; }
     }
 
-    private async Task InspectVkTestMediaAsync(Media media)
+    private async Task InspectVkTestMediaAsync(Media media, long generation)
     {
         try
         {
@@ -2258,14 +2274,21 @@ public partial class MainWindow : Window
             string rateText = rate > 0 ? (rate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz" : "частота неизвестна";
             string bitrateText = bitrate > 0 ? (bitrate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps" : "битрейт уточняется";
             string details = $"{codec} · {rateText} · {channelText} · {bitrateText} · {parsed}";
-            Dispatcher.BeginInvoke(new Action(() => VkTestFormatInfo.Text = details));
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_vkCurrentPlaybackGeneration == generation)
+                    VkTestFormatInfo.Text = details;
+            }));
             WriteDiagnostic("VK stream format: " + details);
             VkTestLog("STREAM_FORMAT " + details);
         }
         catch (Exception ex)
         {
             Dispatcher.BeginInvoke(new Action(() =>
-                VkTestFormatInfo.Text = "Поток подключён; анализ формата: " + ex.Message));
+            {
+                if (_vkCurrentPlaybackGeneration == generation)
+                    VkTestFormatInfo.Text = "Поток подключён; анализ формата: " + ex.Message;
+            }));
             WriteDiagnostic("VK media parse: " + ex);
             VkTestLog("LIBVLC_PARSE_EXCEPTION " + ex);
         }
