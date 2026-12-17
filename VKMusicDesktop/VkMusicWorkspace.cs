@@ -20,9 +20,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly TextBlock _status = new();
     private readonly TextBlock _nowPlaying = new();
     private readonly TextBlock _artist = new();
-    private readonly Button _playPauseButton;
-    private readonly Slider _seekSlider;
-    private readonly Slider _volumeSlider;
+    private Button _playPauseButton = null!;
+    private Slider _seekSlider = null!;
+    private Slider _volumeSlider = null!;
     private TextBox _searchBox = null!;
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
