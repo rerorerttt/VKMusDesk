@@ -348,7 +348,7 @@ internal sealed class VkMusicWorkspace : UserControl
         for (int i = 0; i < _trackPlayButtons.Count; i++)
         {
             bool active = i < _trackIds.Count && _trackIds[i] == _currentTrackId && !string.IsNullOrEmpty(_currentTrackId);
-            _trackPlayButtons[i].Content = active ? (stopped ? "■" : paused ? "▶" : "Ⅱ") : "▶";
+            _trackPlayButtons[i].Content = active && stopped ? "■" : "▶";
             _trackPlayButtons[i].Foreground = active ? Brush("#FFFFFF") : Brush("#A1A1A1");
             if (i < _trackRowVisuals.Count)
                 _trackRowVisuals[i].Background = active ? Brush("#292929") : Brush("#141414");
@@ -525,7 +525,10 @@ internal sealed class VkMusicWorkspace : UserControl
             playButton.Click += async (_, _) =>
             {
                 if (_currentTrackId == trackId && !_currentTrackStopped)
-                    _playPause();
+                {
+                    if (_currentTrackPaused) _playPause();
+                    else _stop();
+                }
                 else
                     await PlayAtAsync(index);
             };
