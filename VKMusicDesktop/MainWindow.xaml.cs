@@ -1629,7 +1629,7 @@ public partial class MainWindow : Window
                 double globalMaximum = Math.Max(0, maximum);
                 _updatingGlobalScrollBar = true;
                 GlobalScrollBar.Maximum = globalMaximum;
-                GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+                GlobalScrollBar.ViewportSize = _vkMusicWorkspace.ViewportHeight;
                 GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, globalMaximum);
                 GlobalScrollBar.Visibility = globalMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
                 GlobalScrollBar.Height = PageViewport.ActualHeight;
@@ -1821,7 +1821,6 @@ public partial class MainWindow : Window
         if (section == 0 && _vkMusicWorkspace is not null)
         {
             GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
-            double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
             GlobalScrollBar.Minimum = 0;
             GlobalScrollBar.Maximum = _vkMusicWorkspace.ScrollableHeight;
             GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
@@ -3042,7 +3041,7 @@ public partial class MainWindow : Window
         ContentHost.Width = width; ContentHost.Height = height;
         Canvas.SetLeft(ContentHost, 0); Canvas.SetTop(ContentHost, 0);
         InternetToolbar.Width = width; Canvas.SetLeft(InternetToolbar, 0);
-        GlobalScrollBar.ViewportSize = Math.Max(1, height);
+        GlobalScrollBar.ViewportSize = _vkMusicWorkspace?.ViewportHeight ?? Math.Max(1, height);
         if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
     }
