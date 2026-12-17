@@ -131,7 +131,10 @@ internal sealed class VkMusicLibraryService
         using JsonDocument result = await CallApiAsync("audio.getById", new { audios = audioId }, cancellationToken);
         VkMusicTrack? resolved = FindResolvedTrack(result.RootElement, track.OwnerId, track.Id);
         if (resolved is null || string.IsNullOrWhiteSpace(resolved.StreamUrl))
+        {
+            if (!string.IsNullOrWhiteSpace(track.StreamUrl)) return track;
             throw new InvalidOperationException("VK не вернул прямую ссылку на аудиопоток для выбранного трека.");
+        }
         return track with
         {
             StreamUrl = resolved.StreamUrl,
@@ -262,7 +265,7 @@ internal sealed class VkMusicLibraryService
             var items = values.ToArray();
             if (items.Length >= 3 &&
                 items[2].ValueKind == JsonValueKind.String &&
-                items[2].GetString() is string url && url.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
+                items[2].GetString() is string url && IsStreamReference(url) &&
                 ((items[0].ToString() == audioId && items[1].ToString() == ownerId) ||
                  (items[0].ToString() == ownerId && items[1].ToString() == audioId)))
                 return new VkMusicTrack(audioId, ownerId,
@@ -278,7 +281,7 @@ internal sealed class VkMusicLibraryService
         {
             if (TryString(node, "id", out string id) && id == audioId &&
                 TryString(node, "owner_id", out string owner) && owner == ownerId &&
-                TryString(node, "url", out string url) && url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                TryString(node, "url", out string url) && IsStreamReference(url))
                 return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
                     TryNumber(node, "duration"), StreamUrl: url);
             foreach (JsonProperty property in node.EnumerateObject())
@@ -289,6 +292,11 @@ internal sealed class VkMusicLibraryService
         }
         return null;
     }
+
+    private static bool IsStreamReference(string value) =>
+        value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+        value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
 
     private static string FindCoverUrl(JsonElement element)
     {
