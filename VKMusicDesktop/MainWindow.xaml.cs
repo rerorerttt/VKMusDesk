@@ -2040,7 +2040,7 @@ public partial class MainWindow : Window
                 _vkCurrentTrackArtist = artist;
                 VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
                 VkTestDownloadButton.Content = "Скачать";
-                VkTestDownloadButton.IsEnabled = true;
+                VkTestDownloadButton.IsEnabled = !_vkDownloadInProgress;
                 StatusText.Text = "Собственный плеер воспроизводит поток VK";
             }
         }
