@@ -1361,10 +1361,11 @@ public partial class MainWindow : Window
                 if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var mediaUri)) return;
                 // Filter every VK/useraudio CDN hostname registered above, not just
                 // the two legacy suffixes. The app-owned LibVLC request is outside WebView2.
+                string mediaTarget = mediaUri.AbsolutePath + mediaUri.Query;
                 bool audioResource = args.ResourceContext == CoreWebView2WebResourceContext.Media ||
                     mediaUri.Host.Contains("useraudio", StringComparison.OrdinalIgnoreCase) ||
-                    mediaUri.AbsolutePath.Contains(".mp3", StringComparison.OrdinalIgnoreCase) ||
-                    mediaUri.AbsolutePath.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
+                    mediaTarget.Contains(".mp3", StringComparison.OrdinalIgnoreCase) ||
+                    mediaTarget.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
                 if (audioResource)
                 {
                     VkTestLog($"NATIVE_AUDIO_BLOCKED context={args.ResourceContext} host={mediaUri.Host}");
