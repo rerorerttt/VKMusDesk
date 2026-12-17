@@ -1143,8 +1143,12 @@ public partial class MainWindow : Window
                 Dispatcher.Invoke(() => SetYouTubeFullscreen(core.ContainsFullScreenElement));
         }
 
-        core.ProcessFailed += (_, args) => WriteDiagnostic(
-            $"ProcessFailed | kind={args.ProcessFailedKind} | reason={args.Reason} | exitCode={args.ExitCode} | process={args.ProcessDescription}");
+        core.ProcessFailed += (_, args) =>
+        {
+            string detail = $"ProcessFailed | kind={args.ProcessFailedKind} | reason={args.Reason} | exitCode={args.ExitCode} | process={args.ProcessDescription}";
+            WriteDiagnostic(detail);
+            if (ReferenceEquals(browser, VkTestBrowser)) VkTestLog(detail);
+        };
 
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
@@ -1154,6 +1158,7 @@ public partial class MainWindow : Window
 
         core.NavigationStarting += (_, args) =>
         {
+            if (ReferenceEquals(browser, VkTestBrowser)) VkTestLog($"NAVIGATION_START uri={args.Uri} userInitiated={args.IsUserInitiated}");
             if (!isAllowedNavigation(args.Uri))
             {
                 args.Cancel = true;
@@ -1179,6 +1184,7 @@ public partial class MainWindow : Window
             string message;
             try { message = args.TryGetWebMessageAsString(); }
             catch { return; }
+            if (ReferenceEquals(browser, VkTestBrowser)) VkTestLog("WEB_MESSAGE " + message);
             const string resolvePrefix = "VKMD_TEST_RESOLVE:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(resolvePrefix, StringComparison.Ordinal))
             {
@@ -1191,6 +1197,7 @@ public partial class MainWindow : Window
             {
                 StatusText.Text = "VK Test: не удалось извлечь ID трека";
                 WriteDiagnostic(message);
+                VkTestLog("CAPTURE_ERROR " + message);
                 try { VkTestFormatInfo.Text = "Перехват сработал; данные строки: " + message.Substring(captureErrorPrefix.Length); } catch { }
                 return;
             }
@@ -1199,6 +1206,7 @@ public partial class MainWindow : Window
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(trackPrefix, StringComparison.Ordinal))
             {
                 string payload = message[trackPrefix.Length..];
+                VkTestLog("TRACK_CAPTURE " + payload);
                 _ = Dispatcher.BeginInvoke(new Action(() => _ = HandleVkTestTrackAsync(payload)));
                 return;
             }
@@ -1277,6 +1285,7 @@ public partial class MainWindow : Window
 
         core.NavigationCompleted += (_, args) =>
         {
+            if (ReferenceEquals(browser, VkTestBrowser)) VkTestLog($"NAVIGATION_COMPLETED success={args.IsSuccess} status={args.HttpStatusCode} source={browser.Source}");
             if (!args.IsSuccess)
                 StatusText.Text = "Не удалось загрузить страницу";
             else
@@ -1468,6 +1477,7 @@ public partial class MainWindow : Window
 
     private async void VkTest_Click(object sender, RoutedEventArgs e)
     {
+        VkTestLog("VK_TEST_TAB_OPEN");
         SetActiveSection(5);
         if (_vkTestInitialized) return;
         try
@@ -1476,6 +1486,7 @@ public partial class MainWindow : Window
             await ConfigureBrowserAsync(VkTestBrowser, MusicUrl, IsAllowedVkNavigation,
                 VkDarkThemeScript + Environment.NewLine + VkTestCaptureScript, blockVkAds: true);
             _vkTestInitialized = true;
+            VkTestLog("VK_TEST_INITIALIZED source=" + VkTestBrowser.Source);
             StatusText.Text = "VK Test готов: выбери трек в списке VK";
         }
         catch (Exception ex)
@@ -1488,6 +1499,7 @@ public partial class MainWindow : Window
 
     private async Task HandleVkTestTrackAsync(string payload)
     {
+        VkTestLog("TRACK_PIPELINE_BEGIN payload=" + payload);
         try
         {
             using var document = JsonDocument.Parse(payload);
@@ -1496,6 +1508,8 @@ public partial class MainWindow : Window
             string title = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
             string artist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
             string userId = root.TryGetProperty("userId", out var userElement) ? userElement.GetString() ?? "0" : "0";
+            string ownerId = root.TryGetProperty("ownerId", out var ownerElement) ? ownerElement.GetString() ?? "" : "";
+            VkTestLog($"TRACK_PARSED ids={ids} title={title} artist={artist} userId={userId} ownerId={ownerId} payloadLength={payload.Length}");
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
             VkTestFormatInfo.Text = "VK API: запрашиваю исходный аудиопоток…";
             StatusText.Text = "Запрашиваю прямую ссылку VK…";
@@ -1505,7 +1519,9 @@ public partial class MainWindow : Window
             string idsJson = JsonSerializer.Serialize(ids);
             string fetchScript = "(async()=>{try{const r=await fetch(location.origin+'/audio',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams({act:'reload_audio',ids:" + idsJson + "})});const t=await r.text();window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(t));}catch(e){window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(JSON.stringify({error:String(e)})));}})();";
             await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(fetchScript);
+            VkTestLog("VK_AUDIO_REQUEST_SENT ids=" + ids);
             string responseText = await completion.Task.WaitAsync(TimeSpan.FromSeconds(25));
+            VkTestLog("VK_AUDIO_RESPONSE length=" + responseText.Length + " body=" + responseText);
             _vkTestResolveTcs = null;
             using var response = JsonDocument.Parse(responseText);
             if (response.RootElement.TryGetProperty("error", out var apiError))
@@ -1513,26 +1529,33 @@ public partial class MainWindow : Window
             if (!response.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array ||
                 data.GetArrayLength() == 0 || data[0].ValueKind != JsonValueKind.Array || data[0].GetArrayLength() == 0)
                 throw new InvalidOperationException("VK не вернул данные трека. Возможно, истекла авторизация или трек недоступен.");
+            VkTestLog($"VK_AUDIO_RESPONSE_SHAPE dataLength={data.GetArrayLength()} firstRowLength={data[0].GetArrayLength()}");
             JsonElement track = data[0][0];
+            VkTestLog("VK_TRACK_ARRAY " + track.ToString());
             string url = track[2].GetString() ?? "";
             if (string.IsNullOrWhiteSpace(title)) title = StripVkHtml(track[3].GetString());
             if (string.IsNullOrWhiteSpace(artist)) artist = StripVkHtml(track[4].GetString());
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
+            VkTestLog("VK_STREAM_URL_RAW " + url);
             if (url.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
             {
                 if (!long.TryParse(userId, out long numericUserId) || numericUserId <= 0)
                     throw new InvalidOperationException("VK вернул защищённую ссылку, но ID пользователя не удалось определить.");
+                VkTestLog("VK_URL_DECODE_BEGIN userId=" + numericUserId);
                 url = VkAudioUrlDecoder.Decode(url, numericUserId);
+                VkTestLog("VK_URL_DECODE_OK " + url);
             }
             if (!Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ||
                 (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                 throw new InvalidOperationException("VK не вернул корректный URL аудиопотока.");
+            VkTestLog($"STREAM_URI_VALID scheme={streamUri.Scheme} host={streamUri.Host} port={streamUri.Port} path={streamUri.AbsolutePath} queryPresent={!string.IsNullOrEmpty(streamUri.Query)}");
             VkTestFormatInfo.Text = "Поток получен · CDN: " + streamUri.Host + " · анализирую кодек и параметры…";
             StartVkTestPlayback(url);
             StatusText.Text = "Собственный плеер подключает поток VK";
         }
         catch (Exception ex)
         {
+            VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex);
             _vkTestResolveTcs = null;
             StopVkTestPlayback();
             StatusText.Text = "VK Test: ошибка потока";
@@ -1551,6 +1574,7 @@ public partial class MainWindow : Window
 
     private void StartVkTestPlayback(string url)
     {
+        VkTestLog("LIBVLC_START url=" + url);
         StopVkTestPlayback();
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
@@ -1561,8 +1585,10 @@ public partial class MainWindow : Window
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
         _ = InspectVkTestMediaAsync(_vkTestMedia);
+        VkTestLog("LIBVLC_PLAY_CALL");
         if (!_vkTestMediaPlayer.Play(_vkTestMedia))
             throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
+        VkTestLog("LIBVLC_PLAY_RETURNED_TRUE");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
@@ -1571,7 +1597,9 @@ public partial class MainWindow : Window
     {
         try
         {
+            VkTestLog("LIBVLC_PARSE_BEGIN");
             var parsed = await media.Parse(MediaParseOptions.ParseNetwork, 12000);
+            VkTestLog("LIBVLC_PARSE_RESULT " + parsed);
             var audioTracks = media.Tracks.Where(track => track.TrackType == TrackType.Audio).ToArray();
             if (audioTracks.Length == 0)
             {
@@ -1591,12 +1619,14 @@ public partial class MainWindow : Window
             string details = $"{codec} · {rateText} · {channelText} · {bitrateText} · {parsed}";
             Dispatcher.BeginInvoke(new Action(() => VkTestFormatInfo.Text = details));
             WriteDiagnostic("VK stream format: " + details);
+            VkTestLog("STREAM_FORMAT " + details);
         }
         catch (Exception ex)
         {
             Dispatcher.BeginInvoke(new Action(() =>
                 VkTestFormatInfo.Text = "Поток подключён; анализ формата: " + ex.Message));
             WriteDiagnostic("VK media parse: " + ex);
+            VkTestLog("LIBVLC_PARSE_EXCEPTION " + ex);
         }
     }
 
