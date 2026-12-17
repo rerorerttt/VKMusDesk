@@ -80,63 +80,99 @@ public partial class MainWindow : Window
   if (window.__vkmdTestCaptureInstalled || !window.chrome?.webview) return;
   window.__vkmdTestCaptureInstalled = true;
 
-  // VK Test must never fall back to the embedded VK player, even if VK changes
-  // its row markup or the audio tuple format. Disable page-owned audio APIs first.
+  // VK's built-in player is disabled. Capture at window level before VK's
+  // document-level delegated handlers receive the gesture.
   try {
-    const nativePlay = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function() {
-      return Promise.reject(new DOMException('VK native playback is disabled in VK Test.', 'NotAllowedError'));
+      return Promise.reject(new DOMException('VK native playback is disabled.', 'NotAllowedError'));
     };
-    Object.defineProperty(HTMLMediaElement.prototype.play, '__vkmdOriginal', { value: nativePlay });
   } catch {}
-  for (const AudioContextType of [window.AudioContext, window.webkitAudioContext]) {
-    if (!AudioContextType?.prototype?.resume) continue;
-    try {
-      AudioContextType.prototype.resume = function() {
-        return Promise.reject(new DOMException('VK native playback is disabled in VK Test.', 'NotAllowedError'));
-      };
-    } catch {}
+  for (const C of [window.AudioContext, window.webkitAudioContext]) {
+    try { if (C?.prototype?.resume) C.prototype.resume = function() {
+      return Promise.reject(new DOMException('VK native playback is disabled.', 'NotAllowedError'));
+    }; } catch {}
   }
 
-  document.addEventListener('click', event => {
+  let lastRow = null, lastAt = 0;
+  const isAudioNode = el => {
+    if (!(el instanceof Element)) return false;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    return el.hasAttribute('data-audio') ||
+      el.matches('.audio_row, [class*="audio_row"], [data-testid*="audio"], [data-audio-id]') ||
+      /audio.*(item|row|track)|(?:item|row|track).*audio/i.test(cls);
+  };
+  const findRow = event => {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    for (const node of path) {
+      if (!(node instanceof Element)) continue;
+      if (isAudioNode(node)) return node;
+    }
     const target = event.target instanceof Element ? event.target : null;
-    const row = target?.closest('[data-audio], .audio_row, [class*="audio_row"], [data-testid*="audio"]');
-    if (!row) return;
-
-    // Fail closed: suppress VK's click handler before attempting to decode metadata.
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-
+    return target?.closest('[data-audio], .audio_row, [class*="audio_row"], [data-testid*="audio"], [data-audio-id]') || null;
+  };
+  const readData = row => {
+    let source = row;
+    let raw = source?.getAttribute?.('data-audio');
+    if (!raw) {
+      source = row?.querySelector?.('[data-audio]') || row?.closest?.('[data-audio]');
+      raw = source?.getAttribute?.('data-audio');
+    }
     let data = null;
-    try {
-      const raw = row.getAttribute('data-audio');
-      if (raw) data = JSON.parse(raw);
-    } catch {}
-    let ids = '', title = '', artist = '';
-    if (Array.isArray(data) && data.length >= 14) {
+    try { if (raw) data = JSON.parse(raw); } catch {}
+    let ids = '', title = '', artist = '', ownerId = '';
+    if (Array.isArray(data)) {
+      ownerId = String(data[0] ?? '');
       const hashes = String(data[13] || '').split('/');
-      if (hashes.length >= 6) {
+      if (data.length >= 14 && hashes.length >= 6) {
         const parts = [data[1], data[0], hashes[2], hashes[5]];
-        if (parts.every(v => v !== null && v !== undefined && String(v) !== ''))
-          ids = parts.join('_');
-        title = String(data[3] || '');
-        artist = String(data[4] || '');
+        if (parts.every(v => v !== null && v !== undefined && String(v) !== '')) ids = parts.join('_');
       }
+      title = String(data[3] || '');
+      artist = String(data[4] || '');
     } else if (data && typeof data === 'object') {
+      ownerId = String(data.owner_id ?? '');
       const parts = [data.id, data.owner_id, data.actionHash, data.urlHash];
-      if (parts.every(v => v !== null && v !== undefined && String(v) !== ''))
-        ids = parts.join('_');
+      if (parts.every(v => v !== null && v !== undefined && String(v) !== '')) ids = parts.join('_');
       title = String(data.title || '');
       artist = String(data.artist || data.performer || '');
     }
-    if (!ids) {
-      window.chrome.webview.postMessage('VKMD_TEST_CAPTURE_ERROR:VK changed the audio row format; native playback was blocked, but this track could not be resolved.');
+    if (!title) title = row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
+    if (!artist) artist = row?.querySelector?.('[class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
+    return { ids, title, artist, ownerId, rawFound: !!raw, rawLength: raw?.length || 0 };
+  };
+  const capture = event => {
+    const row = findRow(event);
+    if (!row) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    const now = Date.now();
+    if (row === lastRow && now - lastAt < 700) return;
+    lastRow = row; lastAt = now;
+    const info = readData(row);
+    if (!info.ids) {
+      window.chrome.webview.postMessage('VKMD_TEST_CAPTURE_ERROR:' + JSON.stringify({
+        reason: 'audio-row-found-but-data-audio-unresolved',
+        tag: row.tagName, className: String(row.className || '').slice(0,180),
+        rawFound: info.rawFound, rawLength: info.rawLength,
+        title: info.title, artist: info.artist
+      }));
       return;
     }
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
-      ids, title, artist, userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
+      ids: info.ids, title: info.title, artist: info.artist,
+      userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
+      ownerId: info.ownerId
     }));
+  };
+
+  // Pointer-down is the earliest reliable point for VK's player gesture.
+  window.addEventListener('pointerdown', capture, true);
+  window.addEventListener('mousedown', capture, true);
+  window.addEventListener('click', capture, true);
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    capture(event);
   }, true);
 })();
 """;
@@ -1118,8 +1154,9 @@ public partial class MainWindow : Window
             const string captureErrorPrefix = "VKMD_TEST_CAPTURE_ERROR:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(captureErrorPrefix, StringComparison.Ordinal))
             {
-                StatusText.Text = "VK Test: формат трека не распознан";
+                StatusText.Text = "VK Test: не удалось извлечь ID трека";
                 WriteDiagnostic(message);
+                try { VkTestFormatInfo.Text = "Перехват сработал; данные строки: " + message.Substring(captureErrorPrefix.Length); } catch { }
                 return;
             }
 
@@ -1425,6 +1462,7 @@ public partial class MainWindow : Window
             string artist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
             string userId = root.TryGetProperty("userId", out var userElement) ? userElement.GetString() ?? "0" : "0";
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
+            VkTestFormatInfo.Text = "VK API: запрашиваю исходный аудиопоток…";
             StatusText.Text = "Запрашиваю прямую ссылку VK…";
             _vkTestResolveTcs?.TrySetCanceled();
             var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1454,14 +1492,17 @@ public partial class MainWindow : Window
             if (!Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ||
                 (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                 throw new InvalidOperationException("VK не вернул корректный URL аудиопотока.");
+            VkTestFormatInfo.Text = "Поток получен · CDN: " + streamUri.Host + " · анализирую кодек и параметры…";
             StartVkTestPlayback(url);
-            StatusText.Text = "Собственный плеер воспроизводит поток VK";
+            StatusText.Text = "Собственный плеер подключает поток VK";
         }
         catch (Exception ex)
         {
             _vkTestResolveTcs = null;
             StopVkTestPlayback();
             StatusText.Text = "VK Test: ошибка потока";
+            VkTestFormatInfo.Text = "Ошибка: " + ex.Message;
+            WriteDiagnostic("VK stream failure: " + ex);
             MessageBox.Show(ex.Message, "VK Test", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -1484,10 +1525,43 @@ public partial class MainWindow : Window
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
+        _ = InspectVkTestMediaAsync(_vkTestMedia);
         if (!_vkTestMediaPlayer.Play(_vkTestMedia))
             throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
+    }
+
+    private async Task InspectVkTestMediaAsync(Media media)
+    {
+        try
+        {
+            var parsed = await media.Parse(MediaParseOptions.ParseNetwork, 12000);
+            var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
+            if (audio.TrackType != TrackType.Audio)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                    VkTestFormatInfo.Text = "Поток открыт · аудиодорожка ещё не описана сервером"));
+                return;
+            }
+
+            string codec = media.CodecDescription(TrackType.Audio, audio.Codec);
+            uint rate = audio.Data.Audio.Rate;
+            uint channels = audio.Data.Audio.Channels;
+            uint bitrate = audio.Bitrate;
+            string channelText = channels switch { 1 => "Mono", 2 => "Stereo", 6 => "5.1", 8 => "7.1", _ => channels + " ch" };
+            string rateText = rate > 0 ? (rate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz" : "частота неизвестна";
+            string bitrateText = bitrate > 0 ? (bitrate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps" : "битрейт уточняется";
+            string details = $"{codec} · {rateText} · {channelText} · {bitrateText} · {parsed}";
+            Dispatcher.BeginInvoke(new Action(() => VkTestFormatInfo.Text = details));
+            WriteDiagnostic("VK stream format: " + details);
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+                VkTestFormatInfo.Text = "Поток подключён; анализ формата: " + ex.Message));
+            WriteDiagnostic("VK media parse: " + ex);
+        }
     }
 
     private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
