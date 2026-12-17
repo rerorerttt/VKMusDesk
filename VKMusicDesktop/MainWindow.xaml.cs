@@ -1850,7 +1850,7 @@ public partial class MainWindow : Window
 
         var active = new SolidColorBrush(Color.FromRgb(48, 48, 48));
         var inactive = Brushes.Transparent;
-        var muted = new SolidColorBrush(Color.FromRgb(184, 186, 197));
+        var muted = new SolidColorBrush(Color.FromRgb(168, 168, 168));
         if (section < 4)
         {
             ApplyVuMeterScrollPosition(section);
@@ -2845,7 +2845,7 @@ public partial class MainWindow : Window
         {
             Content = tabContent, MinWidth = 110, MaxWidth = 220,
             Padding = new Thickness(12, 4, 8, 4), Margin = new Thickness(0, 0, 6, 0),
-            Background = Brushes.Transparent, Foreground = new SolidColorBrush(Color.FromRgb(184, 186, 197)),
+            Background = Brushes.Transparent, Foreground = new SolidColorBrush(Color.FromRgb(168, 168, 168)),
             BorderThickness = new Thickness(0), FontSize = 12, Cursor = Cursors.Hand
         };
         var tab = new InternetTab { Browser = browser, TabButton = tabButton, TitleText = titleText };
