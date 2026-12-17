@@ -1,10 +1,8 @@
 using System.Diagnostics;
-using System.Threading.Channels;
 using System.IO;
 using System.IO.Pipes;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading.Channels;
 using NAudio.Wave;
 
@@ -26,7 +24,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private readonly string _driverName;
     private Channel<Packet> _queue = CreateQueue();
-    private Channel<Packet> _controlQueue = CreateControlQueue();
     private NamedPipeClientStream? _pipe;
     private Process? _host;
     private Task? _writerTask;
@@ -46,7 +43,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private string _streamUrl = "";
     private double _seekStartSeconds;
     private int _volumePercent = 100;
-    private int _averageBitrate;
     private bool _pauseAfterNextStart;
 
     public string LastError { get; private set; } = "";
@@ -54,7 +50,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public event Action<int, int, int>? FormatDetected;
     public event Action<float, float>? AudioLevelsAvailable;
 
-    private readonly record struct Packet(byte[]? Data, int Command, float Volume = 0f);
+    private readonly record struct Packet(byte[]? Data, int Command);
 
     private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(
         new BoundedChannelOptions(96)
@@ -62,13 +58,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
             SingleReader = true,
             SingleWriter = false,
             FullMode = BoundedChannelFullMode.Wait
-        });
-
-    private static Channel<Packet> CreateControlQueue() =>
-        Channel.CreateUnbounded<Packet>(new UnboundedChannelOptions
-        {
-            SingleReader = true,
-            SingleWriter = false
         });
 
     public VkAsioAudioOutput(string driverName) => _driverName = driverName;
@@ -109,12 +98,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void SetVolume(float volume)
     {
-        float normalized = Math.Clamp(volume, 0f, 1f);
-        int percent = (int)Math.Round(normalized * 100f);
+        int percent = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
         Interlocked.Exchange(ref _volumePercent, percent);
-        // Apply gain in the ASIO host, after its PCM buffer. This avoids waiting
-        // for already-decoded packets to drain when the user moves the slider.
-        _controlQueue.Writer.TryWrite(new Packet(null, -5, normalized));
     }
 
     public void Seek(double seconds)
@@ -139,13 +124,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            int knownBitrate = Volatile.Read(ref _averageBitrate);
-            bool requestedRange = _seekStartSeconds > 0 && knownBitrate > 0;
-            if (requestedRange)
-            {
-                long byteOffset = Math.Max(0, (long)(_seekStartSeconds * knownBitrate / 8d));
-                request.Headers.Range = new RangeHeaderValue(byteOffset, null);
-            }
             request.Headers.Referrer = new Uri("https://vk.com/");
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
             response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -161,7 +139,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
             int sourceChannels = frame.ChannelMode == ChannelMode.Mono ? 1 : 2;
             long bitrateTotal = frame.BitRate;
             int bitrateFrameCount = 1;
-            Interlocked.Exchange(ref _averageBitrate, frame.BitRate);
             try { FormatDetected?.Invoke(frame.SampleRate, frame.BitRate, sourceChannels); } catch { }
             var sourceFormat = new Mp3WaveFormat(frame.SampleRate, sourceChannels, frame.FrameLength, frame.BitRate);
             decoder = new AcmMp3FrameDecompressor(sourceFormat);
@@ -172,11 +149,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             ReportStatus($"ASIO_STREAM_CONNECTED codec=MP3 sourceRate={frame.SampleRate} sourceChannels={sourceChannels} sourceBitrate={frame.BitRate} pcmRate={decoder.OutputFormat.SampleRate} pcmBits={decoder.OutputFormat.BitsPerSample} driver={_driverName}");
 
             byte[] decoded = new byte[16384];
-            // A server honoring HTTP Range starts close to the target immediately.
-            // Fall back to decoded-frame skipping only when the server ignores Range.
-            long framesToSkip = response.StatusCode == HttpStatusCode.PartialContent
-                ? 0
-                : (long)(_seekStartSeconds * decoder.OutputFormat.SampleRate);
+            long framesToSkip = (long)(_seekStartSeconds * decoder.OutputFormat.SampleRate);
             do
             {
                 token.ThrowIfCancellationRequested();
@@ -192,7 +165,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     if (remainingBytes > 0)
                     {
                         byte[] floatPcm = ConvertPcm16ToStereoFloat(decoded, offsetBytes, remainingBytes,
-                            decoder.OutputFormat.Channels, 1f);
+                            decoder.OutputFormat.Channels, Volatile.Read(ref _volumePercent) / 100f);
                         ReportAudioLevels(floatPcm);
                         await _queue.Writer.WriteAsync(new Packet(floatPcm, 0), token).ConfigureAwait(false);
                     long frameCount = floatPcm.Length / (sizeof(float) * 2);
@@ -214,7 +187,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     if (bitrateFrameCount % 25 == 0)
                     {
                         int averageBitrate = (int)(bitrateTotal / bitrateFrameCount);
-                        Interlocked.Exchange(ref _averageBitrate, averageBitrate);
                         try { FormatDetected?.Invoke(frame.SampleRate, averageBitrate, sourceChannels); } catch { }
                     }
                 }
@@ -245,6 +217,22 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
+    private void ReportAudioLevels(byte[] pcm)
+    {
+        int frames = pcm.Length / 8;
+        if (frames <= 0) return;
+        double l = 0, r = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            float left = BitConverter.ToSingle(pcm, i * 8);
+            float right = BitConverter.ToSingle(pcm, i * 8 + 4);
+            l += left * left;
+            r += right * right;
+        }
+        try { AudioLevelsAvailable?.Invoke((float)Math.Sqrt(l / frames), (float)Math.Sqrt(r / frames)); }
+        catch { }
+    }
+
     private static byte[] ConvertPcm16ToStereoFloat(
         byte[] source, int offset, int bytes, int sourceChannels, float volume)
     {
@@ -272,8 +260,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         StopHost();
         _queue = CreateQueue();
-        _controlQueue = CreateControlQueue();
-        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 8, 8192);
+        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
         _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate application executable.");
         var start = new ProcessStartInfo(exe)
@@ -312,9 +299,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
         var pipe = _pipe;
         var queue = _queue;
-        var controls = _controlQueue;
-        _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, controls.Reader, generation));
-        controls.Writer.TryWrite(new Packet(null, -5, Volatile.Read(ref _volumePercent) / 100f));
+        _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
         if (_pauseAfterNextStart)
         {
             _resumeEvent.Reset();
@@ -332,105 +317,36 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private void QueueCommand(int command)
     {
-        if (!_controlQueue.Writer.TryWrite(new Packet(null, command)))
+        if (!_queue.Writer.TryWrite(new Packet(null, command)))
             Interlocked.Increment(ref _dropped);
     }
 
-    private void ReportAudioLevels(byte[] stereoFloatPcm)
-    {
-        int frames = stereoFloatPcm.Length / (sizeof(float) * 2);
-        if (frames <= 0) return;
-        double left = 0, right = 0;
-        for (int i = 0; i < frames; i++)
-        {
-            float l = BitConverter.ToSingle(stereoFloatPcm, i * 8);
-            float r = BitConverter.ToSingle(stereoFloatPcm, i * 8 + 4);
-            left += l * l;
-            right += r * r;
-        }
-        float gain = Volatile.Read(ref _volumePercent) / 100f;
-        try
-        {
-            AudioLevelsAvailable?.Invoke(
-                (float)Math.Sqrt(left / frames) * gain,
-                (float)Math.Sqrt(right / frames) * gain);
-        }
-        catch { }
-    }
-
-    private async Task WriterLoop(
-        NamedPipeClientStream pipe,
-        ChannelReader<Packet> packets,
-        ChannelReader<Packet> controls,
-        int generation)
+    private async Task WriterLoop(NamedPipeClientStream pipe, ChannelReader<Packet> packets, int generation)
     {
         try
         {
             using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
             using var reader = new BinaryReader(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
-            bool dataCompleted = false, controlsCompleted = false;
-            Task<bool>? controlWait = null;
-            Task<bool>? dataWait = null;
-
-            async Task<int> SendAsync(Packet packet)
+            await foreach (var packet in packets.ReadAllAsync().ConfigureAwait(false))
             {
                 writer.Write(packet.Data?.Length ?? packet.Command);
                 if (packet.Data is not null) writer.Write(packet.Data);
-                else if (packet.Command == -5) writer.Write(packet.Volume);
                 writer.Flush();
-                return reader.ReadInt32();
-            }
 
-            while (!dataCompleted || !controlsCompleted)
-            {
-                if (controls.TryRead(out var control))
+                int bufferedBytes = reader.ReadInt32();
+                while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
                 {
-                    _ = await SendAsync(control).ConfigureAwait(false);
-                    continue;
-                }
-
-                if (packets.TryRead(out var packet))
-                {
-                    int bufferedBytes = await SendAsync(packet).ConfigureAwait(false);
-                    while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
-                    {
-                        if (controls.TryRead(out control))
-                        {
-                            bufferedBytes = await SendAsync(control).ConfigureAwait(false);
-                            continue;
-                        }
-                        await Task.Delay(10).ConfigureAwait(false);
-                        writer.Write(-4);
-                        writer.Flush();
-                        bufferedBytes = reader.ReadInt32();
-                    }
-                    continue;
-                }
-
-                if (!controlsCompleted && controlWait is null)
-                    controlWait = controls.WaitToReadAsync().AsTask();
-                if (!dataCompleted && dataWait is null)
-                    dataWait = packets.WaitToReadAsync().AsTask();
-                if (controlWait is null && dataWait is null) break;
-                if (controlWait is not null && dataWait is not null)
-                    await Task.WhenAny(controlWait, dataWait).ConfigureAwait(false);
-                else
-                    await (controlWait ?? dataWait)!.ConfigureAwait(false);
-
-                if (controlWait?.IsCompletedSuccessfully == true)
-                {
-                    if (!controlWait.Result) controlsCompleted = true;
-                    controlWait = null;
-                }
-                if (dataWait?.IsCompletedSuccessfully == true)
-                {
-                    if (!dataWait.Result) dataCompleted = true;
-                    dataWait = null;
+                    await Task.Delay(25).ConfigureAwait(false);
+                    writer.Write(-4);
+                    writer.Flush();
+                    bufferedBytes = reader.ReadInt32();
                 }
             }
         }
         catch (Exception ex)
         {
+            // Closing the old pipe while switching tracks can interrupt a pending
+            // acknowledgement. That is expected once Stop() advances generation.
             if (generation == Volatile.Read(ref _generation) && Volatile.Read(ref _disposed) == 0)
             {
                 LastError = ex.ToString();
@@ -442,18 +358,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private void StopHost()
     {
         try { _queue.Writer.TryComplete(); } catch { }
-        try { _controlQueue.Writer.TryComplete(); } catch { }
-
-        // Closing the pipe first releases a writer waiting for an ASIO acknowledgement.
-        // Control commands use a priority queue, so pause/stop never sit behind PCM backlog.
-        var pipe = _pipe;
+        try { _writerTask?.Wait(1500); } catch { }
+        try { _pipe?.Dispose(); } catch { }
         _pipe = null;
-        try { pipe?.Dispose(); } catch { }
-        try { _writerTask?.Wait(250); } catch { }
         try
         {
-            if (_host is { HasExited: false } && !_host.WaitForExit(250))
-                _host.Kill(entireProcessTree: true);
+            if (_host is { HasExited: false })
+            {
+                if (!_host.WaitForExit(1500)) _host.Kill(entireProcessTree: true);
+            }
         }
         catch { }
         try { _host?.Dispose(); } catch { }
