@@ -446,8 +446,8 @@ public partial class MainWindow : Window
         value.ratio.toString());
     } catch {}
   };
-  const dispatchTrack = info => {
-    if (!info?.ids || info.ids === lastDispatchedTrackId) return;
+  const dispatchTrack = (info, force = false) => {
+    if (!info?.ids || (!force && info.ids === lastDispatchedTrackId)) return;
     lastDispatchedTrackId = info.ids;
     const generation = ++selectionGeneration;
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
@@ -510,7 +510,7 @@ public partial class MainWindow : Window
     }
     // Resolve the selected track directly instead of waiting only for VK's
     // unrelated background player requests to expose a matching response.
-    dispatchTrack(info);
+    dispatchTrack(info, true);
   };
 
   // Pointer-down is the earliest reliable point for VK's player gesture.
@@ -2076,7 +2076,8 @@ public partial class MainWindow : Window
             if (completion is null) return;
             if (ids == _vkCurrentTrackId && !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
             {
-                if (_vkTestPaused) SetVkPlaybackPaused(false);
+                if (_vkPlaybackStopped) _ = RestartStoppedVkTrackAsync();
+                else if (_vkTestPaused) SetVkPlaybackPaused(false);
                 completion.TrySetCanceled();
                 return;
             }
