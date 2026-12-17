@@ -207,12 +207,10 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
-        seekControl.Template = CreateSeekSliderTemplate();
         bool pointerSeeking = false;
         seekControl.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (e.OriginalSource is Thumb) return;
-            if (seekControl.Template.FindName("PART_Track", seekControl) is not Track track) return;
+            if (seekControl.Template.FindName("PART_Track", seekControl) is not Track track || track.Thumb?.IsMouseOver == true) return;
             double thumbWidth = track.Thumb?.ActualWidth ?? 0;
             double available = Math.Max(1, track.ActualWidth - thumbWidth);
             double x = e.GetPosition(track).X;
@@ -891,53 +889,6 @@ internal sealed class VkMusicWorkspace : UserControl
         });
         border.AppendChild(host);
         return new ControlTemplate(typeof(TextBox)) { VisualTree = border };
-    }
-
-    private static ControlTemplate CreateSeekSliderTemplate()
-    {
-        var grid = new FrameworkElementFactory(typeof(Grid));
-        var track = new FrameworkElementFactory(typeof(Track));
-        track.Name = "PART_Track";
-        track.SetValue(Track.OrientationProperty, Orientation.Horizontal);
-        track.SetValue(Track.IsDirectionReversedProperty, false);
-        track.SetBinding(Track.MinimumProperty, new Binding("Minimum") { RelativeSource = RelativeSource.TemplatedParent });
-        track.SetBinding(Track.MaximumProperty, new Binding("Maximum") { RelativeSource = RelativeSource.TemplatedParent });
-        track.SetBinding(Track.ValueProperty, new Binding("Value") { RelativeSource = RelativeSource.TemplatedParent });
-        track.SetBinding(Track.ViewportSizeProperty, new Binding("ViewportSize") { RelativeSource = RelativeSource.TemplatedParent });
-
-        FrameworkElementFactory MakeSegment(string color)
-        {
-            var repeat = new FrameworkElementFactory(typeof(RepeatButton));
-            repeat.SetValue(UIElement.IsHitTestVisibleProperty, false);
-            repeat.SetValue(Control.FocusableProperty, false);
-            repeat.SetValue(Control.BackgroundProperty, Brush(color));
-            repeat.SetValue(Control.BorderThicknessProperty, new Thickness(0));
-            var segment = new FrameworkElementFactory(typeof(Border));
-            segment.SetBinding(Border.BackgroundProperty, new Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
-            segment.SetValue(Border.HeightProperty, 4d);
-            segment.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
-            segment.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            repeat.SetValue(Control.TemplateProperty, new ControlTemplate(typeof(RepeatButton)) { VisualTree = segment });
-            return repeat;
-        }
-
-        var thumb = new FrameworkElementFactory(typeof(Thumb));
-        thumb.SetValue(FrameworkElement.WidthProperty, 12d);
-        thumb.SetValue(FrameworkElement.HeightProperty, 12d);
-        thumb.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        var thumbSurface = new FrameworkElementFactory(typeof(Border));
-        thumbSurface.SetValue(Border.BackgroundProperty, Brush("#E5E5E5"));
-        thumbSurface.SetValue(Border.BorderBrushProperty, Brush("#777777"));
-        thumbSurface.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        thumbSurface.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
-        thumb.AppendChild(thumbSurface);
-        thumb.SetValue(Control.TemplateProperty, new ControlTemplate(typeof(Thumb)) { VisualTree = thumbSurface });
-
-        track.AppendChild(MakeSegment("#D8D8D8"));
-        track.AppendChild(thumb);
-        track.AppendChild(MakeSegment("#454545"));
-        grid.AppendChild(track);
-        return new ControlTemplate(typeof(Slider)) { VisualTree = grid };
     }
 
     private static Button MakeArrowButton(bool previous)
