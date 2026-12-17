@@ -70,8 +70,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     throw new InvalidOperationException($"Недопустимая частота потока: {rate} Гц.");
                 _inputRate = rate;
                 _inputChannels = channels;
+                if (format == IntPtr.Zero)
+                    throw new InvalidOperationException("LibVLC передал пустой указатель audio format.");
                 byte[] originalFormatBytes = new byte[4];
-                if (format != IntPtr.Zero) Marshal.Copy(format, originalFormatBytes, 0, 4);
+                Marshal.Copy(format, originalFormatBytes, 0, 4);
+                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=validated_format rate={rate} channels={channels} format={Encoding.ASCII.GetString(originalFormatBytes)}");
                 _inputFormat = Encoding.ASCII.GetString(originalFormatBytes).TrimEnd('\0');
                 _channels = 2;
                 channels = (uint)_channels;
@@ -84,23 +87,29 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     DiscardOnBufferOverflow = true,
                     ReadFully = true
                 };
+                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=create_driver");
                 _asio = new AsioOut(_driverName);
                 _asio.PlaybackStopped += (_, args) =>
                 {
                     LastError = args.Exception?.ToString() ?? "ASIO driver stopped unexpectedly.";
-                    StatusChanged?.Invoke("ASIO_DRIVER_STOPPED error=" + LastError);
+                    ReportStatus("ASIO_DRIVER_STOPPED error=" + LastError);
                 };
                 _asio.DriverResetRequest += (_, _) =>
                 {
                     LastError = "ASIO driver requested reset while playing.";
-                    StatusChanged?.Invoke("ASIO_DRIVER_RESET_REQUESTED");
+                    ReportStatus("ASIO_DRIVER_RESET_REQUESTED");
                 };
+                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=check_sample_rate rate={rate}");
                 bool rateSupported = _asio.IsSampleRateSupported((int)rate);
                 if (!rateSupported)
                     throw new InvalidOperationException($"ASIO-драйвер {_driverName} не поддерживает частоту потока {rate} Гц.");
+                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=init_enter rate={rate}");
                 _asio.Init(_buffer);
+                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=init_complete");
                 _framesPerBuffer = _asio.FramesPerBuffer;
+                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=play_enter framesPerBuffer={_framesPerBuffer}");
                 _asio.Play();
+                ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=play_complete");
                 LastError = "";
                 Interlocked.Exchange(ref _firstPcmReported, 0);
                 Interlocked.Exchange(ref _receivedSampleFrames, 0);
@@ -108,14 +117,14 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 Interlocked.Exchange(ref _playCallbackCount, 0);
             }
 
-            StatusChanged?.Invoke($"ASIO_SETUP_OK driver={_driverName} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} outputFormat={_outputFormat} outputRate={rate} outputChannels={channels} driverChannels={_asio?.DriverOutputChannelCount} selectedOutputChannels={_asio?.NumberOfOutputChannels} framesPerBuffer={_framesPerBuffer} latencySamples={_asio?.PlaybackLatency}");
+            ReportStatus($"ASIO_SETUP_OK driver={_driverName} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} outputFormat={_outputFormat} outputRate={rate} outputChannels={channels} driverChannels={_asio?.DriverOutputChannelCount} selectedOutputChannels={_asio?.NumberOfOutputChannels} framesPerBuffer={_framesPerBuffer} latencySamples={_asio?.PlaybackLatency}");
             return 0;
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
             lock (_sync) DisposeDevice();
-            StatusChanged?.Invoke($"ASIO_SETUP_FAILED driver={_driverName} error={LastError}");
+            ReportStatus($"ASIO_SETUP_FAILED driver={_driverName} error={LastError}");
             // LibVLC skips audio when setup returns non-zero; it must not silently
             // route this stream through the Windows audio output.
             return -1;
@@ -149,38 +158,52 @@ internal sealed class VkAsioAudioOutput : IDisposable
             long totalBytes = Interlocked.Add(ref _receivedBytes, byteCount);
             int callbackNumber = Interlocked.Increment(ref _playCallbackCount);
             if (Interlocked.Exchange(ref _firstPcmReported, 1) == 0)
-                StatusChanged?.Invoke($"ASIO_PCM_FIRST_CALLBACK driver={_driverName} callbackFrames={count} totalFrames={totalFrames} bytes={totalBytes} pts={pts}");
+                ReportStatus($"ASIO_PCM_FIRST_CALLBACK driver={_driverName} callbackFrames={count} totalFrames={totalFrames} bytes={totalBytes} pts={pts}");
             else if (callbackNumber % 250 == 0)
-                StatusChanged?.Invoke($"ASIO_PCM_PROGRESS driver={_driverName} callbacks={callbackNumber} totalFrames={totalFrames} bytes={totalBytes} bufferBytes={_buffer?.BufferedBytes} pts={pts}");
+                ReportStatus($"ASIO_PCM_PROGRESS driver={_driverName} callbacks={callbackNumber} totalFrames={totalFrames} bytes={totalBytes} bufferBytes={_buffer?.BufferedBytes} pts={pts}");
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
-            StatusChanged?.Invoke($"ASIO_PCM_FAILED driver={_driverName} error={LastError}");
+            ReportStatus($"ASIO_PCM_FAILED driver={_driverName} error={LastError}");
         }
     }
 
     private void OnPause(IntPtr data, long pts)
     {
         try { lock (_sync) _asio?.Pause(); }
-        catch (Exception ex) { LastError = ex.Message; StatusChanged?.Invoke("ASIO_PAUSE_FAILED error=" + LastError); }
+        catch (Exception ex) { LastError = ex.ToString(); ReportStatus("ASIO_PAUSE_FAILED error=" + LastError); }
     }
 
     private void OnResume(IntPtr data, long pts)
     {
         try { lock (_sync) _asio?.Play(); }
-        catch (Exception ex) { LastError = ex.Message; StatusChanged?.Invoke("ASIO_RESUME_FAILED error=" + LastError); }
+        catch (Exception ex) { LastError = ex.ToString(); ReportStatus("ASIO_RESUME_FAILED error=" + LastError); }
     }
 
     private void OnFlush(IntPtr data, long pts)
     {
-        lock (_sync) _buffer?.ClearBuffer();
-        StatusChanged?.Invoke("ASIO_FLUSH pts=" + pts);
+        try
+        {
+            lock (_sync) _buffer?.ClearBuffer();
+            ReportStatus("ASIO_FLUSH pts=" + pts);
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.ToString();
+            ReportStatus("ASIO_FLUSH_FAILED error=" + LastError);
+        }
     }
 
     private void OnDrain(IntPtr data)
     {
-        StatusChanged?.Invoke("ASIO_DRAIN");
+        ReportStatus("ASIO_DRAIN");
+    }
+
+    private void ReportStatus(string message)
+    {
+        try { StatusChanged?.Invoke(message); }
+        catch (Exception ex) { LastError = "StatusChanged handler failed: " + ex; }
     }
 
     public string GetDiagnosticsSnapshot()
@@ -213,8 +236,16 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private void OnCleanup(IntPtr opaque)
     {
-        lock (_sync) DisposeDevice();
-        StatusChanged?.Invoke("ASIO_OUTPUT_CLOSED");
+        try
+        {
+            lock (_sync) DisposeDevice();
+            ReportStatus("ASIO_OUTPUT_CLOSED");
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.ToString();
+            ReportStatus("ASIO_CLEANUP_FAILED error=" + LastError);
+        }
     }
 
     private void DisposeDevice()
