@@ -1,5 +1,6 @@
 using Microsoft.Web.WebView2.Core;
 using NAudio.Wave;
+using LibVLCSharp.Shared;
 using System.Text.Json;
 using System.Diagnostics;
 using System.Net;
@@ -48,8 +49,9 @@ public partial class MainWindow : Window
     private bool _youtubeInitialized;
     private bool _messagesInitialized;
     private bool _vkTestInitialized;
-    private WaveOutEvent? _vkTestOutput;
-    private MediaFoundationReader? _vkTestReader;
+    private LibVLC? _vkTestLibVlc;
+    private MediaPlayer? _vkTestMediaPlayer;
+    private Media? _vkTestMedia;
     private bool _vkTestPaused;
     private TaskCompletionSource<string>? _vkTestResolveTcs;
     private readonly double[] _vuScrollPositions = new double[4];
@@ -1377,8 +1379,6 @@ public partial class MainWindow : Window
             if (!Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ||
                 (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                 throw new InvalidOperationException("VK не вернул корректный URL аудиопотока.");
-            if (url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException("VK выдал HLS-поток. В этой тестовой версии прямое воспроизведение поддерживает MP3/AAC URL; HLS с сегментами и AES требует отдельного демультиплексора. Поток не перекодируется.");
             StartVkTestPlayback(url);
             StatusText.Text = "Собственный плеер воспроизводит поток VK";
         }
@@ -1401,30 +1401,25 @@ public partial class MainWindow : Window
     private void StartVkTestPlayback(string url)
     {
         StopVkTestPlayback();
-        var reader = new MediaFoundationReader(url);
-        var output = new WaveOutEvent();
-        try
-        {
-            output.Init(reader);
-            output.PlaybackStopped += (_, args) =>
-            {
-                if (args.Exception is not null)
-                    Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка воспроизведения потока"));
-            };
-            _vkTestReader = reader; _vkTestOutput = output; _vkTestPaused = false;
-            output.Play(); VkTestPlayPauseButton.Content = "Пауза";
-        }
-        catch
-        {
-            output.Dispose(); reader.Dispose(); throw;
-        }
+        Core.Initialize();
+        _vkTestLibVlc ??= new LibVLC("--no-video", "--quiet");
+        _vkTestMediaPlayer ??= new MediaPlayer(_vkTestLibVlc);
+        _vkTestMediaPlayer.EncounteredError += (_, _) =>
+            Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
+        _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
+        _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
+        _vkTestMedia.AddOption(":network-caching=800");
+        if (!_vkTestMediaPlayer.Play(_vkTestMedia))
+            throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
+        _vkTestPaused = false;
+        VkTestPlayPauseButton.Content = "Пауза";
     }
 
     private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
     {
-        if (_vkTestOutput is null) return;
-        if (_vkTestPaused) { _vkTestOutput.Play(); _vkTestPaused = false; VkTestPlayPauseButton.Content = "Пауза"; }
-        else { _vkTestOutput.Pause(); _vkTestPaused = true; VkTestPlayPauseButton.Content = "Продолжить"; }
+        if (_vkTestMediaPlayer is null) return;
+        if (_vkTestPaused) { _vkTestMediaPlayer.SetPause(false); _vkTestPaused = false; VkTestPlayPauseButton.Content = "Пауза"; }
+        else { _vkTestMediaPlayer.SetPause(true); _vkTestPaused = true; VkTestPlayPauseButton.Content = "Продолжить"; }
     }
 
     private void VkTestStop_Click(object sender, RoutedEventArgs e)
@@ -1434,11 +1429,10 @@ public partial class MainWindow : Window
 
     private void StopVkTestPlayback()
     {
-        var output = _vkTestOutput; var reader = _vkTestReader;
-        _vkTestOutput = null; _vkTestReader = null; _vkTestPaused = false;
-        try { output?.Stop(); } catch { }
-        try { output?.Dispose(); } catch { }
-        try { reader?.Dispose(); } catch { }
+        _vkTestPaused = false;
+        try { _vkTestMediaPlayer?.Stop(); } catch { }
+        try { _vkTestMedia?.Dispose(); } catch { }
+        _vkTestMedia = null;
         if (VkTestPlayPauseButton is not null) VkTestPlayPauseButton.Content = "Пауза";
     }
 
@@ -1864,6 +1858,10 @@ public partial class MainWindow : Window
         _vuMeterTimer?.Stop();
         _vuMeterTimer = null;
         StopVkTestPlayback();
+        try { _vkTestMediaPlayer?.Dispose(); } catch { }
+        _vkTestMediaPlayer = null;
+        try { _vkTestLibVlc?.Dispose(); } catch { }
+        _vkTestLibVlc = null;
 
         try { _vuMeterCapture?.Dispose(); }
         catch (Exception ex) { WriteDiagnostic($"VU capture dispose failed: {ex.Message}"); }
