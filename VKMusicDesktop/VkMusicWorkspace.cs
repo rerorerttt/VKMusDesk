@@ -38,6 +38,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private int _queueIndex = -1;
     private bool _updatingSeek;
     private VkMusicPlaylist? _openedPlaylist;
+    private Border? _coverPreviewOverlay;
+    private Image? _coverPreviewImage;
 
     public VkMusicWorkspace(
         VkMusicLibraryService library,
@@ -91,7 +93,10 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetRow(_status, 3);
         root.Children.Add(_status);
 
+        BuildCoverPreviewOverlay(root);
         Content = root;
+        _scrollViewer.ScrollChanged += (_, _) =>
+            ScrollMetricsChanged?.Invoke(_scrollViewer.VerticalOffset, _scrollViewer.ScrollableHeight);
         Loaded += async (_, _) => await LoadMyMusicAsync();
     }
 
@@ -298,6 +303,8 @@ internal sealed class VkMusicWorkspace : UserControl
         finally { _updatingSeek = false; }
     }
 
+    public event Action<double, double>? ScrollMetricsChanged;
+
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
     public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);
@@ -402,11 +409,14 @@ internal sealed class VkMusicWorkspace : UserControl
         _queueIndex = -1;
         _trackRowVisuals.Clear();
         _content.Children.Clear();
-        _content.Children.Add(new TextBlock
-        {
-            Text = title, FontSize = 21, FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 14)
-        });
+        if (_openedPlaylist is { } opened)
+            AddOpenedPlaylistHeader(opened);
+        else
+            _content.Children.Add(new TextBlock
+            {
+                Text = title, FontSize = 23, FontWeight = FontWeights.SemiBold,
+                Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 18)
+            });
         if (_queue.Count == 0)
         {
             _content.Children.Add(new TextBlock { Text = "Треки не найдены.", Foreground = Brush("#9295A3"), FontSize = 13 });
@@ -451,6 +461,149 @@ internal sealed class VkMusicWorkspace : UserControl
             _content.Children.Add(button);
         }
         SetStatus(_queue.Count + " треков");
+    }
+
+    private void AddOpenedPlaylistHeader(VkMusicPlaylist playlist)
+    {
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 24) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var coverImage = CreateCoverImage(playlist.CoverUrl, 124);
+        var coverSurface = new Border
+        {
+            Width = 124, Height = 124, CornerRadius = new CornerRadius(10),
+            Background = Brush("#242424"), BorderBrush = Brush("#343434"),
+            BorderThickness = new Thickness(1), ClipToBounds = true, Child = coverImage
+        };
+        var coverButton = new Button
+        {
+            Content = coverSurface, Width = 124, Height = 124, Padding = new Thickness(0),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Cursor = string.IsNullOrWhiteSpace(playlist.CoverUrl) ? Cursors.Arrow : Cursors.Hand,
+            IsEnabled = !string.IsNullOrWhiteSpace(playlist.CoverUrl),
+            ToolTip = "Открыть обложку в полном размере"
+        };
+        coverButton.Click += (_, _) => ShowCoverPreview(playlist);
+        Grid.SetColumn(coverButton, 0);
+        header.Children.Add(coverButton);
+
+        var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        details.Children.Add(new TextBlock
+        {
+            Text = playlist.IsAlbum ? "АЛЬБОМ" : "ПЛЕЙЛИСТ",
+            Foreground = Brush("#A1A1AA"), FontSize = 10, FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+        details.Children.Add(new TextBlock
+        {
+            Text = playlist.Title, Foreground = Brush("#F4F4F5"), FontSize = 24,
+            FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
+        });
+        if (!string.IsNullOrWhiteSpace(playlist.Description))
+            details.Children.Add(new TextBlock
+            {
+                Text = playlist.Description, Foreground = Brush("#A1A1AA"), FontSize = 12,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0)
+            });
+        details.Children.Add(new TextBlock
+        {
+            Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1AA"),
+            FontSize = 11, Margin = new Thickness(0, 8, 0, 0)
+        });
+        Grid.SetColumn(details, 1);
+        header.Children.Add(details);
+        _content.Children.Add(header);
+    }
+
+    private static Image CreateCoverImage(string url, double size)
+    {
+        var image = new Image { Width = size, Height = size, Stretch = Stretch.UniformToFill };
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+        {
+            try
+            {
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                bitmap.UriSource = uri;
+                bitmap.EndInit();
+                bitmap.Freeze();
+                image.Source = bitmap;
+            }
+            catch { }
+        }
+        return image;
+    }
+
+    private void BuildCoverPreviewOverlay(Grid root)
+    {
+        var overlay = new Border
+        {
+            Background = Brush("#E6000000"),
+            Visibility = Visibility.Collapsed,
+            Focusable = true
+        };
+        Grid.SetRowSpan(overlay, 4);
+        var layout = new Grid { Margin = new Thickness(56) };
+        _coverPreviewImage = new Image
+        {
+            Stretch = Stretch.Uniform,
+            MaxWidth = 900,
+            MaxHeight = 760,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var imageFrame = new Border
+        {
+            Background = Brush("#111111"), BorderBrush = Brush("#3A3A3A"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, Child = _coverPreviewImage
+        };
+        layout.Children.Add(imageFrame);
+        var close = new Button
+        {
+            Content = "×", Width = 42, Height = 42,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 0, 0, 0), FontSize = 27, FontWeight = FontWeights.Light,
+            Foreground = Brush("#F4F4F5"), Background = Brush("#252525"),
+            BorderBrush = Brush("#555555"), BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand
+        };
+        close.Click += (_, _) => CloseCoverPreview();
+        layout.Children.Add(close);
+        overlay.Child = layout;
+        overlay.MouseDown += (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, overlay)) CloseCoverPreview();
+        };
+        overlay.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { CloseCoverPreview(); e.Handled = true; }
+        };
+        Panel.SetZIndex(overlay, 1000);
+        root.Children.Add(overlay);
+        _coverPreviewOverlay = overlay;
+    }
+
+    private void ShowCoverPreview(VkMusicPlaylist playlist)
+    {
+        if (_coverPreviewOverlay is null || _coverPreviewImage is null ||
+            string.IsNullOrWhiteSpace(playlist.CoverUrl)) return;
+        var image = CreateCoverImage(playlist.CoverUrl, 1200);
+        _coverPreviewImage.Source = image.Source;
+        _coverPreviewOverlay.Visibility = Visibility.Visible;
+        _coverPreviewOverlay.Focus();
+    }
+
+    private void CloseCoverPreview()
+    {
+        if (_coverPreviewOverlay is null || _coverPreviewImage is null) return;
+        _coverPreviewOverlay.Visibility = Visibility.Collapsed;
+        _coverPreviewImage.Source = null;
     }
 
     private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums, string? heading = null, bool append = false)
