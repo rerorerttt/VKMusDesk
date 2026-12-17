@@ -343,6 +343,7 @@ internal sealed class VkMusicWorkspace : UserControl
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
     public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);
+    public double VerticalOffset => Math.Max(0, _scrollViewer.VerticalOffset);
     public void ScrollToVerticalOffset(double offset) =>
         _scrollViewer.ScrollToVerticalOffset(Math.Clamp(offset, 0, ScrollableHeight));
     public void ScrollByWheel(double delta) =>
