@@ -34,6 +34,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private string _inputFormat = "(unknown)";
     private string _outputFormat = "(not initialized)";
     private int _framesPerBuffer;
+    private int _driverOutputChannels;
+    private int _selectedOutputChannels;
+    private int _playbackLatencySamples;
+    private string _outputWaveFormat = "(unknown)";
+    private bool _inputRateSupported;
+    private bool _playbackStarted;
     private bool _disposed;
 
     public string LastError { get; private set; } = "";
@@ -101,14 +107,20 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 };
                 ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=check_sample_rate rate={rate}");
                 bool rateSupported = _asio.IsSampleRateSupported((int)rate);
+                _inputRateSupported = rateSupported;
                 if (!rateSupported)
                     throw new InvalidOperationException($"ASIO-драйвер {_driverName} не поддерживает частоту потока {rate} Гц.");
                 ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=init_enter rate={rate}");
                 _asio.Init(_buffer);
                 ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=init_complete");
                 _framesPerBuffer = _asio.FramesPerBuffer;
+                _driverOutputChannels = _asio.DriverOutputChannelCount;
+                _selectedOutputChannels = _asio.NumberOfOutputChannels;
+                _outputWaveFormat = _asio.OutputWaveFormat.ToString();
+                _playbackLatencySamples = _asio.PlaybackLatency;
                 ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=play_enter framesPerBuffer={_framesPerBuffer}");
                 _asio.Play();
+                _playbackStarted = true;
                 ReportStatus($"ASIO_SETUP_STAGE driver={_driverName} stage=play_complete");
                 LastError = "";
                 Interlocked.Exchange(ref _firstPcmReported, 0);
@@ -117,7 +129,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 Interlocked.Exchange(ref _playCallbackCount, 0);
             }
 
-            ReportStatus($"ASIO_SETUP_OK driver={_driverName} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} outputFormat={_outputFormat} outputRate={rate} outputChannels={channels} driverChannels={_asio?.DriverOutputChannelCount} selectedOutputChannels={_asio?.NumberOfOutputChannels} framesPerBuffer={_framesPerBuffer} latencySamples={_asio?.PlaybackLatency}");
+            ReportStatus($"ASIO_SETUP_OK driver={_driverName} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} outputFormat={_outputFormat} outputRate={rate} outputChannels={channels} driverChannels={_driverOutputChannels} selectedOutputChannels={_selectedOutputChannels} outputWaveFormat={_outputWaveFormat} framesPerBuffer={_framesPerBuffer} latencySamples={_playbackLatencySamples}");
             return 0;
         }
         catch (Exception ex)
@@ -213,23 +225,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (_asio is null)
                 return $"ASIO_RUNTIME opened=false bitPerfectStatus=NOT_PROVEN driver={_driverName} lastError={LastError} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes}";
 
-            string rateSupport;
-            try
-            {
-                int[] rates = { 32000, 44100, 48000, 88200, 96000, 176400, 192000 };
-                rateSupport = string.Join(",", rates.Select(rate => rate + ":" + _asio.IsSampleRateSupported(rate)));
-            }
-            catch (Exception ex) { rateSupport = "query-error:" + ex.Message; }
-
+            string rateSupport = _inputRate + ":" + _inputRateSupported;
             string buffer = _buffer is null ? "none" :
                 $"bufferedBytes={_buffer.BufferedBytes} bufferLength={_buffer.BufferLength} bufferDurationMs={_buffer.BufferDuration.TotalMilliseconds:0.##}";
-            string device;
-            try
-            {
-                device = $"driverName={_asio.DriverName} driverOutputChannels={_asio.DriverOutputChannelCount} selectedOutputChannels={_asio.NumberOfOutputChannels} outputWaveFormat={_asio.OutputWaveFormat} framesPerBuffer={_asio.FramesPerBuffer} playbackLatencySamples={_asio.PlaybackLatency} playbackState={_asio.PlaybackState}";
-            }
-            catch (Exception ex) { device = "device-query-error=" + ex.Message; }
-
+            string device = $"driverName={_driverName} driverOutputChannels={_driverOutputChannels} selectedOutputChannels={_selectedOutputChannels} outputWaveFormat={_outputWaveFormat} framesPerBuffer={_framesPerBuffer} playbackLatencySamples={_playbackLatencySamples} playbackState={(_playbackStarted ? "Playing" : "Stopped")}";
             return $"ASIO_RUNTIME opened=true bitPerfectStatus=NOT_PROVEN reason=LibVLC_PCM_is_forced_to_FL32_and_NAudio_ASIO_converts_to_driver_sample_type {device} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbackOutputFormat={_outputFormat} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes} {buffer} supportedRatesHz=[{rateSupport}] lastError={LastError}";
         }
     }
@@ -254,6 +253,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         try { _asio?.Dispose(); } catch { }
         _asio = null;
         _buffer = null;
+        _playbackStarted = false;
     }
 
     public void Dispose()
