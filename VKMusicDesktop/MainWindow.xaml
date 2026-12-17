@@ -334,17 +334,8 @@
                 <TextBlock x:Name="DnsSettingsStatus" Foreground="#9295A3" Margin="0,12,0,0"
                            Text="Настройка применяется ко всем вкладкам WebView2 после полного перезапуска приложения." TextWrapping="Wrap"/>
                 <Border Height="1" Background="#30333D" Margin="0,26,0,22"/>
-                <TextBlock Text="VK Audio API — прямые ссылки для собственного плеера" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                <TextBlock Text="Токен используется только для audio.getById. Он шифруется Windows DPAPI для текущей учётной записи и не попадает в репозиторий или диагностические логи."
+                <TextBlock Text="VK Test получает аудиопоток из авторизованной сессии VK автоматически. Пароль, cookies и токены не запрашиваются."
                            Foreground="#9295A3" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                <PasswordBox x:Name="VkApiTokenBox" Height="38" Padding="10,8" FontSize="13"
-                             Background="#20232D" Foreground="#F4F4F5" CaretBrush="#FFFFFF"
-                             BorderBrush="#454A5A" ToolTip="VK API access token"/>
-                <Button Content="Сохранить VK API token" Width="220" Height="38" HorizontalAlignment="Left"
-                        Margin="0,10,0,0" Background="#8B5CF6" Foreground="White" BorderThickness="0"
-                        Click="SaveVkApiToken_Click"/>
-                <TextBlock x:Name="VkApiTokenStatus" Foreground="#9295A3" Margin="0,10,0,0"
-                           Text="VK API token не настроен." TextWrapping="Wrap"/>
             </StackPanel>
         </Border>
         <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
