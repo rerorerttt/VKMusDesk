@@ -269,7 +269,7 @@ public partial class MainWindow : Window
     if (!title) title = row?.querySelector?.('a[href^="/audio-"]')?.textContent?.trim() ||
       row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
     if (!artist) artist = row?.querySelector?.('a[href*="performer"], [class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
-    return { ids, title, artist, ownerId, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
+    return { ids, signedIds, title, artist, ownerId, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
   };
   const findResolvedTrack = (value, ownerId, audioId) => {
     if (Array.isArray(value)) {
