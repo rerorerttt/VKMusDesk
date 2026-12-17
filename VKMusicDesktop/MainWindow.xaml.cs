@@ -243,7 +243,7 @@ public partial class MainWindow : Window
     }
     let data = null;
     try { if (raw) data = JSON.parse(raw); } catch {}
-    let ids = '', title = '', artist = '', ownerId = '', signedIds = '';
+    let ids = '', title = '', artist = '', ownerId = '', signedIds = '', accessKey = '';
     const validPair = (owner, audio) =>
       owner != null && audio != null &&
       /^-?[0-9]+$/.test(String(owner)) && /^[0-9]+$/.test(String(audio));
@@ -255,6 +255,7 @@ public partial class MainWindow : Window
       ids = ownerId + '_' + String(data[0]);
       title = String(data[3] || '');
       artist = String(data[4] || '');
+      accessKey = String(data[24] || '');
       const hashParts = String(data[13] || '').split('/');
       if (hashParts.length > 5 && hashParts[2] && hashParts[5])
         signedIds = ids + '_' + hashParts[2] + '_' + hashParts[5];
@@ -263,6 +264,7 @@ public partial class MainWindow : Window
       ids = ownerId + '_' + String(data.id);
       title = String(data.title || '');
       artist = String(data.artist || data.performer || '');
+      accessKey = String(data.access_key || data.accessKey || '');
       if (data.actionHash && data.urlHash)
         signedIds = ids + '_' + String(data.actionHash) + '_' + String(data.urlHash);
     }
@@ -277,7 +279,7 @@ public partial class MainWindow : Window
     if (!title) title = row?.querySelector?.('a[href^="/audio-"]')?.textContent?.trim() ||
       row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
     if (!artist) artist = row?.querySelector?.('a[href*="performer"], [class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
-    return { ids, signedIds, title, artist, ownerId, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
+    return { ids, signedIds, accessKey, title, artist, ownerId, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
   };
   const findResolvedTrack = (value, ownerId, audioId) => {
     if (Array.isArray(value)) {
@@ -302,39 +304,59 @@ public partial class MainWindow : Window
     }
     return null;
   };
+  const parseReloadAudioBody = rawBody => {
+    let source = String(rawBody || '').trim();
+    if (!source) return null;
+    const wrapped = /<!json>\\s*([\\s\\S]*?)\\s*<!>/i.exec(source);
+    if (wrapped) source = wrapped[1].trim();
+    if (source.startsWith('<!--'))
+      source = source.slice(4).replace(/-->\\s*$/, '').trim();
+    source = source.replace(/^\\)\\]\\}',?\\s*/, '').replace(/^for\\s*\\(\\s*;\\s*;\\s*\\);?\\s*/, '');
+    try { return JSON.parse(source); } catch {}
+    const blocks = [...String(rawBody || '').matchAll(/<!json>\\s*([\\s\\S]*?)\\s*<!>/gi)];
+    for (const block of blocks) {
+      try { return JSON.parse(block[1].trim()); } catch {}
+    }
+    return null;
+  };
   const resolveDirectTrack = async info => {
-    if (!info?.ids || !info?.signedIds) return;
+    if (!info?.ids) return;
     const [ownerId, audioId] = info.ids.split('_');
     if (!ownerId || !audioId) return;
-    const requestBody = new URLSearchParams({ act: 'reload_audio', ids: info.signedIds });
-    const endpoints = [
-      // VK's working reload_audio endpoint is served by the mobile audio backend.
-      // The desktop SPA route at vk.ru/audio is a page endpoint and can return a
-      // successful HTTP response without the selected audio payload.
-      { url: 'https://m.vk.ru/audio', body: requestBody },
-      { url: location.origin + '/al_audio.php', body: new URLSearchParams({ al: '1', act: 'reload_audio', ids: info.signedIds }) }
-    ];
     let track = null, lastError = '';
-    for (const endpoint of endpoints) {
+    // Use the same-origin endpoint in the authenticated VK page context.
+    // m.vk.ru/audio is cross-origin here and has returned HTTP 418 in this session.
+    try {
+      const body = new URLSearchParams({
+        al: '1', act: 'reload_audio', ids: info.signedIds || info.ids
+      });
+      const response = await fetch('/al_audio.php', {
+        method: 'POST', credentials: 'same-origin', redirect: 'error',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: body.toString()
+      });
+      if (!response.ok) lastError = 'al_audio.php HTTP ' + response.status;
+      else {
+        const data = parseReloadAudioBody(await response.text());
+        if (data) track = findResolvedTrack(data, ownerId, audioId);
+        if (!track?.url) lastError = 'al_audio.php response did not contain selected track';
+      }
+    } catch (error) { lastError = 'al_audio.php: ' + String(error?.message || error); }
+
+    // VK's own authenticated web API wrapper is the supported fallback used by
+    // current VK page integrations. Its access_key is distinct from reload hashes.
+    if (!track?.url && typeof window.vkApi?.api === 'function') {
       try {
-        const response = await fetch(endpoint.url, {
-          method: 'POST', credentials: 'include',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
-          body: endpoint.body
-        });
-        if (!response.ok) { lastError = 'HTTP ' + response.status; continue; }
-        const rawBody = await response.text();
-        const jsonBody = rawBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '');
-        const data = JSON.parse(jsonBody);
-        track = findResolvedTrack(data, ownerId, audioId);
-        if (track?.url) break;
-        lastError = 'response did not contain selected track';
-      } catch (error) { lastError = String(error?.message || error); }
+        const audioRef = info.ids + (info.accessKey ? '_' + info.accessKey : '');
+        const result = await window.vkApi.api('audio.getById', { audios: audioRef });
+        track = findResolvedTrack(result, ownerId, audioId);
+        if (!track?.url) lastError = 'audio.getById response did not contain selected track';
+      } catch (error) { lastError = 'audio.getById: ' + String(error?.message || error); }
     }
-    if (!track?.url) throw new Error('VK reload_audio failed: ' + lastError);
+    if (!track?.url) throw new Error('VK audio resolution failed: ' + lastError);
     window.chrome.webview.postMessage('VKMD_TEST_STREAM:' + JSON.stringify({
       ids: info.ids, url: track.url, title: track.title || info.title,
       artist: track.artist || info.artist,
