@@ -2227,6 +2227,7 @@ public partial class MainWindow : Window
         VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
         await _asioStopTask;
+        if (generation != _vkPendingTrackGeneration) return;
         _vkCurrentPlaybackGeneration = generation;
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
@@ -2302,6 +2303,7 @@ public partial class MainWindow : Window
                 try
                 {
                     await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                    if (generation != _vkPendingTrackGeneration) return;
                 }
                 catch
                 {
