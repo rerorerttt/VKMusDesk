@@ -65,7 +65,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _currentTrackPaused;
     private int _queueIndex = -1;
     private bool _updatingSeek;
-    private bool _seekDragging;
     private bool _volumeUserInteracting;
         private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
@@ -419,7 +418,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _updatingSeek = true;
         try
         {
-            if (!_seekDragging && !_seekSlider.IsMouseCaptureWithin)
+            if (!_seekSlider.IsMouseCaptureWithin)
                 _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             if (!_volumeUserInteracting && !_volumeSlider.IsMouseCaptureWithin)
                 _volumeSlider.Value = Math.Clamp(volume, 0, 1);
