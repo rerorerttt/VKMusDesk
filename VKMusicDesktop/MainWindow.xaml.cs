@@ -609,10 +609,13 @@ public partial class MainWindow : Window
   };
 
   window.addEventListener('wheel', event => {
-    if (!event.deltaY || event.ctrlKey || vuHeight <= 0) return;
+    if (!event.deltaY || event.ctrlKey) return;
     const wheelPath = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
     if (wheelPath.some(node => node instanceof Element &&
         node.matches('input,textarea,select,[contenteditable="true"]'))) return;
+    // Keep nested feeds, message lists and panels scrollable. When they reach
+    // an edge, continue with the same outer-page scroll used by every section.
+    if (canScrollNestedElement(event)) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
@@ -3126,7 +3129,7 @@ public partial class MainWindow : Window
 
     private void UpdateVuMeterSize(double requestedHeight)
     {
-        double availableWidth = Math.Max(1, PageViewport.ActualWidth - 24);
+        double availableWidth = GetVuMeterAvailableWidth();
         double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
