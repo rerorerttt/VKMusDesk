@@ -46,7 +46,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private int _queueIndex = -1;
     private bool _updatingSeek;
     private bool _volumeUserInteracting;
-    private bool _isSeeking;
         private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
     private Image? _coverPreviewImage;
@@ -230,32 +229,13 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
+        // Match the volume slider: a pointer click immediately sets the value,
+        // and ValueChanged sends the new position without taking mouse capture.
         seekControl.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            _isSeeking = true;
             SetSliderValueFromPointer(seekControl, e);
-            seekControl.CaptureMouse();
-            e.Handled = true;
-        };
-        seekControl.PreviewMouseMove += (_, e) =>
+        seekControl.ValueChanged += (_, e) =>
         {
-            if (_isSeeking && e.LeftButton == MouseButtonState.Pressed)
-                SetSliderValueFromPointer(seekControl, e);
-        };
-        seekControl.PreviewMouseLeftButtonUp += (_, e) =>
-        {
-            if (!_isSeeking) return;
-            SetSliderValueFromPointer(seekControl, e);
-            _isSeeking = false;
-            if (seekControl.IsMouseCaptured) seekControl.ReleaseMouseCapture();
-            _seek(seekControl.Value);
-            e.Handled = true;
-        };
-        seekControl.LostMouseCapture += (_, _) =>
-        {
-            if (!_isSeeking) return;
-            _isSeeking = false;
-            _seek(seekControl.Value);
+            if (!_updatingSeek) _seek(e.NewValue);
         };
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
@@ -377,7 +357,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _updatingSeek = true;
         try
         {
-            if (!_isSeeking && !_seekSlider.IsMouseCaptureWithin)
+            if (!_seekSlider.IsMouseCaptureWithin)
                 _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             if (!_volumeUserInteracting && !_volumeSlider.IsMouseCaptureWithin)
                 _volumeSlider.Value = Math.Clamp(volume, 0, 1);
