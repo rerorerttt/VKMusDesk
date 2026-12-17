@@ -39,6 +39,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private long _dropped;
     private int _bufferTargetBytes;
     private string _pipeName = "";
+    private string _streamUrl = "";
+    private double _seekStartSeconds;
+    private int _volumePercent = 100;
 
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
@@ -56,10 +59,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public VkAsioAudioOutput(string driverName) => _driverName = driverName;
 
-    public void Start(string streamUrl)
+    public void Start(string streamUrl, double startSeconds = 0)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         Stop();
+        _streamUrl = streamUrl;
+        _seekStartSeconds = Math.Max(0, startSeconds);
         LastError = "";
         _playbackCts = new CancellationTokenSource();
         var token = _playbackCts.Token;
@@ -80,6 +85,19 @@ internal sealed class VkAsioAudioOutput : IDisposable
         _resumeEvent.Set();
         QueueCommand(-2);
         ReportStatus("ASIO_STREAM_RESUMED");
+    }
+
+    public void SetVolume(float volume)
+    {
+        int percent = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
+        Interlocked.Exchange(ref _volumePercent, percent);
+    }
+
+    public void Seek(double seconds)
+    {
+        string url = _streamUrl;
+        if (string.IsNullOrWhiteSpace(url)) return;
+        Start(url, Math.Max(0, seconds));
     }
 
     private async Task DecodeAndForwardAsync(string url, CancellationToken token, int generation)
@@ -114,6 +132,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             ReportStatus($"ASIO_STREAM_CONNECTED codec=MP3 sourceRate={frame.SampleRate} sourceChannels={sourceChannels} sourceBitrate={frame.BitRate} pcmRate={decoder.OutputFormat.SampleRate} pcmBits={decoder.OutputFormat.BitsPerSample} driver={_driverName}");
 
             byte[] decoded = new byte[16384];
+            long framesToSkip = (long)(_seekStartSeconds * decoder.OutputFormat.SampleRate);
             do
             {
                 token.ThrowIfCancellationRequested();
@@ -121,8 +140,16 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 int decodedBytes = decoder.DecompressFrame(frame, decoded, 0);
                 if (decodedBytes > 0)
                 {
-                    byte[] floatPcm = ConvertPcm16ToStereoFloat(decoded, decodedBytes, decoder.OutputFormat.Channels);
-                    await _queue.Writer.WriteAsync(new Packet(floatPcm, 0), token).ConfigureAwait(false);
+                    int bytesPerFrame = decoder.OutputFormat.Channels * sizeof(short);
+                    int skipFrames = (int)Math.Min(framesToSkip, decodedBytes / bytesPerFrame);
+                    int offsetBytes = skipFrames * bytesPerFrame;
+                    framesToSkip -= skipFrames;
+                    int remainingBytes = decodedBytes - offsetBytes;
+                    if (remainingBytes > 0)
+                    {
+                        byte[] floatPcm = ConvertPcm16ToStereoFloat(decoded, offsetBytes, remainingBytes,
+                            decoder.OutputFormat.Channels, Volatile.Read(ref _volumePercent) / 100f);
+                        await _queue.Writer.WriteAsync(new Packet(floatPcm, 0), token).ConfigureAwait(false);
                     long frameCount = floatPcm.Length / (sizeof(float) * 2);
                     Interlocked.Add(ref _frames, frameCount);
                     Interlocked.Add(ref _bytes, floatPcm.Length);
@@ -131,6 +158,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                         ReportStatus($"ASIO_PCM_FIRST_CALLBACK frames={frameCount} bytes={floatPcm.Length}");
                     else if (packets % 250 == 0)
                         ReportStatus($"ASIO_PCM_PROGRESS callbacks={packets} frames={Interlocked.Read(ref _frames)} bytes={Interlocked.Read(ref _bytes)} dropped={Interlocked.Read(ref _dropped)}");
+                    }
                 }
 
                 frame = Mp3Frame.LoadFromStream(stream);
@@ -171,7 +199,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
-    private static byte[] ConvertPcm16ToStereoFloat(byte[] source, int bytes, int sourceChannels)
+    private static byte[] ConvertPcm16ToStereoFloat(
+        byte[] source, int offset, int bytes, int sourceChannels, float volume)
     {
         if (sourceChannels is not (1 or 2))
             throw new NotSupportedException("Only mono and stereo VK MP3 streams are supported.");
@@ -181,12 +210,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
         var stereo = new float[checked(frames * 2)];
         for (int i = 0; i < frames; i++)
         {
-            short left = BitConverter.ToInt16(source, i * sourceChannels * sizeof(short));
+            short left = BitConverter.ToInt16(source, offset + i * sourceChannels * sizeof(short));
             short right = sourceChannels == 2
-                ? BitConverter.ToInt16(source, (i * 2 + 1) * sizeof(short))
+                ? BitConverter.ToInt16(source, offset + (i * 2 + 1) * sizeof(short))
                 : left;
-            stereo[i * 2] = left / 32768f;
-            stereo[i * 2 + 1] = right / 32768f;
+            stereo[i * 2] = Math.Clamp(left / 32768f * volume, -1f, 1f);
+            stereo[i * 2 + 1] = Math.Clamp(right / 32768f * volume, -1f, 1f);
         }
         var result = new byte[stereo.Length * sizeof(float)];
         Buffer.BlockCopy(stereo, 0, result, 0, result.Length);
@@ -325,6 +354,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
         _playbackCts?.Dispose();
         _playbackCts = null;
         _decodeTask = null;
+        _streamUrl = "";
+        _seekStartSeconds = 0;
     }
 
     public void Dispose()
