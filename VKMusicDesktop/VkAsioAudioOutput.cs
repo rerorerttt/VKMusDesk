@@ -37,6 +37,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private long _frames;
     private long _bytes;
     private long _dropped;
+    private int _bufferTargetBytes;
     private string _pipeName = "";
 
     public string LastError { get; private set; } = "";
@@ -177,6 +178,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         StopHost();
         _queue = CreateQueue();
+        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
         _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate application executable.");
         var start = new ProcessStartInfo(exe)
@@ -236,11 +238,21 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             if (_pipe is null) return;
             using var writer = new BinaryWriter(_pipe, System.Text.Encoding.UTF8, leaveOpen: true);
+            using var reader = new BinaryReader(_pipe, System.Text.Encoding.UTF8, leaveOpen: true);
             await foreach (var packet in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
                 writer.Write(packet.Data?.Length ?? packet.Command);
                 if (packet.Data is not null) writer.Write(packet.Data);
                 writer.Flush();
+
+                int bufferedBytes = reader.ReadInt32();
+                while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
+                {
+                    await Task.Delay(25).ConfigureAwait(false);
+                    writer.Write(-4);
+                    writer.Flush();
+                    bufferedBytes = reader.ReadInt32();
+                }
             }
         }
         catch (Exception ex)
