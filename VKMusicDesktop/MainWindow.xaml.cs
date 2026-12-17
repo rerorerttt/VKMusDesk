@@ -2430,7 +2430,7 @@ public partial class MainWindow : Window
             bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
             VkTestPlayPauseButton.IsEnabled = hasTrack;
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
-            VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0;
+            VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
@@ -2510,7 +2510,7 @@ public partial class MainWindow : Window
 
     private void ApplyVkPlayerSeek(double ratio)
     {
-        if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
+        if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) || _vkPlaybackStopped) return;
         ratio = Math.Clamp(ratio, 0, 1);
         double duration = _vkCurrentTrackDurationSeconds;
         if (duration <= 0) { StatusText.Text = "VK не сообщил длительность трека — перемотка недоступна."; return; }
