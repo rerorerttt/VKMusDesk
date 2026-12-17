@@ -53,7 +53,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private readonly record struct Packet(byte[]? Data, int Command);
 
     private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(
-        new BoundedChannelOptions(96)
+        new BoundedChannelOptions(8)
         {
             SingleReader = true,
             SingleWriter = false,
@@ -260,7 +260,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         StopHost();
         _queue = CreateQueue();
-        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
+        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 4, 8192);
         _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate application executable.");
         var start = new ProcessStartInfo(exe)
