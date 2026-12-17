@@ -52,6 +52,8 @@ public partial class MainWindow : Window
     private double _vkPlayerPositionSeconds;
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
+    private DispatcherTimer? _downloadFeedbackTimer;
+    private ToolTip? _vkSeekPreviewToolTip;
     private double _vkWorkspaceGlobalScrollOffset;
     private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
@@ -94,8 +96,10 @@ public partial class MainWindow : Window
         string requestedUrl = _vkCurrentStreamUrl;
         _vkDownloadInProgress = true;
         _vkMusicWorkspace?.SetDownloadEnabled(false);
+        _downloadFeedbackTimer?.Stop();
         VkTestDownloadButton.IsEnabled = false;
         VkTestDownloadButton.Content = "Скачивание…";
+        _vkMusicWorkspace?.SetDownloadText("Скачивание…");
         try
         {
             string safeArtist = SanitizeDownloadName(_vkCurrentTrackArtist);
@@ -118,14 +122,17 @@ public partial class MainWindow : Window
             await source.CopyToAsync(destination);
             await destination.FlushAsync();
             if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
-                VkTestDownloadButton.Content = "Скачано";
+                ShowDownloadFeedback(requestedUrl);
             StatusText.Text = "Сохранено: " + filePath;
             _vkMusicWorkspace?.SetStatus("Сохранено: " + filePath);
         }
         catch (Exception ex)
         {
             if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
+            {
                 VkTestDownloadButton.Content = "Ошибка";
+                _vkMusicWorkspace?.SetDownloadText("Ошибка");
+            }
             StatusText.Text = "Не удалось скачать трек: " + ex.Message;
             _vkMusicWorkspace?.SetStatus("Ошибка скачивания: " + ex.Message);
             VkTestLog("TRACK_DOWNLOAD_FAILED " + ex);
@@ -136,6 +143,58 @@ public partial class MainWindow : Window
             VkTestDownloadButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
             _vkMusicWorkspace?.SetDownloadEnabled(!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl));
         }
+    }
+
+    private void ShowDownloadFeedback(string requestedUrl)
+    {
+        VkTestDownloadButton.Content = "Скачано";
+        _vkMusicWorkspace?.SetDownloadText("Скачано");
+        _downloadFeedbackTimer?.Stop();
+        _downloadFeedbackTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+        _downloadFeedbackTimer.Tick += (_, _) =>
+        {
+            _downloadFeedbackTimer?.Stop();
+            if (!string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal)) return;
+            VkTestDownloadButton.Content = "↓  Скачать";
+            _vkMusicWorkspace?.SetDownloadText("↓ Скачать");
+        };
+        _downloadFeedbackTimer.Start();
+    }
+
+    private void ResetDownloadButton()
+    {
+        _downloadFeedbackTimer?.Stop();
+        VkTestDownloadButton.Content = "↓  Скачать";
+        _vkMusicWorkspace?.SetDownloadText("↓ Скачать");
+    }
+
+    private void VkPlayerSeek_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_vkCurrentTrackDurationSeconds <= 0 ||
+            VkPlayerSeekSlider.Template.FindName("PART_Track", VkPlayerSeekSlider) is not Track track ||
+            track.ActualWidth <= 0) return;
+        double thumb = track.Thumb?.ActualWidth ?? 0;
+        double ratio = Math.Clamp((e.GetPosition(track).X - thumb / 2) / Math.Max(1, track.ActualWidth - thumb), 0, 1);
+        double seconds = _vkCurrentTrackDurationSeconds * ratio;
+        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        string text = time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
+        _vkSeekPreviewToolTip ??= new ToolTip
+        {
+            Placement = PlacementMode.Mouse,
+            StaysOpen = true,
+            InitialShowDelay = 0
+        };
+        _vkSeekPreviewToolTip.Content = text;
+        VkPlayerSeekSlider.ToolTip = _vkSeekPreviewToolTip;
+        if (!_vkSeekPreviewToolTip.IsOpen) _vkSeekPreviewToolTip.IsOpen = true;
+    }
+
+    private void VkPlayerSeek_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (_vkSeekPreviewToolTip is not null) _vkSeekPreviewToolTip.IsOpen = false;
     }
 
     private static string SanitizeDownloadName(string value)
@@ -1568,7 +1627,8 @@ public partial class MainWindow : Window
         };
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(documentScript);
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(VuMeterScrollScript);
+        if (!ReferenceEquals(browser, MessagesBrowser))
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(VuMeterScrollScript);
         core.WebMessageReceived += (_, args) =>
         {
             string message;
@@ -1846,6 +1906,19 @@ public partial class MainWindow : Window
             _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
             RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         }
+        else if (section == 1)
+        {
+            _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, RootLayoutGrid))
+                oldParent.Children.Remove(VuMeterHost);
+            if (!RootLayoutGrid.Children.Contains(VuMeterHost))
+                RootLayoutGrid.Children.Add(VuMeterHost);
+            Grid.SetColumn(VuMeterHost, 1);
+            Grid.SetRow(VuMeterHost, 2);
+            Grid.SetRowSpan(VuMeterHost, 1);
+            VuMeterHost.VerticalAlignment = VerticalAlignment.Top;
+            RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+        }
         else if (section == 4)
         {
             if (VuMeterHost.Parent is Panel oldParent)
@@ -1864,11 +1937,13 @@ public partial class MainWindow : Window
             Grid.SetColumn(VuMeterHost, 1);
             Grid.SetRow(VuMeterHost, 1);
             Grid.SetRowSpan(VuMeterHost, 1);
+            VuMeterHost.VerticalAlignment = VerticalAlignment.Stretch;
             RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
                 ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
         }
-        Grid.SetRow(GlobalScrollBar, section == 0 ? 2 : 1);
-        Grid.SetRowSpan(GlobalScrollBar, section == 0 ? 1 : 2);
+        Grid.SetRow(GlobalScrollBar, section == 0 || section == 1 ? 2 : 1);
+        Grid.SetRowSpan(GlobalScrollBar, section == 0 || section == 1 ? 1 : 2);
+        if (section == 1) GlobalScrollBar.Visibility = Visibility.Collapsed;
         UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -2234,6 +2309,7 @@ public partial class MainWindow : Window
                 await StartVkTestPlaybackAsync(streamUrl, generation);
                 if (generation != _vkPendingTrackGeneration) return;
                 _vkCurrentStreamUrl = streamUrl;
+                ResetDownloadButton();
                 _vkCurrentTrackId = ids;
                 _vkCurrentTrackTitle = title;
                 _vkCurrentTrackArtist = artist;
@@ -2613,6 +2689,7 @@ public partial class MainWindow : Window
         if (generation != _vkPendingTrackGeneration) return;
 
         _vkCurrentStreamUrl = streamUrl;
+        ResetDownloadButton();
         _vkCurrentTrackId = _vkPendingTrackId;
         _vkCurrentTrackTitle = resolved.Title;
         _vkCurrentTrackArtist = resolved.Artist;
@@ -2771,6 +2848,7 @@ public partial class MainWindow : Window
             await StartVkTestPlaybackAsync(url, generation);
             if (generation != _vkCurrentPlaybackGeneration) return;
             _vkCurrentStreamUrl = url;
+            ResetDownloadButton();
             _vkCurrentTrackId = id;
             _vkCurrentTrackTitle = title;
             _vkCurrentTrackArtist = artist;
@@ -3174,7 +3252,7 @@ public partial class MainWindow : Window
         VuMeterHost.Height = height;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings)
+        if (!vuInWorkspace && !vuInSettings && _activeSection != 1)
             RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible ? new GridLength(height) : GridLength.Auto;
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
@@ -3226,6 +3304,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_activeSection == 1) return;
         if (_activeSection == 4 || !VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver || ActiveBrowser.CoreWebView2 is null)
             return;
         e.Handled = true;
@@ -3285,20 +3364,25 @@ public partial class MainWindow : Window
             ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
         double dockOffset = Math.Min(offset, vuHeight);
         double pageOffset = Math.Max(0, offset - vuHeight);
+        if (section == 1)
+        {
+            VuMeterHost.RenderTransform = Transform.Identity;
+            PageViewport.RenderTransform = Transform.Identity;
+            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+            return;
+        }
         if (section == 3)
         {
-            // Snap both adjoining surfaces to the same physical-pixel grid.
-            // Rounding DIPs directly is insufficient at 125%/150% display scaling.
-            double scaleY = Math.Max(0.1, VisualTreeHelper.GetDpi(PageViewport).DpiScaleY);
-            double toolbarHeightDip = InternetToolbar.ActualHeight > 0
-                ? InternetToolbar.ActualHeight : InternetToolbar.Height;
-            double toolbarHeight = Math.Round(toolbarHeightDip * scaleY) / scaleY;
-            double toolbarOffset = Math.Round(
-                Math.Min(pageOffset, toolbarHeightDip) * scaleY) / scaleY;
-            Canvas.SetTop(InternetToolbar, -toolbarOffset);
-            Canvas.SetTop(ContentHost, toolbarHeight - toolbarOffset);
+            // Keep the WebView composition surface stationary while the page scrolls.
+            // Moving a live WebView inside a clipped Canvas causes black composition flashes.
+            Canvas.SetTop(InternetToolbar, 0);
+            Canvas.SetTop(ContentHost, 0);
+            VuMeterHost.RenderTransform = Transform.Identity;
+            PageViewport.RenderTransform = Transform.Identity;
+            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+            return;
         }
-        else Canvas.SetTop(ContentHost, 0);
+        Canvas.SetTop(ContentHost, 0);
 
         if (section == 4 && ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent))
         {
@@ -3334,9 +3418,10 @@ public partial class MainWindow : Window
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
     {
         if (_activeSection < 0 || _activeSection >= _vuScrollPositions.Length || browser.CoreWebView2 is null) return;
-        double vuHeight = VuMeterHost.Visibility == Visibility.Visible
-            ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
-        double toolbarHeight = _activeSection == 3 ? InternetToolbar.Height : 0;
+        if (_activeSection == 1) return;
+        double vuHeight = _activeSection == 3 || VuMeterHost.Visibility != Visibility.Visible
+            ? 0 : Math.Max(0, VuMeterHost.ActualHeight);
+        double toolbarHeight = 0;
         double totalHeaderHeight = vuHeight + toolbarHeight;
         double offset = _vuScrollPositions[_activeSection];
         string script = $"window.__vkmdSetScrollState?.({totalHeaderHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)}, {toolbarHeight.ToString(CultureInfo.InvariantCulture)});";
@@ -3382,7 +3467,7 @@ public partial class MainWindow : Window
         VuMeterHost.Height = newHeight;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings)
+        if (!vuInWorkspace && !vuInSettings && _activeSection != 1)
             RootLayoutGrid.RowDefinitions[1].Height = new GridLength(newHeight);
         VuMeterFrame.Width = Math.Min(GetVuMeterAvailableWidth(), newHeight * _vuMeterAspectRatio);
         VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);

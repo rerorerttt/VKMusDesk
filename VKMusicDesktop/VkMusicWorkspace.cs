@@ -40,6 +40,12 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
     private readonly HashSet<string> _loadedPlaylistKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _myTrackIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _myPlaylistKeys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
+    private Task? _savedStateTask;
+    private bool _savedStateLoaded;
+    private double _currentDuration;
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
     private WrapPanel? _playlistWrapHost;
@@ -188,7 +194,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(controls, 2);
         grid.Children.Add(controls);
 
-        var volumePanel = new StackPanel { Width = 122, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var volumePanel = new StackPanel { Width = 122, Margin = new Thickness(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#A1A1A1") };
         volumePanel.Children.Add(volumeLabel);
         var volumeControl = new Slider
@@ -211,6 +217,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         _downloadButton = MakeButton("↓ Скачать", 82, true);
         _downloadButton.Height = 34;
+        _downloadButton.Margin = new Thickness(12, 0, 3, 0);
         _downloadButton.Click += (_, _) => _download();
         Grid.SetColumn(_downloadButton, 4);
         grid.Children.Add(_downloadButton);
@@ -251,12 +258,24 @@ internal sealed class VkMusicWorkspace : UserControl
             SetSliderValueFromPointer(seekControl, e);
             e.Handled = true;
         };
+        var seekPreview = new ToolTip { Placement = PlacementMode.Mouse, StaysOpen = true, InitialShowDelay = 0 };
+        seekControl.ToolTip = seekPreview;
         seekControl.PreviewMouseMove += (_, e) =>
         {
-            if (!_seekDragging || e.LeftButton != MouseButtonState.Pressed) return;
-            SetSliderValueFromPointer(seekControl, e);
-            e.Handled = true;
+            if (_seekDragging && e.LeftButton == MouseButtonState.Pressed)
+            {
+                SetSliderValueFromPointer(seekControl, e);
+                e.Handled = true;
+            }
+            else if (_currentDuration > 0 && seekControl.Template.FindName("PART_Track", seekControl) is Track track && track.ActualWidth > 0)
+            {
+                double thumb = track.Thumb?.ActualWidth ?? 0;
+                double ratio = Math.Clamp((e.GetPosition(track).X - thumb / 2) / Math.Max(1, track.ActualWidth - thumb), 0, 1);
+                seekPreview.Content = FormatTime(_currentDuration * ratio);
+                if (!seekPreview.IsOpen) seekPreview.IsOpen = true;
+            }
         };
+        seekControl.MouseLeave += (_, _) => seekPreview.IsOpen = false;
         seekControl.PreviewMouseLeftButtonUp += (_, e) =>
         {
             if (!_seekDragging) return;
@@ -383,6 +402,7 @@ internal sealed class VkMusicWorkspace : UserControl
         bool playbackVisualChanged = _currentTrackId != nextTrackId ||
             _currentTrackStopped != stopped || _currentTrackPaused != paused;
         _currentTrackId = nextTrackId;
+        _currentDuration = Math.Max(0, duration);
         _currentTrackStopped = stopped;
         _currentTrackPaused = paused;
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
@@ -431,6 +451,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
+    public void SetDownloadText(string text) => _downloadButton.Content = text;
     public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);
     public double ViewportHeight => Math.Max(1, _scrollViewer.ViewportHeight);
     public double VerticalOffset => Math.Max(0, _scrollViewer.VerticalOffset);
@@ -467,6 +488,14 @@ internal sealed class VkMusicWorkspace : UserControl
             catch (Exception ex) { tracksError = ex.Message; }
             if (tracksError is null)
             {
+                foreach (var track in tracks)
+                {
+                    _myTrackIds.Add(track.Id);
+                    _savedTrackIds[track.Id] = track.Id;
+                    string fingerprint = TrackFingerprint(track);
+                    _myTrackIds.Add(fingerprint);
+                    _savedTrackIds[fingerprint] = track.Id;
+                }
                 ShowTracks(tracks, "Сохранённые треки");
                 if (tracks.Count == firstTrackPage)
                     _ = LoadRemainingTracksAsync(tracks.Count, _renderGeneration);
@@ -476,6 +505,7 @@ internal sealed class VkMusicWorkspace : UserControl
             catch (Exception ex) { playlistsError = ex.Message; }
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             _loadedPlaylistKeys.Clear();
+            foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
             _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
             if (tracksError is null && playlistsError is null)
@@ -494,6 +524,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             const int firstPage = 24;
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
+            foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
             _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
         }, "Загрузка плейлистов…");
@@ -507,6 +538,14 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             var more = await _library.GetMyTracksAsync(offset: offset, count: 160);
             if (generation != _renderGeneration || more.Count == 0) return;
+            foreach (var track in more)
+            {
+                _myTrackIds.Add(track.Id);
+                _savedTrackIds[track.Id] = track.Id;
+                string fingerprint = TrackFingerprint(track);
+                _myTrackIds.Add(fingerprint);
+                _savedTrackIds[fingerprint] = track.Id;
+            }
             int firstIndex = _queue.Count;
             _queue.AddRange(more);
             _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, more.ToArray(), 0, generation, firstIndex);
@@ -530,6 +569,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 var page = await _library.GetMyPlaylistsAsync(offset: offsetCursor, count: 100);
                 if (generation != _renderGeneration || page.Count == 0) return;
+                foreach (var playlist in page) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
 
                 // Some VK accounts receive a short page even when more playlists
                 // exist. Advance by the raw page size and stop only when VK returns
@@ -555,10 +595,139 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
+    private async Task EnsureSavedItemsLoadedAsync()
+    {
+        if (_savedStateLoaded) return;
+        if (_savedStateTask is not null)
+        {
+            await _savedStateTask;
+            return;
+        }
+        _savedStateTask = LoadSavedItemsAsync();
+        try { await _savedStateTask; }
+        finally { _savedStateTask = null; }
+    }
+
+    private async Task LoadSavedItemsAsync()
+    {
+        var trackIds = new HashSet<string>(StringComparer.Ordinal);
+        var savedTrackIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        var trackOffset = 0;
+        while (true)
+        {
+            var page = await _library.GetMyTracksAsync(trackOffset, 200);
+            if (page.Count == 0) break;
+            int added = 0;
+            foreach (var track in page)
+            {
+                if (trackIds.Add(track.Id)) added++;
+                savedTrackIds[track.Id] = track.Id;
+                savedTrackIds[TrackFingerprint(track)] = track.Id;
+            }
+            trackOffset += page.Count;
+            if (added == 0) break;
+        }
+
+        var playlistKeys = new HashSet<string>(StringComparer.Ordinal);
+        var playlistOffset = 0;
+        while (true)
+        {
+            var page = await _library.GetMyPlaylistsAsync(playlistOffset, 100);
+            if (page.Count == 0) break;
+            int added = 0;
+            foreach (var playlist in page)
+                if (playlistKeys.Add(playlist.OwnerId + "_" + playlist.Id)) added++;
+            playlistOffset += page.Count;
+            if (added == 0) break;
+        }
+
+        _myTrackIds.Clear();
+        _myTrackIds.UnionWith(trackIds);
+        _myTrackIds.UnionWith(savedTrackIds.Keys);
+        _savedTrackIds.Clear();
+        foreach (var pair in savedTrackIds) _savedTrackIds[pair.Key] = pair.Value;
+        _myPlaylistKeys.Clear();
+        _myPlaylistKeys.UnionWith(playlistKeys);
+        _savedStateLoaded = true;
+    }
+
+    private bool IsTrackSaved(VkMusicTrack track) =>
+        _myTrackIds.Contains(track.Id) || _myTrackIds.Contains(TrackFingerprint(track));
+
+    private static string TrackFingerprint(VkMusicTrack track) =>
+        "text:" + track.Artist.Trim().ToLowerInvariant() + "|" + track.Title.Trim().ToLowerInvariant();
+
+    private async Task ToggleTrackSavedAsync(VkMusicTrack track, Button button)
+    {
+        if (!button.IsEnabled) return;
+        button.IsEnabled = false;
+        string key = track.Id;
+        string fingerprint = TrackFingerprint(track);
+        bool saved = IsTrackSaved(track);
+        try
+        {
+            if (saved)
+            {
+                string savedId = _savedTrackIds.TryGetValue(key, out string? id) ? id :
+                    _savedTrackIds.TryGetValue(fingerprint, out string? fingerprintId) ? fingerprintId : key;
+                await _library.RemoveTrackFromMyMusicAsync(savedId);
+                _myTrackIds.Remove(key);
+                _myTrackIds.Remove(fingerprint);
+                _savedTrackIds.Remove(key);
+                _savedTrackIds.Remove(fingerprint);
+                button.Content = "+";
+                button.ToolTip = "Добавить в мои треки";
+                button.Foreground = Brush("#A1A1A1");
+                SetStatus("Трек удалён из моих треков");
+            }
+            else
+            {
+                string savedId = await _library.AddTrackToMyMusicAsync(track);
+                _myTrackIds.Add(key);
+                _myTrackIds.Add(fingerprint);
+                _savedTrackIds[key] = savedId;
+                _savedTrackIds[fingerprint] = savedId;
+                button.Content = "×";
+                button.ToolTip = "Удалить из моих треков";
+                button.Foreground = Brush("#F5F5F5");
+                SetStatus("Трек добавлен в мои треки");
+            }
+        }
+        catch (Exception ex)
+        {
+            SetStatus("VK не изменил мои треки: " + ex.Message);
+        }
+        finally { button.IsEnabled = true; }
+    }
+
+    private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist, Button button)
+    {
+        if (!button.IsEnabled) return;
+        button.IsEnabled = false;
+        string key = playlist.OwnerId + "_" + playlist.Id;
+        bool saved = _myPlaylistKeys.Contains(key);
+        try
+        {
+            await _library.TogglePlaylistInMyMusicAsync(playlist, saved);
+            if (saved) _myPlaylistKeys.Remove(key);
+            else _myPlaylistKeys.Add(key);
+            button.Content = saved ? "+" : "×";
+            button.ToolTip = saved ? "Добавить в мои плейлисты" : "Удалить из моих плейлистов";
+            SetStatus(saved ? "Плейлист удалён из моих плейлистов" : "Плейлист добавлен в мои плейлисты");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("VK не изменил мои плейлисты: " + ex.Message);
+        }
+        finally { button.IsEnabled = true; }
+    }
+
     private async Task SearchAsync()
     {
         string query = _searchBox.Text.Trim();
         if (query.Length == 0) { SetStatus("Введите поисковый запрос."); return; }
+        try { await EnsureSavedItemsLoadedAsync(); }
+        catch (Exception ex) { SetStatus("Не удалось проверить сохранённые элементы VK: " + ex.Message); return; }
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         switch (_searchScope.SelectedIndex)
@@ -663,6 +832,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
 
         var playButton = new Button
@@ -707,17 +877,43 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#A1A1A1"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 16, 0)
         };
-        Grid.SetColumn(durationText, 2);
+        Grid.SetColumn(durationText, 3);
         row.Children.Add(durationText);
+
+        bool saved = IsTrackSaved(track);
+        var saveButton = new Button
+        {
+            Content = saved ? "×" : "+", Width = 28, Height = 28,
+            Padding = new Thickness(0), FontSize = 21, FontWeight = FontWeights.Light,
+            Foreground = Brush(saved ? "#F5F5F5" : "#A1A1A1"),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
+            ToolTip = saved ? "Удалить из моих треков" : "Добавить в мои треки"
+        };
+        saveButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            await ToggleTrackSavedAsync(track, saveButton);
+        };
+        Grid.SetColumn(saveButton, 2);
+        row.Children.Add(saveButton);
 
         row.MouseEnter += (_, _) =>
         {
             if (_currentTrackId != trackId) row.Background = Brush("#202020");
+            saveButton.Opacity = 1;
+            saveButton.IsHitTestVisible = true;
         };
         row.MouseLeave += (_, _) =>
         {
             if (_currentTrackId != trackId) row.Background = Brush("#141414");
+            saveButton.Opacity = 0;
+            saveButton.IsHitTestVisible = false;
         };
+        saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
+        saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
         row.MouseLeftButtonUp += async (_, e) =>
         {
             if (e.Handled || playButton.IsMouseOver) return;
@@ -954,13 +1150,38 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1A1"), FontSize = 10
         });
-        var button = new Button
+        var cardHost = new Grid { Width = 184 };
+        var openButton = new Button
         {
             Content = card, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             Padding = new Thickness(0), Cursor = Cursors.Hand, ToolTip = playlist.Title
         };
-        button.Click += async (_, _) => await OpenPlaylistAsync(playlist);
-        wrap.Children.Add(button);
+        openButton.Click += async (_, _) => await OpenPlaylistAsync(playlist);
+        cardHost.Children.Add(openButton);
+        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
+        var saveButton = new Button
+        {
+            Content = playlistSaved ? "×" : "+", Width = 32, Height = 32,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 6, 22, 0), Padding = new Thickness(0),
+            FontSize = 22, FontWeight = FontWeights.Light,
+            Foreground = Brush("#F5F5F5"), Background = Brush("#202020"),
+            BorderBrush = Brush("#555555"), BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
+            ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
+        };
+        saveButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            await TogglePlaylistSavedAsync(playlist, saveButton);
+        };
+        cardHost.MouseEnter += (_, _) => { saveButton.Opacity = 1; saveButton.IsHitTestVisible = true; };
+        cardHost.MouseLeave += (_, _) => { saveButton.Opacity = 0; saveButton.IsHitTestVisible = false; };
+        saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
+        saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush("#F5F5F5");
+        Panel.SetZIndex(saveButton, 10);
+        cardHost.Children.Add(saveButton);
+        wrap.Children.Add(cardHost);
     }
 
     private async Task PlayAtAsync(int index)

@@ -314,9 +314,9 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="58"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="250"/>
-                    <ColumnDefinition Width="170"/>
-                    <ColumnDefinition Width="82"/>
+                    <ColumnDefinition Width="230"/>
+                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="94"/>
                 </Grid.ColumnDefinitions>
                 <Border Grid.Row="0" Grid.Column="0" Width="54" Height="54" CornerRadius="8"
                         Background="#292929" VerticalAlignment="Center">
@@ -362,7 +362,7 @@
                             ValueChanged="VkPlayerVolume_ValueChanged" ToolTip="Громкость нашего плеера"/>
                 </StackPanel>
                 <Button x:Name="VkTestDownloadButton" Grid.Row="0" Grid.Column="4" Content="↓  Скачать"
-                        MinWidth="78" Height="34" Padding="8,0" VerticalAlignment="Center"
+                        MinWidth="82" Height="34" Margin="12,0,0,0" Padding="8,0" VerticalAlignment="Center"
                         Background="#292929" Foreground="#F5F5F5" BorderBrush="#505050"
                         BorderThickness="1" IsEnabled="False" Click="VkTestDownload_Click"/>
                 <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="5" Margin="0,4,0,0">
@@ -377,7 +377,8 @@
                             Height="22" Margin="8,0" VerticalAlignment="Center" Foreground="#C4C4C4"
                             IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="VkPlayerSeek_MouseDown"
                             PreviewMouseLeftButtonUp="VkPlayerSeek_MouseUp"
-                            KeyUp="VkPlayerSeek_KeyUp" ToolTip="Перемотка воспроизведения"/>
+                            KeyUp="VkPlayerSeek_KeyUp" PreviewMouseMove="VkPlayerSeek_MouseMove"
+                            MouseLeave="VkPlayerSeek_MouseLeave" ToolTip="Перемотка воспроизведения"/>
                     <TextBlock x:Name="VkPlayerDurationText" Grid.Column="2" Text="0:00"
                                Foreground="#A1A1A1" FontSize="10" VerticalAlignment="Center"
                                HorizontalAlignment="Right"/>
@@ -385,8 +386,8 @@
             </Grid>
         </Border>
 
-        <Border x:Name="VuMeterHost" Grid.Column="1" Grid.Row="1" Height="190" MinHeight="90"
-                HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+        <Border x:Name="VuMeterHost" Grid.Column="1" Grid.Row="2" Height="190" MinHeight="90"
+                HorizontalAlignment="Stretch" VerticalAlignment="Top"
                 Background="#090909" Visibility="Collapsed" ClipToBounds="False"
                 Panel.ZIndex="50">
             <Border x:Name="VuMeterFrame" Width="950" HorizontalAlignment="Center"
@@ -532,9 +533,6 @@
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#888888" FontSize="10"
                            FontWeight="Bold" VerticalAlignment="Center"/>
-                <TextBlock Text="Вкладки сохраняют открытые страницы при переключении"
-                           Foreground="#858585" FontSize="11" VerticalAlignment="Center"
-                           HorizontalAlignment="Right"/>
             </DockPanel>
         </Border>
     </Grid>
