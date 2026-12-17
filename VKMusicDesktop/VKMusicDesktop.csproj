@@ -16,6 +16,9 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
     <EmbeddedResource Include="Assets\VuFrames.zip" />
-    <Content Include="..\Spek Проверка Музыки\**\*" Link="Spek\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Spek Проверка Музыки\**\*" Exclude="..\Spek Проверка Музыки\spek.exe" Link="Spek\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Spek Проверка Музыки\spek.exe" Link="Spek\spek.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="!Exists('..\SpekSource\spek.exe')" />
+    <Content Include="..\SpekSource\spek.exe" Link="Spek\spek.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('..\SpekSource\spek.exe')" />
+    <Content Include="..\SpekSource\runtime\**\*" Link="Spek\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('..\SpekSource\runtime')" />
   </ItemGroup>
 </Project>
