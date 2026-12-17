@@ -2879,7 +2879,7 @@ public partial class MainWindow : Window
             _vuMeterCapture ??= new VuMeterAudioCapture();
             _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
-            UpdateVuMeterSize(VuMeterHost.Height, adjustPagePosition: false, applyBrowserState: false);
+            UpdateVuMeterSize(VuMeterHost.Height);
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -2909,7 +2909,7 @@ public partial class MainWindow : Window
         VuMeterImage.Source = _vuMeterRenderer.Render(_vuMeterCapture.Left, _vuMeterCapture.Right);
     }
 
-    private void UpdateVuMeterSize(double requestedHeight, bool adjustPagePosition = true, bool applyBrowserState = true)
+    private void UpdateVuMeterSize(double requestedHeight)
     {
         double availableWidth = Math.Max(1, PageViewport.ActualWidth - 24);
         double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
