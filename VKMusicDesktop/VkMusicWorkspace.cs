@@ -78,7 +78,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Padding = new Thickness(20, 16, 20, 16),
+            Padding = new Thickness(26, 22, 26, 24),
             Background = Brush("#090909"),
             Foreground = Brush("#F4F4F5")
         };
@@ -211,9 +211,11 @@ internal sealed class VkMusicWorkspace : UserControl
 
         return new Border
         {
-            Background = Brush("#151515"),
-            BorderBrush = Brush("#292929"),
-            BorderThickness = new Thickness(0, 0, 0, 1),
+            Background = Brush("#111111"),
+            BorderBrush = Brush("#303030"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(14, 8, 14, 8),
             Child = grid
         };
     }
@@ -284,7 +286,7 @@ internal sealed class VkMusicWorkspace : UserControl
         searchPanel.Children.Add(search);
         Grid.SetColumn(searchPanel, 4); grid.Children.Add(searchPanel);
 
-        return new Border { Background = Brush("#111111"), BorderBrush = Brush("#252833"), BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
+        return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
     }
 
     public void SetPlaybackState(string title, string artist, bool paused, double position, double duration, double volume)
@@ -452,7 +454,7 @@ internal sealed class VkMusicWorkspace : UserControl
             var button = new Button
             {
                 Content = row, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 0, 8, 0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 0, 10, 0),
                 Cursor = Cursors.Hand, Tag = index
             };
             button.MouseEnter += (_, _) => { if (_queueIndex != index) row.Background = Brush("#252525"); };
@@ -613,10 +615,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(new TextBlock
         {
             Text = heading ?? (albums ? "Альбомы" : "Мои плейлисты"),
-            FontSize = 23, FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 14)
+            FontSize = 24, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 22)
         });
-        var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         foreach (VkMusicPlaylist playlist in playlists)
         {
             var card = new StackPanel { Width = 184, Margin = new Thickness(0, 0, 18, 24) };
@@ -633,13 +635,14 @@ internal sealed class VkMusicWorkspace : UserControl
             var cover = new Border
             {
                 Width = 168, Height = 168, CornerRadius = new CornerRadius(10),
-                Background = Brush("#292929"), ClipToBounds = true, Child = image
+                Background = Brush("#202020"), BorderBrush = Brush("#363636"),
+                BorderThickness = new Thickness(1), ClipToBounds = true, Child = image
             };
             card.Children.Add(cover);
             card.Children.Add(new TextBlock
             {
                 Text = playlist.Title, Foreground = Brush("#F4F4F5"), FontSize = 13,
-                FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 2),
+                FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 11, 0, 4),
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
             card.Children.Add(new TextBlock
