@@ -65,6 +65,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _currentTrackPaused;
     private int _queueIndex = -1;
     private bool _updatingSeek;
+    private bool _seekUserInteracting;
     private bool _volumeUserInteracting;
         private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
@@ -257,8 +258,17 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
-        // Keep WPF Slider's native thumb capture and drag handling. Manually
-        // capturing the Slider itself prevents the thumb from retaining capture.
+        // Use the exact same pointer-down/value synchronization as the volume
+        // slider. Do not mark the event handled or capture the Slider manually:
+        // WPF's Thumb must retain its native mouse capture for uninterrupted drag.
+        seekControl.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _seekUserInteracting = true;
+            SetSliderValueFromPointer(seekControl, e);
+        };
+        seekControl.PreviewMouseLeftButtonUp += (_, _) => _seekUserInteracting = false;
+        seekControl.LostMouseCapture += (_, _) => _seekUserInteracting = false;
+
         var seekPreview = new ToolTip
         {
             Placement = PlacementMode.RelativePoint,
@@ -418,7 +428,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _updatingSeek = true;
         try
         {
-            if (!_seekSlider.IsMouseCaptureWithin)
+            if (!_seekUserInteracting && !_seekSlider.IsMouseCaptureWithin)
                 _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             if (!_volumeUserInteracting && !_volumeSlider.IsMouseCaptureWithin)
                 _volumeSlider.Value = Math.Clamp(volume, 0, 1);
