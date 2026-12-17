@@ -3077,7 +3077,6 @@ public partial class MainWindow : Window
         double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
-        double previousHeight = VuMeterHost.Height;
         double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
