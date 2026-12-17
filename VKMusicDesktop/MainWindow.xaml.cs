@@ -1848,11 +1848,22 @@ public partial class MainWindow : Window
         if (ids.Length < 2) return false;
         try
         {
-            int objectStart = body.IndexOf('{');
-            int arrayStart = body.IndexOf('[');
+            string json = body;
+            var envelope = System.Text.RegularExpressions.Regex.Match(
+                body, @"<!json>\\s*(.*?)\\s*<!>",
+                System.Text.RegularExpressions.RegexOptions.Singleline |
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (envelope.Success)
+                json = envelope.Groups[1].Value;
+            else
+                json = json.Replace("<!--", "").Replace("-->", "").Trim();
+
+            json = WebUtility.HtmlDecode(json);
+            int objectStart = json.IndexOf('{');
+            int arrayStart = json.IndexOf('[');
             int start = objectStart < 0 ? arrayStart : arrayStart < 0 ? objectStart : Math.Min(objectStart, arrayStart);
             if (start < 0) return false;
-            using var document = JsonDocument.Parse(body[start..]);
+            using var document = JsonDocument.Parse(json[start..]);
             return FindVkTrack(document.RootElement, ids[0], ids[1], out track);
         }
         catch { return false; }
