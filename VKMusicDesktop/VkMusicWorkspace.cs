@@ -434,7 +434,7 @@ internal sealed class VkMusicWorkspace : UserControl
             var duration = TimeSpan.FromSeconds(Math.Max(0, track.Duration));
             var durationText = new TextBlock
             {
-                Text = duration.TotalHours >= 1 ? duration.ToString(@"h:mm:ss") : duration.ToString(@"m:ss"),
+                Text = duration.TotalHours >= 1 ? duration.ToString(@"h\:mm\:ss") : duration.ToString(@"m:ss"),
                 Foreground = Brush("#9295A3"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 16, 0)
             };
