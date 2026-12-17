@@ -2469,6 +2469,7 @@ public partial class MainWindow : Window
     {
         double duration = Math.Max(0, _vkCurrentTrackDurationSeconds);
         double position = GetVkPlayerPositionSeconds();
+        bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
         if (duration > 0 && position >= duration)
         {
             position = duration;
@@ -2487,7 +2488,6 @@ public partial class MainWindow : Window
             else if (duration <= 0) VkPlayerSeekSlider.Value = 0;
             VkPlayerVolumeText.Text = ((int)Math.Round(_vkPlaybackVolume * 100)).ToString(CultureInfo.InvariantCulture) + "%";
             VkTestPlayPauseButton.Content = _vkPlaybackStopped ? "▶" : (_vkTestPaused ? "▶" : "Ⅱ");
-            bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
             VkTestPlayPauseButton.IsEnabled = hasTrack;
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
             VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
