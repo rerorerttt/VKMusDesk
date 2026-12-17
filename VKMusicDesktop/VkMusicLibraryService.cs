@@ -430,14 +430,8 @@ internal sealed class VkMusicLibraryService
     private static string FindCoverUrl(JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Object) return "";
-        foreach (string name in new[] { "photo_1200", "photo_807", "photo_600", "photo_300", "photo_270", "photo_135", "url", "cover_url" })
-        {
-            if (element.TryGetProperty(name, out JsonElement value) &&
-                value.ValueKind == JsonValueKind.String &&
-                Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) &&
-                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
-                return uri.ToString();
-        }
+
+        // Prefer the largest image variant from VK's sizes collection when present.
         if (element.TryGetProperty("sizes", out JsonElement sizes) && sizes.ValueKind == JsonValueKind.Array)
         {
             string bestUrl = "";
@@ -457,6 +451,17 @@ internal sealed class VkMusicLibraryService
             }
             if (!string.IsNullOrWhiteSpace(bestUrl)) return bestUrl;
         }
+
+        foreach (string name in new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280",
+                     "photo_1200", "photo_807", "photo_600", "photo_300", "photo_270", "photo_135", "url", "cover_url" })
+        {
+            if (element.TryGetProperty(name, out JsonElement value) &&
+                value.ValueKind == JsonValueKind.String &&
+                Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+                return uri.ToString();
+        }
+
         foreach (string name in new[] { "photo", "thumb", "cover", "album" })
         {
             if (!element.TryGetProperty(name, out JsonElement nested)) continue;
