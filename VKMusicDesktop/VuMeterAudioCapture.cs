@@ -23,8 +23,23 @@ internal sealed class VuMeterAudioCapture : IDisposable
     private volatile float _directLeft;
     private volatile float _directRight;
 
-    public float Left => Math.Max(_left, _directLeft);
-    public float Right => Math.Max(_right, _directRight);
+    public float Left => CombineLevels(_left, _directLeft);
+    public float Right => CombineLevels(_right, _directRight);
+
+    private static float CombineLevels(float first, float second) =>
+        Math.Clamp(MathF.Sqrt(first * first + second * second), 0f, 1f);
+
+    private static float AggregateEndpointLevels(
+        IEnumerable<(float Left, float Right)> levels, bool leftChannel)
+    {
+        double energy = 0;
+        foreach (var level in levels)
+        {
+            float sample = leftChannel ? level.Left : level.Right;
+            energy += sample * sample;
+        }
+        return Math.Clamp((float)Math.Sqrt(energy), 0f, 1f);
+    }
 
     // ASIO is exclusive and is not visible to WASAPI loopback. The app's own
     // ASIO output therefore contributes its decoded PCM level directly.
@@ -91,8 +106,8 @@ internal sealed class VuMeterAudioCapture : IDisposable
         lock (_sync)
         {
             _endpointLevels.Remove(capture);
-            _left = _endpointLevels.Count == 0 ? 0 : _endpointLevels.Values.Max(x => x.Left);
-            _right = _endpointLevels.Count == 0 ? 0 : _endpointLevels.Values.Max(x => x.Right);
+            _left = _endpointLevels.Count == 0 ? 0 : AggregateEndpointLevels(_endpointLevels.Values, leftChannel: true);
+            _right = _endpointLevels.Count == 0 ? 0 : AggregateEndpointLevels(_endpointLevels.Values, leftChannel: false);
         }
     }
 
