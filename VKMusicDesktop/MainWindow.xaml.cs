@@ -2656,6 +2656,11 @@ public partial class MainWindow : Window
             _vkCurrentTrackTitle = title;
             _vkCurrentTrackArtist = artist;
             _vkCurrentTrackDurationSeconds = duration;
+            _vkAutoAdvanceTriggered = false;
+            _vkPlaybackStopped = false;
+            _vkPlayerPositionSeconds = 0;
+            _vkPlaybackClock.Restart();
+            _vkPlayerTimer?.Start();
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
             VkTestDownloadButton.Content = "Скачать";
             VkTestDownloadButton.IsEnabled = !_vkDownloadInProgress;
