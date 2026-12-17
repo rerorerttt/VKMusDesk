@@ -105,6 +105,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
         Start(url, Math.Max(0, seconds));
     }
 
+    // ASIO host shutdown/restart can wait for pipe acknowledgements. Keep that
+    // work off the WPF dispatcher so a seek never freezes the player window.
+    public Task SeekAsync(double seconds) => Task.Run(() => Seek(seconds));
+
     private async Task DecodeAndForwardAsync(string url, CancellationToken token, int generation)
     {
         IMp3FrameDecompressor? decoder = null;
