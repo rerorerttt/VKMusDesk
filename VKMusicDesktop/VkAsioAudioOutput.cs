@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.IO;
 using System.IO.Pipes;
 using System.Net;
@@ -23,6 +24,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     };
 
     private readonly string _driverName;
+    private readonly ConcurrentQueue<Packet> _priorityCommands = new();
     private Channel<Packet> _queue = CreateQueue();
     private NamedPipeClientStream? _pipe;
     private Process? _host;
@@ -42,7 +44,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private string _pipeName = "";
     private string _streamUrl = "";
     private double _seekStartSeconds;
-    private int _volumePercent = 100;
+    private float _volume = 1f;
+    private int _hostSampleRate;
     private bool _pauseAfterNextStart;
 
     public string LastError { get; private set; } = "";
@@ -50,7 +53,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public event Action<int, int, int>? FormatDetected;
     public event Action<float, float>? AudioLevelsAvailable;
 
-    private readonly record struct Packet(byte[]? Data, int Command);
+    private readonly record struct Packet(byte[]? Data, int Command, float Value = 0, int Generation = 0);
 
     private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(
         new BoundedChannelOptions(96)
@@ -67,10 +70,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         lock (_lifecycleSync)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            bool pauseAfterStart = _pauseAfterNextStart;
-            _pauseAfterNextStart = false;
             Stop();
-            _pauseAfterNextStart = pauseAfterStart;
             _streamUrl = streamUrl;
             _seekStartSeconds = Math.Max(0, startSeconds);
             LastError = "";
@@ -98,8 +98,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void SetVolume(float volume)
     {
-        int percent = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
-        Interlocked.Exchange(ref _volumePercent, percent);
+        _volume = Math.Clamp(volume, 0f, 1f);
+        QueueCommand(-5, _volume);
     }
 
     public void Seek(double seconds)
@@ -108,8 +108,19 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             string url = _streamUrl;
             if (string.IsNullOrWhiteSpace(url)) return;
-            _pauseAfterNextStart = !_resumeEvent.IsSet;
-            Start(url, Math.Max(0, seconds));
+
+            // Keep the initialized ASIO device alive. Cancel only the network/decode
+            // pass, clear queued output, and refill the same host from the new position.
+            int generation = Interlocked.Increment(ref _generation);
+            try { _playbackCts?.Cancel(); } catch { }
+            try { Interlocked.Exchange(ref _activeResponse, null)?.Dispose(); } catch { }
+            _playbackCts?.Dispose();
+            _playbackCts = new CancellationTokenSource();
+            _seekStartSeconds = Math.Max(0, seconds);
+            QueueCommand(-3);
+
+            var token = _playbackCts.Token;
+            _decodeTask = Task.Run(() => DecodeAndForwardAsync(url, token, generation), token);
         }
     }
 
@@ -165,9 +176,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     if (remainingBytes > 0)
                     {
                         byte[] floatPcm = ConvertPcm16ToStereoFloat(decoded, offsetBytes, remainingBytes,
-                            decoder.OutputFormat.Channels, Volatile.Read(ref _volumePercent) / 100f);
+                            decoder.OutputFormat.Channels, 1f);
                         ReportAudioLevels(floatPcm);
-                        await _queue.Writer.WriteAsync(new Packet(floatPcm, 0), token).ConfigureAwait(false);
+                        await _queue.Writer.WriteAsync(new Packet(floatPcm, 0, 0, generation), token).ConfigureAwait(false);
                     long frameCount = floatPcm.Length / (sizeof(float) * 2);
                     Interlocked.Add(ref _frames, frameCount);
                     Interlocked.Add(ref _bytes, floatPcm.Length);
@@ -258,6 +269,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private void StartHost(int rate, int channels, int generation)
     {
+        if (_host is { HasExited: false } && _pipe is { IsConnected: true } && _hostSampleRate == rate)
+            return;
+
         StopHost();
         _queue = CreateQueue();
         _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
@@ -273,6 +287,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         start.ArgumentList.Add(_pipeName);
         start.ArgumentList.Add(_driverName);
         _host = Process.Start(start) ?? throw new InvalidOperationException("Could not start isolated ASIO host.");
+        _hostSampleRate = rate;
         _host.EnableRaisingEvents = true;
         _host.Exited += (_, _) =>
         {
@@ -300,12 +315,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         var pipe = _pipe;
         var queue = _queue;
         _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
-        if (_pauseAfterNextStart)
-        {
-            _resumeEvent.Reset();
-            QueueCommand(-1);
-            _pauseAfterNextStart = false;
-        }
+        QueueCommand(-5, _volume);
         LastError = "";
         ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={_host.Id} rate={rate} channels={channels}");
     }
@@ -315,10 +325,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
         try { return _host?.ExitCode ?? -1; } catch { return -1; }
     }
 
-    private void QueueCommand(int command)
+    private void QueueCommand(int command, float value = 0)
     {
-        if (!_queue.Writer.TryWrite(new Packet(null, command)))
-            Interlocked.Increment(ref _dropped);
+        _priorityCommands.Enqueue(new Packet(null, command, value, Volatile.Read(ref _generation)));
     }
 
     private async Task WriterLoop(NamedPipeClientStream pipe, ChannelReader<Packet> packets, int generation)
@@ -327,26 +336,54 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
             using var reader = new BinaryReader(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
-            await foreach (var packet in packets.ReadAllAsync().ConfigureAwait(false))
-            {
-                writer.Write(packet.Data?.Length ?? packet.Command);
-                if (packet.Data is not null) writer.Write(packet.Data);
-                writer.Flush();
 
-                int bufferedBytes = reader.ReadInt32();
-                while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
+            void SendCommand(Packet command)
+            {
+                writer.Write(command.Command);
+                if (command.Command == -5) writer.Write(command.Value);
+                writer.Flush();
+                _ = reader.ReadInt32();
+            }
+
+            while (true)
+            {
+                while (_priorityCommands.TryDequeue(out var command))
+                    SendCommand(command);
+
+                if (packets.TryRead(out var packet))
                 {
-                    await Task.Delay(25).ConfigureAwait(false);
-                    writer.Write(-4);
-                    writer.Flush();
-                    bufferedBytes = reader.ReadInt32();
+                    // A seek advances the generation. Old decoded packets already in
+                    // the bounded queue are discarded instead of being played after it.
+                    if (packet.Data is null || packet.Generation == Volatile.Read(ref _generation))
+                    {
+                        writer.Write(packet.Data?.Length ?? packet.Command);
+                        if (packet.Data is not null) writer.Write(packet.Data);
+                        writer.Flush();
+
+                        int bufferedBytes = reader.ReadInt32();
+                        while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
+                        {
+                            while (_priorityCommands.TryDequeue(out var command))
+                                SendCommand(command);
+
+                            await Task.Delay(10).ConfigureAwait(false);
+                            writer.Write(-4);
+                            writer.Flush();
+                            bufferedBytes = reader.ReadInt32();
+                        }
+                    }
+                    continue;
                 }
+
+                if (packets.Completion.IsCompleted) break;
+
+                // Commands must remain responsive even when the decoder is paused
+                // and the PCM channel is temporarily empty.
+                await Task.Delay(5).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
-            // Closing the old pipe while switching tracks can interrupt a pending
-            // acknowledgement. That is expected once Stop() advances generation.
             if (generation == Volatile.Read(ref _generation) && Volatile.Read(ref _disposed) == 0)
             {
                 LastError = ex.ToString();
@@ -358,20 +395,25 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private void StopHost()
     {
         try { _queue.Writer.TryComplete(); } catch { }
-        try { _writerTask?.Wait(1500); } catch { }
+        // Closing the pipe first tells the host to stop output immediately; never
+        // wait for the playback buffer to drain before sending the stop signal.
         try { _pipe?.Dispose(); } catch { }
         _pipe = null;
+        try { _writerTask?.Wait(500); } catch { }
         try
         {
-            if (_host is { HasExited: false })
+            if (_host is { HasExited: false } && !_host.WaitForExit(1500))
             {
-                if (!_host.WaitForExit(1500)) _host.Kill(entireProcessTree: true);
+                _host.Kill(entireProcessTree: true);
+                _host.WaitForExit(500);
             }
         }
         catch { }
         try { _host?.Dispose(); } catch { }
         _host = null;
+        _hostSampleRate = 0;
         _writerTask = null;
+        while (_priorityCommands.TryDequeue(out _)) { }
     }
 
     private void ReportStatus(string message)
@@ -387,7 +429,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         lock (_lifecycleSync)
         {
-            _pauseAfterNextStart = false;
             Interlocked.Increment(ref _generation);
             try { _playbackCts?.Cancel(); } catch { }
             _resumeEvent.Set();
