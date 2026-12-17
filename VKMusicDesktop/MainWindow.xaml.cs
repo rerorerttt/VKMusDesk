@@ -308,7 +308,10 @@ public partial class MainWindow : Window
     if (!ownerId || !audioId) return;
     const requestBody = new URLSearchParams({ act: 'reload_audio', ids: info.signedIds });
     const endpoints = [
-      { url: location.origin + '/audio', body: requestBody },
+      // VK's working reload_audio endpoint is served by the mobile audio backend.
+      // The desktop SPA route at vk.ru/audio is a page endpoint and can return a
+      // successful HTTP response without the selected audio payload.
+      { url: 'https://m.vk.ru/audio', body: requestBody },
       { url: location.origin + '/al_audio.php', body: new URLSearchParams({ al: '1', act: 'reload_audio', ids: info.signedIds }) }
     ];
     let track = null, lastError = '';
