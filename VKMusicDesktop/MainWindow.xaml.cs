@@ -54,10 +54,7 @@ public partial class MainWindow : Window
         "VKMusicDesktop", "webview-diagnostics.log");
 
 
-    private readonly StringBuilder _vkTestLog = new();
-    private readonly object _vkTestLogLock = new();
     private int _vkNativeAudioBlockedCount;
-    private static readonly string VkTestLogPath = Path.Combine(AppContext.BaseDirectory, "VK_TEST_diagnostics.log");
 
     private void VkTestLog(string message)
     {
@@ -68,51 +65,7 @@ public partial class MainWindow : Window
             return u.GetLeftPart(UriPartial.Path) + (string.IsNullOrEmpty(u.Query) ? "" : "?[query-redacted]");
         });
         safe = System.Text.RegularExpressions.Regex.Replace(safe, @"(?i)(access_token|refresh_token|token|secret|sign|auth_key|authorization|cookie|sid)=([^&\s\""<>]+)", "$1=[REDACTED]");
-        string timestamped = $"[{DateTimeOffset.Now:O}] {safe}";
-        lock (_vkTestLogLock) _vkTestLog.AppendLine(timestamped);
         AppLog.Write("VK_TEST", safe);
-    }
-
-    private void AppendVkAsioDiagnosticsSnapshot()
-    {
-        VkTestLog("========== ASIO DIAGNOSTIC SNAPSHOT BEGIN ==========");
-        try
-        {
-            string uiMode = (AudioOutputModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "(no-selection)";
-            string uiDriver = AsioDriverCombo.SelectedItem as string ?? "(no-selection)";
-            VkTestLog($"AUDIO_UI_SELECTION mode={uiMode} driver={uiDriver}");
-            VkTestLog($"AUDIO_SETTINGS_MEMORY mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
-            VkTestLog($"AUDIO_SETTINGS_FILE path={AudioOutputSettingsFile} exists={File.Exists(AudioOutputSettingsFile)}");
-            if (File.Exists(AudioOutputSettingsFile))
-                VkTestLog("AUDIO_SETTINGS_FILE_CONTENT " + File.ReadAllText(AudioOutputSettingsFile).Replace(Environment.NewLine, " "));
-
-            string playerPlaying = _vkTestMediaPlayer is null ? "n/a" : _vkTestMediaPlayer.IsPlaying.ToString();
-            string playerHash = _vkTestMediaPlayer is null ? "n/a" :
-                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer).ToString(CultureInfo.InvariantCulture);
-            VkTestLog($"PLAYER_RUNTIME exists={_vkTestMediaPlayer is not null} mode={_vkTestPlayerOutputMode} asioDriver={_vkTestPlayerAsioDriver} playing={playerPlaying} playerHash={playerHash}");
-            VkTestLog($"LIBVLC_RUNTIME exists={_vkTestLibVlc is not null} assemblyVersion={typeof(LibVLC).Assembly.GetName().Version} mediaExists={_vkTestMedia is not null}");
-            VkTestLog($"WEBVIEW_RUNTIME initialized={VkTestBrowser.CoreWebView2 is not null} source={VkTestBrowser.Source} nativeAudioBlockedCount={_vkNativeAudioBlockedCount}");
-            VkTestLog("ASIO_INSTALLED_DRIVERS " + string.Join(" || ", AsioOut.GetDriverNames()));
-
-            try
-            {
-                var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
-                var endpoint = enumerator.GetDefaultAudioEndpoint(
-                    NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
-                VkTestLog($"WINDOWS_DEFAULT_RENDER name={endpoint.FriendlyName} state={endpoint.State} mixFormat={endpoint.AudioClient.MixFormat}");
-            }
-            catch (Exception endpointError)
-            {
-                VkTestLog("WINDOWS_DEFAULT_RENDER_QUERY_FAILED " + endpointError);
-            }
-
-            VkTestLog(_vkTestAsioOutput?.GetDiagnosticsSnapshot() ?? "ASIO_RUNTIME no VkAsioAudioOutput instance");
-        }
-        catch (Exception snapshotError)
-        {
-            VkTestLog("ASIO_DIAGNOSTIC_SNAPSHOT_ERROR " + snapshotError);
-        }
-        VkTestLog("========== ASIO DIAGNOSTIC SNAPSHOT END ==========");
     }
 
     private void VkTestLogToggle_Click(object sender, RoutedEventArgs e)
