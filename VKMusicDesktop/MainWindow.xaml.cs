@@ -128,6 +128,39 @@ public partial class MainWindow : Window
     }; } catch {}
   }
 
+  const reportEvent = (kind, event, row = null) => {
+    const target = event?.target instanceof Element ? event.target : null;
+    const path = typeof event?.composedPath === 'function' ? event.composedPath() : [];
+    const detail = {
+      kind, type: event?.type || '', key: event?.key || '',
+      targetTag: target?.tagName || '', targetId: target?.id || '',
+      targetClass: String(target?.className || '').slice(0, 240),
+      targetRole: target?.getAttribute?.('role') || '',
+      targetText: (target?.innerText || target?.textContent || '').trim().slice(0, 300),
+      path: path.slice(0, 12).map(n => n instanceof Element ? {
+        tag: n.tagName, id: n.id || '', className: String(n.className || '').slice(0, 160),
+        role: n.getAttribute('role') || '', dataAudio: n.getAttribute('data-audio') || ''
+      } : String(n)).filter(Boolean),
+      rowFound: !!row,
+      row: row ? {
+        tag: row.tagName, id: row.id || '', className: String(row.className || '').slice(0, 240),
+        dataAudio: row.getAttribute('data-audio') || '',
+        html: row.outerHTML.slice(0, 5000)
+      } : null,
+      href: location.origin + location.pathname,
+      readyState: document.readyState,
+      userAgent: navigator.userAgent
+    };
+    try { window.chrome.webview.postMessage('VKMD_TEST_EVENT:' + JSON.stringify(detail)); } catch {}
+  };
+  window.addEventListener('error', e => {
+    try { window.chrome.webview.postMessage('VKMD_TEST_PAGE_ERROR:' + JSON.stringify({
+      message: e.message, filename: e.filename, line: e.lineno, column: e.colno
+    })); } catch {}
+  }, true);
+  window.addEventListener('unhandledrejection', e => {
+    try { window.chrome.webview.postMessage('VKMD_TEST_PROMISE_ERROR:' + String(e.reason?.stack || e.reason)); } catch {}
+  });
   let lastRow = null, lastAt = 0;
   const isAudioNode = el => {
     if (!(el instanceof Element)) return false;
@@ -177,6 +210,7 @@ public partial class MainWindow : Window
   };
   const capture = event => {
     const row = findRow(event);
+    reportEvent(row ? "AUDIO_GESTURE" : "PAGE_GESTURE", event, row);
     if (!row) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1242,6 +1276,8 @@ public partial class MainWindow : Window
 
         if (ReferenceEquals(browser, VkTestBrowser))
         {
+            core.AddWebResourceRequestedFilter("*://vk.com/audio*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.vk.com/audio*", CoreWebView2WebResourceContext.All);
             foreach (string pattern in new[]
             {
                 "*://vkuseraudio.net/*", "*://*.vkuseraudio.net/*",
@@ -1259,6 +1295,7 @@ public partial class MainWindow : Window
             // LibVLC player requests the resolved CDN URL outside this WebView.
             core.WebResourceRequested += (_, args) =>
             {
+                VkTestLog($"WEB_REQUEST context={args.ResourceContext} method={args.Request.Method} uri={args.Request.Uri}");
                 if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var mediaUri)) return;
                 // Filter every VK/useraudio CDN hostname registered above, not just
                 // the two legacy suffixes. The app-owned LibVLC request is outside WebView2.
@@ -1266,6 +1303,8 @@ public partial class MainWindow : Window
                     args.Response = _environment.CreateWebResourceResponse(
                         null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
             };
+            core.WebResourceResponseReceived += (_, args) =>
+                VkTestLog($"WEB_RESPONSE status={args.Response.StatusCode} uri={args.Request.Uri}");
         }
 
         if (blockVkAds)
