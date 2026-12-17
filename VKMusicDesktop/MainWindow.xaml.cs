@@ -1715,7 +1715,7 @@ public partial class MainWindow : Window
             _vkTestInitialized = true;
             SetActiveSection(5);
             VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
-                ? "ASIO · " + _audioOutputSettings.AsioDriver
+                ? "ASIO · ожидание запуска"
                 : "Windows · " + GetStandardAudioOutputName();
             // Messages are initialized on first visit, avoiding a second VK renderer at startup.
             // YouTube is initialized only when first opened. This avoids loading its heavy home feed
