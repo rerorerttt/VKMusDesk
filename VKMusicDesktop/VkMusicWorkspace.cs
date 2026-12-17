@@ -270,7 +270,7 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         if (!double.IsFinite(seconds) || seconds < 0) seconds = 0;
         var value = TimeSpan.FromSeconds(seconds);
-        return value.TotalHours >= 1 ? value.ToString(@"h\\:mm\\:ss") : value.ToString(@"m\\:ss");
+        return value.TotalHours >= 1 ? value.ToString(@"h\:mm\:ss") : value.ToString(@"m\:ss");
     }
 
     private async Task LoadMyMusicAsync()
