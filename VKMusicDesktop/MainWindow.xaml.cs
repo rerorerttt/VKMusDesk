@@ -3009,6 +3009,7 @@ public partial class MainWindow : Window
             VuMeterHost.Visibility = Visibility.Visible;
             UpdateTopDockLayout();
             UpdateVuMeterSize(VuMeterHost.Height);
+            ApplyVuMeterScrollPosition(_activeSection);
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(48, 48, 48));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -3135,6 +3136,14 @@ public partial class MainWindow : Window
             Canvas.SetTop(InternetToolbar, -Math.Min(offset, InternetToolbar.Height));
             Canvas.SetTop(ContentHost, InternetToolbar.Height - Math.Min(offset, InternetToolbar.Height));
         } else Canvas.SetTop(ContentHost, 0);
+
+        bool workspaceOwnsVuMeter = section == 0 &&
+            _vkMusicWorkspace is not null &&
+            _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
+        if (!workspaceOwnsVuMeter)
+            VuMeterHost.RenderTransform = VuMeterHost.Visibility == Visibility.Visible
+                ? new TranslateTransform(0, -Math.Max(0, offset))
+                : Transform.Identity;
     }
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
