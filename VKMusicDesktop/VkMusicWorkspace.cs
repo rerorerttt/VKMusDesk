@@ -80,14 +80,14 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Padding = new Thickness(26, 22, 26, 24),
             Background = Brush("#090909"),
-            Foreground = Brush("#F4F4F5")
+            Foreground = Brush("#F5F5F5")
         };
         _content.Background = Brush("#090909");
         _scrollViewer.Content = _content;
         Grid.SetRow(_scrollViewer, 2);
         root.Children.Add(_scrollViewer);
 
-        _status.Foreground = Brush("#A1A1AA");
+        _status.Foreground = Brush("#A1A1A1");
         _status.FontSize = 11;
         _status.VerticalAlignment = VerticalAlignment.Center;
         _status.Margin = new Thickness(20, 0, 20, 0);
@@ -117,7 +117,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Width = 56, Height = 56, CornerRadius = new CornerRadius(9),
             Background = Brush("#242424"), Child = new TextBlock
             {
-                Text = "♫", FontSize = 27, Foreground = Brush("#E4E4E7"),
+                Text = "♫", FontSize = 27, Foreground = Brush("#E4E4E4"),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             }
@@ -129,11 +129,11 @@ internal sealed class VkMusicWorkspace : UserControl
         _nowPlaying.Text = "Выберите трек";
         _nowPlaying.FontSize = 14;
         _nowPlaying.FontWeight = FontWeights.SemiBold;
-        _nowPlaying.Foreground = Brush("#F4F4F5");
+        _nowPlaying.Foreground = Brush("#F5F5F5");
         _nowPlaying.TextTrimming = TextTrimming.CharacterEllipsis;
         _artist.Text = "VK Музыка";
         _artist.FontSize = 11;
-        _artist.Foreground = Brush("#A1A1AA");
+        _artist.Foreground = Brush("#A1A1A1");
         labels.Children.Add(_nowPlaying);
         labels.Children.Add(_artist);
         Grid.SetColumn(labels, 1);
@@ -156,9 +156,9 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.Children.Add(controls);
 
         var volumePanel = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#A1A1AA") };
+        var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#A1A1A1") };
         volumePanel.Children.Add(volumeLabel);
-        volume = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22, Foreground = Brush("#C4C4C8") };
+        volume = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22, Foreground = Brush("#C4C4C4") };
         volume.ValueChanged += (_, e) => { if (!_updatingSeek) _volume(e.NewValue); };
         volumePanel.Children.Add(volume);
         Grid.SetColumn(volumePanel, 3);
@@ -172,7 +172,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         _positionLabel = new TextBlock
         {
-            Text = "0:00", FontSize = 10, Foreground = Brush("#A1A1AA"),
+            Text = "0:00", FontSize = 10, Foreground = Brush("#A1A1A1"),
             VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetRow(_positionLabel, 1);
@@ -181,7 +181,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         _durationLabel = new TextBlock
         {
-            Text = "0:00", FontSize = 10, Foreground = Brush("#A1A1AA"),
+            Text = "0:00", FontSize = 10, Foreground = Brush("#A1A1A1"),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
         };
         Grid.SetRow(_durationLabel, 1);
@@ -191,7 +191,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var seekControl = new Slider
         {
             Minimum = 0, Maximum = 1, Value = 0, Height = 20,
-            Margin = new Thickness(0, 0, 0, 0), Foreground = Brush("#C4C4C8"),
+            Margin = new Thickness(0, 0, 0, 0), Foreground = Brush("#C4C4C4"),
             IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
@@ -250,7 +250,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Width = 104, Height = 34, Margin = new Thickness(0, 0, 6, 0),
             ItemsSource = new[] { "Треки", "Плейлисты" },
             SelectedIndex = 0, IsEditable = false,
-            Background = Brush("#202020"), Foreground = Brush("#F4F4F5"),
+            Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
             BorderBrush = Brush("#343434"), VerticalContentAlignment = VerticalAlignment.Center,
             Template = CreateDarkComboBoxTemplate(),
             ItemContainerStyle = new Style(typeof(ComboBoxItem))
@@ -258,7 +258,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 Setters =
                 {
                     new Setter(Control.BackgroundProperty, Brush("#202020")),
-                    new Setter(Control.ForegroundProperty, Brush("#F4F4F5")),
+                    new Setter(Control.ForegroundProperty, Brush("#F5F5F5")),
                     new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)),
                     new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch)
                 }
@@ -273,9 +273,9 @@ internal sealed class VkMusicWorkspace : UserControl
         search = new TextBox
         {
             Height = 34, Padding = new Thickness(10, 5, 10, 5),
-            Background = Brush("#202020"), Foreground = Brush("#F4F4F5"),
+            Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
             BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1),
-            CaretBrush = Brush("#F4F4F5"), SelectionBrush = Brush("#A1A1AA"),
+            CaretBrush = Brush("#F5F5F5"), SelectionBrush = Brush("#A1A1A1"),
             SelectionOpacity = 0.65, FontSize = 12,
             VerticalContentAlignment = VerticalAlignment.Center,
             Template = CreateSearchTextBoxTemplate()
@@ -418,11 +418,11 @@ internal sealed class VkMusicWorkspace : UserControl
             _content.Children.Add(new TextBlock
             {
                 Text = title, FontSize = 23, FontWeight = FontWeights.SemiBold,
-                Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 18)
+                Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 18)
             });
         if (_queue.Count == 0)
         {
-            _content.Children.Add(new TextBlock { Text = "Треки не найдены.", Foreground = Brush("#A1A1AA"), FontSize = 13 });
+            _content.Children.Add(new TextBlock { Text = "Треки не найдены.", Foreground = Brush("#A1A1A1"), FontSize = 13 });
             SetStatus("0 треков");
             return;
         }
@@ -440,14 +440,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
             });
             var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            labels.Children.Add(new TextBlock { Text = track.Title, Foreground = Brush("#F4F4F5"), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-            labels.Children.Add(new TextBlock { Text = track.Artist, Foreground = Brush("#A1A1AA"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+            labels.Children.Add(new TextBlock { Text = track.Title, Foreground = Brush("#F5F5F5"), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
+            labels.Children.Add(new TextBlock { Text = track.Artist, Foreground = Brush("#A1A1A1"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(labels, 1); row.Children.Add(labels);
             var duration = TimeSpan.FromSeconds(Math.Max(0, track.Duration));
             var durationText = new TextBlock
             {
                 Text = duration.TotalHours >= 1 ? duration.ToString(@"h\:mm\:ss") : duration.ToString(@"m\:ss"),
-                Foreground = Brush("#A1A1AA"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Brush("#A1A1A1"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 16, 0)
             };
             Grid.SetColumn(durationText, 2); row.Children.Add(durationText);
@@ -495,23 +495,23 @@ internal sealed class VkMusicWorkspace : UserControl
         details.Children.Add(new TextBlock
         {
             Text = playlist.IsAlbum ? "АЛЬБОМ" : "ПЛЕЙЛИСТ",
-            Foreground = Brush("#A1A1AA"), FontSize = 10, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#A1A1A1"), FontSize = 10, FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 0, 0, 8)
         });
         details.Children.Add(new TextBlock
         {
-            Text = playlist.Title, Foreground = Brush("#F4F4F5"), FontSize = 24,
+            Text = playlist.Title, Foreground = Brush("#F5F5F5"), FontSize = 24,
             FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
         });
         if (!string.IsNullOrWhiteSpace(playlist.Description))
             details.Children.Add(new TextBlock
             {
-                Text = playlist.Description, Foreground = Brush("#A1A1AA"), FontSize = 12,
+                Text = playlist.Description, Foreground = Brush("#A1A1A1"), FontSize = 12,
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0)
             });
         details.Children.Add(new TextBlock
         {
-            Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1AA"),
+            Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1A1"),
             FontSize = 11, Margin = new Thickness(0, 8, 0, 0)
         });
         Grid.SetColumn(details, 1);
@@ -571,7 +571,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Content = "×", Width = 42, Height = 42,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 0, 0, 0), FontSize = 27, FontWeight = FontWeights.Light,
-            Foreground = Brush("#F4F4F5"), Background = Brush("#252525"),
+            Foreground = Brush("#F5F5F5"), Background = Brush("#252525"),
             BorderBrush = Brush("#555555"), BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand
         };
@@ -615,7 +615,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Text = heading ?? (albums ? "Альбомы" : "Мои плейлисты"),
             FontSize = 24, FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 22)
+            Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 22)
         });
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         foreach (VkMusicPlaylist playlist in playlists)
@@ -640,13 +640,13 @@ internal sealed class VkMusicWorkspace : UserControl
             card.Children.Add(cover);
             card.Children.Add(new TextBlock
             {
-                Text = playlist.Title, Foreground = Brush("#F4F4F5"), FontSize = 13,
+                Text = playlist.Title, Foreground = Brush("#F5F5F5"), FontSize = 13,
                 FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 11, 0, 4),
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
             card.Children.Add(new TextBlock
             {
-                Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1AA"), FontSize = 10
+                Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1A1"), FontSize = 10
             });
             var button = new Button
             {
@@ -706,7 +706,7 @@ internal sealed class VkMusicWorkspace : UserControl
         togglePanel.SetValue(DockPanel.LastChildFillProperty, true);
         var arrow = new FrameworkElementFactory(typeof(TextBlock));
         arrow.SetValue(TextBlock.TextProperty, "▾");
-        arrow.SetValue(TextBlock.ForegroundProperty, Brush("#E4E4E7"));
+        arrow.SetValue(TextBlock.ForegroundProperty, Brush("#E4E4E4"));
         arrow.SetValue(TextBlock.WidthProperty, 24d);
         arrow.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
         arrow.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
@@ -781,7 +781,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Content = text, Width = width, Height = 36, Margin = new Thickness(3, 0, 3, 0),
             Background = accent ? Brush("#E5E5E5") : Brush("#242424"),
-            Foreground = accent ? Brush("#111111") : Brush("#F4F4F5"),
+            Foreground = accent ? Brush("#111111") : Brush("#F5F5F5"),
             BorderBrush = accent ? Brush("#E5E5E5") : Brush("#3A3A3A"),
             BorderThickness = new Thickness(1),
             FontSize = accent ? 13 : 14, FontWeight = FontWeights.SemiBold,
@@ -792,7 +792,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private static Button MakeNavButton(string text) => new()
     {
         Content = text, Padding = new Thickness(13, 7, 13, 7), Margin = new Thickness(0, 0, 5, 0),
-        Background = Brush("#1B1B1B"), Foreground = Brush("#E4E4E7"),
+        Background = Brush("#1B1B1B"), Foreground = Brush("#E4E4E4"),
         BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1), FontSize = 12, Cursor = Cursors.Hand
     };
 
