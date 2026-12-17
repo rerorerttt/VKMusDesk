@@ -68,7 +68,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
         var root = new Grid { Background = Background, UseLayoutRounding = true, SnapsToDevicePixels = true };
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(104) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(116) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(58) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
@@ -117,7 +117,7 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(156) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(62) });
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
 
         var art = new Border
         {
@@ -207,14 +207,51 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
+        seekControl.Template = CreateSeekSliderTemplate();
+        bool pointerSeeking = false;
         seekControl.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (e.OriginalSource is Thumb) return;
-            double width = seekControl.ActualWidth;
-            if (width <= 0) return;
-            seekControl.Value = Math.Clamp(e.GetPosition(seekControl).X / width, 0, 1);
+            if (seekControl.Template.FindName("PART_Track", seekControl) is not Track track) return;
+            double thumbWidth = track.Thumb?.ActualWidth ?? 0;
+            double available = Math.Max(1, track.ActualWidth - thumbWidth);
+            double x = e.GetPosition(track).X;
+            double thumbLeft = Math.Clamp(x - thumbWidth / 2, 0, available);
+            seekControl.Value = seekControl.Minimum +
+                (thumbLeft / available) * (seekControl.Maximum - seekControl.Minimum);
+            pointerSeeking = seekControl.CaptureMouse();
+            e.Handled = true;
         };
-        seekControl.PreviewMouseLeftButtonUp += (_, _) => _seek(seekControl.Value);
+        seekControl.PreviewMouseMove += (_, e) =>
+        {
+            if (!pointerSeeking || Mouse.LeftButton != MouseButtonState.Pressed ||
+                seekControl.Template.FindName("PART_Track", seekControl) is not Track track) return;
+            double thumbWidth = track.Thumb?.ActualWidth ?? 0;
+            double available = Math.Max(1, track.ActualWidth - thumbWidth);
+            double x = e.GetPosition(track).X;
+            double thumbLeft = Math.Clamp(x - thumbWidth / 2, 0, available);
+            seekControl.Value = seekControl.Minimum +
+                (thumbLeft / available) * (seekControl.Maximum - seekControl.Minimum);
+        };
+        seekControl.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (pointerSeeking)
+            {
+                if (seekControl.Template.FindName("PART_Track", seekControl) is Track track)
+                {
+                    double thumbWidth = track.Thumb?.ActualWidth ?? 0;
+                    double available = Math.Max(1, track.ActualWidth - thumbWidth);
+                    double x = e.GetPosition(track).X;
+                    double thumbLeft = Math.Clamp(x - thumbWidth / 2, 0, available);
+                    seekControl.Value = seekControl.Minimum +
+                        (thumbLeft / available) * (seekControl.Maximum - seekControl.Minimum);
+                }
+                pointerSeeking = false;
+                seekControl.ReleaseMouseCapture();
+                e.Handled = true;
+            }
+            _seek(seekControl.Value);
+        };
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
         Grid.SetColumn(seekControl, 1);
@@ -854,6 +891,53 @@ internal sealed class VkMusicWorkspace : UserControl
         });
         border.AppendChild(host);
         return new ControlTemplate(typeof(TextBox)) { VisualTree = border };
+    }
+
+    private static ControlTemplate CreateSeekSliderTemplate()
+    {
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        var track = new FrameworkElementFactory(typeof(Track));
+        track.Name = "PART_Track";
+        track.SetValue(Track.OrientationProperty, Orientation.Horizontal);
+        track.SetValue(Track.IsDirectionReversedProperty, false);
+        track.SetBinding(Track.MinimumProperty, new Binding("Minimum") { RelativeSource = RelativeSource.TemplatedParent });
+        track.SetBinding(Track.MaximumProperty, new Binding("Maximum") { RelativeSource = RelativeSource.TemplatedParent });
+        track.SetBinding(Track.ValueProperty, new Binding("Value") { RelativeSource = RelativeSource.TemplatedParent });
+        track.SetBinding(Track.ViewportSizeProperty, new Binding("ViewportSize") { RelativeSource = RelativeSource.TemplatedParent });
+
+        FrameworkElementFactory MakeSegment(string color)
+        {
+            var repeat = new FrameworkElementFactory(typeof(RepeatButton));
+            repeat.SetValue(UIElement.IsHitTestVisibleProperty, false);
+            repeat.SetValue(Control.FocusableProperty, false);
+            repeat.SetValue(Control.BackgroundProperty, Brush(color));
+            repeat.SetValue(Control.BorderThicknessProperty, new Thickness(0));
+            var segment = new FrameworkElementFactory(typeof(Border));
+            segment.SetBinding(Border.BackgroundProperty, new Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
+            segment.SetValue(Border.HeightProperty, 4d);
+            segment.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
+            segment.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            repeat.SetValue(Control.TemplateProperty, new ControlTemplate(typeof(RepeatButton)) { VisualTree = segment });
+            return repeat;
+        }
+
+        var thumb = new FrameworkElementFactory(typeof(Thumb));
+        thumb.SetValue(FrameworkElement.WidthProperty, 12d);
+        thumb.SetValue(FrameworkElement.HeightProperty, 12d);
+        thumb.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        var thumbSurface = new FrameworkElementFactory(typeof(Border));
+        thumbSurface.SetValue(Border.BackgroundProperty, Brush("#E5E5E5"));
+        thumbSurface.SetValue(Border.BorderBrushProperty, Brush("#777777"));
+        thumbSurface.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        thumbSurface.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        thumb.AppendChild(thumbSurface);
+        thumb.SetValue(Control.TemplateProperty, new ControlTemplate(typeof(Thumb)) { VisualTree = thumbSurface });
+
+        track.AppendChild(MakeSegment("#D8D8D8"));
+        track.AppendChild(thumb);
+        track.AppendChild(MakeSegment("#454545"));
+        grid.AppendChild(track);
+        return new ControlTemplate(typeof(Slider)) { VisualTree = grid };
     }
 
     private static Button MakeArrowButton(bool previous)
