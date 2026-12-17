@@ -44,6 +44,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _currentTrackPaused;
     private int _queueIndex = -1;
     private bool _updatingSeek;
+    private bool _seekUserInteracting;
+    private bool _volumeUserInteracting;
     private bool _isSeeking;
     private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
