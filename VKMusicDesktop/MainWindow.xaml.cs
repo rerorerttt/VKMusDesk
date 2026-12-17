@@ -3079,9 +3079,11 @@ public partial class MainWindow : Window
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
 
-        // Use one stable drag axis. Switching between horizontal and vertical deltas
-        // while the host recenters makes the resize grip jump under the pointer.
+        // Keep the VU and the VK workspace as one docked page while resizing.
+        // Preserve the current VU offset and the list's own scroll position.
         double oldHeight = VuMeterHost.ActualHeight;
+        double oldVuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, oldHeight);
+        double pageOffset = Math.Max(0, _vkWorkspaceGlobalScrollOffset - oldHeight);
         double newHeight = ClampVuMeterHeight(oldHeight + e.VerticalChange);
         double newWidth = newHeight * _vuMeterAspectRatio;
 
@@ -3090,7 +3092,17 @@ public partial class MainWindow : Window
         VuMeterImage.Width = Math.Max(1, newWidth - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
-        // The meter has its own dock row; resizing does not affect page scroll.
+
+        if (_activeSection == 0 && _vkMusicWorkspace is not null)
+        {
+            pageOffset = Math.Clamp(pageOffset, 0, _vkMusicWorkspace.ScrollableHeight);
+            double newVuOffset = Math.Min(oldVuOffset, newHeight);
+            _vkWorkspaceGlobalScrollOffset = newVuOffset + pageOffset;
+            VuMeterHost.RenderTransform = new TranslateTransform(0, -newVuOffset);
+            RootLayoutGrid.RowDefinitions[1].Height =
+                new GridLength(Math.Max(0, newHeight - newVuOffset));
+            _vkMusicWorkspace.ScrollToVerticalOffset(pageOffset);
+        }
     }
 
     private void VuMeterResizeGrip_DragCompleted(
