@@ -2902,7 +2902,6 @@ public partial class MainWindow : Window
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_activeSection >= 4) return;
-        _vkWorkspaceGlobalScrollOffset = 0;
         VuMeterHost.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         if (VuMeterHost.Visibility == Visibility.Visible)
