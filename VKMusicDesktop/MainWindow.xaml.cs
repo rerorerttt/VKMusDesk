@@ -88,13 +88,17 @@ public partial class MainWindow : Window
     if (Array.isArray(data) && data.length >= 14) {
       const hashes = String(data[13] || '').split('/');
       if (hashes.length < 6) return;
-      ids = [data[1], data[0], hashes[2], hashes[5]].join('_');
+      const parts = [data[1], data[0], hashes[2], hashes[5]];
+      if (parts.some(v => v === null || v === undefined || String(v) === '')) return;
+      ids = parts.join('_');
       title = String(data[3] || ''); artist = String(data[4] || '');
     } else if (data && typeof data === 'object') {
-      ids = [data.id, data.owner_id, data.actionHash, data.urlHash].join('_');
+      const parts = [data.id, data.owner_id, data.actionHash, data.urlHash];
+      if (parts.some(v => v === null || v === undefined || String(v) === '')) return;
+      ids = parts.join('_');
       title = String(data.title || ''); artist = String(data.artist || data.performer || '');
     } else return;
-    if (!ids || ids.split('_').length !== 4 || ids.split('_').some(v => !v)) return;
+    if (!ids) return;
     event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
       ids, title, artist, userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
@@ -1139,7 +1143,7 @@ public partial class MainWindow : Window
             {
                 if (_activeSection == 3 && Uri.TryCreate(browser.Source?.ToString(), UriKind.Absolute, out var currentUri))
                     InternetAddressBox.Text = currentUri.ToString();
-                ApplyVuMeterScrollState(browser);
+                if (_activeSection < 4) ApplyVuMeterScrollState(browser);
             }
         };
 
@@ -1768,7 +1772,7 @@ public partial class MainWindow : Window
     private void ApplyVuMeterScrollPosition(
         int section, double? displayHeight = null, double? displayOffset = null)
     {
-        if (section != _activeSection) return;
+        if (section != _activeSection || section < 0 || section >= _vuScrollPositions.Length) return;
         if (VuMeterHost.Visibility != Visibility.Visible)
         {
             Canvas.SetTop(VuMeterHost, 0);
@@ -1792,7 +1796,7 @@ public partial class MainWindow : Window
 
     private void ApplyVuMeterScrollState(Microsoft.Web.WebView2.Wpf.WebView2 browser)
     {
-        if (browser.CoreWebView2 is null) return;
+        if (_activeSection < 0 || _activeSection >= _vuScrollPositions.Length || browser.CoreWebView2 is null) return;
         double height = VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.Height : 0;
         if (_activeSection == 3) height += InternetToolbar.Height;
         double offset = _vuScrollPositions[_activeSection];
