@@ -2371,11 +2371,11 @@ public partial class MainWindow : Window
 
     private void VkPlayerVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (!_updatingVkPlayerUi) ApplyVkNativeVolume(e.NewValue);
+        if (!_updatingVkPlayerUi) ApplyVkPlayerVolume(e.NewValue);
     }
 
-    private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkNativeSeek(VkPlayerSeekSlider.Value);
-    private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkNativeSeek(VkPlayerSeekSlider.Value);
+    private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
+    private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
 
     private double GetVkPlayerPositionSeconds() =>
         _vkPlayerPositionSeconds + (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
@@ -2407,6 +2407,11 @@ public partial class MainWindow : Window
             else if (duration <= 0) VkPlayerSeekSlider.Value = 0;
             VkPlayerVolumeText.Text = ((int)Math.Round(_vkPlaybackVolume * 100)).ToString(CultureInfo.InvariantCulture) + "%";
             VkTestPlayPauseButton.Content = _vkPlaybackStopped ? "▶" : (_vkTestPaused ? "▶" : "Ⅱ");
+            bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
+            VkTestPlayPauseButton.IsEnabled = hasTrack;
+            VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
+            VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0;
+            VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
     }
@@ -2435,31 +2440,6 @@ public partial class MainWindow : Window
         UpdateVkPlayerUi();
     }
 
-    private void ApplyVkNativeControl(string command)
-    {
-        switch (command)
-        {
-            case "pause":
-                SetVkPlaybackPaused(true);
-                break;
-            case "play":
-                if (_vkPlaybackStopped && !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
-                    _ = RestartStoppedVkTrackAsync();
-                else if (!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
-                    SetVkPlaybackPaused(false);
-                break;
-            case "stop":
-                StopVkTestPlayback(clearTrack: false);
-                StatusText.Text = "Воспроизведение остановлено";
-                break;
-            // VK itself advances its selected track; the capture observer resolves
-            // that new track and hands it to this same playback pipeline.
-            case "next":
-            case "previous":
-                break;
-        }
-    }
-
     private async Task RestartStoppedVkTrackAsync()
     {
         string url = _vkCurrentStreamUrl;
@@ -2477,6 +2457,9 @@ public partial class MainWindow : Window
             _vkCurrentTrackTitle = title;
             _vkCurrentTrackArtist = artist;
             _vkCurrentTrackDurationSeconds = duration;
+            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
+            VkTestDownloadButton.Content = "Скачать";
+            VkTestDownloadButton.IsEnabled = !_vkDownloadInProgress;
             _vkPlaybackStopped = false;
             _vkTestPaused = false;
             _vkPlayerPositionSeconds = 0;
@@ -2491,7 +2474,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplyVkNativeVolume(double volume)
+    private void ApplyVkPlayerVolume(double volume)
     {
         _vkPlaybackVolume = Math.Clamp(volume, 0, 1);
         _updatingVkPlayerUi = true;
@@ -2505,7 +2488,7 @@ public partial class MainWindow : Window
             _vkTestMediaPlayer.Volume = percent;
     }
 
-    private void ApplyVkNativeSeek(double ratio)
+    private void ApplyVkPlayerSeek(double ratio)
     {
         if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
         ratio = Math.Clamp(ratio, 0, 1);
