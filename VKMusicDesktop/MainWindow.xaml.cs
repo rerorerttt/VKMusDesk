@@ -136,7 +136,6 @@ public partial class MainWindow : Window
     private LibVLCSharp.Shared.MediaPlayer? _vkTestMediaPlayer;
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
-    private TaskCompletionSource<string>? _vkTestResolveTcs;
     private readonly double[] _vuScrollPositions = new double[4];
     private readonly List<InternetTab> _internetTabs = new();
     private int _activeInternetTab = -1;
@@ -1288,13 +1287,6 @@ public partial class MainWindow : Window
             try { message = args.TryGetWebMessageAsString(); }
             catch { return; }
             if (ReferenceEquals(browser, VkTestBrowser)) VkTestLog("WEB_MESSAGE " + message);
-            const string resolvePrefix = "VKMD_TEST_RESOLVE:";
-            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(resolvePrefix, StringComparison.Ordinal))
-            {
-                _vkTestResolveTcs?.TrySetResult(Uri.UnescapeDataString(message[resolvePrefix.Length..]));
-                return;
-            }
-
             const string captureErrorPrefix = "VKMD_TEST_CAPTURE_ERROR:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(captureErrorPrefix, StringComparison.Ordinal))
             {
