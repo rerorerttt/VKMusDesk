@@ -11,6 +11,8 @@ git clone --filter=blob:none https://github.com/alexkay/spek.git "$BUILD_DIR"
 git -C "$BUILD_DIR" checkout --detach "$UPSTREAM_COMMIT"
 
 cp "$ROOT/SpekSource/spek-window.cc" "$BUILD_DIR/src/spek-window.cc"
+# The pinned upstream header uses int64_t without including its defining header.
+sed -i '/^[[:space:]]*#include <ostream>$/a #include <cstdint>' "$BUILD_DIR/src/spek-audio.h"
 cp "$ROOT/SpekSource/spek-window.h" "$BUILD_DIR/src/spek-window.h"
 cp "$ROOT/SpekSource/spek.cc" "$BUILD_DIR/src/spek.cc"
 cp "$ROOT/SpekSource/spek-fft.cc" "$BUILD_DIR/src/spek-fft.cc"
