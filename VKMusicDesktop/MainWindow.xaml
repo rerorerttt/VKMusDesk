@@ -224,8 +224,12 @@
                     <Button x:Name="VkTestLogToggleButton" Content="Лог: вкл" MinWidth="82" Padding="12,6" Background="#242631" Foreground="White" BorderThickness="0" Click="VkTestLogToggle_Click"/>
                     <Button x:Name="VkTestPlayPauseButton" Visibility="Collapsed"/>
                 </StackPanel>
-                <TextBlock x:Name="PageTitle" Text="VK Музыка" Visibility="Collapsed"/>
-                <TextBlock x:Name="StatusText" Text="Подключение…" Visibility="Collapsed"/>
+                <TextBlock x:Name="PageTitle" Text="Музыка" Foreground="#F4F4F5" FontSize="18"
+                           FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Left"
+                           Visibility="Collapsed"/>
+                <TextBlock x:Name="StatusText" Text="Подключение…" Foreground="#9295A3" FontSize="12"
+                           VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                           Visibility="Collapsed"/>
             </Grid>
         </Border>
 
