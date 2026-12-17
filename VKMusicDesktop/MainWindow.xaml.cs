@@ -1727,7 +1727,7 @@ public partial class MainWindow : Window
             var warmupUri = warmupResponse.RequestMessage?.RequestUri;
             VkTestLog($"VK_SESSION_WARMUP status={(int)warmupResponse.StatusCode} finalHost={warmupUri?.Host ?? "unknown"} finalPath={warmupUri?.AbsolutePath ?? "unknown"} htmlLength={warmupHtml.Length} cookieCount={seen.Count}");
             if (!warmupResponse.IsSuccessStatusCode ||
-                string.Equals(warmupUri?.AbsolutePath, "/login", StringComparison.OrdinalIgnoreCase))
+                warmupUri?.AbsolutePath.StartsWith("/login", StringComparison.OrdinalIgnoreCase) == true)
                 throw new InvalidOperationException("VK не инициализировал мобильную сессию. Проверь авторизацию во вкладке VK Test.");
         }
 
