@@ -258,28 +258,56 @@ internal sealed class VkMusicLibraryService
     {
         if (node.ValueKind == JsonValueKind.Array)
         {
+            // Some VK audio endpoints return legacy positional records:
+            // [id, owner_id, url, title, artist, duration, ...].
+            // Detect a record before descending into arrays of records.
+            if (node.GetArrayLength() >= 6)
+            {
+                JsonElement[] fields = node.EnumerateArray().ToArray();
+                string id = fields[0].ToString();
+                string owner = fields[1].ToString();
+                string url = fields[2].ValueKind == JsonValueKind.String ? fields[2].GetString() ?? "" : "";
+                string title = fields[3].ToString();
+                string artist = fields[4].ToString();
+                if (long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+                    long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+                    !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist))
+                {
+                    string key = owner + "_" + id;
+                    if (seen.Add(key))
+                    {
+                        double duration = fields[5].ValueKind == JsonValueKind.Number &&
+                            fields[5].TryGetDouble(out double seconds) ? seconds :
+                            double.TryParse(fields[5].ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) ? seconds : 0;
+                        tracks.Add(new VkMusicTrack(id, owner, title, artist, duration,
+                            AccessKey: "", StreamUrl: url));
+                    }
+                    return;
+                }
+            }
             foreach (JsonElement child in node.EnumerateArray()) CollectTracks(child, tracks, seen);
             return;
         }
         if (node.ValueKind != JsonValueKind.Object) return;
-        if (TryString(node, "id", out string id) &&
-            TryString(node, "owner_id", out string owner) &&
-            TryString(node, "title", out string title) &&
-            TryString(node, "artist", out string artist) &&
-            long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
-            long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+        if (TryString(node, "id", out string objectId) &&
+            TryString(node, "owner_id", out string objectOwner) &&
+            TryString(node, "title", out string objectTitle) &&
+            TryString(node, "artist", out string objectArtist) &&
+            long.TryParse(objectId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+            long.TryParse(objectOwner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
             (node.TryGetProperty("duration", out _) || node.TryGetProperty("url", out _)))
         {
-            string key = owner + "_" + id;
+            string key = objectOwner + "_" + objectId;
             if (seen.Add(key))
             {
                 double duration = TryNumber(node, "duration");
                 string cover = FindCoverUrl(node);
                 if (node.TryGetProperty("album", out JsonElement album) && album.ValueKind == JsonValueKind.Object)
                     cover = FindCoverUrl(album);
-                tracks.Add(new VkMusicTrack(id, owner, title, artist, duration, cover,
+                tracks.Add(new VkMusicTrack(objectId, objectOwner, objectTitle, objectArtist, duration, cover,
                     FirstString(node, "access_key", "accessKey"), FirstString(node, "url")));
             }
+            return;
         }
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
