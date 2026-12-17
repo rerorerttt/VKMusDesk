@@ -178,7 +178,13 @@ internal sealed class VkMusicWorkspace : UserControl
             Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22,
             Foreground = Brush("#C4C4C4"), IsMoveToPointEnabled = true
         };
-        volume.PreviewMouseLeftButtonDown += (_, e) => SetSliderValueFromPointer(volume, e);
+        volume.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _volumeUserInteracting = true;
+            SetSliderValueFromPointer(volume, e);
+        };
+        volume.PreviewMouseLeftButtonUp += (_, _) => _volumeUserInteracting = false;
+        volume.LostMouseCapture += (_, _) => _volumeUserInteracting = false;
         volume.ValueChanged += (_, e) => { if (!_updatingSeek) _volume(e.NewValue); };
         volumePanel.Children.Add(volume);
         Grid.SetColumn(volumePanel, 3);
@@ -335,7 +341,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (!_isSeeking && !_seekSlider.IsMouseCaptureWithin)
                 _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
-            _volumeSlider.Value = Math.Clamp(volume, 0, 1);
+            if (!_volumeUserInteracting && !_volumeSlider.IsMouseCaptureWithin)
+                _volumeSlider.Value = Math.Clamp(volume, 0, 1);
             _positionLabel.Text = FormatTime(position);
             _durationLabel.Text = FormatTime(duration);
         }
