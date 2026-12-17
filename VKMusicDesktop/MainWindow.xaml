@@ -168,19 +168,19 @@
     </Window.Resources>
     <Grid ClipToBounds="True">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="0"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
-            <RowDefinition Height="64"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="52"/>
+            <RowDefinition Height="0"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="42"/>
+            <RowDefinition Height="0"/>
         </Grid.RowDefinitions>
 
         <!-- The navigation rail is independent of the VU/site layout and spans the full window. -->
         <Border x:Name="SidebarBorder" Grid.Column="0" Grid.Row="0" Grid.RowSpan="4"
-                Background="#12141B" BorderThickness="0">
+                Background="#12141B" BorderThickness="0" Visibility="Collapsed">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
                     <StackPanel Orientation="Horizontal" Margin="20,0,0,24">
@@ -214,22 +214,17 @@
             </DockPanel>
         </Border>
 
-        <Border x:Name="AppHeader" Grid.Column="1" Grid.Row="0" Background="#050505" BorderThickness="0">
-            <Grid Margin="24,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="PageTitle" Text="Музыка" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <StackPanel x:Name="VkTestControls" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock x:Name="VkTestNowPlaying" Text="Трек не выбран" Width="250" Foreground="#C9CAD2" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                    <TextBlock x:Name="VkTestFormatInfo" Text="Формат потока: не определён" Width="310" Foreground="#9295A3" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" ToolTip="Кодек, частота дискретизации, каналы и битрейт по данным LibVLC"/>
-                    <Button x:Name="VkTestPlayPauseButton" Content="Пауза" MinWidth="64" Padding="10,5" Background="#29233A" Foreground="White" BorderThickness="0" Click="VkTestPlayPause_Click"/>
-                    <Button Content="Стоп" MinWidth="54" Padding="10,5" Margin="6,0,0,0" Background="#242631" Foreground="White" BorderThickness="0" Click="VkTestStop_Click"/>
-                    <Button x:Name="VkTestSaveLogButton" Content="Сохранить лог" MinWidth="92" Padding="10,5" Margin="6,0,0,0" Background="#29233A" Foreground="White" BorderThickness="0" Click="VkTestSaveLog_Click"/>
+        <Border x:Name="AppHeader" Grid.Column="1" Grid.Row="0" Background="#101116" BorderBrush="#292C36" BorderThickness="0,0,0,1">
+            <Grid Margin="14,0">
+                <StackPanel x:Name="VkTestControls" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock x:Name="VkTestNowPlaying" Text="Выберите трек в VK" Width="250" Foreground="#F4F4F5" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="VkTestFormatInfo" Text="MP3 · формат ожидается" Width="300" Foreground="#B8BAC5" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0" ToolTip="Фактический кодек, битрейт, частота дискретизации и каналы потока"/>
+                    <TextBlock x:Name="VkTestOutputInfo" Text="Выход: ожидание" Width="230" Foreground="#9295A3" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0" ToolTip="Фактический аудиодрайвер активного вывода"/>
+                    <Button x:Name="VkTestDownloadButton" Content="Скачать" MinWidth="78" IsEnabled="False" Padding="12,6" Background="#29233A" Foreground="White" BorderThickness="0" Click="VkTestDownload_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="VkTestLogToggleButton" Content="Лог: вкл" MinWidth="82" Padding="12,6" Background="#242631" Foreground="White" BorderThickness="0" Click="VkTestLogToggle_Click"/>
                 </StackPanel>
-                <TextBlock x:Name="StatusText" Grid.Column="2" Text="Подключение…" Foreground="#9295A3" FontSize="12" VerticalAlignment="Center"/>
+                <TextBlock x:Name="PageTitle" Text="VK Музыка" Visibility="Collapsed"/>
+                <TextBlock x:Name="StatusText" Text="Подключение…" Visibility="Collapsed"/>
             </Grid>
         </Border>
 
@@ -363,7 +358,7 @@
                            Foreground="#9295A3" TextWrapping="Wrap" Margin="0,0,0,12"/>
             </StackPanel>
         </Border>
-        <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0">
+        <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#12141B" BorderThickness="0" Visibility="Collapsed">
             <DockPanel Margin="22,0">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#777B89" FontSize="10"
                            FontWeight="Bold" VerticalAlignment="Center"/>
