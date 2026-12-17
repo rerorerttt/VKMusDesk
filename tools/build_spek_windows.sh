@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "\${GITHUB_WORKSPACE:-$(pwd)}" && pwd)"
-BUILD_DIR="\${RUNNER_TEMP:-/tmp}/spek-source-build"
+ROOT="$(cygpath -u "$GITHUB_WORKSPACE")"
+TEMP_DIR="$(cygpath -u "$RUNNER_TEMP")"
+BUILD_DIR="$TEMP_DIR/spek-source-build"
 UPSTREAM_COMMIT="b1600d9926fa434330171cbebb407d2d0ccdcf03"
 
 rm -rf "$BUILD_DIR"
@@ -26,13 +27,13 @@ cp src/spek.exe "$OUT/spek.exe"
 # remains portable and does not depend on an installed MSYS2 environment.
 declare -A copied
 queue=("$OUT/spek.exe")
-while (("\${#queue[@]}")); do
-    current="\${queue[0]}"
-    queue=("\${queue[@]:1}")
+while (( ${#queue[@]} )); do
+    current="${queue[0]}"
+    queue=("${queue[@]:1}")
     while IFS= read -r dll; do
         [[ -n "$dll" ]] || continue
-        key="\${dll,,}"
-        [[ -n "\${copied[$key]:-}" ]] && continue
+        key="${dll,,}"
+        [[ -n "${copied[$key]:-}" ]] && continue
         copied[$key]=1
         candidate="/ucrt64/bin/$dll"
         if [[ -f "$candidate" ]]; then
