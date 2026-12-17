@@ -63,13 +63,11 @@ internal sealed class VkMusicLibraryService
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 100, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
-        using JsonDocument result = await CallApiAsync("audio.getPlaylists", new
+        using JsonDocument result = await CallApiAsync("audio.getAlbums", new
         {
             owner_id = _userId,
             count = Math.Clamp(count, 1, 100),
-            offset = Math.Max(0, offset),
-            extended = 1,
-            filters = "albums"
+            offset = Math.Max(0, offset)
         }, cancellationToken);
         return ParsePlaylists(result.RootElement, true);
     }
@@ -168,28 +166,60 @@ internal sealed class VkMusicLibraryService
     {
         cancellationToken.ThrowIfCancellationRequested();
         await EnsureApiReadyAsync(cancellationToken);
+
+        // ExecuteScriptAsync serializes the immediate JavaScript result; it does not
+        // await a returned Promise. Start the VK request in-page and collect its
+        // settled result through a per-call slot instead of trying to return a Promise.
+        string callId = Guid.NewGuid().ToString("N");
+        string callIdJson = JsonSerializer.Serialize(callId);
         string methodJson = JsonSerializer.Serialize(method);
         string argsJson = JsonSerializer.Serialize(parameters);
-        string script = $"(async()=>{{if(typeof window.vkApi?.api!=='function')throw new Error('VK authenticated API is not ready');const r=await window.vkApi.api({methodJson},{argsJson});return JSON.stringify(r);}})()";
-        string raw = await _web.ExecuteScriptAsync(script);
-        string json = ReadScriptValue(raw);
-        if (string.IsNullOrWhiteSpace(json) || json == "null")
-            throw new InvalidOperationException("VK вернул пустой ответ.");
+        string startScript = $"(() => {{ window.__vkmdApiCalls ??= Object.create(null); " +
+            $"(async () => {{ try {{ const value = await window.vkApi.api({methodJson}, {argsJson}); " +
+            $"window.__vkmdApiCalls[{callIdJson}] = {{ done: true, value }}; }} " +
+            $"catch (error) {{ window.__vkmdApiCalls[{callIdJson}] = {{ done: true, error: String(error?.message || error) }}; }} }})(); return true; }})()";
+        string started = await _web.ExecuteScriptAsync(startScript);
+        if (!string.Equals(started, "true", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Не удалось запустить запрос VK API.");
 
-        using (JsonDocument envelope = JsonDocument.Parse(json))
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
         {
-            if (envelope.RootElement.ValueKind == JsonValueKind.String)
+            while (timer.Elapsed < TimeSpan.FromSeconds(30))
             {
-                string? nested = envelope.RootElement.GetString();
-                if (!string.IsNullOrWhiteSpace(nested) && LooksLikeJson(nested)) json = nested;
+                cancellationToken.ThrowIfCancellationRequested();
+                string stateRaw = await _web.ExecuteScriptAsync(
+                    $"window.__vkmdApiCalls?.[{callIdJson}] ?? null");
+                string stateJson = ReadScriptValue(stateRaw);
+                if (!string.IsNullOrWhiteSpace(stateJson) && stateJson != "null")
+                {
+                    using JsonDocument state = JsonDocument.Parse(stateJson);
+                    JsonElement root = state.RootElement;
+                    if (root.ValueKind == JsonValueKind.Object &&
+                        root.TryGetProperty("done", out JsonElement done) &&
+                        done.ValueKind == JsonValueKind.True)
+                    {
+                        if (root.TryGetProperty("error", out JsonElement error))
+                            throw new InvalidOperationException("VK API " + method + ": " + error.ToString());
+                        if (!root.TryGetProperty("value", out JsonElement value))
+                            throw new InvalidOperationException("VK API " + method + " вернул пустой ответ.");
+                        string responseJson = value.GetRawText();
+                        using JsonDocument parsed = JsonDocument.Parse(responseJson);
+                        if (parsed.RootElement.ValueKind == JsonValueKind.Object &&
+                            parsed.RootElement.TryGetProperty("error", out JsonElement apiError))
+                            throw new InvalidOperationException("VK API " + method + ": " + apiError.ToString());
+                        return JsonDocument.Parse(responseJson);
+                    }
+                }
+                await Task.Delay(100, cancellationToken);
             }
+            throw new TimeoutException("VK API " + method + " не ответил за 30 секунд.");
         }
-
-        using JsonDocument parsed = JsonDocument.Parse(json);
-        if (parsed.RootElement.ValueKind == JsonValueKind.Object &&
-            parsed.RootElement.TryGetProperty("error", out JsonElement error))
-            throw new InvalidOperationException("VK API: " + error.ToString());
-        return JsonDocument.Parse(json);
+        finally
+        {
+            try { await _web.ExecuteScriptAsync($"delete window.__vkmdApiCalls?.[{callIdJson}]"); }
+            catch { }
+        }
     }
 
     private static string ReadScriptValue(string raw)
