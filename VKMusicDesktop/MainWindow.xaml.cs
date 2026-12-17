@@ -2235,9 +2235,20 @@ public partial class MainWindow : Window
                         else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
                                  message.StartsWith("ASIO_PIPE_FAILED", StringComparison.Ordinal) ||
                                  message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal))
+                        {
                             StatusText.Text = "Ошибка ASIO: " + message;
+                            if (_vkCurrentPlaybackGeneration == generation)
+                                VkTestOutputInfo.Text = "ASIO · ошибка";
+                        }
                         else if (message.StartsWith("ASIO_STREAM_ENDED", StringComparison.Ordinal))
+                        {
                             StatusText.Text = "Воспроизведение завершено";
+                            if (_vkCurrentPlaybackGeneration == generation)
+                                VkTestOutputInfo.Text = "ASIO · остановлен";
+                        }
+                        else if (message.StartsWith("ASIO_HOST_STOPPED", StringComparison.Ordinal) &&
+                                 _vkCurrentPlaybackGeneration == generation)
+                            VkTestOutputInfo.Text = "ASIO · ожидание";
                     }));
                 };
 
