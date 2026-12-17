@@ -1,7 +1,7 @@
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 
 namespace VKMusicDesktop;
 
@@ -29,7 +29,7 @@ internal static class AsioHostMode
                 DiscardOnBufferOverflow = true,
                 ReadFully = true
             };
-            var volumeProvider = new VolumeSampleProvider(buffer.ToSampleProvider()) { Volume = 1f };
+            var volumeProvider = new FloatVolumeWaveProvider(buffer);
             long receivedFrames = 0;
             long receivedBytes = 0;
             using var asio = new AsioOut(driverName);
@@ -37,7 +37,7 @@ internal static class AsioHostMode
                 AppLog.Write("ASIO_HOST_PLAYBACK_STOPPED", e.Exception?.ToString() ?? "No exception supplied.");
             if (!asio.IsSampleRateSupported(rate))
                 throw new InvalidOperationException($"ASIO driver '{driverName}' does not support {rate} Hz.");
-            asio.Init(volumeProvider.ToWaveProvider());
+            asio.Init(volumeProvider);
             bool asioStarted = false;
             bool paused = false;
             int startThresholdBytes = Math.Max(format.AverageBytesPerSecond / 4, format.BlockAlign * 256);
@@ -120,6 +120,33 @@ internal static class AsioHostMode
         {
             AppLog.Write("ASIO_HOST_FATAL", ex.ToString());
             return 2;
+        }
+    }
+    private sealed class FloatVolumeWaveProvider : IWaveProvider
+    {
+        private readonly IWaveProvider _source;
+        private float _volume = 1f;
+
+        public FloatVolumeWaveProvider(IWaveProvider source) => _source = source;
+        public WaveFormat WaveFormat => _source.WaveFormat;
+        public float Volume
+        {
+            get => Volatile.Read(ref _volume);
+            set => Volatile.Write(ref _volume, Math.Clamp(value, 0f, 1f));
+        }
+
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            int read = _source.Read(buffer, offset, count);
+            float gain = Volume;
+            if (gain != 1f && read >= sizeof(float))
+            {
+                int alignedBytes = read - read % sizeof(float);
+                Span<float> samples = MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, alignedBytes));
+                for (int i = 0; i < samples.Length; i++)
+                    samples[i] *= gain;
+            }
+            return read;
         }
     }
 }
