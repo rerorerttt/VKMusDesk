@@ -1712,7 +1712,7 @@ public partial class MainWindow : Window
         _activeSection = section;
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
         PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
-        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", 5 => "VK Test", _ => "Музыка" };
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
 
         MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
         MusicBrowser.IsHitTestVisible = section == 0;
@@ -1755,17 +1755,15 @@ public partial class MainWindow : Window
             ApplyVuMeterScrollPosition(section);
             ApplyVuMeterScrollState(ActiveBrowser);
         }
-        MusicButton.Background = section == 0 ? active : inactive;
-        MusicButton.Foreground = section == 0 ? Brushes.White : muted;
+        MusicButton.Background = section is 0 or 5 ? active : inactive;
+        MusicButton.Foreground = section is 0 or 5 ? Brushes.White : muted;
         MessagesButton.Background = section == 1 ? active : inactive;
         MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
         YouTubeButton.Background = section == 2 ? active : inactive;
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
         InternetButton.Background = section == 3 ? active : inactive;
         InternetButton.Foreground = section == 3 ? Brushes.White : muted;
-        VkTestButton.Background = section == 5 ? active : inactive;
-        VkTestButton.Foreground = section == 5 ? Brushes.White : muted;
-    }
+remove duplicate test nav references    }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
@@ -2414,7 +2412,7 @@ public partial class MainWindow : Window
         if (VkTestPlayPauseButton is not null) VkTestPlayPauseButton.Content = "Пауза";
     }
 
-    private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
+    private void Music_Click(object sender, RoutedEventArgs e) => VkTest_Click(sender, e);
     private async void Messages_Click(object sender, RoutedEventArgs e)
     {
         SetActiveSection(1);
