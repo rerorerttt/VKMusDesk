@@ -1526,6 +1526,11 @@ public partial class MainWindow : Window
                 VkDarkThemeScript + Environment.NewLine + VkTestCaptureScript, blockVkAds: true);
             _vkTestInitialized = true;
             VkTestLog("VK_TEST_INITIALIZED source=" + VkTestBrowser.Source);
+            VkTestLog("ENVIRONMENT appBase=" + AppContext.BaseDirectory +
+                " os=" + Environment.OSVersion +
+                " process64Bit=" + Environment.Is64BitProcess +
+                " framework=" + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription +
+                " webView2=" + CoreWebView2Environment.GetAvailableBrowserVersionString());
             StatusText.Text = "VK Test готов: выбери трек в списке VK";
         }
         catch (Exception ex)
@@ -1618,8 +1623,15 @@ public partial class MainWindow : Window
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
         _vkTestMediaPlayer ??= new LibVLCSharp.Shared.MediaPlayer(_vkTestLibVlc);
+        _vkTestMediaPlayer.Opening += (_, _) => VkTestLog("LIBVLC_EVENT Opening");
+        _vkTestMediaPlayer.Playing += (_, _) => VkTestLog("LIBVLC_EVENT Playing");
+        _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
+        _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
+        {
+            VkTestLog("LIBVLC_EVENT EncounteredError");
             Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
+        };
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
