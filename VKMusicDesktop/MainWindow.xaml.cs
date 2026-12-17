@@ -2935,9 +2935,20 @@ public partial class MainWindow : Window
 
     private async Task ShowTrackSpectrogramAsync(VkMusicTrack track)
     {
-        if (_vkMusicLibrary is null) throw new InvalidOperationException("Музыкальная библиотека ещё не инициализирована.");
-        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
-        await TrackSpectrogramWindow.ShowAsync(this, resolved);
+        try
+        {
+            if (_vkMusicLibrary is null)
+                throw new InvalidOperationException("Музыкальная библиотека ещё не инициализирована.");
+
+            VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+            await SpekProcessLauncher.LaunchAsync(resolved.StreamUrl);
+        }
+        catch (Exception ex)
+        {
+            string message = "Не удалось открыть спектрограмму Spek: " + ex.Message;
+            StatusText.Text = message;
+            _vkMusicWorkspace?.SetStatus(message);
+        }
     }
 
     private async Task PlayLibraryTrackAsync(VkMusicTrack track)
