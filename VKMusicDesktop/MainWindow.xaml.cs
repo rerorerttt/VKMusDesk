@@ -608,7 +608,10 @@ public partial class MainWindow : Window
   };
 
   window.addEventListener('wheel', event => {
-    if (!event.deltaY || event.ctrlKey) return;
+    if (!event.deltaY || event.ctrlKey || vuHeight <= 0) return;
+    const wheelPath = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    if (wheelPath.some(node => node instanceof Element &&
+        node.matches('input,textarea,select,[contenteditable="true"]'))) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
