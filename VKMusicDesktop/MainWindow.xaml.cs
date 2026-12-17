@@ -168,18 +168,8 @@ public partial class MainWindow : Window
   if (window.__vkmdTestCaptureInstalled || !window.chrome?.webview) return;
   window.__vkmdTestCaptureInstalled = true;
 
-  // VK's built-in player is disabled. Capture at window level before VK's
-  // document-level delegated handlers receive the gesture.
-  try {
-    HTMLMediaElement.prototype.play = function() {
-      return Promise.reject(new DOMException('VK native playback is disabled.', 'NotAllowedError'));
-    };
-  } catch {}
-  for (const C of [window.AudioContext, window.webkitAudioContext]) {
-    try { if (C?.prototype?.resume) C.prototype.resume = function() {
-      return Promise.reject(new DOMException('VK native playback is disabled.', 'NotAllowedError'));
-    }; } catch {}
-  }
+  // Let VK's player resolve the track normally. Native media delivery is blocked
+  // at WebView2's network layer, while the returned direct URL is handed to LibVLC.
 
   const reportEvent = (kind, event, row = null) => {
     const target = event?.target instanceof Element ? event.target : null;
