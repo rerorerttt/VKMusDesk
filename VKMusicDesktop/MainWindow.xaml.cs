@@ -1782,6 +1782,7 @@ public partial class MainWindow : Window
     {
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
+        if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         VuMeterHost.Clip = null;
         // Keep the VK global offset when switching tabs; the VU and workspace
@@ -3094,11 +3095,12 @@ public partial class MainWindow : Window
         _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, maximum);
         double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
 
-        // Keep the VU and page viewport geometry fixed while moving them as one surface.
-        // The list viewport and scrollbar range therefore do not resize during scrolling.
+        // Keep the viewport fixed and move the WPF music surface inside its clipped host.
+        // This preserves the list viewport and scrollbar range during scrolling.
         VuMeterHost.RenderTransform = VuMeterHost.IsVisible
             ? new TranslateTransform(0, -vuOffset) : Transform.Identity;
-        PageViewport.RenderTransform = new TranslateTransform(0, -vuOffset);
+        _vkMusicWorkspace.RenderTransform = new TranslateTransform(0, -vuOffset);
+        PageViewport.RenderTransform = Transform.Identity;
 
         _vkMusicWorkspace.ScrollToVerticalOffset(
             Math.Max(0, _vkWorkspaceGlobalScrollOffset - vuHeight));
