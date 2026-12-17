@@ -41,7 +41,7 @@ public:
         SetBackgroundColour(*wxBLACK);
         SetCursor(wxCursor(wxCURSOR_HAND));
         Bind(wxEVT_PAINT, &SpekCloseButton::on_paint, this);
-        Bind(wxEVT_LEFT_UP, [this](wxMouseEvent&) { owner->Close(true); });
+        Bind(wxEVT_LEFT_UP, [this](wxMouseEvent&) { this->owner->Close(true); });
     }
 
 private:
