@@ -50,6 +50,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _currentTrackPaused;
     private int _queueIndex = -1;
     private bool _updatingSeek;
+    private bool _seekDragging;
     private bool _volumeUserInteracting;
         private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
@@ -171,12 +172,15 @@ internal sealed class VkMusicWorkspace : UserControl
         controls.Children.Add(previous);
         playPause = MakeButton("▶", 44, true);
         playPause.Content = CreatePlayGlyph();
+        playPause.ClickMode = ClickMode.Press;
         playPause.Click += (_, _) => _playPause();
         controls.Children.Add(playPause);
         var stopButton = MakeButton("■", 38);
+        stopButton.ClickMode = ClickMode.Press;
         stopButton.Click += (_, _) => _stop();
         controls.Children.Add(stopButton);
         var next = MakeArrowButton(previous: false);
+        next.ClickMode = ClickMode.Press;
         next.Click += (_, _) => PlayRelative(1);
         controls.Children.Add(next);
         Grid.SetColumn(controls, 2);
@@ -236,11 +240,40 @@ internal sealed class VkMusicWorkspace : UserControl
         seek = seekControl;
         // Match the volume slider: a pointer click immediately sets the value,
         // and ValueChanged sends the new position without taking mouse capture.
+        // Own the complete pointer gesture so dragging can start anywhere on
+        // the bar and cannot lose the thumb when the playback timer refreshes UI.
         seekControl.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!seekControl.IsEnabled) return;
+            _seekDragging = true;
+            seekControl.CaptureMouse();
             SetSliderValueFromPointer(seekControl, e);
+            e.Handled = true;
+        };
+        seekControl.PreviewMouseMove += (_, e) =>
+        {
+            if (!_seekDragging || e.LeftButton != MouseButtonState.Pressed) return;
+            SetSliderValueFromPointer(seekControl, e);
+            e.Handled = true;
+        };
+        seekControl.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (!_seekDragging) return;
+            SetSliderValueFromPointer(seekControl, e);
+            _seekDragging = false;
+            seekControl.ReleaseMouseCapture();
+            _seek(seekControl.Value);
+            e.Handled = true;
+        };
+        seekControl.LostMouseCapture += (_, _) =>
+        {
+            if (!_seekDragging) return;
+            _seekDragging = false;
+            _seek(seekControl.Value);
+        };
         seekControl.ValueChanged += (_, e) =>
         {
-            if (!_updatingSeek) _seek(e.NewValue);
+            if (!_updatingSeek && !_seekDragging) _seek(e.NewValue);
         };
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
@@ -345,24 +378,30 @@ internal sealed class VkMusicWorkspace : UserControl
     public void SetPlaybackState(string trackId, string title, string artist, bool stopped, bool paused,
         double position, double duration, double volume)
     {
-        _currentTrackId = trackId ?? "";
+        string nextTrackId = trackId ?? "";
+        bool playbackVisualChanged = _currentTrackId != nextTrackId ||
+            _currentTrackStopped != stopped || _currentTrackPaused != paused;
+        _currentTrackId = nextTrackId;
         _currentTrackStopped = stopped;
         _currentTrackPaused = paused;
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
         _artist.Text = string.IsNullOrWhiteSpace(artist) ? "VK Музыка" : artist;
-        _playPauseButton.Content = stopped || paused ? CreatePlayGlyph() : CreatePauseGlyph();
-        for (int i = 0; i < _trackPlayButtons.Count; i++)
+        if (playbackVisualChanged)
         {
-            bool active = i < _trackIds.Count && _trackIds[i] == _currentTrackId && !string.IsNullOrEmpty(_currentTrackId);
-            _trackPlayButtons[i].Content = active && !stopped && !paused ? "Ⅱ" : "▶";
-            _trackPlayButtons[i].Foreground = active ? Brush("#FFFFFF") : Brush("#A1A1A1");
-            if (i < _trackRowVisuals.Count)
-                _trackRowVisuals[i].Background = active ? Brush("#292929") : Brush("#141414");
+            _playPauseButton.Content = stopped || paused ? CreatePlayGlyph() : CreatePauseGlyph();
+            for (int i = 0; i < _trackPlayButtons.Count; i++)
+            {
+                bool active = i < _trackIds.Count && _trackIds[i] == _currentTrackId && !string.IsNullOrEmpty(_currentTrackId);
+                _trackPlayButtons[i].Content = active && !stopped && !paused ? "Ⅱ" : "▶";
+                _trackPlayButtons[i].Foreground = active ? Brush("#FFFFFF") : Brush("#A1A1A1");
+                if (i < _trackRowVisuals.Count)
+                    _trackRowVisuals[i].Background = active ? Brush("#292929") : Brush("#141414");
+            }
         }
         _updatingSeek = true;
         try
         {
-            if (!_seekSlider.IsMouseCaptureWithin)
+            if (!_seekDragging && !_seekSlider.IsMouseCaptureWithin)
                 _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             if (!_volumeUserInteracting && !_volumeSlider.IsMouseCaptureWithin)
                 _volumeSlider.Value = Math.Clamp(volume, 0, 1);
@@ -903,8 +942,6 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         if (index < 0 || index >= _queue.Count) return;
         _queueIndex = index;
-        for (int i = 0; i < _trackRowVisuals.Count; i++)
-            _trackRowVisuals[i].Background = Brush(i == index ? "#2A2A2A" : "#141414");
         try
         {
             SetStatus("Подготовка потока…");
