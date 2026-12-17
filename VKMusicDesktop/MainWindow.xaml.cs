@@ -1276,6 +1276,8 @@ public partial class MainWindow : Window
 
         if (ReferenceEquals(browser, VkTestBrowser))
         {
+            core.AddWebResourceRequestedFilter("*://vk.com/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.vk.com/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://vk.com/audio*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://*.vk.com/audio*", CoreWebView2WebResourceContext.All);
             foreach (string pattern in new[]
@@ -1535,6 +1537,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            VkTestLog("VK_TEST_INITIALIZATION_EXCEPTION " + ex);
             StatusText.Text = "Ошибка VK Test";
             MessageBox.Show("Не удалось открыть VK Test.\n\n" + ex.Message,
                 "VK Test", MessageBoxButton.OK, MessageBoxImage.Error);
