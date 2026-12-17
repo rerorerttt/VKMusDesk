@@ -46,6 +46,10 @@ public partial class MainWindow : Window
     private double _vkCurrentTrackDurationSeconds;
     private double _vkPlaybackVolume = 1.0;
     private bool _vkPlaybackStopped;
+    private readonly Stopwatch _vkPlaybackClock = new();
+    private DispatcherTimer? _vkPlayerTimer;
+    private double _vkPlayerPositionSeconds;
+    private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -381,84 +385,6 @@ public partial class MainWindow : Window
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
     }));
   };
-  const playerPath = event => {
-    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
-    const inPlayer = path.some(node => {
-      if (!(node instanceof Element)) return false;
-      const cls = typeof node.className === 'string' ? node.className : '';
-      return /audio.*player|player.*audio/i.test(cls) ||
-        (node.getAttribute('data-testid') || '').toLowerCase().includes('audio-player');
-    });
-    return inPlayer ? path.filter(node => node instanceof Element) : [];
-  };
-  const elementLabel = node => {
-    const classText = value => typeof value === 'string' ? value : value?.baseVal || '';
-    const ownClass = classText(node.className);
-    const parts = [ownClass, node.getAttribute('aria-label'), node.getAttribute('title'),
-      node.getAttribute('data-testid'), node.getAttribute('data-action')];
-    // Read icon labels only from the actual control, never from the player root;
-    // otherwise every slider inherits the play/next icons of its siblings.
-    if (node.matches('button,[role="button"]') || /play|pause|next|prev|stop/i.test(ownClass)) {
-      for (const child of node.querySelectorAll?.('svg,[aria-label],[title],[data-testid]') || []) {
-        parts.push(classText(child.className), child.getAttribute('aria-label'), child.getAttribute('title'),
-          child.getAttribute('data-testid'));
-      }
-    }
-    return parts.filter(Boolean).join(' ').toLowerCase();
-  };
-  const findPlayerAction = event => {
-    const path = playerPath(event);
-    for (const node of path) {
-      const label = elementLabel(node);
-      if (/previous|prev|предыдущ|назад/.test(label)) return 'previous';
-      if (/next|следующ/.test(label)) return 'next';
-      if (/pause|пауза/.test(label)) return 'pause';
-      if (/stop|стоп/.test(label)) return 'stop';
-      if (/play|воспроизвести|слушать/.test(label)) return 'play';
-    }
-    return '';
-  };
-  const findPlayerSlider = event => {
-    const path = playerPath(event).reverse();
-    for (const node of path) {
-      const label = elementLabel(node) + ' ' + elementLabel(node.parentElement || node);
-      const explicitSlider = node.matches('input[type="range"],[role="slider"]');
-      const slider = explicitSlider ||
-        /progress|seek|timeline|перемот|ползунок|slider/.test(label) ||
-        (/volume|громк|звук/.test(label) && /slider|range|bar/.test(label));
-      if (!slider) continue;
-      const volume = /volume|громк|звук/.test(label);
-      const control = event.target instanceof Element &&
-        event.target.matches('input[type="range"],[role="slider"]') ? event.target : node;
-      const value = Number(control.value ?? control.getAttribute('aria-valuenow') ?? node.getAttribute('aria-valuenow'));
-      const min = Number(control.min ?? control.getAttribute('aria-valuemin') ?? node.getAttribute('aria-valuemin') ?? 0);
-      const max = Number(control.max ?? control.getAttribute('aria-valuemax') ?? node.getAttribute('aria-valuemax') ?? 1);
-      let ratio = Number.isFinite(value) && Number.isFinite(max) && max > min
-        ? (value - min) / (max - min) : NaN;
-      if (!Number.isFinite(ratio) && event.clientX != null) {
-        const rect = control.getBoundingClientRect();
-        if (rect.width > 0) ratio = (event.clientX - rect.left) / rect.width;
-      }
-      if (!Number.isFinite(ratio)) continue;
-      ratio = Math.max(0, Math.min(1, ratio));
-      return { kind: volume ? 'volume' : 'seek', ratio };
-    }
-    return null;
-  };
-  let lastSliderKey = '', lastSliderAt = 0;
-  const sendSlider = event => {
-    const value = findPlayerSlider(event);
-    if (!value) return;
-    const key = value.kind + ':' + value.ratio.toFixed(3);
-    const now = Date.now();
-    if (key === lastSliderKey && now - lastSliderAt < 250) return;
-    lastSliderKey = key;
-    lastSliderAt = now;
-    try {
-      window.chrome.webview.postMessage('VKMD_TEST_' + value.kind.toUpperCase() + ':' +
-        value.ratio.toString());
-    } catch {}
-  };
   const dispatchTrack = (info, force = false) => {
     if (!info?.ids || (!force && info.ids === lastDispatchedTrackId)) return;
     lastDispatchedTrackId = info.ids;
@@ -476,25 +402,40 @@ public partial class MainWindow : Window
       } catch {}
     });
   };
-  const captureCurrentPlayerTrack = () => {
-    const player = document.querySelector('.audio_page_player, [class*="audio_page_player"], [data-testid*="audio-player"]');
-    if (!player) return;
-    const info = readData(player);
-    if (info.ids) dispatchTrack(info);
+  let selectedRow = null;
+  let selectedTrackId = '';
+  const markSelectedRow = (row, ids) => {
+    for (const old of document.querySelectorAll('.vkmd-selected-track')) old.classList.remove('vkmd-selected-track');
+    selectedRow = row;
+    selectedTrackId = ids;
+    if (row?.isConnected) row.classList.add('vkmd-selected-track');
   };
+  const selectRelativeTrack = delta => {
+    const candidates = [], seen = new Set();
+    for (const row of document.querySelectorAll('.audio_row, [class*="audio_row"], [data-audio]')) {
+      if (!(row instanceof Element) || row.getClientRects().length === 0) continue;
+      const style = getComputedStyle(row);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const info = readData(row);
+      if (!info.ids || seen.has(info.ids)) continue;
+      seen.add(info.ids);
+      candidates.push({ row, info });
+    }
+    if (!candidates.length) {
+      try { window.chrome.webview.postMessage('VKMD_TEST_QUEUE_EMPTY'); } catch {}
+      return false;
+    }
+    let index = candidates.findIndex(item => item.info.ids === selectedTrackId);
+    if (index < 0) index = delta >= 0 ? -1 : 0;
+    const selected = candidates[(index + (delta >= 0 ? 1 : -1) + candidates.length) % candidates.length];
+    markSelectedRow(selected.row, selected.info.ids);
+    selected.row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    dispatchTrack(selected.info, true);
+    return true;
+  };
+  window.__vkmdSelectRelativeTrack = selectRelativeTrack;
+
   const capture = event => {
-    const action = findPlayerAction(event);
-    if (action) {
-      try { window.chrome.webview.postMessage('VKMD_TEST_CONTROL:' + action); } catch {}
-      if (action === 'next' || action === 'previous')
-        [250, 650, 1300].forEach(delay => setTimeout(captureCurrentPlayerTrack, delay));
-      return;
-    }
-    const slider = findPlayerSlider(event);
-    if (slider) {
-      sendSlider(event);
-      return;
-    }
     const row = findRow(event);
     if (!row) return;
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
@@ -523,14 +464,12 @@ public partial class MainWindow : Window
     }
     // Resolve the selected track directly instead of waiting only for VK's
     // unrelated background player requests to expose a matching response.
+    markSelectedRow(row, info.ids);
     dispatchTrack(info, true);
   };
 
-  // Pointer-down is the earliest reliable point for VK's player gesture.
+  // Native VK content provides rows only; app-owned controls handle transport.
   window.addEventListener('click', capture, true);
-  window.addEventListener('input', sendSlider, true);
-  window.addEventListener('change', sendSlider, true);
-  window.addEventListener('pointerup', sendSlider, true);
   window.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     capture(event);
@@ -814,6 +753,20 @@ public partial class MainWindow : Window
       color-scheme: dark !important;
     }
     /* Shift the complete VK document left; keep its original width and scale. */
+    /* Keep VK catalog/search/list content, but remove its playback surface and transport controls. */
+    body :is(.audio_page_player, .audio_player, [class*="audio_page_player"],
+      [class*="audioPlayer"], [data-testid*="audio-player"], [aria-label*="audio player" i]) {
+      display: none !important;
+    }
+    body :is(.audio_row, [class*="audio_row"]) :is(
+      [class*="play_btn"], [class*="playButton"], [data-testid*="play"],
+      button[aria-label*="play" i], button[aria-label*="воспроизв" i]
+    ) { display: none !important; }
+    body .vkmd-selected-track {
+      background: #292433 !important; border-radius: 8px !important;
+      box-shadow: inset 3px 0 #8b5cf6 !important;
+    }
+    body .vkmd-selected-track :is(span, a, div, p) { color: #f4f1ff !important; }
     body {
       position: relative !important;
       left: -174px !important;
@@ -1400,6 +1353,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         VkTestLogToggleButton.Content = AppLog.IsEnabled ? "Лог: вкл" : "Лог: выкл";
         VkTestDownloadButton.IsEnabled = false;
+        _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+        _vkPlayerTimer.Tick += (_, _) => UpdateVkPlayerUi();
+        _updatingVkPlayerUi = true;
+        VkPlayerVolumeSlider.Value = _vkPlaybackVolume;
+        _updatingVkPlayerUi = false;
+        UpdateVkPlayerUi();
         ContentHost.SizeChanged += (_, _) =>
         {
             double width = ContentHost.ActualWidth;
@@ -1541,27 +1500,9 @@ public partial class MainWindow : Window
                 return;
             }
 
-            const string volumePrefix = "VKMD_TEST_VOLUME:";
-            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(volumePrefix, StringComparison.Ordinal))
+            if (ReferenceEquals(browser, VkTestBrowser) && message == "VKMD_TEST_QUEUE_EMPTY")
             {
-                if (double.TryParse(message[volumePrefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out double volume))
-                    Dispatcher.BeginInvoke(new Action(() => ApplyVkNativeVolume(volume)));
-                return;
-            }
-
-            const string seekPrefix = "VKMD_TEST_SEEK:";
-            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(seekPrefix, StringComparison.Ordinal))
-            {
-                if (double.TryParse(message[seekPrefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out double position))
-                    Dispatcher.BeginInvoke(new Action(() => ApplyVkNativeSeek(position)));
-                return;
-            }
-
-            const string controlPrefix = "VKMD_TEST_CONTROL:";
-            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(controlPrefix, StringComparison.Ordinal))
-            {
-                string command = message[controlPrefix.Length..].Trim();
-                Dispatcher.BeginInvoke(new Action(() => ApplyVkNativeControl(command)));
+                Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "В текущем списке VK нет следующего загруженного трека."));
                 return;
             }
 
@@ -1771,7 +1712,8 @@ public partial class MainWindow : Window
         VkTestBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
         VkTestBrowser.IsHitTestVisible = section == 0;
         Panel.SetZIndex(VkTestBrowser, section == 0 ? 2 : 0);
-        VkTestControls.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
+        VkTestControls.Visibility = Visibility.Collapsed;
+        VkPlayerPanel.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
         StatusText.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
 
@@ -2085,6 +2027,10 @@ public partial class MainWindow : Window
                 _vkCurrentTrackArtist = artist;
                 _vkCurrentTrackDurationSeconds = durationSeconds;
                 _vkPlaybackStopped = false;
+                _vkPlayerPositionSeconds = 0;
+                _vkPlaybackClock.Restart();
+                _vkPlayerTimer?.Start();
+                UpdateVkPlayerUi();
                 VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
                 VkTestDownloadButton.Content = "Скачать";
                 VkTestDownloadButton.IsEnabled = !_vkDownloadInProgress;
@@ -2406,25 +2352,87 @@ public partial class MainWindow : Window
         }
     }
 
-    private void VkTestPlayPause_Click(object sender, RoutedEventArgs e) =>
+    private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
+        if (_vkPlaybackStopped) { _ = RestartStoppedVkTrackAsync(); return; }
         SetVkPlaybackPaused(!_vkTestPaused);
+    }
+
+    private void VkPlayerPrevious_Click(object sender, RoutedEventArgs e) => SelectRelativeVkTrack(-1);
+    private void VkPlayerNext_Click(object sender, RoutedEventArgs e) => SelectRelativeVkTrack(1);
+
+    private void SelectRelativeVkTrack(int direction)
+    {
+        if (VkTestBrowser.CoreWebView2 is null) { StatusText.Text = "Список VK ещё не загружен."; return; }
+        _ = VkTestBrowser.CoreWebView2.ExecuteScriptAsync(
+            "window.__vkmdSelectRelativeTrack?.(" + direction.ToString(CultureInfo.InvariantCulture) + ");");
+    }
+
+    private void VkPlayerVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_updatingVkPlayerUi) ApplyVkNativeVolume(e.NewValue);
+    }
+
+    private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkNativeSeek(VkPlayerSeekSlider.Value);
+    private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkNativeSeek(VkPlayerSeekSlider.Value);
+
+    private double GetVkPlayerPositionSeconds() =>
+        _vkPlayerPositionSeconds + (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
+
+    private static string FormatVkPlayerTime(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0) seconds = 0;
+        var time = TimeSpan.FromSeconds(seconds);
+        return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
+    }
+
+    private void UpdateVkPlayerUi()
+    {
+        double duration = Math.Max(0, _vkCurrentTrackDurationSeconds);
+        double position = GetVkPlayerPositionSeconds();
+        if (duration > 0 && position >= duration)
+        {
+            position = duration;
+            _vkPlayerPositionSeconds = duration;
+            _vkPlaybackClock.Reset();
+        }
+        _updatingVkPlayerUi = true;
+        try
+        {
+            VkPlayerPositionText.Text = FormatVkPlayerTime(position);
+            VkPlayerDurationText.Text = FormatVkPlayerTime(duration);
+            if (duration > 0 && !VkPlayerSeekSlider.IsMouseCaptureWithin)
+                VkPlayerSeekSlider.Value = Math.Clamp(position / duration, 0, 1);
+            else if (duration <= 0) VkPlayerSeekSlider.Value = 0;
+            VkPlayerVolumeText.Text = ((int)Math.Round(_vkPlaybackVolume * 100)).ToString(CultureInfo.InvariantCulture) + "%";
+            VkTestPlayPauseButton.Content = _vkPlaybackStopped ? "▶" : (_vkTestPaused ? "▶" : "Ⅱ");
+        }
+        finally { _updatingVkPlayerUi = false; }
+    }
 
     private void SetVkPlaybackPaused(bool paused)
     {
-        if (_vkTestPaused == paused) return;
+        if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) || _vkPlaybackStopped || _vkTestPaused == paused) return;
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
         {
             if (paused) _vkTestAsioOutput.Pause(); else _vkTestAsioOutput.Resume();
         }
-        else if (_vkTestMediaPlayer is not null)
-        {
-            _vkTestMediaPlayer.SetPause(paused);
-        }
+        else if (_vkTestMediaPlayer is not null) _vkTestMediaPlayer.SetPause(paused);
         else return;
 
+        if (paused)
+        {
+            _vkPlayerPositionSeconds = GetVkPlayerPositionSeconds();
+            _vkPlaybackClock.Reset();
+        }
+        else
+        {
+            _vkPlaybackClock.Restart();
+            _vkPlayerTimer?.Start();
+        }
         _vkTestPaused = paused;
-        if (VkTestPlayPauseButton is not null)
-            VkTestPlayPauseButton.Content = paused ? "Продолжить" : "Пауза";
+        UpdateVkPlayerUi();
     }
 
     private void ApplyVkNativeControl(string command)
@@ -2470,6 +2478,11 @@ public partial class MainWindow : Window
             _vkCurrentTrackArtist = artist;
             _vkCurrentTrackDurationSeconds = duration;
             _vkPlaybackStopped = false;
+            _vkTestPaused = false;
+            _vkPlayerPositionSeconds = 0;
+            _vkPlaybackClock.Restart();
+            _vkPlayerTimer?.Start();
+            UpdateVkPlayerUi();
         }
         catch (Exception ex)
         {
@@ -2481,6 +2494,10 @@ public partial class MainWindow : Window
     private void ApplyVkNativeVolume(double volume)
     {
         _vkPlaybackVolume = Math.Clamp(volume, 0, 1);
+        _updatingVkPlayerUi = true;
+        VkPlayerVolumeSlider.Value = _vkPlaybackVolume;
+        VkPlayerVolumeText.Text = ((int)Math.Round(_vkPlaybackVolume * 100)).ToString(CultureInfo.InvariantCulture) + "%";
+        _updatingVkPlayerUi = false;
         int percent = (int)Math.Round(_vkPlaybackVolume * 100);
         if (_vkTestPlayerOutputMode == "asio")
             _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
@@ -2490,20 +2507,22 @@ public partial class MainWindow : Window
 
     private void ApplyVkNativeSeek(double ratio)
     {
+        if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
         ratio = Math.Clamp(ratio, 0, 1);
         double duration = _vkCurrentTrackDurationSeconds;
+        if (duration <= 0) { StatusText.Text = "VK не сообщил длительность трека — перемотка недоступна."; return; }
+        double targetSeconds = duration * ratio;
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
+            _vkTestAsioOutput.Seek(targetSeconds);
+        else if (_vkTestMediaPlayer is not null)
         {
-            if (duration > 0) _vkTestAsioOutput.Seek(duration * ratio);
-            else StatusText.Text = "VK не сообщил длительность трека — перемотка недоступна";
-            return;
+            long length = _vkTestMediaPlayer.Length;
+            if (length <= 0) length = (long)(duration * 1000);
+            if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
         }
-
-        if (_vkTestMediaPlayer is null) return;
-        long length = _vkTestMediaPlayer.Length;
-        if (length <= 0 && duration > 0) length = (long)(duration * 1000);
-        if (length > 0)
-            _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
+        _vkPlayerPositionSeconds = targetSeconds;
+        if (_vkTestPaused) _vkPlaybackClock.Reset(); else _vkPlaybackClock.Restart();
+        UpdateVkPlayerUi();
     }
 
     private void VkTestStop_Click(object sender, RoutedEventArgs e)
@@ -2516,6 +2535,9 @@ public partial class MainWindow : Window
     {
         _vkTestPaused = false;
         _vkPlaybackStopped = !clearTrack;
+        _vkPlaybackClock.Reset();
+        _vkPlayerTimer?.Stop();
+        _vkPlayerPositionSeconds = 0;
         if (clearTrack)
         {
             _vkCurrentStreamUrl = "";
@@ -2524,12 +2546,13 @@ public partial class MainWindow : Window
             _vkCurrentTrackArtist = "";
             _vkCurrentTrackDurationSeconds = 0;
             if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
+            if (VkTestNowPlaying is not null) VkTestNowPlaying.Text = "Выберите трек в VK";
         }
         try { _vkTestAsioOutput?.Stop(); } catch (Exception ex) { VkTestLog("ASIO_STOP_FAILED " + ex); }
         try { _vkTestMediaPlayer?.Stop(); } catch { }
         try { _vkTestMedia?.Dispose(); } catch { }
         _vkTestMedia = null;
-        if (VkTestPlayPauseButton is not null) VkTestPlayPauseButton.Content = "Пауза";
+        UpdateVkPlayerUi();
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => VkTest_Click(sender, e);
