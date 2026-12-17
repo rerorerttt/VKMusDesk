@@ -229,15 +229,23 @@ public partial class MainWindow : Window
   const readData = row => {
     let source = row;
     let raw = source?.getAttribute?.('data-audio');
-    if (!raw) {
-      source = row?.querySelector?.('[data-audio]') || row?.closest?.('[data-audio]');
-      raw = source?.getAttribute?.('data-audio');
+    let directId = source?.getAttribute?.('data-audio-id') || '';
+    if (!raw && !directId) {
+      source = row?.querySelector?.('[data-audio], [data-audio-id]') || row?.closest?.('[data-audio], [data-audio-id]');
+      raw = source?.getAttribute?.('data-audio') || '';
+      directId = source?.getAttribute?.('data-audio-id') || '';
     }
     let data = null;
     try { if (raw) data = JSON.parse(raw); } catch {}
     let ids = '', title = '', artist = '', ownerId = '';
+    // Current VK Music DOM exposes the playable key as data-audio-id="owner_id_audio_id".
+    // Older layouts expose the signed/hash payload in data-audio; support both formats.
+    if (/^-?\\d+_-?\\d+$/.test(directId)) {
+      ids = directId;
+      ownerId = directId.slice(0, directId.lastIndexOf('_'));
+    }
     if (Array.isArray(data)) {
-      ownerId = String(data[0] ?? '');
+      ownerId = String(data[0] ?? ownerId);
       const hashes = String(data[13] || '').split('/');
       if (data.length >= 14 && hashes.length >= 6) {
         const parts = [data[1], data[0], hashes[2], hashes[5]];
@@ -246,15 +254,16 @@ public partial class MainWindow : Window
       title = String(data[3] || '');
       artist = String(data[4] || '');
     } else if (data && typeof data === 'object') {
-      ownerId = String(data.owner_id ?? '');
+      ownerId = String(data.owner_id ?? ownerId);
       const parts = [data.id, data.owner_id, data.actionHash, data.urlHash];
       if (parts.every(v => v !== null && v !== undefined && String(v) !== '')) ids = parts.join('_');
       title = String(data.title || '');
       artist = String(data.artist || data.performer || '');
     }
-    if (!title) title = row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
-    if (!artist) artist = row?.querySelector?.('[class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
-    return { ids, title, artist, ownerId, rawFound: !!raw, rawLength: raw?.length || 0 };
+    if (!title) title = row?.querySelector?.('a[href^="/audio-"]')?.textContent?.trim() ||
+      row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
+    if (!artist) artist = row?.querySelector?.('a[href*="performer"], [class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
+    return { ids, title, artist, ownerId, rawFound: !!raw || !!directId, rawLength: raw?.length || directId.length };
   };
   const capture = event => {
     const row = findRow(event);
