@@ -768,13 +768,17 @@ public partial class MainWindow : Window
     }
     /* Shift the complete VK document left; keep its original width and scale. */
     /* Keep VK catalog/search/list content, but remove its playback surface and transport controls. */
-    body :is(.audio_page_player, .audio_player, [class*="audio_page_player"],
-      [class*="audioPlayer"], [data-testid*="audio-player"], [aria-label*="audio player" i]) {
+    body :is(#gp, #gp_wrap, #audio_player, #audio_player_container,
+      .audio_page_player, .audio_player, [class*="audio_page_player"],
+      [class*="audioPlayer"], [class*="AudioPlayer"], [class*="audio-player"],
+      [data-testid*="audio-player"], [aria-label*="audio player" i], [aria-label*="аудиоплеер" i]) {
       display: none !important;
     }
     body :is(.audio_row, [class*="audio_row"]) :is(
-      [class*="play_btn"], [class*="playButton"], [data-testid*="play"],
-      button[aria-label*="play" i], button[aria-label*="воспроизв" i]
+      [class*="play_btn"], [class*="playButton"], [class*="play_icon"],
+      [data-testid*="play"], button[aria-label*="play" i],
+      [role="button"][aria-label*="play" i],
+      button[aria-label*="воспроизв" i], [role="button"][aria-label*="воспроизв" i]
     ) { display: none !important; }
     body .vkmd-selected-track {
       background: #292433 !important; border-radius: 8px !important;
@@ -2410,6 +2414,8 @@ public partial class MainWindow : Window
             position = duration;
             _vkPlayerPositionSeconds = duration;
             _vkPlaybackClock.Reset();
+            _vkPlaybackStopped = true;
+            _vkTestPaused = false;
         }
         _updatingVkPlayerUi = true;
         try
