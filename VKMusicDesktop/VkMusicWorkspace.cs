@@ -291,8 +291,11 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             var tracks = (await _library.GetMyTracksAsync()).ToList();
-            ShowTracks(tracks, "Моя музыка");
-        }, "Загрузка сохранённых треков…");
+            var playlists = (await _library.GetMyPlaylistsAsync()).ToList();
+            ShowTracks(tracks, "Сохранённые треки");
+            ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
+            SetStatus(tracks.Count + " треков · " + playlists.Count + " плейлистов");
+        }, "Загрузка моей музыки…");
     }
 
     private async Task LoadPlaylistsAsync()
@@ -425,9 +428,9 @@ internal sealed class VkMusicWorkspace : UserControl
         SetStatus(_queue.Count + " треков");
     }
 
-    private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums, string? heading = null)
+    private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums, string? heading = null, bool append = false)
     {
-        _content.Children.Clear();
+        if (!append) _content.Children.Clear();
         _content.Children.Add(new TextBlock
         {
             Text = heading ?? (albums ? "Альбомы" : "Мои плейлисты"),
