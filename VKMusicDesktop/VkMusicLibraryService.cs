@@ -19,19 +19,29 @@ internal sealed record VkMusicPlaylist(
 internal sealed class VkMusicLibraryService
 {
     private readonly CoreWebView2 _web;
+    private readonly SemaphoreSlim _apiReadyGate = new(1, 1);
+    private readonly SemaphoreSlim _userGate = new(1, 1);
     private long _userId;
+    private bool _apiReady;
 
     public VkMusicLibraryService(CoreWebView2 web) => _web = web;
 
     public async Task<long> GetUserIdAsync(CancellationToken cancellationToken = default)
     {
-        await EnsureApiReadyAsync(cancellationToken);
-        const string script = "String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)";
-        string raw = await _web.ExecuteScriptAsync(script);
-        string value = ReadScriptValue(raw);
-        if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _userId) || _userId <= 0)
-            throw new InvalidOperationException("VK не предоставил ID авторизованного пользователя.");
-        return _userId;
+        if (_userId > 0) return _userId;
+        await _userGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_userId > 0) return _userId;
+            await EnsureApiReadyAsync(cancellationToken);
+            const string script = "String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)";
+            string raw = await _web.ExecuteScriptAsync(script);
+            string value = ReadScriptValue(raw);
+            if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _userId) || _userId <= 0)
+                throw new InvalidOperationException("VK не предоставил ID авторизованного пользователя.");
+            return _userId;
+        }
+        finally { _userGate.Release(); }
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetMyTracksAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -153,17 +163,28 @@ internal sealed class VkMusicLibraryService
 
     private async Task EnsureApiReadyAsync(CancellationToken cancellationToken)
     {
-        var started = System.Diagnostics.Stopwatch.StartNew();
-        while (started.Elapsed < TimeSpan.FromSeconds(45))
+        if (_apiReady) return;
+        await _apiReadyGate.WaitAsync(cancellationToken);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            string readyRaw = await _web.ExecuteScriptAsync(
-                "Boolean(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)");
-            string ready = ReadScriptValue(readyRaw);
-            if (string.Equals(ready, "true", StringComparison.OrdinalIgnoreCase)) return;
-            await Task.Delay(250, cancellationToken);
+            if (_apiReady) return;
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            while (started.Elapsed < TimeSpan.FromSeconds(45))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string readyRaw = await _web.ExecuteScriptAsync(
+                    "Boolean(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)");
+                string ready = ReadScriptValue(readyRaw);
+                if (string.Equals(ready, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    _apiReady = true;
+                    return;
+                }
+                await Task.Delay(250, cancellationToken);
+            }
+            throw new TimeoutException("VK не завершил загрузку авторизованной музыкальной сессии.");
         }
-        throw new TimeoutException("VK не завершил загрузку авторизованной музыкальной сессии.");
+        finally { _apiReadyGate.Release(); }
     }
 
     private async Task<JsonDocument> CallApiAsync(string method, object parameters, CancellationToken cancellationToken)
