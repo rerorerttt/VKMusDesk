@@ -469,7 +469,7 @@ internal sealed class VkMusicWorkspace : UserControl
             if (generation != _renderGeneration || more.Count == 0) return;
             int firstIndex = _queue.Count;
             _queue.AddRange(more);
-            _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, more.ToArray(), firstIndex, generation);
+            _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, more.ToArray(), 0, generation, firstIndex);
             await _trackRenderTask;
             SetStatus(_queue.Count + " треков");
         }
@@ -581,12 +581,12 @@ internal sealed class VkMusicWorkspace : UserControl
         SetStatus(_queue.Count + " треков");
     }
 
-    private async Task AppendTrackRowsAsync(Panel rows, VkMusicTrack[] tracks, int start, int generation)
+    private async Task AppendTrackRowsAsync(Panel rows, VkMusicTrack[] tracks, int start, int generation, int indexOffset = 0)
     {
         for (int i = start; i < tracks.Length; i++)
         {
             if (generation != _renderGeneration) return;
-            AddTrackRow(rows, tracks[i], i);
+            AddTrackRow(rows, tracks[i], indexOffset + i);
             if ((i - start + 1) % 16 == 0)
                 await Task.Yield();
         }
