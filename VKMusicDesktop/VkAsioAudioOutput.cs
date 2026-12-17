@@ -102,6 +102,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 throw new InvalidDataException("VK returned an empty or invalid MP3 stream.");
 
             int sourceChannels = frame.ChannelMode == ChannelMode.Mono ? 1 : 2;
+            long bitrateTotal = frame.BitRate;
+            int bitrateFrameCount = 1;
             try { FormatDetected?.Invoke(frame.SampleRate, frame.BitRate, sourceChannels); } catch { }
             var sourceFormat = new Mp3WaveFormat(frame.SampleRate, sourceChannels, frame.FrameLength, frame.BitRate);
             decoder = new AcmMp3FrameDecompressor(sourceFormat);
@@ -132,6 +134,16 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 }
 
                 frame = Mp3Frame.LoadFromStream(stream);
+                if (frame is not null)
+                {
+                    bitrateTotal += frame.BitRate;
+                    bitrateFrameCount++;
+                    if (bitrateFrameCount % 25 == 0)
+                    {
+                        int averageBitrate = (int)(bitrateTotal / bitrateFrameCount);
+                        try { FormatDetected?.Invoke(frame.SampleRate, averageBitrate, sourceChannels); } catch { }
+                    }
+                }
             }
             while (frame is not null && !token.IsCancellationRequested);
 
