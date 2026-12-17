@@ -24,6 +24,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private Slider _seekSlider = null!;
     private Slider _volumeSlider = null!;
     private TextBox _searchBox = null!;
+    private Button _downloadButton = null!;
+    private TextBlock _positionLabel = null!;
+    private TextBlock _durationLabel = null!;
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
     private readonly List<Grid> _trackRowVisuals = new();
@@ -93,6 +96,7 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(156) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(62) });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
 
@@ -147,6 +151,30 @@ internal sealed class VkMusicWorkspace : UserControl
         volumePanel.Children.Add(volume);
         Grid.SetColumn(volumePanel, 3);
         grid.Children.Add(volumePanel);
+
+        _downloadButton = MakeButton("↓ Скачать", 82, true);
+        _downloadButton.Height = 34;
+        _downloadButton.Click += (_, _) => _download();
+        Grid.SetColumn(_downloadButton, 4);
+        grid.Children.Add(_downloadButton);
+
+        _positionLabel = new TextBlock
+        {
+            Text = "0:00", FontSize = 10, Foreground = Brush("#9295A3"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetRow(_positionLabel, 1);
+        Grid.SetColumn(_positionLabel, 0);
+        grid.Children.Add(_positionLabel);
+
+        _durationLabel = new TextBlock
+        {
+            Text = "0:00", FontSize = 10, Foreground = Brush("#9295A3"),
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
+        };
+        Grid.SetRow(_durationLabel, 1);
+        Grid.SetColumn(_durationLabel, 4);
+        grid.Children.Add(_durationLabel);
 
         seek = new Slider
         {
@@ -229,11 +257,21 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             _volumeSlider.Value = Math.Clamp(volume, 0, 1);
+            _positionLabel.Text = FormatTime(position);
+            _durationLabel.Text = FormatTime(duration);
+            _downloadButton.IsEnabled = !string.IsNullOrWhiteSpace(title);
         }
         finally { _updatingSeek = false; }
     }
 
     public void SetStatus(string message) => _status.Text = message;
+
+    private static string FormatTime(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0) seconds = 0;
+        var value = TimeSpan.FromSeconds(seconds);
+        return value.TotalHours >= 1 ? value.ToString(@"h\\:mm\\:ss") : value.ToString(@"m\\:ss");
+    }
 
     private async Task LoadMyMusicAsync()
     {
