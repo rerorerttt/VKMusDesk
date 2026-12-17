@@ -23,8 +23,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Button _playPauseButton;
     private readonly Slider _seekSlider;
     private readonly Slider _volumeSlider;
-    private readonly TextBox _searchBox;
-    private readonly Button _backButton;
+    private TextBox _searchBox = null!;
+    private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
     private int _queueIndex = -1;
     private bool _updatingSeek;
@@ -142,7 +142,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#9295A3") };
         volumePanel.Children.Add(volumeLabel);
         volume = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22, Foreground = Brush("#A78BFA") };
-        volume.ValueChanged += (_, e) => _volume(e.NewValue);
+        volume.ValueChanged += (_, e) => { if (!_updatingSeek) _volume(e.NewValue); };
         volumePanel.Children.Add(volume);
         Grid.SetColumn(volumePanel, 3);
         grid.Children.Add(volumePanel);
