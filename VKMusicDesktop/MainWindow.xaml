@@ -134,9 +134,9 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Slider}">
                         <Grid Height="22" VerticalAlignment="Center">
-                            <Border Height="3" Margin="10,0" Background="#454545"
+                            <Border Height="3" Margin="10,0,18,0" Background="#454545"
                                     CornerRadius="2" VerticalAlignment="Center"/>
-                            <Track x:Name="PART_Track" Margin="10,0"
+                            <Track x:Name="PART_Track" Margin="10,0,18,0"
                                    Minimum="{TemplateBinding Minimum}"
                                    Maximum="{TemplateBinding Maximum}"
                                    Value="{TemplateBinding Value}"
