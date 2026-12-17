@@ -276,6 +276,7 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     public void SetStatus(string message) => _status.Text = message;
+    public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
 
     private static string FormatTime(double seconds)
     {
