@@ -351,7 +351,7 @@
                     <ColumnDefinition Width="58"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="230"/>
-                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="190"/>
                     <ColumnDefinition Width="48"/>
                     <ColumnDefinition Width="94"/>
                 </Grid.ColumnDefinitions>
@@ -387,7 +387,7 @@
                             Margin="2" Background="#242424" Foreground="#F5F5F5" BorderThickness="0"
                             FontSize="15" ToolTip="Следующий трек" Click="VkPlayerNext_Click"/>
                 </StackPanel>
-                <StackPanel Grid.Row="0" Grid.Column="3" VerticalAlignment="Center" Margin="12,0,24,0">
+                <StackPanel Grid.Row="0" Grid.Column="3" VerticalAlignment="Center" Margin="12,0,10,0">
                     <DockPanel LastChildFill="True">
                         <TextBlock DockPanel.Dock="Left" Text="ГРОМКОСТЬ" FontSize="9"
                                    Foreground="#A1A1A1" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -395,7 +395,7 @@
                                    Foreground="#E4E4E4" HorizontalAlignment="Right"/>
                     </DockPanel>
                     <Slider x:Name="VkPlayerVolumeSlider" Style="{StaticResource VolumeSliderStyle}"
-                            Minimum="0" Maximum="1" Value="1" Height="22" Margin="0,3,14,0"
+                            Minimum="0" Maximum="1" Value="1" Height="22" Margin="0,3,0,0"
                             HorizontalAlignment="Stretch" Foreground="#C4C4C4"
                             ValueChanged="VkPlayerVolume_ValueChanged" ToolTip="Громкость нашего плеера"/>
                 </StackPanel>
