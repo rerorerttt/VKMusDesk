@@ -61,7 +61,9 @@ public partial class MainWindow : Window
             return u.GetLeftPart(UriPartial.Path) + (string.IsNullOrEmpty(u.Query) ? "" : "?[query-redacted]");
         });
         safe = System.Text.RegularExpressions.Regex.Replace(safe, @"(?i)(access_token|refresh_token|token|secret|sign|auth_key|authorization|cookie|sid)=([^&\s\""<>]+)", "$1=[REDACTED]");
-        lock (_vkTestLogLock) _vkTestLog.AppendLine($"[{DateTimeOffset.Now:O}] {safe}");
+        string timestamped = $"[{DateTimeOffset.Now:O}] {safe}";
+        lock (_vkTestLogLock) _vkTestLog.AppendLine(timestamped);
+        AppLog.Write("VK_TEST", safe);
     }
 
     private void AppendVkAsioDiagnosticsSnapshot()
@@ -1993,7 +1995,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex.GetType().Name + ": " + ex.Message);
+            VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex);
             StopVkTestPlayback();
             StatusText.Text = "VK Test: ошибка потока";
             VkTestFormatInfo.Text = "Ошибка: " + ex.Message;
@@ -2162,22 +2164,32 @@ public partial class MainWindow : Window
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("LIBVLC_START host=" + safeHost);
+        VkTestLog("PLAYBACK_STAGE stop_previous_begin");
         StopVkTestPlayback();
+        VkTestLog("PLAYBACK_STAGE stop_previous_complete");
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
+        VkTestLog("PLAYBACK_STAGE libvlc_initialize_begin");
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
+        VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
+        VkTestLog("PLAYBACK_STAGE media_player_prepare_begin");
         EnsureVkTestMediaPlayer();
+        VkTestLog("PLAYBACK_STAGE media_player_prepare_complete");
         VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} driver={_vkTestPlayerAsioDriver} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
 
+        VkTestLog("PLAYBACK_STAGE media_create_begin");
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
+        VkTestLog("PLAYBACK_STAGE media_create_complete");
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
         _ = InspectVkTestMediaAsync(_vkTestMedia);
         VkTestLog($"MEDIA_OPTIONS referrer=https://vk.com/ networkCachingMs=800 sourceHost={safeHost}");
         VkTestLog($"LIBVLC_PLAY_CALL playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)} mode={_vkTestPlayerOutputMode}");
+        VkTestLog("PLAYBACK_STAGE libvlc_play_enter");
         if (!_vkTestMediaPlayer.Play(_vkTestMedia))
             throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
+        VkTestLog("PLAYBACK_STAGE libvlc_play_returned");
         VkTestLog($"LIBVLC_PLAY_RETURNED_TRUE playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode={_vkTestPlayerOutputMode}");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
