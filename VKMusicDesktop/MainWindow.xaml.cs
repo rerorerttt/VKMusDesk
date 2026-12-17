@@ -790,7 +790,7 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
 
@@ -1399,7 +1399,11 @@ public partial class MainWindow : Window
         .im-page--dialogs, ._im_dialogs_list, .im-page--history, ._im_peer_history,
         .im-page--chat-body, .vkuiCustomScrollView__host,
         .ui_scroll_container, .ui_scroll_overflow, .ui_scroll_outer,
-        .ui_scroll_inner, .ui_scroll_content {
+        .ui_scroll_inner, .ui_scroll_content,
+        #im_dialogs .ui_scroll_overflow, #im_dialogs .ui_scroll_outer,
+        #im_dialogs .ui_scroll_inner, #im_dialogs .ui_scroll_content,
+        .im-page--dialogs .ui_scroll_overflow, .im-page--dialogs .ui_scroll_outer,
+        .im-page--dialogs .ui_scroll_inner, .im-page--dialogs .ui_scroll_content {
           height:auto !important;
           min-height:max-content !important;
           max-height:none !important;
