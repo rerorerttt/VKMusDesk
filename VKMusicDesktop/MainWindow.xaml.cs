@@ -668,6 +668,7 @@ public partial class MainWindow : Window
     const delta = event.deltaY * scale;
     if (isAttachmentMiniScroll(path, delta)) return;
     event.preventDefault();
+    event.stopPropagation();
     if (!isTopFrame) {
       window.top.postMessage({ __vkmdUnifiedWheelDelta: delta }, '*');
       return;
@@ -1282,6 +1283,7 @@ public partial class MainWindow : Window
           overflow:visible !important;
           overscroll-behavior:auto !important;
         }
+        .ui_scroll_outer { margin:0 !important; }
         .ui_scroll_content { transform:none !important; }
         .ui_scroll_bar_container, .ui_scroll_resize_sensor { display:none !important; }
       `;
