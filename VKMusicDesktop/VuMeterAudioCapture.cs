@@ -10,7 +10,6 @@ internal sealed class VuMeterAudioCapture : IDisposable
     private WasapiLoopbackCapture? _capture;
     private volatile float _left;
     private volatile float _right;
-    private int _directInput;
 
     public float Left => _left;
     public float Right => _right;
@@ -19,16 +18,12 @@ internal sealed class VuMeterAudioCapture : IDisposable
     // Feed the meter directly from the decoded stereo samples instead.
     public void SetDirectLevels(float leftRms, float rightRms)
     {
-        Volatile.Write(ref _directInput, 1);
         _left = ApplyBallistics(_left, Math.Clamp(leftRms, 0f, 1f), 0.025);
         _right = ApplyBallistics(_right, Math.Clamp(rightRms, 0f, 1f), 0.025);
     }
 
-    public void UseLoopbackInput() => Volatile.Write(ref _directInput, 0);
-
     public void Start()
     {
-        Volatile.Write(ref _directInput, 0);
         if (_capture is not null) return;
         var capture = new WasapiLoopbackCapture();
         capture.DataAvailable += OnDataAvailable;
@@ -43,7 +38,6 @@ internal sealed class VuMeterAudioCapture : IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
-        if (Volatile.Read(ref _directInput) != 0) return;
         var capture = _capture;
         var format = capture?.WaveFormat;
         if (format is null || e.BytesRecorded <= 0 || format.BlockAlign <= 0) return;
