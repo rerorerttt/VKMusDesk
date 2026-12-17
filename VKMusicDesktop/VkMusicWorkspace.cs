@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 
 namespace VKMusicDesktop;
 
@@ -66,7 +67,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
-        var root = new Grid { Background = Background };
+        var root = new Grid { Background = Background, UseLayoutRounding = true, SnapsToDevicePixels = true };
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(104) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(58) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
