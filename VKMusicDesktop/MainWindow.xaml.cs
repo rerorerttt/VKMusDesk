@@ -418,9 +418,16 @@ public partial class MainWindow : Window
   };
   const findPlayerAction = event => {
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    const inPlayer = path.some(node => {
+      if (!(node instanceof Element)) return false;
+      const cls = typeof node.className === 'string' ? node.className : '';
+      return /audio.*player|player.*audio/i.test(cls) ||
+        (node.getAttribute('data-testid') || '').toLowerCase().includes('audio-player');
+    });
     for (const node of path) {
       if (!(node instanceof Element)) continue;
       const cls = typeof node.className === 'string' ? node.className : '';
+      if (!inPlayer && !/audio.*(play|pause|next|prev)|(play|pause|next|prev).*audio/i.test(cls)) continue;
       if (!node.matches('button,[role="button"],[class*="audio_page_player"],[class*="audio_player"],[class*="play_btn"]') &&
           !/audio.*(play|pause|next|prev)|(play|pause|next|prev).*audio/i.test(cls)) continue;
       const label = [
@@ -2075,8 +2082,11 @@ public partial class MainWindow : Window
         {
             if (generation != _vkPendingTrackGeneration) return;
             VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex);
-            VkTestNowPlaying.Text = "Не удалось запустить выбранный трек";
-            VkTestDownloadButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
+            if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+            {
+                VkTestNowPlaying.Text = "Не удалось запустить выбранный трек";
+                VkTestDownloadButton.IsEnabled = false;
+            }
             StatusText.Text = "VK Test: ошибка потока";
             WriteDiagnostic("VK stream failure: " + ex.Message);
         }
@@ -2259,10 +2269,10 @@ public partial class MainWindow : Window
                 };
 
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source=VK_HTTP_MP3 decoder=NAudio.ACM output=isolated_ASIO_host");
+                VkTestFormatInfo.Text = "MP3 · ожидание данных потока";
                 _vkTestAsioOutput.Start(url);
                 _vkTestPaused = false;
                 VkTestPlayPauseButton.Content = "Пауза";
-                VkTestFormatInfo.Text = "VK MP3 · прямое декодирование в PCM · ASIO";
                 return;
             }
             catch (Exception ex)
