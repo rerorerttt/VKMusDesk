@@ -39,6 +39,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
+    private readonly HashSet<string> _loadedPlaylistKeys = new(StringComparer.Ordinal);
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
     private WrapPanel? _playlistWrapHost;
@@ -475,8 +476,7 @@ internal sealed class VkMusicWorkspace : UserControl
             catch (Exception ex) { playlistsError = ex.Message; }
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
-            if (playlists.Count == firstPlaylistPage)
-                _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
+            _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
             if (tracksError is null && playlistsError is null)
                 SetStatus(tracks.Count + " треков · " + playlists.Count + " плейлистов");
             else
@@ -494,8 +494,7 @@ internal sealed class VkMusicWorkspace : UserControl
             const int firstPage = 24;
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
             ShowPlaylists(playlists, false);
-            if (playlists.Count == firstPage)
-                _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
+            _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
         }, "Загрузка плейлистов…");
     }
 
@@ -525,24 +524,27 @@ internal sealed class VkMusicWorkspace : UserControl
         if (generation != _renderGeneration || _playlistWrapHost is null) return;
         try
         {
-            int loadedCount = offset;
-            const int pageSize = 100;
+            int offsetCursor = offset;
             while (generation == _renderGeneration)
             {
-                var more = await _library.GetMyPlaylistsAsync(offset: loadedCount, count: pageSize);
-                if (generation != _renderGeneration || more.Count == 0) return;
+                var page = await _library.GetMyPlaylistsAsync(offset: offsetCursor, count: 100);
+                if (generation != _renderGeneration || page.Count == 0) return;
+
+                // Some VK accounts receive a short page even when more playlists
+                // exist. Advance by the raw page size and stop only when VK returns
+                // no new playlist IDs, not when a page is shorter than requested.
+                offsetCursor += page.Count;
+                var unseen = page
+                    .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
+                    .ToArray();
+                if (unseen.Length == 0) return;
 
                 _playlistRenderTask = AppendPlaylistCardsAsync(
-                    _playlistWrapHost, more.ToArray(), 0, generation);
+                    _playlistWrapHost, unseen, 0, generation);
                 await _playlistRenderTask;
                 if (generation != _renderGeneration) return;
 
-                loadedCount += more.Count;
-                SetStatus(loadedCount + " плейлистов загружено");
-
-                // VK returns at most 100 playlists per request. Continue until
-                // the final partial page (or an empty page) rather than stopping at 100 total.
-                if (more.Count < pageSize) return;
+                SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
             }
         }
         catch (Exception ex)
@@ -882,7 +884,11 @@ internal sealed class VkMusicWorkspace : UserControl
     private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums, string? heading = null, bool append = false)
     {
         int generation = append ? _renderGeneration : ++_renderGeneration;
-        if (!append) _content.Children.Clear();
+        if (!append)
+        {
+            _content.Children.Clear();
+            _loadedPlaylistKeys.Clear();
+        }
         _content.Children.Add(new TextBlock
         {
             Text = heading ?? (albums ? "Альбомы" : "Мои плейлисты"),
@@ -892,7 +898,9 @@ internal sealed class VkMusicWorkspace : UserControl
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         _playlistWrapHost = wrap;
         _content.Children.Add(wrap);
-        VkMusicPlaylist[] snapshot = playlists.ToArray();
+        VkMusicPlaylist[] snapshot = playlists
+            .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
+            .ToArray();
         const int firstBatch = 8;
         int initialCount = Math.Min(firstBatch, snapshot.Length);
         for (int i = 0; i < initialCount; i++)
