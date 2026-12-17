@@ -1407,7 +1407,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         VkTestLogToggleButton.Content = AppLog.IsEnabled ? "Лог: вкл" : "Лог: выкл";
         VkTestDownloadButton.IsEnabled = false;
-        _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+        _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
         _vkPlayerTimer.Tick += (_, _) => UpdateVkPlayerUi();
         _updatingVkPlayerUi = true;
         VkPlayerVolumeSlider.Value = _vkPlaybackVolume;
@@ -1787,6 +1787,7 @@ public partial class MainWindow : Window
         _activeSection = section;
         UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
+        if (section == 4) GlobalScrollBar.Visibility = Visibility.Collapsed;
         PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
 
@@ -1819,8 +1820,8 @@ public partial class MainWindow : Window
             GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
             double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
             GlobalScrollBar.Minimum = 0;
-            GlobalScrollBar.Maximum = _vkMusicWorkspace.ScrollableHeight
-            GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight)
+            GlobalScrollBar.Maximum = _vkMusicWorkspace.ScrollableHeight;
+            GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
             GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplyVkWorkspaceGlobalScroll(_vkWorkspaceGlobalScrollOffset);
             _updatingGlobalScrollBar = true;
