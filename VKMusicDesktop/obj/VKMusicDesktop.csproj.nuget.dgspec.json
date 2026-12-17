@@ -43,6 +43,10 @@
         "net8.0-windows10.0.17763": {
           "targetAlias": "net8.0-windows10.0.17763.0",
           "dependencies": {
+            "LibVLCSharp": {
+              "target": "Package",
+              "version": "[3.10.2, )"
+            },
             "Microsoft.Web.WebView2": {
               "target": "Package",
               "version": "[1.0.4402.50, )"
@@ -51,9 +55,17 @@
               "target": "Package",
               "version": "[2.2.1, )"
             },
+            "NAudio.Asio": {
+              "target": "Package",
+              "version": "[2.2.1, )"
+            },
             "SharpCompress": {
               "target": "Package",
               "version": "[0.50.12, )"
+            },
+            "VideoLAN.LibVLC.Windows": {
+              "target": "Package",
+              "version": "[3.0.24, )"
             }
           },
           "imports": [
