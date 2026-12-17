@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     private double _vkPlayerPositionSeconds;
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
+    private double _vkWorkspaceGlobalScrollOffset;
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
@@ -1595,7 +1596,8 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (ReferenceEquals(browser, VkTestBrowser)) return;
+            if (ReferenceEquals(browser, VkTestBrowser) && !message.StartsWith("VKMD_SCROLL:", StringComparison.Ordinal))
+                return;
             const string prefix = "VKMD_SCROLL:";
             if (!message.StartsWith(prefix, StringComparison.Ordinal)) return;
             string[] values = message.AsSpan(prefix.Length).ToString().Split('|');
@@ -2976,17 +2978,43 @@ public partial class MainWindow : Window
 
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        // The VU meter is a WPF overlay above WebView2, so its surface (including
-        // the black margins around the image) does not deliver wheel events to the page.
-        // Forward only wheel input over that overlay; browser content keeps native routing.
-        if (e.Delta == 0 || !VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver ||
-            Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ||
-            ActiveBrowser.CoreWebView2 is null)
+        if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             return;
 
+        // The app-owned VK page is one continuous surface: scroll the VU out first,
+        // then continue through the music list instead of scrolling only its inner panel.
+        if (_activeSection == 0 && _vkMusicWorkspace is not null &&
+            (PageViewport.IsMouseOver || VuMeterHost.IsMouseOver))
+        {
+            e.Handled = true;
+            double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
+            double delta = -(double)e.Delta / 120.0 * 96.0;
+            double maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
+            _vkWorkspaceGlobalScrollOffset = Math.Clamp(
+                _vkWorkspaceGlobalScrollOffset + delta, 0, maximum);
+            double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
+
+            if (VuMeterHost.IsVisible)
+            {
+                VuMeterHost.RenderTransform = new TranslateTransform(0, -vuOffset);
+                RootLayoutGrid.RowDefinitions[1].Height = new GridLength(Math.Max(0, vuHeight - vuOffset));
+            }
+            else
+            {
+                VuMeterHost.RenderTransform = Transform.Identity;
+                RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+            }
+
+            _vkMusicWorkspace.ScrollToVerticalOffset(Math.Max(0, _vkWorkspaceGlobalScrollOffset - vuHeight));
+            return;
+        }
+
+        // Other browser sections retain their unified WebView2 scrolling behavior.
+        if (!VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver || ActiveBrowser.CoreWebView2 is null)
+            return;
         e.Handled = true;
-        double delta = -(double)e.Delta / 120.0 * 96.0;
-        string value = delta.ToString(CultureInfo.InvariantCulture);
+        double browserDelta = -(double)e.Delta / 120.0 * 96.0;
+        string value = browserDelta.ToString(CultureInfo.InvariantCulture);
         _ = ActiveBrowser.CoreWebView2.ExecuteScriptAsync($"window.__vkmdScrollBy?.({value});");
     }
 
