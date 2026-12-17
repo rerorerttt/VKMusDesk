@@ -170,7 +170,8 @@ public partial class MainWindow : Window
     private string _vkTestPlayerAsioDriver = "";
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
-    private readonly double[] _vuScrollPositions = new double[4];
+    private readonly double[] _vuScrollPositions = new double[5];
+    private double _settingsScrollOffset;
     private readonly List<InternetTab> _internetTabs = new();
     private int _activeInternetTab = -1;
     private bool _internetInitialized;
@@ -1417,6 +1418,21 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SettingsScrollViewer.ScrollChanged += (_, e) =>
+        {
+            if (_activeSection != 4) return;
+            _settingsScrollOffset = SettingsScrollViewer.VerticalOffset;
+            _updatingGlobalScrollBar = true;
+            try
+            {
+                GlobalScrollBar.Minimum = 0;
+                GlobalScrollBar.Maximum = SettingsScrollViewer.ScrollableHeight;
+                GlobalScrollBar.ViewportSize = Math.Max(1, SettingsScrollViewer.ViewportHeight);
+                GlobalScrollBar.Value = _settingsScrollOffset;
+                GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { _updatingGlobalScrollBar = false; }
+        };
         VkTestLogToggleButton.Content = AppLog.IsEnabled ? "Лог: вкл" : "Лог: выкл";
         VkTestDownloadButton.IsEnabled = false;
         _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
@@ -1813,7 +1829,8 @@ public partial class MainWindow : Window
         {
             if (VuMeterHost.Parent is Panel oldParent)
                 oldParent.Children.Remove(VuMeterHost);
-            SettingsContentStack.Children.Insert(0, VuMeterHost);
+            if (!ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent))
+                SettingsScrollContent.Children.Insert(0, VuMeterHost);
             RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         }
         else
@@ -1833,7 +1850,7 @@ public partial class MainWindow : Window
         Grid.SetRowSpan(GlobalScrollBar, section == 0 ? 1 : 2);
         UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
-        if (section == 4) GlobalScrollBar.Visibility = Visibility.Collapsed;
+
         PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
 
@@ -1861,7 +1878,15 @@ public partial class MainWindow : Window
             _vkMusicWorkspace.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
             Panel.SetZIndex(_vkMusicWorkspace, section == 0 ? 10 : 0);
         }
-        if (section == 0 && _vkMusicWorkspace is not null)
+        if (section == 4)
+        {
+            GlobalScrollBar.Minimum = 0;
+            GlobalScrollBar.Maximum = SettingsScrollViewer.ScrollableHeight;
+            GlobalScrollBar.ViewportSize = Math.Max(1, SettingsScrollViewer.ViewportHeight);
+            GlobalScrollBar.Value = Math.Clamp(_settingsScrollOffset, 0, GlobalScrollBar.Maximum);
+            GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else if (section == 0 && _vkMusicWorkspace is not null)
         {
             GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
             GlobalScrollBar.Minimum = 0;
@@ -3003,7 +3028,6 @@ public partial class MainWindow : Window
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
-        _vkWorkspaceGlobalScrollOffset = 0;
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
         if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
@@ -3083,7 +3107,7 @@ public partial class MainWindow : Window
         double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
-        bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsContentStack);
+        bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
         if (!vuInWorkspace && !vuInSettings)
             RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible ? new GridLength(height) : GridLength.Auto;
         VuMeterHost.RenderTransform = Transform.Identity;
@@ -3120,6 +3144,13 @@ public partial class MainWindow : Window
         if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             return;
 
+        if (_activeSection == 4 && (SettingsPanel.IsMouseOver || VuMeterHost.IsMouseOver || GlobalScrollBar.IsMouseOver))
+        {
+            e.Handled = true;
+            SettingsScrollViewer.ScrollToVerticalOffset(Math.Clamp(SettingsScrollViewer.VerticalOffset - (double)e.Delta / 120.0 * 96.0, 0, SettingsScrollViewer.ScrollableHeight));
+            return;
+        }
+
         if (_activeSection == 0 && _vkMusicWorkspace is not null &&
             (PageViewport.IsMouseOver || VuMeterHost.IsMouseOver || GlobalScrollBar.IsMouseOver))
         {
@@ -3140,6 +3171,12 @@ public partial class MainWindow : Window
     private void GlobalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingGlobalScrollBar) return;
+        if (_activeSection == 4)
+        {
+            _settingsScrollOffset = Math.Clamp(e.NewValue, 0, SettingsScrollViewer.ScrollableHeight);
+            SettingsScrollViewer.ScrollToVerticalOffset(_settingsScrollOffset);
+            return;
+        }
         if (_activeSection == 0 && _vkMusicWorkspace is not null)
         {
             ApplyVkWorkspaceGlobalScroll(e.NewValue);
@@ -3188,6 +3225,14 @@ public partial class MainWindow : Window
             Canvas.SetTop(ContentHost, InternetToolbar.Height - toolbarOffset);
         } else Canvas.SetTop(ContentHost, 0);
 
+        if (section == 4 && ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent))
+        {
+            VuMeterHost.RenderTransform = Transform.Identity;
+            PageViewport.RenderTransform = Transform.Identity;
+            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+            return;
+        }
+
         bool workspaceOwnsVuMeter = section == 0 &&
             _vkMusicWorkspace is not null &&
             _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
@@ -3225,12 +3270,24 @@ public partial class MainWindow : Window
 
     private double ClampVuMeterHeight(double requestedHeight)
     {
-        double availableWidth = Math.Max(1, ContentHost.ActualWidth - 24);
+        double availableWidth = GetVuMeterAvailableWidth();
         double minimumHeight = Math.Min(90, availableWidth / _vuMeterAspectRatio);
         double maxHeightByWidth = availableWidth / _vuMeterAspectRatio;
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
         return Math.Clamp(requestedHeight, minimumHeight,
             Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
+    }
+
+    private double GetVuMeterAvailableWidth()
+    {
+        double width = _activeSection == 4
+            ? SettingsScrollContent.ActualWidth
+            : _activeSection == 0 && _vkMusicWorkspace is not null
+                ? _vkMusicWorkspace.ActualWidth
+                : ContentHost.ActualWidth;
+        if (width <= 1) width = PageViewport.ActualWidth;
+        if (width <= 1) width = ActualWidth - 232;
+        return Math.Max(1, width - 24);
     }
 
     private void VuMeterResizeGrip_DragStarted(
@@ -3249,7 +3306,7 @@ public partial class MainWindow : Window
         double newHeight = ClampVuMeterHeight(VuMeterHost.ActualHeight + e.VerticalChange);
         VuMeterHost.Height = newHeight;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
-        bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsContentStack);
+        bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
         if (!vuInWorkspace && !vuInSettings)
             RootLayoutGrid.RowDefinitions[1].Height = new GridLength(newHeight);
         VuMeterFrame.Width = Math.Min(Math.Max(1, PageViewport.ActualWidth - 24), newHeight * _vuMeterAspectRatio);
