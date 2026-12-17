@@ -1603,7 +1603,7 @@ public partial class MainWindow : Window
 
     private async Task HandleVkTestTrackAsync(string payload)
     {
-        VkTestLog("TRACK_PIPELINE_BEGIN payload=" + payload);
+        VkTestLog("TRACK_PIPELINE_BEGIN payloadLength=" + payload.Length);
         try
         {
             using var document = JsonDocument.Parse(payload);
@@ -1612,69 +1612,121 @@ public partial class MainWindow : Window
             string title = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
             string artist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
             string userId = root.TryGetProperty("userId", out var userElement) ? userElement.GetString() ?? "0" : "0";
-            string ownerId = root.TryGetProperty("ownerId", out var ownerElement) ? ownerElement.GetString() ?? "" : "";
-            VkTestLog($"TRACK_PARSED ids={ids} title={title} artist={artist} userId={userId} ownerId={ownerId} payloadLength={payload.Length}");
+            VkTestLog($"TRACK_PARSED ids={ids} title={title} artist={artist} userId={userId}");
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
-            VkTestFormatInfo.Text = "VK API: запрашиваю исходный аудиопоток…";
-            StatusText.Text = "Запрашиваю прямую ссылку VK…";
-            _vkTestResolveTcs?.TrySetCanceled();
-            var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _vkTestResolveTcs = completion;
-            string idsJson = JsonSerializer.Serialize(ids);
-            string fetchScript = "(async()=>{try{const r=await fetch('https://m.vk.ru/audio',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams({act:'reload_audio',ids:" + idsJson + "}),redirect:'error'});const t=await r.text();window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(JSON.stringify({status:r.status,contentType:r.headers.get('content-type')||'',body:t})));}catch(e){window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(JSON.stringify({error:String(e)})));}})();";
-            await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(fetchScript);
-            VkTestLog("VK_AUDIO_REQUEST_SENT ids=" + ids);
-            string responseText = await completion.Task.WaitAsync(TimeSpan.FromSeconds(25));
-            _vkTestResolveTcs = null;
-            using var transport = JsonDocument.Parse(responseText);
-            if (transport.RootElement.TryGetProperty("error", out var transportError))
-                throw new InvalidOperationException("Ошибка HTTP-запроса VK: " + transportError.GetString());
-            int httpStatus = transport.RootElement.TryGetProperty("status", out var statusElement) ? statusElement.GetInt32() : 0;
-            string contentType = transport.RootElement.TryGetProperty("contentType", out var contentTypeElement) ? contentTypeElement.GetString() ?? "" : "";
-            string vkBody = transport.RootElement.TryGetProperty("body", out var bodyElement) ? bodyElement.GetString() ?? "" : "";
-            VkTestLog($"VK_AUDIO_RESPONSE status={httpStatus} contentType={contentType} length={vkBody.Length} body={vkBody}");
-            if (httpStatus < 200 || httpStatus >= 300)
-                throw new InvalidOperationException("VK вернул HTTP " + httpStatus + " при получении аудиопотока.");
+            VkTestFormatInfo.Text = "VK: получаю прямой адрес аудиопотока…";
+            StatusText.Text = "Запрашиваю аудиопоток VK…";
+
+            // Do the authenticated request from the desktop process, not from the
+            // vk.com page. This avoids Chromium's cross-origin OPTIONS preflight
+            // (vk.com -> m.vk.ru), which VK rejects with HTTP 418.
+            string vkBody = await FetchVkAudioResponseAsync(ids);
             using var response = JsonDocument.Parse(vkBody);
             if (response.RootElement.TryGetProperty("error", out var apiError))
-                throw new InvalidOperationException("Ошибка запроса VK: " + apiError.GetString());
-            if (!response.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array ||
-                data.GetArrayLength() == 0 || data[0].ValueKind != JsonValueKind.Array || data[0].GetArrayLength() == 0)
-                throw new InvalidOperationException("VK не вернул данные трека. Возможно, истекла авторизация или трек недоступен.");
-            VkTestLog($"VK_AUDIO_RESPONSE_SHAPE dataLength={data.GetArrayLength()} firstRowLength={data[0].GetArrayLength()}");
+                throw new InvalidOperationException("Ошибка VK: " + apiError);
+            if (!response.RootElement.TryGetProperty("data", out var data) ||
+                data.ValueKind != JsonValueKind.Array || data.GetArrayLength() == 0 ||
+                data[0].ValueKind != JsonValueKind.Array || data[0].GetArrayLength() == 0)
+                throw new InvalidOperationException("VK не вернул данные трека. Проверь авторизацию или доступность трека.");
+
             JsonElement track = data[0][0];
-            VkTestLog("VK_TRACK_ARRAY " + track.ToString());
+            if (track.ValueKind != JsonValueKind.Array || track.GetArrayLength() < 5)
+                throw new InvalidOperationException("VK вернул данные трека в неизвестном формате.");
             string url = track[2].GetString() ?? "";
             if (string.IsNullOrWhiteSpace(title)) title = StripVkHtml(track[3].GetString());
             if (string.IsNullOrWhiteSpace(artist)) artist = StripVkHtml(track[4].GetString());
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
-            VkTestLog("VK_STREAM_URL_RAW " + url);
+
             if (url.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
             {
                 if (!long.TryParse(userId, out long numericUserId) || numericUserId <= 0)
-                    throw new InvalidOperationException("VK вернул защищённую ссылку, но ID пользователя не удалось определить.");
-                VkTestLog("VK_URL_DECODE_BEGIN userId=" + numericUserId);
+                    throw new InvalidOperationException("VK вернул защищённую ссылку, но ID пользователя не определён.");
                 url = VkAudioUrlDecoder.Decode(url, numericUserId);
-                VkTestLog("VK_URL_DECODE_OK " + url);
             }
             if (!Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ||
                 (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                 throw new InvalidOperationException("VK не вернул корректный URL аудиопотока.");
-            VkTestLog($"STREAM_URI_VALID scheme={streamUri.Scheme} host={streamUri.Host} port={streamUri.Port} path={streamUri.AbsolutePath} queryPresent={!string.IsNullOrEmpty(streamUri.Query)}");
-            VkTestFormatInfo.Text = "Поток получен · CDN: " + streamUri.Host + " · анализирую кодек и параметры…";
+
+            VkTestLog($"STREAM_URL_RESOLVED host={streamUri.Host} path={streamUri.AbsolutePath}");
+            VkTestFormatInfo.Text = "Поток получен · CDN: " + streamUri.Host + " · запускаю собственный плеер…";
             StartVkTestPlayback(url);
-            StatusText.Text = "Собственный плеер подключает поток VK";
+            StatusText.Text = "Собственный плеер воспроизводит поток VK";
         }
         catch (Exception ex)
         {
             VkTestLog("TRACK_PIPELINE_EXCEPTION " + ex);
-            _vkTestResolveTcs = null;
             StopVkTestPlayback();
             StatusText.Text = "VK Test: ошибка потока";
             VkTestFormatInfo.Text = "Ошибка: " + ex.Message;
             WriteDiagnostic("VK stream failure: " + ex);
             MessageBox.Show(ex.Message, "VK Test", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private async Task<string> FetchVkAudioResponseAsync(string ids)
+    {
+        if (VkTestBrowser.CoreWebView2 is null)
+            throw new InvalidOperationException("VK Test ещё не авторизован.");
+
+        var cookies = new CookieContainer();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string origin in new[] { "https://m.vk.ru/", "https://vk.ru/" })
+        {
+            var browserCookies = await VkTestBrowser.CoreWebView2.CookieManager.GetCookiesAsync(origin);
+            foreach (var browserCookie in browserCookies)
+            {
+                if (string.IsNullOrWhiteSpace(browserCookie.Name) ||
+                    string.IsNullOrWhiteSpace(browserCookie.Domain)) continue;
+                string domain = browserCookie.Domain.TrimStart('.');
+                string key = browserCookie.Name + "|" + domain + "|" + browserCookie.Path;
+                if (!seen.Add(key)) continue;
+                try
+                {
+                    cookies.Add(new Cookie(browserCookie.Name, browserCookie.Value,
+                        string.IsNullOrEmpty(browserCookie.Path) ? "/" : browserCookie.Path, domain)
+                    {
+                        Secure = browserCookie.IsSecure,
+                        HttpOnly = browserCookie.IsHttpOnly
+                    });
+                }
+                catch (CookieException) { }
+            }
+        }
+
+        // These two non-authentication cookies are required by the VK mobile audio
+        // endpoint on fresh profiles; preserve any values already present in the profile.
+        if (!seen.Any(k => k.StartsWith("remixaudio_show_alert_today|", StringComparison.Ordinal)))
+            cookies.Add(new Cookie("remixaudio_show_alert_today", "0", "/", "vk.ru") { Secure = true });
+        if (!seen.Any(k => k.StartsWith("remixmdevice|", StringComparison.Ordinal)))
+            cookies.Add(new Cookie("remixmdevice", "1920/1080/2/!!-!!!!", "/", "vk.ru") { Secure = true });
+
+        using var handler = new HttpClientHandler
+        {
+            CookieContainer = cookies,
+            UseCookies = true,
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.All
+        };
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://m.vk.ru/audio")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["act"] = "reload_audio",
+                ["ids"] = ids
+            })
+        };
+        request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
+        request.Headers.Referrer = new Uri("https://m.vk.ru/");
+        request.Headers.Accept.ParseAdd("application/json, text/javascript, */*; q=0.01");
+
+        VkTestLog($"VK_HTTP_REQUEST method=POST host=m.vk.ru path=/audio cookieCount={seen.Count}");
+        using var result = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead);
+        string body = await result.Content.ReadAsStringAsync();
+        VkTestLog($"VK_HTTP_RESPONSE status={(int)result.StatusCode} contentType={result.Content.Headers.ContentType} bodyLength={body.Length}");
+        if (!result.IsSuccessStatusCode)
+            throw new InvalidOperationException($"VK отклонил запрос аудиоссылки: HTTP {(int)result.StatusCode}.");
+        return body;
     }
 
     private static string StripVkHtml(string? value)
