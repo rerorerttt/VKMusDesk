@@ -30,6 +30,12 @@ cp src/spek.exe "$OUT/spek.exe"
 
 # Bundle every non-Windows DLL dependency recursively so the custom Spek
 # remains portable and does not depend on an installed MSYS2 environment.
+OBJDUMP="$(command -v x86_64-w64-mingw32-objdump || command -v objdump)"
+if [[ -z "$OBJDUMP" ]]; then
+    echo "PE objdump was not found; cannot collect Spek runtime dependencies." >&2
+    exit 1
+fi
+
 declare -A copied
 queue=("$OUT/spek.exe")
 while (( ${#queue[@]} )); do
@@ -45,9 +51,15 @@ while (( ${#queue[@]} )); do
             cp -f "$candidate" "$OUT/runtime/$dll"
             queue+=("$candidate")
         fi
-    done < <(objdump -p "$current" | awk '/DLL Name:/ {print $3}')
+    done < <("$OBJDUMP" -p "$current" | awk '/DLL Name:/ {print $3}')
 done
 
 echo "Built custom Spek:"
 ls -lh "$OUT/spek.exe"
-echo "Bundled runtime DLL count: $(find "$OUT/runtime" -maxdepth 1 -type f -name '*.dll' | wc -l)"
+DLL_COUNT="$(find "$OUT/runtime" -maxdepth 1 -type f -iname '*.dll' | wc -l)"
+echo "Bundled runtime DLL count: $DLL_COUNT"
+if (( DLL_COUNT == 0 )); then
+    echo "No runtime DLLs were bundled. Refusing to publish an unverified Spek executable." >&2
+    "$OBJDUMP" -p "$OUT/spek.exe" | grep -i 'DLL Name:' || true
+    exit 1
+fi
