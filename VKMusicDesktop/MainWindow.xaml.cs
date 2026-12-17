@@ -1414,10 +1414,7 @@ public partial class MainWindow : Window
         .ui_scroll_content { transform:none !important; }
         .ui_scroll_bar_container, .ui_scroll_resize_sensor,
         [role="scrollbar"], [class*="scroll_bar"], [class*="scrollbar" i],
-        [class*="ScrollBar"], [class*="scrollBar"],
-        #im_dialogs [class*="scroll" i],
-        .im-page--dialogs [class*="scroll" i],
-        ._im_dialogs_list [class*="scroll" i] {
+        [class*="ScrollBar"], [class*="scrollBar"] {
           display:none !important;
           visibility:hidden !important;
           width:0 !important;
