@@ -766,7 +766,7 @@ public partial class MainWindow : Window
       --vkui--color_text_secondary: #a4a7b3 !important;
       --vkui--color_text_tertiary: #858896 !important;
       --vkui--color_separator_primary: #303440 !important;
-      --vkui--color_accent: #a78bfa !important;
+      --vkui--color_accent: #d4d4d8 !important;
       --vkui--theme_name: dark !important;
     }
     html, body {
@@ -804,7 +804,7 @@ public partial class MainWindow : Window
     ) { display: none !important; }
     body .vkmd-selected-track {
       background: #2A2A2A !important; border-radius: 8px !important;
-      box-shadow: inset 3px 0 #8b5cf6 !important;
+      box-shadow: inset 3px 0 #d4d4d8 !important;
     }
     body .vkmd-selected-track :is(span, a, div, p) { color: #f4f1ff !important; }
     body {
@@ -820,7 +820,7 @@ public partial class MainWindow : Window
              [class*="counter"],[class*="hint"]) {
       color: #e8e9ef !important;
     }
-    body a, body a :is(span,div) { color: #b69aff !important; }
+    body a, body a :is(span,div) { color: #d4d4d8 !important; }
     #app, #root, #page_wrap, #page_body, #page_layout, #page_header,
     #page_footer, #content, #page_content, .page_layout, .page_block_inner,
     .vkui__root, .vkuiAppRoot, [class*="vkui"], .CatalogPage,
@@ -967,7 +967,7 @@ public partial class MainWindow : Window
       background: transparent !important;
       box-shadow: none !important;
     }
-    a { color: #b69aff; }
+    a { color: #d4d4d8; }
     [data-testid*="advert" i], [data-testid*="sponsor" i],
     [class*="advertisement" i], [class*="ad-banner" i],
     [id*="advertisement" i], iframe[src*="ad.mail.ru"],
@@ -1158,7 +1158,7 @@ public partial class MainWindow : Window
       --yt-spec-general-background-c: #282828 !important;
       --yt-spec-text-primary: #f1f1f1 !important;
       --yt-spec-text-secondary: #aaaaaa !important;
-      --yt-spec-call-to-action: #3ea6ff !important;
+      --yt-spec-call-to-action: #d4d4d8 !important;
       --yt-spec-10-percent-layer: rgba(255,255,255,.1) !important;
       background: #0f0f0f !important;
     }
