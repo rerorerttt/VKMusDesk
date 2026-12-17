@@ -24,6 +24,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private Slider _seekSlider = null!;
     private Slider _volumeSlider = null!;
     private TextBox _searchBox = null!;
+    private ComboBox _searchScope = null!;
     private Button _downloadButton = null!;
     private TextBlock _positionLabel = null!;
     private TextBlock _durationLabel = null!;
@@ -63,7 +64,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetRow(player, 0);
         root.Children.Add(player);
 
-        var navigation = BuildNavigation(out _searchBox, out _backButton);
+        var navigation = BuildNavigation(out _searchBox, out _backButton, out _searchScope);
         Grid.SetRow(navigation, 1);
         root.Children.Add(navigation);
 
@@ -198,7 +199,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
     }
 
-    private Border BuildNavigation(out TextBox search, out Button back)
+    private Border BuildNavigation(out TextBox search, out Button back, out ComboBox scope)
     {
         var grid = new Grid { Margin = new Thickness(18, 8, 18, 8) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -227,6 +228,15 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(back, 3); grid.Children.Add(back);
 
         var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 0, 0, 0) };
+        scope = new ComboBox
+        {
+            Width = 104, Height = 34, Margin = new Thickness(0, 0, 6, 0),
+            ItemsSource = new[] { "Треки", "Плейлисты", "Альбомы" },
+            SelectedIndex = 0, Background = Brush("#20232D"), Foreground = Brush("#F4F4F5"),
+            BorderBrush = Brush("#343845"), VerticalContentAlignment = VerticalAlignment.Center
+        };
+        DockPanel.SetDock(scope, Dock.Left);
+        searchPanel.Children.Add(scope);
         var searchButton = MakeButton("Поиск", 72, true);
         searchButton.Click += async (_, _) => await SearchAsync();
         DockPanel.SetDock(searchButton, Dock.Right);
@@ -312,15 +322,36 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task SearchAsync()
     {
         string query = _searchBox.Text.Trim();
-        if (query.Length == 0) { SetStatus("Введите название трека или исполнителя."); return; }
-        _currentView = "search";
+        if (query.Length == 0) { SetStatus("Введите поисковый запрос."); return; }
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
-        await RunLoadAsync(async () =>
+        switch (_searchScope.SelectedIndex)
         {
-            var tracks = await _library.SearchTracksAsync(query);
-            ShowTracks(tracks, "Результаты поиска: " + query);
-        }, "Поиск в VK…");
+            case 1:
+                _currentView = "playlist-search";
+                await RunLoadAsync(async () =>
+                {
+                    var items = await _library.SearchPlaylistsAsync(query);
+                    ShowPlaylists(items, false, "Плейлисты: " + query);
+                }, "Поиск плейлистов VK…");
+                break;
+            case 2:
+                _currentView = "album-search";
+                await RunLoadAsync(async () =>
+                {
+                    var items = await _library.SearchAlbumsAsync(query);
+                    ShowPlaylists(items, true, "Альбомы: " + query);
+                }, "Поиск альбомов VK…");
+                break;
+            default:
+                _currentView = "search";
+                await RunLoadAsync(async () =>
+                {
+                    var tracks = await _library.SearchTracksAsync(query);
+                    ShowTracks(tracks, "Результаты поиска: " + query);
+                }, "Поиск треков VK…");
+                break;
+        }
     }
 
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
@@ -400,12 +431,12 @@ internal sealed class VkMusicWorkspace : UserControl
         SetStatus(_queue.Count + " треков");
     }
 
-    private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums)
+    private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums, string? heading = null)
     {
         _content.Children.Clear();
         _content.Children.Add(new TextBlock
         {
-            Text = albums ? "Альбомы" : "Мои плейлисты",
+            Text = heading ?? (albums ? "Альбомы" : "Мои плейлисты"),
             FontSize = 21, FontWeight = FontWeights.SemiBold,
             Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 14)
         });
