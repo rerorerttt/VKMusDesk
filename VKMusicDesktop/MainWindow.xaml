@@ -166,7 +166,7 @@
             <Setter Property="FontSize" Value="12"/>
         </Style>
     </Window.Resources>
-    <Grid ClipToBounds="True">
+    <Grid x:Name="RootLayoutGrid" ClipToBounds="True">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="220"/>
             <ColumnDefinition Width="*"/>
