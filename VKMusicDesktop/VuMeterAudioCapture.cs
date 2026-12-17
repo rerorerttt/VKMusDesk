@@ -28,8 +28,8 @@ internal sealed class VuMeterAudioCapture : IDisposable
 
     public void Start()
     {
-        if (_capture is not null) return;
         Volatile.Write(ref _directInput, 0);
+        if (_capture is not null) return;
         var capture = new WasapiLoopbackCapture();
         capture.DataAvailable += OnDataAvailable;
         capture.RecordingStopped += (_, _) =>
