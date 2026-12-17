@@ -124,9 +124,7 @@ public partial class MainWindow : Window
             VkTestSaveLogButton.Content = "Лог сохранён";
             StatusText.Text = "VK Test: " + savedPath;
             MessageBox.Show(
-                $"Лог записан и проверен. Размер: {info.Length:N0} байт.
-
-{savedPath}",
+                $"Лог записан и проверен. Размер: {info.Length:N0} байт.\n\n{savedPath}",
                 "VK Test — лог сохранён", MessageBoxButton.OK, MessageBoxImage.Information);
             try
             {
@@ -147,11 +145,7 @@ public partial class MainWindow : Window
             VkTestSaveLogButton.Content = "Ошибка сохранения";
             StatusText.Text = "VK Test: ошибка сохранения лога";
             MessageBox.Show(
-                "Не удалось записать лог.
-
-Путь: " + savedPath + "
-
-" + ex,
+                "Не удалось записать лог.\n\nПуть: " + savedPath + "\n\n" + ex,
                 "VK Test — ошибка сохранения", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -1643,9 +1637,7 @@ public partial class MainWindow : Window
         {
             StatusText.Text = "Ошибка запуска";
             MessageBox.Show(
-                "Не удалось подготовить встроенный браузер. Проверьте подключение к интернету и попробуйте запустить приложение ещё раз.
-
-" + ex.Message,
+                "Не удалось подготовить встроенный браузер. Проверьте подключение к интернету и попробуйте запустить приложение ещё раз.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -1921,9 +1913,7 @@ public partial class MainWindow : Window
         {
             VkTestLog("VK_TEST_INITIALIZATION_EXCEPTION " + ex);
             StatusText.Text = "Ошибка VK Test";
-            MessageBox.Show("Не удалось открыть VK Test.
-
-" + ex.Message,
+            MessageBox.Show("Не удалось открыть VK Test.\n\n" + ex.Message,
                 "VK Test", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -2109,12 +2099,10 @@ public partial class MainWindow : Window
                 {
                     if (message.StartsWith("ASIO_SETUP_OK", StringComparison.Ordinal))
                         StatusText.Text = $"ASIO: драйвер открыт ({_audioOutputSettings.AsioDriver}), ожидание PCM.";
-                    else if ((message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal) || message.StartsWith("ASIO_PCM_PROGRESS", StringComparison.Ordinal)))
+                    else if (message.StartsWith("ASIO_PCM_RECEIVED", StringComparison.Ordinal))
                         StatusText.Text = $"ASIO активен: PCM поступает в {_audioOutputSettings.AsioDriver}.";
                     else if (message.StartsWith("ASIO_SETUP_FAILED", StringComparison.Ordinal) ||
-                             message.StartsWith("ASIO_PCM_FAILED", StringComparison.Ordinal) ||
-                             message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal) ||
-                             message.StartsWith("ASIO_PIPE_FAILED", StringComparison.Ordinal))
+                             message.StartsWith("ASIO_PCM_FAILED", StringComparison.Ordinal))
                         StatusText.Text = "ASIO не запущен: " + message;
                 }));
             };
@@ -2254,9 +2242,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = "Ошибка сообщений";
-            MessageBox.Show("Не удалось открыть сообщения.
-
-" + ex.Message,
+            MessageBox.Show("Не удалось открыть сообщения.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -2361,9 +2347,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = "Ошибка интернет-вкладки";
-            MessageBox.Show("Не удалось открыть интернет-вкладку.
-
-" + ex.Message,
+            MessageBox.Show("Не удалось открыть интернет-вкладку.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -2411,9 +2395,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = "Ошибка YouTube";
-            MessageBox.Show("Не удалось открыть YouTube.\
-\
-" + ex.Message,
+            MessageBox.Show("Не удалось открыть YouTube.\\n\\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -2493,9 +2475,7 @@ public partial class MainWindow : Window
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
-            MessageBox.Show("Не удалось запустить VU meter.
-
-" + ex.Message,
+            MessageBox.Show("Не удалось запустить VU meter.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
