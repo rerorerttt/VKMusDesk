@@ -1262,8 +1262,25 @@ public partial class MainWindow : Window
   if (window.__vkmdMessagesSinglePage) return;
   window.__vkmdMessagesSinglePage = true;
 
+  const set = (node, name, value) => {
+    if (node.style.getPropertyValue(name) !== value ||
+        node.style.getPropertyPriority(name) !== 'important')
+      node.style.setProperty(name, value, 'important');
+  };
+
+  const expand = node => {
+    set(node, 'overflow-y', 'visible');
+    set(node, 'overflow-x', 'visible');
+    set(node, 'height', 'auto');
+    set(node, 'max-height', 'none');
+    set(node, 'min-height', 'max-content');
+    set(node, 'flex', '0 0 auto');
+    set(node, 'overscroll-behavior', 'auto');
+  };
+
   const install = () => {
-    if (!document.documentElement) return;
+    const root = document.documentElement;
+    if (!root) return;
     let style = document.getElementById('__vkmd_messages_single_page');
     if (!style) {
       style = document.createElement('style');
@@ -1276,27 +1293,32 @@ public partial class MainWindow : Window
           overflow-y: auto !important;
           overflow-x: hidden !important;
         }
+        *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
       `;
-      document.documentElement.appendChild(style);
+      root.appendChild(style);
     }
 
-    // VK changes dialog DOM/classes. Find actual nested vertical scrollports
-    // instead of relying on guessed selectors, and return them to document flow.
-    for (const node of document.querySelectorAll('*')) {
-      if (!(node instanceof HTMLElement) || node === document.body ||
-          node === document.documentElement) continue;
-      const css = getComputedStyle(node);
-      const verticalOverflow = css.overflowY === 'auto' ||
-        css.overflowY === 'scroll' || css.overflowY === 'overlay';
-      if (!verticalOverflow || node.scrollHeight <= node.clientHeight + 2) continue;
+    // Expand each real nested scrollport and its constrained layout ancestors.
+    // This removes the dialog-list and chat-pane viewports instead of merely hiding
+    // their scrollbar tracks; the document remains the only vertical scroll surface.
+    for (const port of root.querySelectorAll('*')) {
+      if (!(port instanceof HTMLElement) || port === document.body ||
+          port === root || port.closest('[class*="attachment" i],[data-testid*="attachment" i]'))
+        continue;
+      const css = getComputedStyle(port);
+      const verticalOverflow = ['auto', 'scroll', 'overlay'].includes(css.overflowY);
+      if (!verticalOverflow || port.scrollHeight <= port.clientHeight + 2) continue;
 
-      node.style.setProperty('overflow-y', 'visible', 'important');
-      node.style.setProperty('overflow-x', 'visible', 'important');
-      node.style.setProperty('height', 'auto', 'important');
-      node.style.setProperty('max-height', 'none', 'important');
-      node.style.setProperty('min-height', 'max-content', 'important');
-      node.style.setProperty('flex', '0 0 auto', 'important');
-      node.style.setProperty('overscroll-behavior', 'auto', 'important');
+      let node = port;
+      let depth = 0;
+      while (node instanceof HTMLElement && node !== document.body && node !== root && depth++ < 8) {
+        const parentCss = getComputedStyle(node);
+        const constrained = node === port ||
+          ['auto', 'scroll', 'overlay', 'hidden', 'clip'].includes(parentCss.overflowY) ||
+          (parentCss.height !== 'auto' && node.clientHeight > 0);
+        if (constrained) expand(node);
+        node = node.parentElement;
+      }
     }
   };
 
