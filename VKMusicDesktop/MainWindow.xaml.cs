@@ -841,8 +841,8 @@ public partial class MainWindow : Window
             Grid.SetRow(PageViewport, 2);
             Grid.SetRowSpan(PageViewport, 1);
             Window_SourceInitialized(this, EventArgs.Empty);
-            PageViewport_SizeChanged(PageViewport,
-                new SizeChangedEventArgs(PageViewport.RenderSize, PageViewport.RenderSize));
+            PageViewport.InvalidateMeasure();
+            PageViewport.UpdateLayout();
         }
     }
 
