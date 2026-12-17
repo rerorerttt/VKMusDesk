@@ -1338,6 +1338,9 @@ public partial class MainWindow : Window
             core.AddWebResourceRequestedFilter("*://*.vk.ru/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://vk.com/audio*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://*.vk.com/audio*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*/*", CoreWebView2WebResourceContext.Media);
+            core.AddWebResourceRequestedFilter("*://*/*", CoreWebView2WebResourceContext.Fetch);
+            core.AddWebResourceRequestedFilter("*://*/*", CoreWebView2WebResourceContext.XmlHttpRequest);
             foreach (string pattern in new[]
             {
                 "*://vkuseraudio.net/*", "*://*.vkuseraudio.net/*",
@@ -1355,7 +1358,6 @@ public partial class MainWindow : Window
             // LibVLC player requests the resolved CDN URL outside this WebView.
             core.WebResourceRequested += (_, args) =>
             {
-                VkTestLog($"WEB_REQUEST context={args.ResourceContext} method={args.Request.Method} uri={args.Request.Uri}");
                 if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var mediaUri)) return;
                 // Filter every VK/useraudio CDN hostname registered above, not just
                 // the two legacy suffixes. The app-owned LibVLC request is outside WebView2.
@@ -1364,13 +1366,20 @@ public partial class MainWindow : Window
                     mediaUri.AbsolutePath.Contains(".mp3", StringComparison.OrdinalIgnoreCase) ||
                     mediaUri.AbsolutePath.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
                 if (audioResource)
+                {
+                    VkTestLog($"NATIVE_AUDIO_BLOCKED context={args.ResourceContext} host={mediaUri.Host}");
                     args.Response = _environment.CreateWebResourceResponse(
                         null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
+                }
             };
             core.WebResourceResponseReceived += (_, args) =>
             {
-                VkTestLog($"WEB_RESPONSE status={args.Response.StatusCode} uri={args.Request.Uri}");
-                _ = CaptureVkAudioResponseAsync(args);
+                string requestUri = args.Request.Uri;
+                if (requestUri.Contains("audio", StringComparison.OrdinalIgnoreCase))
+                {
+                    VkTestLog($"VK_AUDIO_RESPONSE status={args.Response.StatusCode} uri={requestUri}");
+                    _ = CaptureVkAudioResponseAsync(args);
+                }
             };
         }
 
