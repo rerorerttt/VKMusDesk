@@ -19,7 +19,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Action _download;
     private readonly Action<double> _seek;
     private readonly Action<double> _volume;
-    private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(11, 12, 16)) };
+    private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
     private ScrollViewer _scrollViewer = null!;
     private readonly TextBlock _status = new();
     private readonly TextBlock _nowPlaying = new();
@@ -59,6 +59,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _volume = volume;
 
         Background = Brush("#090909");
+        FontFamily = new FontFamily("Segoe UI");
         var root = new Grid { Background = Background };
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(104) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(58) });
@@ -113,8 +114,8 @@ internal sealed class VkMusicWorkspace : UserControl
 
         var art = new Border
         {
-            Width = 52, Height = 52, CornerRadius = new CornerRadius(8),
-            Background = Brush("#292929"), Child = new TextBlock
+            Width = 56, Height = 56, CornerRadius = new CornerRadius(9),
+            Background = Brush("#242424"), Child = new TextBlock
             {
                 Text = "♫", FontSize = 27, Foreground = Brush("#E4E4E7"),
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -139,16 +140,16 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.Children.Add(labels);
 
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var previous = MakeButton("|◀", 36);
+        var previous = MakeButton("‹", 38);
         previous.Click += (_, _) => PlayRelative(-1);
         controls.Children.Add(previous);
-        playPause = MakeButton("▶", 42, true);
+        playPause = MakeButton("▶", 44, true);
         playPause.Click += (_, _) => _playPause();
         controls.Children.Add(playPause);
-        var stopButton = MakeButton("■", 36);
+        var stopButton = MakeButton("■", 38);
         stopButton.Click += (_, _) => _stop();
         controls.Children.Add(stopButton);
-        var next = MakeButton("▶|", 36);
+        var next = MakeButton("›", 38);
         next.Click += (_, _) => PlayRelative(1);
         controls.Children.Add(next);
         Grid.SetColumn(controls, 2);
@@ -219,7 +220,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private Border BuildNavigation(out TextBox search, out Button back, out ComboBox scope)
     {
-        var grid = new Grid { Margin = new Thickness(18, 8, 18, 8) };
+        var grid = new Grid { Margin = new Thickness(18, 9, 18, 9) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -612,14 +613,14 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(new TextBlock
         {
             Text = heading ?? (albums ? "Альбомы" : "Мои плейлисты"),
-            FontSize = 21, FontWeight = FontWeights.SemiBold,
+            FontSize = 23, FontWeight = FontWeights.SemiBold,
             Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 14)
         });
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (VkMusicPlaylist playlist in playlists)
         {
-            var card = new StackPanel { Width = 166, Margin = new Thickness(0, 0, 16, 18) };
-            var image = new Image { Width = 150, Height = 150, Stretch = Stretch.UniformToFill };
+            var card = new StackPanel { Width = 184, Margin = new Thickness(0, 0, 18, 24) };
+            var image = new Image { Width = 168, Height = 168, Stretch = Stretch.UniformToFill };
             if (Uri.TryCreate(playlist.CoverUrl, UriKind.Absolute, out var coverUri))
             {
                 try { image.Source = new BitmapImage(coverUri); } catch { }
@@ -631,13 +632,13 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             var cover = new Border
             {
-                Width = 150, Height = 150, CornerRadius = new CornerRadius(9),
+                Width = 168, Height = 168, CornerRadius = new CornerRadius(10),
                 Background = Brush("#292929"), ClipToBounds = true, Child = image
             };
             card.Children.Add(cover);
             card.Children.Add(new TextBlock
             {
-                Text = playlist.Title, Foreground = Brush("#F4F4F5"), FontSize = 12,
+                Text = playlist.Title, Foreground = Brush("#F4F4F5"), FontSize = 13,
                 FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 2),
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
@@ -777,8 +778,10 @@ internal sealed class VkMusicWorkspace : UserControl
         return new Button
         {
             Content = text, Width = width, Height = 36, Margin = new Thickness(3, 0, 3, 0),
-            Background = accent ? Brush("#D4D4D8") : Brush("#242424"),
-            Foreground = Brushes.White, BorderThickness = new Thickness(0),
+            Background = accent ? Brush("#E5E5E5") : Brush("#242424"),
+            Foreground = accent ? Brush("#111111") : Brush("#F4F4F5"),
+            BorderBrush = accent ? Brush("#E5E5E5") : Brush("#3A3A3A"),
+            BorderThickness = new Thickness(1),
             FontSize = accent ? 13 : 14, FontWeight = FontWeights.SemiBold,
             Cursor = Cursors.Hand, Padding = new Thickness(4, 0, 4, 0)
         };
@@ -787,8 +790,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private static Button MakeNavButton(string text) => new()
     {
         Content = text, Padding = new Thickness(13, 7, 13, 7), Margin = new Thickness(0, 0, 5, 0),
-        Background = Brushes.Transparent, Foreground = Brush("#E4E4E7"),
-        BorderThickness = new Thickness(0), FontSize = 12, Cursor = Cursors.Hand
+        Background = Brush("#1B1B1B"), Foreground = Brush("#E4E4E7"),
+        BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1), FontSize = 12, Cursor = Cursors.Hand
     };
 
     private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
