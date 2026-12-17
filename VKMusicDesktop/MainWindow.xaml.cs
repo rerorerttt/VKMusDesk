@@ -1485,10 +1485,22 @@ public partial class MainWindow : Window
                 {
                     using var failure = JsonDocument.Parse(message[resolveErrorPrefix.Length..]);
                     string failedId = failure.RootElement.TryGetProperty("ids", out var failedIdValue) ? failedIdValue.GetString() ?? "" : "";
+                    long failedGeneration = failure.RootElement.TryGetProperty("generation", out var failedGenerationValue)
+                        ? failedGenerationValue.GetInt64() : 0;
                     string reason = failure.RootElement.TryGetProperty("reason", out var reasonValue) ? reasonValue.GetString() ?? "" : "";
                     VkTestLog("VK_DIRECT_RESOLVE_FAILED id=" + failedId + " reason=" + reason);
+                    if (failedId == _vkPendingTrackId && failedGeneration == _vkPendingTrackGeneration)
+                        _vkPendingTrackCompletion?.TrySetException(new InvalidOperationException(reason));
                 }
                 catch (Exception ex) { VkTestLog("VK_DIRECT_RESOLVE_ERROR_MESSAGE_FAILED " + ex.GetType().Name); }
+                return;
+            }
+
+            const string controlPrefix = "VKMD_TEST_CONTROL:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(controlPrefix, StringComparison.Ordinal))
+            {
+                string command = message[controlPrefix.Length..].Trim();
+                Dispatcher.BeginInvoke(new Action(() => ApplyVkNativeControl(command)));
                 return;
             }
 
@@ -1673,6 +1685,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(profilePath);
 
             LoadDnsSettings();
+            LoadAudioOutputSettings();
 
             string browserArguments = "--disable-extensions --disable-sync --no-first-run";
             if (_dnsSettings.Mode == "custom")
@@ -2012,6 +2025,12 @@ public partial class MainWindow : Window
             _vkPendingTrackArtist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
             var completion = _vkPendingTrackCompletion;
             if (completion is null) return;
+            if (ids == _vkCurrentTrackId && !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+            {
+                if (_vkTestPaused) SetVkPlaybackPaused(false);
+                completion.TrySetCanceled();
+                return;
+            }
             if (root.TryGetProperty("userId", out var userIdElement))
                 long.TryParse(userIdElement.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _vkCurrentUserId);
 
@@ -2329,17 +2348,42 @@ public partial class MainWindow : Window
         }
     }
 
-    private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
+    private void VkTestPlayPause_Click(object sender, RoutedEventArgs e) =>
+        SetVkPlaybackPaused(!_vkTestPaused);
+
+    private void SetVkPlaybackPaused(bool paused)
     {
+        if (_vkTestPaused == paused) return;
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
         {
-            if (_vkTestPaused) { _vkTestAsioOutput.Resume(); _vkTestPaused = false; VkTestPlayPauseButton.Content = "Пауза"; }
-            else { _vkTestAsioOutput.Pause(); _vkTestPaused = true; VkTestPlayPauseButton.Content = "Продолжить"; }
-            return;
+            if (paused) _vkTestAsioOutput.Pause(); else _vkTestAsioOutput.Resume();
         }
-        if (_vkTestMediaPlayer is null) return;
-        if (_vkTestPaused) { _vkTestMediaPlayer.SetPause(false); _vkTestPaused = false; VkTestPlayPauseButton.Content = "Пауза"; }
-        else { _vkTestMediaPlayer.SetPause(true); _vkTestPaused = true; VkTestPlayPauseButton.Content = "Продолжить"; }
+        else if (_vkTestMediaPlayer is not null)
+        {
+            _vkTestMediaPlayer.SetPause(paused);
+        }
+        else return;
+
+        _vkTestPaused = paused;
+        if (VkTestPlayPauseButton is not null)
+            VkTestPlayPauseButton.Content = paused ? "Продолжить" : "Пауза";
+    }
+
+    private void ApplyVkNativeControl(string command)
+    {
+        switch (command)
+        {
+            case "pause":
+                SetVkPlaybackPaused(true);
+                break;
+            case "play":
+                if (!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+                    SetVkPlaybackPaused(false);
+                break;
+            case "stop":
+                StopVkTestPlayback();
+                break;
+        }
     }
 
     private void VkTestStop_Click(object sender, RoutedEventArgs e)
