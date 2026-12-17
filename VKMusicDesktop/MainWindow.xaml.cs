@@ -2061,7 +2061,7 @@ public partial class MainWindow : Window
                 string title = string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle;
                 string artist = string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist;
                 VkTestLog("STREAM_URL_CAPTURED host=" + streamUri.Host);
-                StartVkTestPlayback(streamUrl, generation);
+                await StartVkTestPlaybackAsync(streamUrl, generation);
                 if (generation != _vkPendingTrackGeneration) return;
                 _vkCurrentStreamUrl = streamUrl;
                 _vkCurrentTrackTitle = title;
@@ -2213,7 +2213,7 @@ public partial class MainWindow : Window
 
     private long _vkCurrentPlaybackGeneration;
 
-    private void StartVkTestPlayback(string url, long generation)
+    private async Task StartVkTestPlaybackAsync(string url, long generation)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -2246,8 +2246,15 @@ public partial class MainWindow : Window
                 };
                 _vkTestPlayerOutputMode = "asio";
                 _vkTestPlayerAsioDriver = _audioOutputSettings.AsioDriver;
+                var firstPcm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _vkTestAsioOutput.StatusChanged += message =>
                 {
+                    if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
+                        firstPcm.TrySetResult(true);
+                    else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
+                             message.StartsWith("ASIO_PIPE_FAILED", StringComparison.Ordinal) ||
+                             message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal))
+                        firstPcm.TrySetException(new InvalidOperationException(message));
                     VkTestLog(message);
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
@@ -2271,6 +2278,15 @@ public partial class MainWindow : Window
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source=VK_HTTP_MP3 decoder=NAudio.ACM output=isolated_ASIO_host");
                 VkTestFormatInfo.Text = "MP3 · ожидание данных потока";
                 _vkTestAsioOutput.Start(url);
+                try
+                {
+                    await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                }
+                catch
+                {
+                    if (_vkCurrentPlaybackGeneration == generation) StopVkTestPlayback();
+                    throw;
+                }
                 _vkTestPaused = false;
                 VkTestPlayPauseButton.Content = "Пауза";
                 return;
