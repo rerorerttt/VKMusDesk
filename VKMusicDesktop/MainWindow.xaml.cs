@@ -1817,7 +1817,7 @@ public partial class MainWindow : Window
             tab.Browser.IsHitTestVisible = isActiveTab;
             Panel.SetZIndex(tab.Browser, isActiveTab ? 2 : 0);
             tab.TabButton.Background = isActiveTab
-                ? new SolidColorBrush(Color.FromRgb(41, 35, 58)) : Brushes.Transparent;
+                ? new SolidColorBrush(Color.FromRgb(41, 41, 41)) : Brushes.Transparent;
             tab.TabButton.Foreground = isActiveTab ? Brushes.White :
                 new SolidColorBrush(Color.FromRgb(184, 186, 197));
         }
