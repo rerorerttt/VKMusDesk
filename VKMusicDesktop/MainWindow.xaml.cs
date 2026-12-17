@@ -1708,7 +1708,7 @@ public partial class MainWindow : Window
     const parsedPage = new DOMParser().parseFromString(pageHtml, 'text/html');
     let rawAudio = parsedPage.querySelector('[data-audio]')?.getAttribute('data-audio') || '';
     if (!rawAudio) {
-      const match = pageHtml.match(/data-audio\\s*=\\s*"([^"]+)"/i);
+      const match = pageHtml.match(/data-audio\s*=\s*"([^"]+)"/i);
       if (match) rawAudio = match[1];
     }
     if (!rawAudio)
