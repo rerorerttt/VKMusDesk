@@ -1714,7 +1714,9 @@ public partial class MainWindow : Window
         if (ids.Length < 2) return false;
         try
         {
-            int start = body.IndexOf('{');
+            int objectStart = body.IndexOf('{');
+            int arrayStart = body.IndexOf('[');
+            int start = objectStart < 0 ? arrayStart : arrayStart < 0 ? objectStart : Math.Min(objectStart, arrayStart);
             if (start < 0) return false;
             using var document = JsonDocument.Parse(body[start..]);
             return FindVkTrack(document.RootElement, ids[0], ids[1], out track);
@@ -1769,7 +1771,8 @@ public partial class MainWindow : Window
 
     private void StartVkTestPlayback(string url)
     {
-        VkTestLog("LIBVLC_START url=" + url);
+        string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
+        VkTestLog("LIBVLC_START host=" + safeHost);
         StopVkTestPlayback();
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
