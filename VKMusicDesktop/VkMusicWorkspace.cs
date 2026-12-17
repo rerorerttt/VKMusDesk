@@ -1,0 +1,454 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace VKMusicDesktop;
+
+/// <summary>App-owned VK Music screen. VK is used only through the library adapter.</summary>
+internal sealed class VkMusicWorkspace : UserControl
+{
+    private readonly VkMusicLibraryService _library;
+    private readonly Func<VkMusicTrack, Task> _playTrack;
+    private readonly Action _playPause;
+    private readonly Action _stop;
+    private readonly Action _download;
+    private readonly Action<double> _seek;
+    private readonly Action<double> _volume;
+    private readonly StackPanel _content = new();
+    private readonly TextBlock _status = new();
+    private readonly TextBlock _nowPlaying = new();
+    private readonly TextBlock _artist = new();
+    private readonly Button _playPauseButton;
+    private readonly Slider _seekSlider;
+    private readonly Slider _volumeSlider;
+    private readonly TextBox _searchBox;
+    private readonly Button _backButton;
+    private List<VkMusicTrack> _queue = new();
+    private int _queueIndex = -1;
+    private bool _updatingSeek;
+    private string _currentView = "tracks";
+    private VkMusicPlaylist? _openedPlaylist;
+
+    public VkMusicWorkspace(
+        VkMusicLibraryService library,
+        Func<VkMusicTrack, Task> playTrack,
+        Action playPause,
+        Action stop,
+        Action download,
+        Action<double> seek,
+        Action<double> volume)
+    {
+        _library = library;
+        _playTrack = playTrack;
+        _playPause = playPause;
+        _stop = stop;
+        _download = download;
+        _seek = seek;
+        _volume = volume;
+
+        Background = Brush("#0B0C10");
+        var root = new Grid { Background = Background };
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(104) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(58) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+
+        var player = BuildPlayer(out _playPauseButton, out _seekSlider, out _volumeSlider);
+        Grid.SetRow(player, 0);
+        root.Children.Add(player);
+
+        var navigation = BuildNavigation(out _searchBox, out _backButton);
+        Grid.SetRow(navigation, 1);
+        root.Children.Add(navigation);
+
+        var scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Padding = new Thickness(20, 16, 20, 16),
+            Background = Brush("#0B0C10")
+        };
+        scroll.Content = _content;
+        Grid.SetRow(scroll, 2);
+        root.Children.Add(scroll);
+
+        _status.Foreground = Brush("#9295A3");
+        _status.FontSize = 11;
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        _status.Margin = new Thickness(20, 0, 20, 0);
+        Grid.SetRow(_status, 3);
+        root.Children.Add(_status);
+
+        Content = root;
+        Loaded += async (_, _) => await LoadMyMusicAsync();
+    }
+
+    private Border BuildPlayer(out Button playPause, out Slider seek, out Slider volume)
+    {
+        var grid = new Grid { Margin = new Thickness(18, 12, 18, 10) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(156) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(62) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
+
+        var art = new Border
+        {
+            Width = 52, Height = 52, CornerRadius = new CornerRadius(8),
+            Background = Brush("#29233A"), Child = new TextBlock
+            {
+                Text = "♫", FontSize = 27, Foreground = Brush("#C4B5FD"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        Grid.SetColumn(art, 0);
+        grid.Children.Add(art);
+
+        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
+        _nowPlaying.Text = "Выберите трек";
+        _nowPlaying.FontSize = 14;
+        _nowPlaying.FontWeight = FontWeights.SemiBold;
+        _nowPlaying.Foreground = Brush("#F4F4F5");
+        _nowPlaying.TextTrimming = TextTrimming.CharacterEllipsis;
+        _artist.Text = "VK Музыка";
+        _artist.FontSize = 11;
+        _artist.Foreground = Brush("#9295A3");
+        labels.Children.Add(_nowPlaying);
+        labels.Children.Add(_artist);
+        Grid.SetColumn(labels, 1);
+        grid.Children.Add(labels);
+
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var previous = MakeButton("|◀", 36);
+        previous.Click += (_, _) => PlayRelative(-1);
+        controls.Children.Add(previous);
+        playPause = MakeButton("▶", 42, true);
+        playPause.Click += (_, _) => _playPause();
+        controls.Children.Add(playPause);
+        var stopButton = MakeButton("■", 36);
+        stopButton.Click += (_, _) => _stop();
+        controls.Children.Add(stopButton);
+        var next = MakeButton("▶|", 36);
+        next.Click += (_, _) => PlayRelative(1);
+        controls.Children.Add(next);
+        Grid.SetColumn(controls, 2);
+        grid.Children.Add(controls);
+
+        var volumePanel = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#9295A3") };
+        volumePanel.Children.Add(volumeLabel);
+        volume = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 140, Height = 22, Foreground = Brush("#A78BFA") };
+        volume.ValueChanged += (_, e) => _volume(e.NewValue);
+        volumePanel.Children.Add(volume);
+        Grid.SetColumn(volumePanel, 3);
+        grid.Children.Add(volumePanel);
+
+        seek = new Slider
+        {
+            Minimum = 0, Maximum = 1, Value = 0, Height = 20,
+            Margin = new Thickness(0, 0, 0, 0), Foreground = Brush("#A78BFA"),
+            IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center
+        };
+        seek.PreviewMouseLeftButtonUp += (_, _) => _seek(seek.Value);
+        seek.KeyUp += (_, _) => _seek(seek.Value);
+        Grid.SetRow(seek, 1);
+        Grid.SetColumn(seek, 1);
+        Grid.SetColumnSpan(seek, 3);
+        grid.Children.Add(seek);
+
+        return new Border
+        {
+            Background = Brush("#151720"),
+            BorderBrush = Brush("#292D38"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = grid
+        };
+    }
+
+    private Border BuildNavigation(out TextBox search, out Button back)
+    {
+        var grid = new Grid { Margin = new Thickness(18, 8, 18, 8) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+
+        var my = MakeNavButton("Моя музыка");
+        my.Click += async (_, _) => await LoadMyMusicAsync();
+        Grid.SetColumn(my, 0); grid.Children.Add(my);
+        var playlists = MakeNavButton("Плейлисты");
+        playlists.Click += async (_, _) => await LoadPlaylistsAsync();
+        Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
+        var albums = MakeNavButton("Альбомы");
+        albums.Click += async (_, _) => await LoadAlbumsAsync();
+        Grid.SetColumn(albums, 2); grid.Children.Add(albums);
+        back = MakeNavButton("← Назад");
+        back.Visibility = Visibility.Collapsed;
+        back.Click += async (_, _) =>
+        {
+            _openedPlaylist = null;
+            await LoadPlaylistsAsync();
+        };
+        Grid.SetColumn(back, 3); grid.Children.Add(back);
+
+        var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 0, 0, 0) };
+        var searchButton = MakeButton("Поиск", 72, true);
+        searchButton.Click += async (_, _) => await SearchAsync();
+        DockPanel.SetDock(searchButton, Dock.Right);
+        searchPanel.Children.Add(searchButton);
+        search = new TextBox
+        {
+            Height = 34, Padding = new Thickness(10, 5, 10, 5),
+            Background = Brush("#20232D"), Foreground = Brush("#F4F4F5"),
+            BorderBrush = Brush("#343845"), FontSize = 12,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        search.Text = "";
+        search.ToolTip = "Поиск музыки VK";
+        search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
+        searchPanel.Children.Add(search);
+        Grid.SetColumn(searchPanel, 5); grid.Children.Add(searchPanel);
+
+        return new Border { Background = Brush("#101219"), BorderBrush = Brush("#252833"), BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
+    }
+
+    public void SetPlaybackState(string title, string artist, bool paused, double position, double duration, double volume)
+    {
+        _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
+        _artist.Text = string.IsNullOrWhiteSpace(artist) ? "VK Музыка" : artist;
+        _playPauseButton.Content = paused ? "▶" : "Ⅱ";
+        _updatingSeek = true;
+        try
+        {
+            _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
+            _volumeSlider.Value = Math.Clamp(volume, 0, 1);
+        }
+        finally { _updatingSeek = false; }
+    }
+
+    public void SetStatus(string message) => _status.Text = message;
+
+    private async Task LoadMyMusicAsync()
+    {
+        _currentView = "tracks";
+        _openedPlaylist = null;
+        _backButton.Visibility = Visibility.Collapsed;
+        await RunLoadAsync(async () =>
+        {
+            var tracks = (await _library.GetMyTracksAsync()).ToList();
+            ShowTracks(tracks, "Моя музыка");
+        }, "Загрузка сохранённых треков…");
+    }
+
+    private async Task LoadPlaylistsAsync()
+    {
+        _currentView = "playlists";
+        _openedPlaylist = null;
+        _backButton.Visibility = Visibility.Collapsed;
+        await RunLoadAsync(async () =>
+        {
+            var playlists = await _library.GetMyPlaylistsAsync();
+            ShowPlaylists(playlists, false);
+        }, "Загрузка плейлистов…");
+    }
+
+    private async Task LoadAlbumsAsync()
+    {
+        _currentView = "albums";
+        _openedPlaylist = null;
+        _backButton.Visibility = Visibility.Collapsed;
+        await RunLoadAsync(async () =>
+        {
+            var albums = await _library.GetMyAlbumsAsync();
+            ShowPlaylists(albums, true);
+        }, "Загрузка альбомов…");
+    }
+
+    private async Task SearchAsync()
+    {
+        string query = _searchBox.Text.Trim();
+        if (query.Length == 0) { SetStatus("Введите название трека или исполнителя."); return; }
+        _currentView = "search";
+        _openedPlaylist = null;
+        _backButton.Visibility = Visibility.Collapsed;
+        await RunLoadAsync(async () =>
+        {
+            var tracks = await _library.SearchTracksAsync(query);
+            ShowTracks(tracks, "Результаты поиска: " + query);
+        }, "Поиск в VK…");
+    }
+
+    private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
+    {
+        _openedPlaylist = playlist;
+        _currentView = "playlist-tracks";
+        _backButton.Visibility = Visibility.Visible;
+        await RunLoadAsync(async () =>
+        {
+            var tracks = (await _library.GetPlaylistTracksAsync(playlist)).ToList();
+            ShowTracks(tracks, playlist.Title);
+        }, "Загрузка плейлиста…");
+    }
+
+    private async Task RunLoadAsync(Func<Task> action, string loading)
+    {
+        SetStatus(loading);
+        _content.Children.Clear();
+        try { await action(); }
+        catch (Exception ex) { SetStatus("VK: " + ex.Message); }
+    }
+
+    private void ShowTracks(IEnumerable<VkMusicTrack> tracks, string title)
+    {
+        _queue = tracks.ToList();
+        _queueIndex = -1;
+        _content.Children.Clear();
+        _content.Children.Add(new TextBlock
+        {
+            Text = title, FontSize = 21, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 14)
+        });
+        if (_queue.Count == 0)
+        {
+            _content.Children.Add(new TextBlock { Text = "Треки не найдены.", Foreground = Brush("#9295A3"), FontSize = 13 });
+            SetStatus("0 треков");
+            return;
+        }
+        for (int i = 0; i < _queue.Count; i++)
+        {
+            int index = i;
+            VkMusicTrack track = _queue[i];
+            var row = new Grid { Height = 54, Margin = new Thickness(0, 1, 0, 1), Background = Brush("#11141C") };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            row.Children.Add(new TextBlock
+            {
+                Text = (i + 1).ToString("00"), Foreground = Brush("#777B89"),
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+            });
+            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            labels.Children.Add(new TextBlock { Text = track.Title, Foreground = Brush("#F4F4F5"), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
+            labels.Children.Add(new TextBlock { Text = track.Artist, Foreground = Brush("#9295A3"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+            Grid.SetColumn(labels, 1); row.Children.Add(labels);
+            var duration = TimeSpan.FromSeconds(Math.Max(0, track.Duration));
+            var durationText = new TextBlock
+            {
+                Text = duration.TotalHours >= 1 ? duration.ToString(@"h:mm:ss") : duration.ToString(@"m:ss"),
+                Foreground = Brush("#9295A3"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 16, 0)
+            };
+            Grid.SetColumn(durationText, 2); row.Children.Add(durationText);
+            var button = new Button
+            {
+                Content = row, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 0, 8, 0),
+                Cursor = Cursors.Hand, Tag = index
+            };
+            button.MouseEnter += (_, _) => row.Background = Brush("#242331");
+            button.MouseLeave += (_, _) => row.Background = Brush("#11141C");
+            button.Click += async (_, _) => await PlayAtAsync(index);
+            _content.Children.Add(button);
+        }
+        SetStatus(_queue.Count + " треков");
+    }
+
+    private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums)
+    {
+        _content.Children.Clear();
+        _content.Children.Add(new TextBlock
+        {
+            Text = albums ? "Альбомы" : "Мои плейлисты",
+            FontSize = 21, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F4F4F5"), Margin = new Thickness(0, 0, 0, 14)
+        });
+        var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (VkMusicPlaylist playlist in playlists)
+        {
+            var card = new StackPanel { Width = 166, Margin = new Thickness(0, 0, 16, 18) };
+            var image = new Image { Width = 150, Height = 150, Stretch = Stretch.UniformToFill };
+            if (Uri.TryCreate(playlist.CoverUrl, UriKind.Absolute, out var coverUri))
+            {
+                try { image.Source = new BitmapImage(coverUri); } catch { }
+            }
+            else
+            {
+                image.Source = null;
+                image.Visibility = Visibility.Collapsed;
+            }
+            var cover = new Border
+            {
+                Width = 150, Height = 150, CornerRadius = new CornerRadius(9),
+                Background = Brush("#29233A"), ClipToBounds = true, Child = image
+            };
+            card.Children.Add(cover);
+            card.Children.Add(new TextBlock
+            {
+                Text = playlist.Title, Foreground = Brush("#F4F4F5"), FontSize = 12,
+                FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 2),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            card.Children.Add(new TextBlock
+            {
+                Text = playlist.TrackCount + " треков", Foreground = Brush("#9295A3"), FontSize = 10
+            });
+            var button = new Button
+            {
+                Content = card, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                Padding = new Thickness(0), Cursor = Cursors.Hand, ToolTip = playlist.Title
+            };
+            button.Click += async (_, _) => await OpenPlaylistAsync(playlist);
+            wrap.Children.Add(button);
+        }
+        _content.Children.Add(wrap);
+        SetStatus(playlists.Count() + (albums ? " альбомов" : " плейлистов"));
+    }
+
+    private async Task PlayAtAsync(int index)
+    {
+        if (index < 0 || index >= _queue.Count) return;
+        _queueIndex = index;
+        try
+        {
+            SetStatus("Подготовка потока…");
+            await _playTrack(_queue[index]);
+            SetStatus("Воспроизведение");
+        }
+        catch (Exception ex) { SetStatus("Не удалось воспроизвести: " + ex.Message); }
+    }
+
+    private async void PlayRelative(int direction)
+    {
+        if (_queue.Count == 0) return;
+        int next = _queueIndex < 0 ? (direction > 0 ? 0 : _queue.Count - 1) :
+            (_queueIndex + direction + _queue.Count) % _queue.Count;
+        await PlayAtAsync(next);
+    }
+
+    private static Button MakeButton(string text, double width, bool accent = false)
+    {
+        return new Button
+        {
+            Content = text, Width = width, Height = 36, Margin = new Thickness(3, 0, 3, 0),
+            Background = accent ? Brush("#8B5CF6") : Brush("#242631"),
+            Foreground = Brushes.White, BorderThickness = new Thickness(0),
+            FontSize = accent ? 13 : 14, FontWeight = FontWeights.SemiBold,
+            Cursor = Cursors.Hand, Padding = new Thickness(4, 0, 4, 0)
+        };
+    }
+
+    private static Button MakeNavButton(string text) => new()
+    {
+        Content = text, Padding = new Thickness(13, 7, 13, 7), Margin = new Thickness(0, 0, 5, 0),
+        Background = Brushes.Transparent, Foreground = Brush("#C4B5FD"),
+        BorderThickness = new Thickness(0), FontSize = 12, Cursor = Cursors.Hand
+    };
+
+    private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
+}
