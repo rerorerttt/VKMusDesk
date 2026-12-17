@@ -309,6 +309,31 @@
             </Grid>
         </Border>
 
+        <Border x:Name="VuMeterHost" Grid.Column="1" Grid.Row="1"
+                HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                Background="#090A0E" Visibility="Collapsed" ClipToBounds="True"
+                Panel.ZIndex="50">
+            <Border x:Name="VuMeterFrame" Width="950" HorizontalAlignment="Center"
+                    Background="Transparent" ClipToBounds="True">
+                <Grid ClipToBounds="True">
+                    <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" Margin="8"/>
+                    <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
+                           DragStarted="VuMeterResizeGrip_DragStarted"
+                           DragDelta="VuMeterResizeGrip_DragDelta"
+                           DragCompleted="VuMeterResizeGrip_DragCompleted"
+                           ToolTip="Изменить размер VU meter">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                <Border Background="#000000" BorderBrush="#404040" BorderThickness="1"/>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                </Grid>
+            </Border>
+        </Border>
+
         <!-- One clipped page viewport keeps the browser surface full-sized while it docks under the VU. -->
 
 
@@ -324,28 +349,6 @@
                 <wv2:WebView2 x:Name="YouTubeBrowser" DefaultBackgroundColor="#0F0F0F"
                               Visibility="Hidden" IsHitTestVisible="False"/>
             </Grid>
-            <Border x:Name="VuMeterHost" Width="1140" Height="190" MinWidth="0" MinHeight="90"
-                    Background="#090A0E" Visibility="Collapsed" ClipToBounds="True">
-                <Border x:Name="VuMeterFrame" Width="950" HorizontalAlignment="Center"
-                        Background="Transparent" ClipToBounds="True">
-                    <Grid ClipToBounds="True">
-                        <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center"
-                               VerticalAlignment="Center" Margin="8"/>
-                        <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
-                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
-                               DragStarted="VuMeterResizeGrip_DragStarted"
-                               DragDelta="VuMeterResizeGrip_DragDelta"
-                               DragCompleted="VuMeterResizeGrip_DragCompleted"
-                               ToolTip="Изменить размер VU meter">
-                            <Thumb.Template>
-                                <ControlTemplate TargetType="{x:Type Thumb}">
-                                    <Border Background="#000000" BorderBrush="#404040" BorderThickness="1"/>
-                                </ControlTemplate>
-                            </Thumb.Template>
-                        </Thumb>
-                    </Grid>
-                </Border>
-            </Border>
             <Border x:Name="InternetToolbar" Width="1140" Height="76" Canvas.Left="0" Canvas.Top="190"
                     Background="#101116" Padding="12,5" Visibility="Collapsed">
                 <Grid>
