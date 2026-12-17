@@ -134,6 +134,12 @@ internal sealed class VuMeterRenderer : IDisposable
             throw new InvalidDataException($"Неверный размер изображения {name}: {converted.PixelWidth}x{converted.PixelHeight}.");
         byte[] pixels = new byte[checked(expectedWidth * expectedHeight * 4)];
         converted.CopyPixels(pixels, expectedWidth * 4, 0);
+        // Keep the entire application, including the analog meter artwork, in grayscale.
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            byte gray = ToGrayscale(pixels[i + 2], pixels[i + 1], pixels[i]);
+            pixels[i] = pixels[i + 1] = pixels[i + 2] = gray;
+        }
         return pixels;
     }
 
@@ -185,9 +191,10 @@ internal sealed class VuMeterRenderer : IDisposable
                     int target = (y * _cropWidth + start) * 4;
                     for (int x = 0; x < length; x++)
                     {
-                        rgba[target++] = packed[cursor + 2];
-                        rgba[target++] = packed[cursor + 1];
-                        rgba[target++] = packed[cursor];
+                        byte gray = ToGrayscale(packed[cursor], packed[cursor + 1], packed[cursor + 2]);
+                        rgba[target++] = gray;
+                        rgba[target++] = gray;
+                        rgba[target++] = gray;
                         rgba[target++] = 255;
                         cursor += 3;
                     }
@@ -252,6 +259,9 @@ internal sealed class VuMeterRenderer : IDisposable
             }
         }
     }
+
+    private static byte ToGrayscale(byte red, byte green, byte blue) =>
+        (byte)Math.Clamp((int)Math.Round(red * 0.2126 + green * 0.7152 + blue * 0.0722), 0, 255);
 
     private int LevelToFrame(float level)
     {
