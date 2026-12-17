@@ -84,12 +84,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private async Task DecodeAndForwardAsync(string url, CancellationToken token, int generation)
     {
         IMp3FrameDecompressor? decoder = null;
+        HttpResponseMessage? response = null;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Referrer = new Uri("https://vk.com/");
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
-            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             _activeResponse = response;
             response.EnsureSuccessStatusCode();
             await using var network = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -147,7 +148,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
         finally
         {
             decoder?.Dispose();
-            Interlocked.CompareExchange(ref _activeResponse, null, _activeResponse);
+            if (response is not null)
+            {
+                Interlocked.CompareExchange(ref _activeResponse, null, response);
+                try { response.Dispose(); } catch { }
+            }
             if (generation == Volatile.Read(ref _generation)) StopHost();
         }
     }
