@@ -1,0 +1,273 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+
+namespace VKMusicDesktop;
+
+internal sealed record VkMusicTrack(
+    string Id, string OwnerId, string Title, string Artist, double Duration,
+    string CoverUrl = "", string AccessKey = "", string StreamUrl = "");
+
+internal sealed record VkMusicPlaylist(
+    string Id, string OwnerId, string Title, string Description,
+    string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false);
+
+/// <summary>
+/// VK-specific data adapter. All VK web API calls execute in the authenticated
+/// WebView2 page context; the rest of the application consumes stable models.
+/// </summary>
+internal sealed class VkMusicLibraryService
+{
+    private readonly CoreWebView2 _web;
+    private long _userId;
+
+    public VkMusicLibraryService(CoreWebView2 web) => _web = web;
+
+    public async Task<long> GetUserIdAsync(CancellationToken cancellationToken = default)
+    {
+        const string script = "String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)";
+        string raw = await _web.ExecuteScriptAsync(script);
+        string value = JsonSerializer.Deserialize<string>(raw) ?? "0";
+        if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _userId) || _userId <= 0)
+            throw new InvalidOperationException("VK не предоставил ID авторизованного пользователя.");
+        return _userId;
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetMyTracksAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
+    {
+        await EnsureUserAsync();
+        using JsonDocument result = await CallApiAsync("audio.get", new
+        {
+            owner_id = _userId,
+            count = Math.Clamp(count, 1, 200),
+            offset = Math.Max(0, offset)
+        }, cancellationToken);
+        return ParseTracks(result.RootElement);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 100, CancellationToken cancellationToken = default)
+    {
+        await EnsureUserAsync();
+        using JsonDocument result = await CallApiAsync("audio.getPlaylists", new
+        {
+            owner_id = _userId,
+            count = Math.Clamp(count, 1, 100),
+            offset = Math.Max(0, offset),
+            extended = 1,
+            filters = "all"
+        }, cancellationToken);
+        return ParsePlaylists(result.RootElement, false);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 100, CancellationToken cancellationToken = default)
+    {
+        await EnsureUserAsync();
+        using JsonDocument result = await CallApiAsync("audio.getPlaylists", new
+        {
+            owner_id = _userId,
+            count = Math.Clamp(count, 1, 100),
+            offset = Math.Max(0, offset),
+            extended = 1,
+            filters = "albums"
+        }, cancellationToken);
+        return ParsePlaylists(result.RootElement, true);
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument result = await CallApiAsync("audio.get", new
+        {
+            owner_id = long.Parse(playlist.OwnerId, CultureInfo.InvariantCulture),
+            album_id = long.Parse(playlist.Id, CultureInfo.InvariantCulture),
+            access_key = playlist.AccessKey,
+            count = Math.Clamp(count, 1, 200),
+            offset = Math.Max(0, offset)
+        }, cancellationToken);
+        return ParseTracks(result.RootElement);
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(string query, int count = 100, CancellationToken cancellationToken = default)
+    {
+        await EnsureUserAsync();
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
+        using JsonDocument result = await CallApiAsync("audio.search", new
+        {
+            q = query.Trim(),
+            count = Math.Clamp(count, 1, 100),
+            auto_complete = 1
+        }, cancellationToken);
+        return ParseTracks(result.RootElement);
+    }
+
+    public async Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
+    {
+        string audioId = track.OwnerId + "_" + track.Id +
+            (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey);
+        using JsonDocument result = await CallApiAsync("audio.getById", new { audios = audioId }, cancellationToken);
+        VkMusicTrack? resolved = FindResolvedTrack(result.RootElement, track.OwnerId, track.Id);
+        if (resolved is null || string.IsNullOrWhiteSpace(resolved.StreamUrl))
+            throw new InvalidOperationException("VK не вернул прямую ссылку на аудиопоток для выбранного трека.");
+        return track with
+        {
+            StreamUrl = resolved.StreamUrl,
+            Title = string.IsNullOrWhiteSpace(resolved.Title) ? track.Title : resolved.Title,
+            Artist = string.IsNullOrWhiteSpace(resolved.Artist) ? track.Artist : resolved.Artist,
+            Duration = resolved.Duration > 0 ? resolved.Duration : track.Duration
+        };
+    }
+
+    private async Task EnsureUserAsync()
+    {
+        if (_userId <= 0) await GetUserIdAsync();
+    }
+
+    private async Task<JsonDocument> CallApiAsync(string method, object parameters, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string methodJson = JsonSerializer.Serialize(method);
+        string argsJson = JsonSerializer.Serialize(parameters);
+        string script = $"(async()=>{{if(typeof window.vkApi?.api!=='function')throw new Error('VK authenticated API is not ready');const r=await window.vkApi.api({methodJson},{argsJson});return JSON.stringify(r);}})()";
+        string raw = await _web.ExecuteScriptAsync(script);
+        string json = JsonSerializer.Deserialize<string>(raw) ?? throw new InvalidOperationException("VK вернул пустой ответ.");
+        using JsonDocument parsed = JsonDocument.Parse(json);
+        if (parsed.RootElement.ValueKind == JsonValueKind.Object &&
+            parsed.RootElement.TryGetProperty("error", out JsonElement error))
+            throw new InvalidOperationException("VK API: " + error.ToString());
+        return JsonDocument.Parse(json);
+    }
+
+    private static IReadOnlyList<VkMusicTrack> ParseTracks(JsonElement root)
+    {
+        var tracks = new List<VkMusicTrack>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        CollectTracks(root, tracks, seen);
+        return tracks;
+    }
+
+    private static void CollectTracks(JsonElement node, List<VkMusicTrack> tracks, HashSet<string> seen)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in node.EnumerateArray()) CollectTracks(child, tracks, seen);
+            return;
+        }
+        if (node.ValueKind != JsonValueKind.Object) return;
+        if (TryString(node, "id", out string id) &&
+            TryString(node, "owner_id", out string owner) &&
+            TryString(node, "title", out string title) &&
+            TryString(node, "artist", out string artist) &&
+            long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+            long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            string key = owner + "_" + id;
+            if (seen.Add(key))
+            {
+                double duration = TryNumber(node, "duration");
+                string cover = FirstString(node, "album", "thumb", "photo_300", "photo_270", "cover");
+                if (node.TryGetProperty("album", out JsonElement album) && album.ValueKind == JsonValueKind.Object)
+                    cover = FirstString(album, "thumb", "photo_300", "photo_270", "photo");
+                tracks.Add(new VkMusicTrack(id, owner, title, artist, duration, cover,
+                    FirstString(node, "access_key", "accessKey"), FirstString(node, "url")));
+            }
+        }
+        foreach (JsonProperty property in node.EnumerateObject())
+            if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                CollectTracks(property.Value, tracks, seen);
+    }
+
+    private static IReadOnlyList<VkMusicPlaylist> ParsePlaylists(JsonElement root, bool albums)
+    {
+        var result = new List<VkMusicPlaylist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        CollectPlaylists(root, result, seen, albums);
+        return result;
+    }
+
+    private static void CollectPlaylists(JsonElement node, List<VkMusicPlaylist> result, HashSet<string> seen, bool albums)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in node.EnumerateArray()) CollectPlaylists(child, result, seen, albums);
+            return;
+        }
+        if (node.ValueKind != JsonValueKind.Object) return;
+        if (TryString(node, "id", out string id) &&
+            TryString(node, "owner_id", out string owner) &&
+            TryString(node, "title", out string title) &&
+            long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+            long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            string key = owner + "_" + id;
+            if (seen.Add(key))
+            {
+                string cover = FirstString(node, "photo_300", "photo_270", "photo_600", "cover", "thumb");
+                if (node.TryGetProperty("photo", out JsonElement photo) && photo.ValueKind == JsonValueKind.Object)
+                    cover = FirstString(photo, "photo_300", "photo_270", "photo_600", "url");
+                result.Add(new VkMusicPlaylist(id, owner, title,
+                    FirstString(node, "description"), cover,
+                    (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
+                    FirstString(node, "access_key", "accessKey"), albums));
+            }
+        }
+        foreach (JsonProperty property in node.EnumerateObject())
+            if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                CollectPlaylists(property.Value, result, seen, albums);
+    }
+
+    private static VkMusicTrack? FindResolvedTrack(JsonElement node, string ownerId, string audioId)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            JsonElement.ArrayEnumerator values = node.EnumerateArray();
+            var items = values.ToArray();
+            if (items.Length >= 5 &&
+                items[2].ValueKind == JsonValueKind.String &&
+                items[2].GetString() is string url && url.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
+                ((items[0].ToString() == audioId && items[1].ToString() == ownerId) ||
+                 (items[0].ToString() == ownerId && items[1].ToString() == audioId)))
+                return new VkMusicTrack(audioId, ownerId, items[3].ToString(), items[4].ToString(), 0, StreamUrl: url);
+            foreach (JsonElement child in items)
+            {
+                VkMusicTrack? found = FindResolvedTrack(child, ownerId, audioId);
+                if (found is not null) return found;
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (TryString(node, "id", out string id) && id == audioId &&
+                TryString(node, "owner_id", out string owner) && owner == ownerId &&
+                TryString(node, "url", out string url) && url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
+                    TryNumber(node, "duration"), StreamUrl: url);
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                VkMusicTrack? found = FindResolvedTrack(property.Value, ownerId, audioId);
+                if (found is not null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static bool TryString(JsonElement element, string name, out string value)
+    {
+        value = "";
+        if (!element.TryGetProperty(name, out JsonElement property)) return false;
+        value = property.ValueKind == JsonValueKind.String ? property.GetString() ?? "" : property.ToString();
+        return value.Length > 0;
+    }
+
+    private static string FirstString(JsonElement element, params string[] names)
+    {
+        foreach (string name in names)
+            if (element.ValueKind == JsonValueKind.Object && TryString(element, name, out string value))
+                return value;
+        return "";
+    }
+
+    private static double TryNumber(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out JsonElement value)) return 0;
+        return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number)
+            ? number : double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number) ? number : 0;
+    }
+}
