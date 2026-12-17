@@ -1117,6 +1117,29 @@ public partial class MainWindow : Window
             }
         };
 
+        if (ReferenceEquals(browser, VkTestBrowser))
+        {
+            foreach (string pattern in new[]
+            {
+                "*://vkuseraudio.net/*", "*://*.vkuseraudio.net/*",
+                "*://vkuseraudio.com/*", "*://*.vkuseraudio.com/*"
+            })
+                core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All);
+
+            // Never let VK's embedded player emit audio in the test tab. The app-owned
+            // LibVLC player requests the resolved CDN URL outside this WebView.
+            core.WebResourceRequested += (_, args) =>
+            {
+                if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var mediaUri)) return;
+                if (mediaUri.Host.Equals("vkuseraudio.net", StringComparison.OrdinalIgnoreCase) ||
+                    mediaUri.Host.EndsWith(".vkuseraudio.net", StringComparison.OrdinalIgnoreCase) ||
+                    mediaUri.Host.Equals("vkuseraudio.com", StringComparison.OrdinalIgnoreCase) ||
+                    mediaUri.Host.EndsWith(".vkuseraudio.com", StringComparison.OrdinalIgnoreCase))
+                    args.Response = _environment.CreateWebResourceResponse(
+                        null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
+            };
+        }
+
         if (blockVkAds)
         {
             core.AddWebResourceRequestedFilter("*://ad.mail.ru/*", CoreWebView2WebResourceContext.All);
