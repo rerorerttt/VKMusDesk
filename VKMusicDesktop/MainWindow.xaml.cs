@@ -79,27 +79,61 @@ public partial class MainWindow : Window
 (() => {
   if (window.__vkmdTestCaptureInstalled || !window.chrome?.webview) return;
   window.__vkmdTestCaptureInstalled = true;
+
+  // VK Test must never fall back to the embedded VK player, even if VK changes
+  // its row markup or the audio tuple format. Disable page-owned audio APIs first.
+  try {
+    const nativePlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function() {
+      return Promise.reject(new DOMException('VK native playback is disabled in VK Test.', 'NotAllowedError'));
+    };
+    Object.defineProperty(HTMLMediaElement.prototype.play, '__vkmdOriginal', { value: nativePlay });
+  } catch {}
+  for (const AudioContextType of [window.AudioContext, window.webkitAudioContext]) {
+    if (!AudioContextType?.prototype?.resume) continue;
+    try {
+      AudioContextType.prototype.resume = function() {
+        return Promise.reject(new DOMException('VK native playback is disabled in VK Test.', 'NotAllowedError'));
+      };
+    } catch {}
+  }
+
   document.addEventListener('click', event => {
-    const row = event.target instanceof Element ? event.target.closest('[data-audio]') : null;
+    const target = event.target instanceof Element ? event.target : null;
+    const row = target?.closest('[data-audio], .audio_row, [class*="audio_row"], [data-testid*="audio"]');
     if (!row) return;
-    let data;
-    try { data = JSON.parse(row.getAttribute('data-audio') || 'null'); } catch { return; }
+
+    // Fail closed: suppress VK's click handler before attempting to decode metadata.
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+
+    let data = null;
+    try {
+      const raw = row.getAttribute('data-audio');
+      if (raw) data = JSON.parse(raw);
+    } catch {}
     let ids = '', title = '', artist = '';
     if (Array.isArray(data) && data.length >= 14) {
       const hashes = String(data[13] || '').split('/');
-      if (hashes.length < 6) return;
-      const parts = [data[1], data[0], hashes[2], hashes[5]];
-      if (parts.some(v => v === null || v === undefined || String(v) === '')) return;
-      ids = parts.join('_');
-      title = String(data[3] || ''); artist = String(data[4] || '');
+      if (hashes.length >= 6) {
+        const parts = [data[1], data[0], hashes[2], hashes[5]];
+        if (parts.every(v => v !== null && v !== undefined && String(v) !== ''))
+          ids = parts.join('_');
+        title = String(data[3] || '');
+        artist = String(data[4] || '');
+      }
     } else if (data && typeof data === 'object') {
       const parts = [data.id, data.owner_id, data.actionHash, data.urlHash];
-      if (parts.some(v => v === null || v === undefined || String(v) === '')) return;
-      ids = parts.join('_');
-      title = String(data.title || ''); artist = String(data.artist || data.performer || '');
-    } else return;
-    if (!ids) return;
-    event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
+      if (parts.every(v => v !== null && v !== undefined && String(v) !== ''))
+        ids = parts.join('_');
+      title = String(data.title || '');
+      artist = String(data.artist || data.performer || '');
+    }
+    if (!ids) {
+      window.chrome.webview.postMessage('VKMD_TEST_CAPTURE_ERROR:VK changed the audio row format; native playback was blocked, but this track could not be resolved.');
+      return;
+    }
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
       ids, title, artist, userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
     }));
@@ -1081,6 +1115,14 @@ public partial class MainWindow : Window
                 return;
             }
 
+            const string captureErrorPrefix = "VKMD_TEST_CAPTURE_ERROR:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(captureErrorPrefix, StringComparison.Ordinal))
+            {
+                StatusText.Text = "VK Test: формат трека не распознан";
+                WriteDiagnostic(message);
+                return;
+            }
+
             const string trackPrefix = "VKMD_TEST_TRACK:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(trackPrefix, StringComparison.Ordinal))
             {
@@ -1123,7 +1165,12 @@ public partial class MainWindow : Window
             foreach (string pattern in new[]
             {
                 "*://vkuseraudio.net/*", "*://*.vkuseraudio.net/*",
-                "*://vkuseraudio.com/*", "*://*.vkuseraudio.com/*"
+                "*://vkuseraudio.com/*", "*://*.vkuseraudio.com/*",
+                "*://vkuseraudio.ru/*", "*://*.vkuseraudio.ru/*",
+                "*://vkuseraudio.org/*", "*://*.vkuseraudio.org/*",
+                "*://useraudio.net/*", "*://*.useraudio.net/*",
+                "*://useraudio.com/*", "*://*.useraudio.com/*",
+                "*://useraudio.ru/*", "*://*.useraudio.ru/*"
             })
                 core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All);
 
