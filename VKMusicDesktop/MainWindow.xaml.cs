@@ -242,7 +242,7 @@ public partial class MainWindow : Window
     for (const link of row?.querySelectorAll?.('a[href]') || []) {
       try {
         const path = new URL(link.getAttribute('href'), location.origin).pathname;
-        const match = path.match(/^\\/audio(-?[0-9]+)_(-?[0-9]+)$/);
+        const match = path.match(/^\/audio(-?[0-9]+)_(-?[0-9]+)$/);
         if (match) { hrefId = match[1] + '_' + match[2]; break; }
       } catch {}
     }
