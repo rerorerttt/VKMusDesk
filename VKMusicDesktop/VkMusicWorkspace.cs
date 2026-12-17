@@ -16,7 +16,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Action _download;
     private readonly Action<double> _seek;
     private readonly Action<double> _volume;
-    private readonly StackPanel _content = new();
+    private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(11, 12, 16)) };
     private readonly TextBlock _status = new();
     private readonly TextBlock _nowPlaying = new();
     private readonly TextBlock _artist = new();
@@ -72,8 +72,10 @@ internal sealed class VkMusicWorkspace : UserControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Padding = new Thickness(20, 16, 20, 16),
-            Background = Brush("#0B0C10")
+            Background = Brush("#0B0C10"),
+            Foreground = Brush("#F4F4F5")
         };
+        _content.Background = Brush("#0B0C10");
         scroll.Content = _content;
         Grid.SetRow(scroll, 2);
         root.Children.Add(scroll);
@@ -300,11 +302,25 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
-            var tracks = (await _library.GetMyTracksAsync()).ToList();
-            var playlists = (await _library.GetMyPlaylistsAsync()).ToList();
+            IReadOnlyList<VkMusicTrack> tracks = Array.Empty<VkMusicTrack>();
+            IReadOnlyList<VkMusicPlaylist> playlists = Array.Empty<VkMusicPlaylist>();
+            string? tracksError = null;
+            string? playlistsError = null;
+
+            // Load both collections independently: a failure in audio.get must not
+            // prevent the user's playlists from appearing (and vice versa).
+            try { tracks = await _library.GetMyTracksAsync(); }
+            catch (Exception ex) { tracksError = ex.Message; }
+            try { playlists = await _library.GetMyPlaylistsAsync(); }
+            catch (Exception ex) { playlistsError = ex.Message; }
+
             ShowTracks(tracks, "Сохранённые треки");
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
-            SetStatus(tracks.Count + " треков · " + playlists.Count + " плейлистов");
+            if (tracksError is null && playlistsError is null)
+                SetStatus(tracks.Count + " треков · " + playlists.Count + " плейлистов");
+            else
+                SetStatus("Треки: " + (tracksError ?? tracks.Count + " загружено") +
+                    " · Плейлисты: " + (playlistsError ?? playlists.Count + " загружено"));
         }, "Загрузка моей музыки…");
     }
 
