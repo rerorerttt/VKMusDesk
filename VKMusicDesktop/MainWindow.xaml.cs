@@ -54,7 +54,6 @@ public partial class MainWindow : Window
         "VKMusicDesktop", "webview-diagnostics.log");
 
 
-    private int _vkNativeAudioBlockedCount;
 
     private void VkTestLog(string message)
     {
@@ -1603,8 +1602,8 @@ public partial class MainWindow : Window
                     mediaTarget.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
                 if (audioResource)
                 {
-                    int blockedCount = System.Threading.Interlocked.Increment(ref _vkNativeAudioBlockedCount);
-                    VkTestLog($"NATIVE_AUDIO_BLOCKED count={blockedCount} context={args.ResourceContext} host={mediaUri.Host} path={mediaUri.AbsolutePath}");
+                    if (AppLog.IsEnabled)
+                        VkTestLog($"NATIVE_AUDIO_BLOCKED context={args.ResourceContext} host={mediaUri.Host} path={mediaUri.AbsolutePath}");
                     args.Response = _environment.CreateWebResourceResponse(
                         null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
                 }
