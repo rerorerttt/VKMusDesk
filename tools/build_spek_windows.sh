@@ -43,5 +43,5 @@ while (("\${#queue[@]}")); do
 done
 
 echo "Built custom Spek:"
-file "$OUT/spek.exe"
+ls -lh "$OUT/spek.exe"
 echo "Bundled runtime DLL count: $(find "$OUT/runtime" -maxdepth 1 -type f -name '*.dll' | wc -l)"
