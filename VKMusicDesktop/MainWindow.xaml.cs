@@ -51,6 +51,7 @@ public partial class MainWindow : Window
     private WaveOutEvent? _vkTestOutput;
     private MediaFoundationReader? _vkTestReader;
     private bool _vkTestPaused;
+    private TaskCompletionSource<string>? _vkTestResolveTcs;
     private readonly double[] _vuScrollPositions = new double[4];
     private readonly List<InternetTab> _internetTabs = new();
     private int _activeInternetTab = -1;
@@ -1067,6 +1068,13 @@ public partial class MainWindow : Window
             string message;
             try { message = args.TryGetWebMessageAsString(); }
             catch { return; }
+            const string resolvePrefix = "VKMD_TEST_RESOLVE:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(resolvePrefix, StringComparison.Ordinal))
+            {
+                _vkTestResolveTcs?.TrySetResult(Uri.UnescapeDataString(message[resolvePrefix.Length..]));
+                return;
+            }
+
             const string trackPrefix = "VKMD_TEST_TRACK:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(trackPrefix, StringComparison.Ordinal))
             {
@@ -1188,7 +1196,7 @@ public partial class MainWindow : Window
         _activeSection = section;
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
         PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
-        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
+        PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", 5 => "VK Test", _ => "Музыка" };
 
         MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
         MusicBrowser.IsHitTestVisible = section == 0;
@@ -1201,6 +1209,11 @@ public partial class MainWindow : Window
         YouTubeBrowser.Visibility = section == 2 ? Visibility.Visible : Visibility.Hidden;
         YouTubeBrowser.IsHitTestVisible = section == 2;
         Panel.SetZIndex(YouTubeBrowser, section == 2 ? 1 : 0);
+
+        VkTestBrowser.Visibility = section == 5 ? Visibility.Visible : Visibility.Hidden;
+        VkTestBrowser.IsHitTestVisible = section == 5;
+        Panel.SetZIndex(VkTestBrowser, section == 5 ? 2 : 0);
+        VkTestControls.Visibility = section == 5 ? Visibility.Visible : Visibility.Collapsed;
 
         InternetToolbar.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
         Canvas.SetLeft(InternetToolbar, 0);
@@ -1234,6 +1247,8 @@ public partial class MainWindow : Window
         YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
         InternetButton.Background = section == 3 ? active : inactive;
         InternetButton.Foreground = section == 3 ? Brushes.White : muted;
+        VkTestButton.Background = section == 5 ? active : inactive;
+        VkTestButton.Foreground = section == 5 ? Brushes.White : muted;
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
@@ -1300,6 +1315,131 @@ public partial class MainWindow : Window
         DnsSettingsStatus.Text = mode == "custom"
             ? "MagicDNS будет использоваться встроенным браузером после полного перезапуска."
             : "Сохранено. После перезапуска встроенный браузер будет использовать системный DNS.";
+    }
+
+    private async void VkTest_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveSection(5);
+        if (_vkTestInitialized) return;
+        try
+        {
+            StatusText.Text = "Подготовка VK Test…";
+            await ConfigureBrowserAsync(VkTestBrowser, MusicUrl, IsAllowedVkNavigation,
+                VkDarkThemeScript + Environment.NewLine + VkTestCaptureScript, blockVkAds: true);
+            _vkTestInitialized = true;
+            StatusText.Text = "VK Test готов: выбери трек в списке VK";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Ошибка VK Test";
+            MessageBox.Show("Не удалось открыть VK Test.\n\n" + ex.Message,
+                "VK Test", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private async Task HandleVkTestTrackAsync(string payload)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            string ids = root.GetProperty("ids").GetString() ?? "";
+            string title = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
+            string artist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
+            string userId = root.TryGetProperty("userId", out var userElement) ? userElement.GetString() ?? "0" : "0";
+            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
+            StatusText.Text = "Запрашиваю прямую ссылку VK…";
+            _vkTestResolveTcs?.TrySetCanceled();
+            var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _vkTestResolveTcs = completion;
+            string idsJson = JsonSerializer.Serialize(ids);
+            string fetchScript = "(async()=>{try{const r=await fetch(location.origin+'/audio',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams({act:'reload_audio',ids:" + idsJson + "})});const t=await r.text();window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(t));}catch(e){window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(JSON.stringify({error:String(e)})));}})();";
+            await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(fetchScript);
+            string responseText = await completion.Task.WaitAsync(TimeSpan.FromSeconds(25));
+            _vkTestResolveTcs = null;
+            using var response = JsonDocument.Parse(responseText);
+            if (response.RootElement.TryGetProperty("error", out var apiError))
+                throw new InvalidOperationException("Ошибка запроса VK: " + apiError.GetString());
+            if (!response.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array ||
+                data.GetArrayLength() == 0 || data[0].ValueKind != JsonValueKind.Array || data[0].GetArrayLength() == 0)
+                throw new InvalidOperationException("VK не вернул данные трека. Возможно, истекла авторизация или трек недоступен.");
+            JsonElement track = data[0][0];
+            string url = track[2].GetString() ?? "";
+            if (string.IsNullOrWhiteSpace(title)) title = StripVkHtml(track[3].GetString());
+            if (string.IsNullOrWhiteSpace(artist)) artist = StripVkHtml(track[4].GetString());
+            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
+            if (url.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!long.TryParse(userId, out long numericUserId) || numericUserId <= 0)
+                    throw new InvalidOperationException("VK вернул защищённую ссылку, но ID пользователя не удалось определить.");
+                url = VkAudioUrlDecoder.Decode(url, numericUserId);
+            }
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ||
+                (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
+                throw new InvalidOperationException("VK не вернул корректный URL аудиопотока.");
+            if (url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase))
+                throw new NotSupportedException("VK выдал HLS-поток. В этой тестовой версии прямое воспроизведение поддерживает MP3/AAC URL; HLS с сегментами и AES требует отдельного демультиплексора. Поток не перекодируется.");
+            StartVkTestPlayback(url);
+            StatusText.Text = "Собственный плеер воспроизводит поток VK";
+        }
+        catch (Exception ex)
+        {
+            _vkTestResolveTcs = null;
+            StopVkTestPlayback();
+            StatusText.Text = "VK Test: ошибка потока";
+            MessageBox.Show(ex.Message, "VK Test", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private static string StripVkHtml(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        string plain = System.Text.RegularExpressions.Regex.Replace(value, "<[^>]+>", "");
+        return System.Net.WebUtility.HtmlDecode(plain).Trim();
+    }
+
+    private void StartVkTestPlayback(string url)
+    {
+        StopVkTestPlayback();
+        var reader = new MediaFoundationReader(url);
+        var output = new WaveOutEvent();
+        try
+        {
+            output.Init(reader);
+            output.PlaybackStopped += (_, args) =>
+            {
+                if (args.Exception is not null)
+                    Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка воспроизведения потока"));
+            };
+            _vkTestReader = reader; _vkTestOutput = output; _vkTestPaused = false;
+            output.Play(); VkTestPlayPauseButton.Content = "Пауза";
+        }
+        catch
+        {
+            output.Dispose(); reader.Dispose(); throw;
+        }
+    }
+
+    private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vkTestOutput is null) return;
+        if (_vkTestPaused) { _vkTestOutput.Play(); _vkTestPaused = false; VkTestPlayPauseButton.Content = "Пауза"; }
+        else { _vkTestOutput.Pause(); _vkTestPaused = true; VkTestPlayPauseButton.Content = "Продолжить"; }
+    }
+
+    private void VkTestStop_Click(object sender, RoutedEventArgs e)
+    {
+        StopVkTestPlayback(); StatusText.Text = "Воспроизведение остановлено";
+    }
+
+    private void StopVkTestPlayback()
+    {
+        var output = _vkTestOutput; var reader = _vkTestReader;
+        _vkTestOutput = null; _vkTestReader = null; _vkTestPaused = false;
+        try { output?.Stop(); } catch { }
+        try { output?.Dispose(); } catch { }
+        try { reader?.Dispose(); } catch { }
+        if (VkTestPlayPauseButton is not null) VkTestPlayPauseButton.Content = "Пауза";
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => SetActiveSection(0);
@@ -1479,6 +1619,7 @@ public partial class MainWindow : Window
         {
             1 => MessagesBrowser,
             2 => YouTubeBrowser,
+            5 => VkTestBrowser,
             3 when _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count =>
                 _internetTabs[_activeInternetTab].Browser,
             _ => MusicBrowser
@@ -1722,6 +1863,7 @@ public partial class MainWindow : Window
         // Stop app-owned background work before releasing WebView2 controllers.
         _vuMeterTimer?.Stop();
         _vuMeterTimer = null;
+        StopVkTestPlayback();
 
         try { _vuMeterCapture?.Dispose(); }
         catch (Exception ex) { WriteDiagnostic($"VU capture dispose failed: {ex.Message}"); }
@@ -1742,7 +1884,7 @@ public partial class MainWindow : Window
 
         foreach (var browser in new[]
         {
-            MusicBrowser, MessagesBrowser, YouTubeBrowser
+            MusicBrowser, MessagesBrowser, YouTubeBrowser, VkTestBrowser
         })
         {
             try { browser.Dispose(); }
