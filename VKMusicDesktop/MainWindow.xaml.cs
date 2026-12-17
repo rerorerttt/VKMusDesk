@@ -1814,6 +1814,8 @@ public partial class MainWindow : Window
         VkTestBrowser.IsHitTestVisible = section == 0;
         Panel.SetZIndex(VkTestBrowser, section == 0 ? 2 : 0);
         VkTestControls.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
+        StatusText.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         InternetToolbar.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
         Canvas.SetLeft(InternetToolbar, 0);
