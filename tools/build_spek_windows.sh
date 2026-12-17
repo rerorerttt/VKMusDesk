@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "\${GITHUB_WORKSPACE:-$(pwd)}" && pwd)"
+BUILD_DIR="\${RUNNER_TEMP:-/tmp}/spek-source-build"
+UPSTREAM_COMMIT="b1600d9926fa434330171cbebb407d2d0ccdcf03"
+
+rm -rf "$BUILD_DIR"
+git clone --filter=blob:none https://github.com/alexkay/spek.git "$BUILD_DIR"
+git -C "$BUILD_DIR" checkout --detach "$UPSTREAM_COMMIT"
+
+cp "$ROOT/SpekSource/spek-window.cc" "$BUILD_DIR/src/spek-window.cc"
+cp "$ROOT/SpekSource/spek-window.h" "$BUILD_DIR/src/spek-window.h"
+cp "$ROOT/SpekSource/spek.cc" "$BUILD_DIR/src/spek.cc"
+
+cd "$BUILD_DIR"
+./autogen.sh --disable-nls
+make -C src -j2
+
+OUT="$ROOT/SpekSource"
+mkdir -p "$OUT/runtime"
+cp src/spek.exe "$OUT/spek.exe"
+
+# Bundle every non-Windows DLL dependency recursively so the custom Spek
+# remains portable and does not depend on an installed MSYS2 environment.
+declare -A copied
+queue=("$OUT/spek.exe")
+while (("\${#queue[@]}")); do
+    current="\${queue[0]}"
+    queue=("\${queue[@]:1}")
+    while IFS= read -r dll; do
+        [[ -n "$dll" ]] || continue
+        key="\${dll,,}"
+        [[ -n "\${copied[$key]:-}" ]] && continue
+        copied[$key]=1
+        candidate="/mingw64/bin/$dll"
+        if [[ -f "$candidate" ]]; then
+            cp -f "$candidate" "$OUT/runtime/$dll"
+            queue+=("$candidate")
+        fi
+    done < <(objdump -p "$current" | awk '/DLL Name:/ {print $3}')
+done
+
+echo "Built custom Spek:"
+file "$OUT/spek.exe"
+echo "Bundled runtime DLL count: $(find "$OUT/runtime" -maxdepth 1 -type f -name '*.dll' | wc -l)"
