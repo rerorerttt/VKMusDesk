@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
     private double _vkWorkspaceGlobalScrollOffset;
+    private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
@@ -1738,14 +1739,13 @@ public partial class MainWindow : Window
             {
                 if (_activeSection != 0 || _vkMusicWorkspace is null) return;
                 double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
-                _vkWorkspaceGlobalScrollOffset =
-                    Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) +
-                    Math.Clamp(offset, 0, maximum);
+                if (_vkWorkspaceGlobalScrollOffset > vuHeight || offset > 0)
+                    _vkWorkspaceGlobalScrollOffset = vuHeight + Math.Clamp(offset, 0, maximum);
                 _updatingGlobalScrollBar = true;
                 try
                 {
                     GlobalScrollBar.Minimum = 0;
-                    GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + maximum;
+                    GlobalScrollBar.Maximum = vuHeight + maximum;
                     GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
                     GlobalScrollBar.Value = Math.Clamp(_vkWorkspaceGlobalScrollOffset, 0, GlobalScrollBar.Maximum);
                     GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1
@@ -1820,7 +1820,7 @@ public partial class MainWindow : Window
         {
             double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
             GlobalScrollBar.Minimum = 0;
-            GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
+            GlobalScrollBar.Maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
             GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
             GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplyVkWorkspaceGlobalScroll(_vkWorkspaceGlobalScrollOffset);
@@ -2141,6 +2141,7 @@ public partial class MainWindow : Window
                 _vkCurrentTrackArtist = artist;
                 _vkCurrentTrackDurationSeconds = durationSeconds;
                 _vkPlaybackStopped = false;
+                _vkAutoAdvanceTriggered = false;
                 _vkPlayerPositionSeconds = 0;
                 _vkPlaybackClock.Restart();
                 _vkPlayerTimer?.Start();
@@ -2574,13 +2575,15 @@ public partial class MainWindow : Window
         double duration = Math.Max(0, _vkCurrentTrackDurationSeconds);
         double position = GetVkPlayerPositionSeconds();
         bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
-        if (duration > 0 && position >= duration)
+        if (duration > 0 && position >= duration && !_vkAutoAdvanceTriggered)
         {
             position = duration;
             _vkPlayerPositionSeconds = duration;
             _vkPlaybackClock.Reset();
             _vkPlaybackStopped = true;
             _vkTestPaused = false;
+            _vkAutoAdvanceTriggered = true;
+            _vkMusicWorkspace?.PlayNextAfterEnd();
         }
         _updatingVkPlayerUi = true;
         try
@@ -3048,12 +3051,12 @@ public partial class MainWindow : Window
         // The app-owned VK page is one continuous surface: scroll the VU out first,
         // then continue through the music list instead of scrolling only its inner panel.
         if (_activeSection == 0 && _vkMusicWorkspace is not null &&
-            (PageViewport.IsMouseOver || VuMeterHost.IsMouseOver))
+            (PageViewport.IsMouseOver || VuMeterHost.IsMouseOver || GlobalScrollBar.IsMouseOver))
         {
             e.Handled = true;
             double delta = -(double)e.Delta / 120.0 * 96.0;
             double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
-            double maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
+            double maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
             ApplyVkWorkspaceGlobalScroll(Math.Clamp(_vkWorkspaceGlobalScrollOffset + delta, 0, maximum));
             _updatingGlobalScrollBar = true;
             try { GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset; }
@@ -3087,18 +3090,15 @@ public partial class MainWindow : Window
     {
         if (_activeSection != 0 || _vkMusicWorkspace is null) return;
         double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
-        double maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
+        double maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
         _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, maximum);
         double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
 
-        // The row follows the VU's visible remainder; the meter itself is allowed
-        // to overflow that row, so the complete image stays visible while it scrolls away.
+        // Keep the VU and page viewport geometry fixed while moving them as one surface.
+        // The list viewport and scrollbar range therefore do not resize during scrolling.
         VuMeterHost.RenderTransform = VuMeterHost.IsVisible
             ? new TranslateTransform(0, -vuOffset) : Transform.Identity;
-        RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
-            ? new GridLength(Math.Max(0, vuHeight - vuOffset))
-            : GridLength.Auto;
-        PageViewport.RenderTransform = Transform.Identity;
+        PageViewport.RenderTransform = new TranslateTransform(0, -vuOffset);
 
         _vkMusicWorkspace.ScrollToVerticalOffset(
             Math.Max(0, _vkWorkspaceGlobalScrollOffset - vuHeight));
