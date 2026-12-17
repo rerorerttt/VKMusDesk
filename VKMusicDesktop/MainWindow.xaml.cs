@@ -414,14 +414,15 @@ public partial class MainWindow : Window
     return '';
   };
   const findPlayerSlider = event => {
-    const path = playerPath(event);
+    const path = playerPath(event).reverse();
     for (const node of path) {
       const label = elementLabel(node) + ' ' + elementLabel(node.parentElement || node);
       const slider = node.matches('input[type="range"],[role="slider"]') ||
         /volume|громк|звук|progress|seek|timeline|перемот|ползунок|slider/.test(label);
       if (!slider) continue;
       const volume = /volume|громк|звук/.test(label);
-      const control = event.target instanceof Element ? event.target : node;
+      const control = event.target instanceof Element &&
+        event.target.matches('input[type="range"],[role="slider"]') ? event.target : node;
       const value = Number(control.value ?? control.getAttribute('aria-valuenow') ?? node.getAttribute('aria-valuenow'));
       const min = Number(control.min ?? control.getAttribute('aria-valuemin') ?? node.getAttribute('aria-valuemin') ?? 0);
       const max = Number(control.max ?? control.getAttribute('aria-valuemax') ?? node.getAttribute('aria-valuemax') ?? 1);
