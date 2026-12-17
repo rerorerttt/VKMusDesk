@@ -294,7 +294,7 @@ internal sealed class VkMusicWorkspace : UserControl
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
         scope = new ComboBox
         {
-            Width = 104, Height = 36, Margin = new Thickness(0, 0, 6, 0),
+            Width = 104, Height = 36, Margin = new Thickness(0),
             ItemsSource = new[] { "Треки", "Плейлисты" },
             SelectedIndex = 0, IsEditable = false,
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
@@ -317,6 +317,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var searchButton = MakeButton("Поиск", 112, true);
         searchButton.Width = 112;
         searchButton.MinWidth = 112;
+        searchButton.Margin = new Thickness(0);
         searchButton.HorizontalContentAlignment = HorizontalAlignment.Center;
         searchButton.Template = (ControlTemplate)Application.Current.MainWindow.FindResource("PillButtonTemplate");
         searchButton.Click += async (_, _) => await SearchAsync();
