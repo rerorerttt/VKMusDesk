@@ -3015,7 +3015,13 @@ public partial class MainWindow : Window
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
         double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
-        RootLayoutGrid.RowDefinitions[1].Height = new GridLength(height);
+        double vuOffset = _activeSection == 0 ? Math.Min(_vkWorkspaceGlobalScrollOffset, height) : 0;
+        RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
+            ? new GridLength(Math.Max(0, height - vuOffset))
+            : GridLength.Auto;
+        VuMeterHost.RenderTransform = VuMeterHost.IsVisible
+            ? new TranslateTransform(0, -vuOffset) : Transform.Identity;
+        PageViewport.RenderTransform = Transform.Identity;
         VuMeterFrame.Width = Math.Min(availableWidth, height * _vuMeterAspectRatio);
         VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
         VuMeterImage.Height = Math.Max(1, height - 16);
@@ -3084,12 +3090,14 @@ public partial class MainWindow : Window
         _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, maximum);
         double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
 
-        // Keep the VU row at its full measured height. Move the VU and the page
-        // together so scaling never clips the meter or opens a gap above the player.
+        // The row follows the VU's visible remainder; the meter itself is allowed
+        // to overflow that row, so the complete image stays visible while it scrolls away.
         VuMeterHost.RenderTransform = VuMeterHost.IsVisible
             ? new TranslateTransform(0, -vuOffset) : Transform.Identity;
-        PageViewport.RenderTransform = vuOffset > 0
-            ? new TranslateTransform(0, -vuOffset) : Transform.Identity;
+        RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
+            ? new GridLength(Math.Max(0, vuHeight - vuOffset))
+            : GridLength.Auto;
+        PageViewport.RenderTransform = Transform.Identity;
 
         _vkMusicWorkspace.ScrollToVerticalOffset(
             Math.Max(0, _vkWorkspaceGlobalScrollOffset - vuHeight));
