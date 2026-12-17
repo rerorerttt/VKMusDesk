@@ -258,17 +258,8 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
-        // Own the complete pointer gesture so dragging can start anywhere on
-        // the bar and cannot lose the thumb when the playback timer refreshes UI.
-        seekControl.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            if (!seekControl.IsEnabled) return;
-            if (!seekControl.CaptureMouse()) return;
-            _seekDragging = true;
-            seekControl.Focus();
-            SetSliderValueFromPointer(seekControl, e);
-            e.Handled = true;
-        };
+        // Keep WPF Slider's native thumb capture and drag handling. Manually
+        // capturing the Slider itself prevents the thumb from retaining capture.
         var seekPreview = new ToolTip
         {
             Placement = PlacementMode.RelativePoint,
@@ -283,42 +274,23 @@ internal sealed class VkMusicWorkspace : UserControl
                 track.ActualWidth <= 0)
                 return;
 
-            if (_seekDragging && e.LeftButton == MouseButtonState.Pressed)
-            {
-                SetSliderValueFromPointer(seekControl, e);
-                e.Handled = true;
-            }
-
             double thumb = track.Thumb?.ActualWidth ?? 0;
             double ratio = Math.Clamp((e.GetPosition(track).X - thumb / 2) /
                 Math.Max(1, track.ActualWidth - thumb), 0, 1);
             seekPreview.PlacementTarget = seekControl;
             seekPreview.Placement = PlacementMode.RelativePoint;
             seekPreview.PlacementRectangle = new Rect(e.GetPosition(seekControl), new Size(0, 0));
-            seekPreview.HorizontalOffset = 0;
-            seekPreview.VerticalOffset = -24;
             seekPreview.Content = FormatTime(_currentDuration * ratio);
             if (!seekPreview.IsOpen) seekPreview.IsOpen = true;
+            // Center the time label horizontally on the pointer and place it
+            // wholly above the pointer, not with its center on the seek bar.
+            seekPreview.HorizontalOffset = -seekPreview.ActualWidth / 2;
+            seekPreview.VerticalOffset = -seekPreview.ActualHeight - 8;
         };
         seekControl.MouseLeave += (_, _) => seekPreview.IsOpen = false;
-        seekControl.PreviewMouseLeftButtonUp += (_, e) =>
-        {
-            if (!_seekDragging) return;
-            SetSliderValueFromPointer(seekControl, e);
-            _seekDragging = false;
-            seekControl.ReleaseMouseCapture();
-            _seek(seekControl.Value);
-            e.Handled = true;
-        };
-        seekControl.LostMouseCapture += (_, _) =>
-        {
-            if (!_seekDragging) return;
-            _seekDragging = false;
-            _seek(seekControl.Value);
-        };
         seekControl.ValueChanged += (_, e) =>
         {
-            if (!_updatingSeek && !_seekDragging) _seek(e.NewValue);
+            if (!_updatingSeek) _seek(e.NewValue);
         };
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
