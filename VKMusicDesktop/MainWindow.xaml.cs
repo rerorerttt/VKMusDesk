@@ -2138,34 +2138,71 @@ public partial class MainWindow : Window
     private void StartVkTestPlayback(string url)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
-        VkTestLog("LIBVLC_START host=" + safeHost);
-        VkTestLog("PLAYBACK_STAGE stop_previous_begin");
+        VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
-        VkTestLog("PLAYBACK_STAGE stop_previous_complete");
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
+
+        if (_audioOutputSettings.Mode == "asio")
+        {
+            if (string.IsNullOrWhiteSpace(_audioOutputSettings.AsioDriver))
+                throw new InvalidOperationException("В настройках не выбран ASIO-драйвер.");
+
+            try
+            {
+                try { _vkTestMediaPlayer?.Dispose(); } catch { }
+                _vkTestMediaPlayer = null;
+                try { _vkTestAsioOutput?.Dispose(); } catch { }
+                _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
+                _vkTestPlayerOutputMode = "asio";
+                _vkTestPlayerAsioDriver = _audioOutputSettings.AsioDriver;
+                _vkTestAsioOutput.StatusChanged += message =>
+                {
+                    VkTestLog(message);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (message.StartsWith("ASIO_HOST_READY", StringComparison.Ordinal))
+                            StatusText.Text = $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
+                        else if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
+                            StatusText.Text = $"ASIO активен: PCM поступает напрямую в {_audioOutputSettings.AsioDriver}.";
+                        else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
+                                 message.StartsWith("ASIO_PIPE_FAILED", StringComparison.Ordinal) ||
+                                 message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal))
+                            StatusText.Text = "Ошибка ASIO: " + message;
+                        else if (message.StartsWith("ASIO_STREAM_ENDED", StringComparison.Ordinal))
+                            StatusText.Text = "Воспроизведение завершено";
+                    }));
+                };
+
+                VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source=VK_HTTP_MP3 decoder=NAudio.ACM output=isolated_ASIO_host");
+                _vkTestAsioOutput.Start(url);
+                _vkTestPaused = false;
+                VkTestPlayPauseButton.Content = "Пауза";
+                VkTestFormatInfo.Text = "VK MP3 · прямое декодирование в PCM · ASIO";
+                return;
+            }
+            catch (Exception ex)
+            {
+                VkTestLog("ASIO_DIRECT_PIPELINE_START_FAILED " + ex);
+                throw;
+            }
+        }
+
         VkTestLog("PLAYBACK_STAGE libvlc_initialize_begin");
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
         VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
-        VkTestLog("PLAYBACK_STAGE media_player_prepare_begin");
         EnsureVkTestMediaPlayer();
-        VkTestLog("PLAYBACK_STAGE media_player_prepare_complete");
-        VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} driver={_vkTestPlayerAsioDriver} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
+        VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
 
-        VkTestLog("PLAYBACK_STAGE media_create_begin");
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
-        VkTestLog("PLAYBACK_STAGE media_create_complete");
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
         _ = InspectVkTestMediaAsync(_vkTestMedia);
-        VkTestLog($"MEDIA_OPTIONS referrer=https://vk.com/ networkCachingMs=800 sourceHost={safeHost}");
-        VkTestLog($"LIBVLC_PLAY_CALL playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)} mode={_vkTestPlayerOutputMode}");
-        VkTestLog("PLAYBACK_STAGE libvlc_play_enter");
+        VkTestLog($"LIBVLC_PLAY_CALL playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)} mode=standard");
         if (!_vkTestMediaPlayer.Play(_vkTestMedia))
             throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
-        VkTestLog("PLAYBACK_STAGE libvlc_play_returned");
-        VkTestLog($"LIBVLC_PLAY_RETURNED_TRUE playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode={_vkTestPlayerOutputMode}");
+        VkTestLog("LIBVLC_PLAY_RETURNED_TRUE mode=standard");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
@@ -2209,6 +2246,12 @@ public partial class MainWindow : Window
 
     private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
     {
+        if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
+        {
+            if (_vkTestPaused) { _vkTestAsioOutput.Resume(); _vkTestPaused = false; VkTestPlayPauseButton.Content = "Пауза"; }
+            else { _vkTestAsioOutput.Pause(); _vkTestPaused = true; VkTestPlayPauseButton.Content = "Продолжить"; }
+            return;
+        }
         if (_vkTestMediaPlayer is null) return;
         if (_vkTestPaused) { _vkTestMediaPlayer.SetPause(false); _vkTestPaused = false; VkTestPlayPauseButton.Content = "Пауза"; }
         else { _vkTestMediaPlayer.SetPause(true); _vkTestPaused = true; VkTestPlayPauseButton.Content = "Продолжить"; }
@@ -2222,6 +2265,7 @@ public partial class MainWindow : Window
     private void StopVkTestPlayback()
     {
         _vkTestPaused = false;
+        try { _vkTestAsioOutput?.Stop(); } catch (Exception ex) { VkTestLog("ASIO_STOP_FAILED " + ex); }
         try { _vkTestMediaPlayer?.Stop(); } catch { }
         try { _vkTestMedia?.Dispose(); } catch { }
         _vkTestMedia = null;
