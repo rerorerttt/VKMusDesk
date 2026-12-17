@@ -240,7 +240,7 @@ public partial class MainWindow : Window
     let ids = '', title = '', artist = '', ownerId = '';
     // Current VK Music DOM exposes the playable key as data-audio-id="owner_id_audio_id".
     // Older layouts expose the signed/hash payload in data-audio; support both formats.
-    if (/^-?\\d+_-?\\d+$/.test(directId)) {
+    if (/^-?[0-9]+_-?[0-9]+$/.test(directId)) {
       ids = directId;
       ownerId = directId.slice(0, directId.lastIndexOf('_'));
     }
