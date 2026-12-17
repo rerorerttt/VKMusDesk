@@ -235,14 +235,26 @@ public partial class MainWindow : Window
       raw = source?.getAttribute?.('data-audio') || '';
       directId = source?.getAttribute?.('data-audio-id') || '';
     }
+    // In the current VK Music layout data-audio-id is NOT the playable track key.
+    // The title link contains the real owner/audio pair, including a negative
+    // community owner ID (for example /audio-2001425848_45425848).
+    let hrefId = '';
+    for (const link of row?.querySelectorAll?.('a[href]') || []) {
+      try {
+        const path = new URL(link.getAttribute('href'), location.origin).pathname;
+        const match = path.match(/^\\/audio(-?[0-9]+)_(-?[0-9]+)$/);
+        if (match) { hrefId = match[1] + '_' + match[2]; break; }
+      } catch {}
+    }
     let data = null;
     try { if (raw) data = JSON.parse(raw); } catch {}
     let ids = '', title = '', artist = '', ownerId = '';
-    // Current VK Music DOM exposes the playable key as data-audio-id="owner_id_audio_id".
-    // Older layouts expose the signed/hash payload in data-audio; support both formats.
-    if (/^-?[0-9]+_-?[0-9]+$/.test(directId)) {
-      ids = directId;
-      ownerId = directId.slice(0, directId.lastIndexOf('_'));
+    // Prefer the canonical /audio link over data-audio-id; signed data-audio
+    // payloads, when present, still provide the complete hash-bearing ID.
+    const pageTrackId = hrefId || directId;
+    if (/^-?[0-9]+_-?[0-9]+$/.test(pageTrackId)) {
+      ids = pageTrackId;
+      ownerId = pageTrackId.slice(0, pageTrackId.lastIndexOf('_'));
     }
     if (Array.isArray(data)) {
       ownerId = String(data[0] ?? ownerId);
@@ -263,7 +275,7 @@ public partial class MainWindow : Window
     if (!title) title = row?.querySelector?.('a[href^="/audio-"]')?.textContent?.trim() ||
       row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
     if (!artist) artist = row?.querySelector?.('a[href*="performer"], [class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
-    return { ids, title, artist, ownerId, rawFound: !!raw || !!directId, rawLength: raw?.length || directId.length };
+    return { ids, title, artist, ownerId, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
   };
   const capture = event => {
     const row = findRow(event);
