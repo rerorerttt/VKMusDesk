@@ -14,6 +14,7 @@ using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Threading;
 using System.Globalization;
+using System.Text;
 
 namespace VKMusicDesktop;
 
@@ -34,6 +35,40 @@ public partial class MainWindow : Window
     private static readonly string DiagnosticsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "webview-diagnostics.log");
+
+
+    private readonly StringBuilder _vkTestLog = new();
+    private readonly object _vkTestLogLock = new();
+    private static readonly string VkTestLogPath = Path.Combine(AppContext.BaseDirectory, "VK_TEST_diagnostics.log");
+
+    private void VkTestLog(string message)
+    {
+        string safe = System.Text.RegularExpressions.Regex.Replace(message ?? "", @"https?://[^\s\""<>]+", m =>
+        {
+            if (!Uri.TryCreate(m.Value.TrimEnd(',', ';', ')', ']'), UriKind.Absolute, out var u)) return "[URL REDACTED]";
+            return u.GetLeftPart(UriPartial.Path) + (string.IsNullOrEmpty(u.Query) ? "" : "?[query-redacted]");
+        });
+        safe = System.Text.RegularExpressions.Regex.Replace(safe, @"(?i)(access_token|refresh_token|token|secret|sign|auth_key|authorization|cookie|sid)=([^&\s\""<>]+)", "$1=[REDACTED]");
+        lock (_vkTestLogLock) _vkTestLog.AppendLine($"[{DateTimeOffset.Now:O}] {safe}");
+    }
+
+    private void VkTestSaveLog_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            VkTestLog("========== SAVE REQUESTED ==========");
+            string content;
+            lock (_vkTestLogLock) content = _vkTestLog.ToString();
+            File.WriteAllText(VkTestLogPath, content, new UTF8Encoding(false));
+            VkTestSaveLogButton.Content = "Лог сохранён";
+            StatusText.Text = "VK Test: лог сохранён в папке приложения";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Ошибка сохранения лога";
+            MessageBox.Show(ex.ToString(), "VK Test — лог", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 
     private static void WriteDiagnostic(string message)
     {
