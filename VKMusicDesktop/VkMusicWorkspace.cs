@@ -168,6 +168,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var previous = MakeArrowButton(previous: true);
+        previous.ClickMode = ClickMode.Press;
         previous.Click += (_, _) => PlayRelative(-1);
         controls.Children.Add(previous);
         playPause = MakeButton("▶", 44, true);
@@ -238,8 +239,6 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
-        // Match the volume slider: a pointer click immediately sets the value,
-        // and ValueChanged sends the new position without taking mouse capture.
         // Own the complete pointer gesture so dragging can start anywhere on
         // the bar and cannot lose the thumb when the playback timer refreshes UI.
         seekControl.PreviewMouseLeftButtonDown += (_, e) =>
@@ -701,7 +700,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         row.MouseLeftButtonUp += async (_, e) =>
         {
-            if (e.Handled) return;
+            if (e.Handled || playButton.IsMouseOver) return;
             await PlayAtAsync(index);
             e.Handled = true;
         };
