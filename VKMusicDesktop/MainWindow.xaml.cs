@@ -1705,7 +1705,9 @@ public partial class MainWindow : Window
         {
             CookieContainer = cookies,
             UseCookies = true,
-            AllowAutoRedirect = false,
+            // The mobile audio page routinely redirects to the canonical vk.ru
+            // route. Follow it just as the upstream requests-based implementation does.
+            AllowAutoRedirect = true,
             AutomaticDecompression = DecompressionMethods.All
         };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
@@ -1722,7 +1724,8 @@ public partial class MainWindow : Window
         pageRequest.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
         using var pageResponse = await client.SendAsync(pageRequest, HttpCompletionOption.ResponseContentRead);
         string pageHtml = await pageResponse.Content.ReadAsStringAsync();
-        VkTestLog($"VK_TRACK_PAGE status={(int)pageResponse.StatusCode} contentType={pageResponse.Content.Headers.ContentType} htmlLength={pageHtml.Length}");
+        var finalPageUri = pageResponse.RequestMessage?.RequestUri;
+        VkTestLog($"VK_TRACK_PAGE status={(int)pageResponse.StatusCode} finalHost={finalPageUri?.Host ?? "unknown"} finalPath={finalPageUri?.AbsolutePath ?? "unknown"} contentType={pageResponse.Content.Headers.ContentType} htmlLength={pageHtml.Length}");
         if (!pageResponse.IsSuccessStatusCode)
             throw new InvalidOperationException($"VK не открыл страницу аудиозаписи: HTTP {(int)pageResponse.StatusCode}.");
 
