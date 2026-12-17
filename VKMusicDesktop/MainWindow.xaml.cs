@@ -1170,7 +1170,8 @@ public partial class MainWindow : Window
                 "*://vkuseraudio.org/*", "*://*.vkuseraudio.org/*",
                 "*://useraudio.net/*", "*://*.useraudio.net/*",
                 "*://useraudio.com/*", "*://*.useraudio.com/*",
-                "*://useraudio.ru/*", "*://*.useraudio.ru/*"
+                "*://useraudio.ru/*", "*://*.useraudio.ru/*",
+                "*://useraudio.org/*", "*://*.useraudio.org/*"
             })
                 core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All);
 
@@ -1179,10 +1180,9 @@ public partial class MainWindow : Window
             core.WebResourceRequested += (_, args) =>
             {
                 if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var mediaUri)) return;
-                if (mediaUri.Host.Equals("vkuseraudio.net", StringComparison.OrdinalIgnoreCase) ||
-                    mediaUri.Host.EndsWith(".vkuseraudio.net", StringComparison.OrdinalIgnoreCase) ||
-                    mediaUri.Host.Equals("vkuseraudio.com", StringComparison.OrdinalIgnoreCase) ||
-                    mediaUri.Host.EndsWith(".vkuseraudio.com", StringComparison.OrdinalIgnoreCase))
+                // Filter every VK/useraudio CDN hostname registered above, not just
+                // the two legacy suffixes. The app-owned LibVLC request is outside WebView2.
+                if (mediaUri.Host.Contains("useraudio", StringComparison.OrdinalIgnoreCase))
                     args.Response = _environment.CreateWebResourceResponse(
                         null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
             };
