@@ -21,10 +21,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private readonly MediaPlayer.LibVLCAudioDrainCb _drainCallback;
     private readonly MediaPlayer.LibVLCAudioSetupCb _setupCallback;
     private readonly MediaPlayer.LibVLCAudioCleanupCb _cleanupCallback;
-    private Channel<Packet> _queue = CreateQueue()
-    {
-        SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait
-    });
+    private Channel<Packet> _queue = CreateQueue();
     private NamedPipeClientStream? _pipe;
     private Process? _host;
     private Task? _writerTask;
