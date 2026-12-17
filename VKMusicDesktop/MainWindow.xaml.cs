@@ -1613,7 +1613,7 @@ public partial class MainWindow : Window
                 !double.TryParse(values[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double maximum))
                 return;
 
-            int section = ReferenceEquals(browser, MusicBrowser) ? 0 :
+            int section = ReferenceEquals(browser, VkTestBrowser) || ReferenceEquals(browser, MusicBrowser) ? 0 :
                           ReferenceEquals(browser, MessagesBrowser) ? 1 :
                           ReferenceEquals(browser, YouTubeBrowser) ? 2 : 3;
             _vuScrollPositions[section] = Math.Max(0, scrollTop);
@@ -1763,7 +1763,7 @@ public partial class MainWindow : Window
             await ConfigureBrowserAsync(VkTestBrowser, MusicUrl, IsAllowedVkNavigation,
                 VkDarkThemeScript + Environment.NewLine + VkTestCaptureScript, blockVkAds: true);
             _vkTestInitialized = true;
-            SetActiveSection(5);
+            SetActiveSection(0);
             VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
                 ? "ASIO · ожидание запуска"
                 : "Windows · " + GetStandardAudioOutputName();
@@ -1787,9 +1787,9 @@ public partial class MainWindow : Window
         PageViewport.Visibility = section == 4 ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = section switch { 1 => "Сообщения", 2 => "YouTube", 3 => "Интернет", 4 => "Настройки", _ => "Музыка" };
 
-        MusicBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
-        MusicBrowser.IsHitTestVisible = section == 0;
-        Panel.SetZIndex(MusicBrowser, section == 0 ? 1 : 0);
+        MusicBrowser.Visibility = Visibility.Hidden;
+        MusicBrowser.IsHitTestVisible = false;
+        Panel.SetZIndex(MusicBrowser, 0);
 
         MessagesBrowser.Visibility = section == 1 ? Visibility.Visible : Visibility.Hidden;
         MessagesBrowser.IsHitTestVisible = section == 1;
@@ -1799,10 +1799,10 @@ public partial class MainWindow : Window
         YouTubeBrowser.IsHitTestVisible = section == 2;
         Panel.SetZIndex(YouTubeBrowser, section == 2 ? 1 : 0);
 
-        VkTestBrowser.Visibility = section == 5 ? Visibility.Visible : Visibility.Hidden;
-        VkTestBrowser.IsHitTestVisible = section == 5;
-        Panel.SetZIndex(VkTestBrowser, section == 5 ? 2 : 0);
-        VkTestControls.Visibility = section == 5 ? Visibility.Visible : Visibility.Collapsed;
+        VkTestBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
+        VkTestBrowser.IsHitTestVisible = section == 0;
+        Panel.SetZIndex(VkTestBrowser, section == 0 ? 2 : 0);
+        VkTestControls.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         InternetToolbar.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
         Canvas.SetLeft(InternetToolbar, 0);
@@ -1828,8 +1828,8 @@ public partial class MainWindow : Window
             ApplyVuMeterScrollPosition(section);
             ApplyVuMeterScrollState(ActiveBrowser);
         }
-        MusicButton.Background = section is 0 or 5 ? active : inactive;
-        MusicButton.Foreground = section is 0 or 5 ? Brushes.White : muted;
+        MusicButton.Background = section == 0 ? active : inactive;
+        MusicButton.Foreground = section == 0 ? Brushes.White : muted;
         MessagesButton.Background = section == 1 ? active : inactive;
         MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
         YouTubeButton.Background = section == 2 ? active : inactive;
@@ -2029,7 +2029,7 @@ public partial class MainWindow : Window
     private async void VkTest_Click(object sender, RoutedEventArgs e)
     {
         VkTestLog("VK_TEST_TAB_OPEN");
-        SetActiveSection(5);
+        SetActiveSection(0);
         if (_vkTestInitialized) return;
         try
         {
@@ -2736,9 +2736,9 @@ public partial class MainWindow : Window
     private Microsoft.Web.WebView2.Wpf.WebView2 ActiveBrowser =>
         _activeSection switch
         {
+            0 => VkTestBrowser,
             1 => MessagesBrowser,
             2 => YouTubeBrowser,
-            5 => VkTestBrowser,
             3 when _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count =>
                 _internetTabs[_activeInternetTab].Browser,
             _ => MusicBrowser
