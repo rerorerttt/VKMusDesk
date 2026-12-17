@@ -1798,24 +1798,32 @@ public partial class MainWindow : Window
         // are re-positioned from this single saved value when Music is shown again.
         _activeSection = section;
         PageViewport.ClearValue(FrameworkElement.HeightProperty);
-        if (_vkMusicWorkspace is not null)
+        if (section == 0 && _vkMusicWorkspace is not null)
         {
-            if (section == 0)
-            {
-                _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
-                RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
-            }
-            else
-            {
-                _vkMusicWorkspace.DetachVuMeterHost(VuMeterHost);
-                if (!RootLayoutGrid.Children.Contains(VuMeterHost))
-                    RootLayoutGrid.Children.Add(VuMeterHost);
-                Grid.SetColumn(VuMeterHost, 1);
-                Grid.SetRow(VuMeterHost, 1);
-                Grid.SetRowSpan(VuMeterHost, 1);
-                RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
-                    ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
-            }
+            if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, RootLayoutGrid))
+                oldParent.Children.Remove(VuMeterHost);
+            _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
+            RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+        }
+        else if (section == 4)
+        {
+            if (VuMeterHost.Parent is Panel oldParent)
+                oldParent.Children.Remove(VuMeterHost);
+            SettingsContentStack.Children.Insert(0, VuMeterHost);
+            RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+        }
+        else
+        {
+            _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, RootLayoutGrid))
+                oldParent.Children.Remove(VuMeterHost);
+            if (!RootLayoutGrid.Children.Contains(VuMeterHost))
+                RootLayoutGrid.Children.Add(VuMeterHost);
+            Grid.SetColumn(VuMeterHost, 1);
+            Grid.SetRow(VuMeterHost, 1);
+            Grid.SetRowSpan(VuMeterHost, 1);
+            RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
+                ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
         }
         Grid.SetRow(GlobalScrollBar, section == 0 ? 2 : 1);
         Grid.SetRowSpan(GlobalScrollBar, section == 0 ? 1 : 2);
@@ -2996,7 +3004,7 @@ public partial class MainWindow : Window
         PageViewport.RenderTransform = Transform.Identity;
         if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
-        if (_activeSection >= 4) return;
+        if (_activeSection > 4) return;
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
             double removedHeight = VuMeterHost.ActualHeight;
@@ -3070,7 +3078,9 @@ public partial class MainWindow : Window
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
         double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
-        if (_vkMusicWorkspace is null || !_vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost))
+        bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
+        bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsContentStack);
+        if (!vuInWorkspace && !vuInSettings)
             RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible ? new GridLength(height) : GridLength.Auto;
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
@@ -3108,7 +3118,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver || ActiveBrowser.CoreWebView2 is null)
+        if (_activeSection == 4 || !VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver || ActiveBrowser.CoreWebView2 is null)
             return;
         e.Handled = true;
         double browserDelta = -(double)e.Delta / 120.0 * 96.0;
@@ -3227,7 +3237,9 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility != Visibility.Visible) return;
         double newHeight = ClampVuMeterHeight(VuMeterHost.ActualHeight + e.VerticalChange);
         VuMeterHost.Height = newHeight;
-        if (_vkMusicWorkspace is null || !_vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost))
+        bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
+        bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsContentStack);
+        if (!vuInWorkspace && !vuInSettings)
             RootLayoutGrid.RowDefinitions[1].Height = new GridLength(newHeight);
         VuMeterFrame.Width = Math.Min(Math.Max(1, PageViewport.ActualWidth - 24), newHeight * _vuMeterAspectRatio);
         VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
