@@ -100,6 +100,13 @@ internal static class AsioHostMode
             AppLog.Write("ASIO_HOST_STOP", "Pipe closed normally.");
             return 0;
         }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // The parent closes the pipe to stop this isolated host during a track switch.
+            // A broken pipe at shutdown is an expected termination path, not an ASIO failure.
+            AppLog.Write("ASIO_HOST_STOP", "Parent closed the pipe: " + ex.GetType().Name);
+            return 0;
+        }
         catch (Exception ex)
         {
             AppLog.Write("ASIO_HOST_FATAL", ex.ToString());
