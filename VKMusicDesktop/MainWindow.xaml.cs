@@ -588,11 +588,14 @@ public partial class MainWindow : Window
 
   window.__vkmdScrollBy = delta => changeGlobalScroll(Number(delta) || 0);
 
-  const canScrollNestedElement = event => {
+  const scrollNestedElement = event => {
     if (!event.deltaY) return false;
     const path = typeof event.composedPath === 'function'
       ? event.composedPath()
       : [event.target];
+    const scale = event.deltaMode === 1 ? 16 :
+                  event.deltaMode === 2 ? window.innerHeight : 1;
+    const delta = event.deltaY * scale;
     for (const node of path) {
       if (!(node instanceof Element) ||
           node === document.documentElement || node === document.body)
@@ -602,8 +605,14 @@ public partial class MainWindow : Window
         continue;
       const maximum = node.scrollHeight - node.clientHeight;
       if (maximum <= 1) continue;
-      if (event.deltaY > 0 ? node.scrollTop < maximum - 1 : node.scrollTop > 1)
-        return true;
+      const current = node.scrollTop;
+      const next = Math.max(0, Math.min(maximum, current + delta));
+      if (Math.abs(next - current) < 0.5) continue;
+      // Apply the scroll directly instead of relying on VK's nested wheel
+      // handlers, which can swallow wheel events in the messages history.
+      event.preventDefault();
+      node.scrollTop = next;
+      return true;
     }
     return false;
   };
@@ -613,9 +622,7 @@ public partial class MainWindow : Window
     const wheelPath = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
     if (wheelPath.some(node => node instanceof Element &&
         node.matches('input,textarea,select,[contenteditable="true"]'))) return;
-    // Keep nested feeds, message lists and panels scrollable. When they reach
-    // an edge, continue with the same outer-page scroll used by every section.
-    if (canScrollNestedElement(event)) return;
+    if (scrollNestedElement(event)) return;
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     event.preventDefault();
@@ -2368,6 +2375,12 @@ public partial class MainWindow : Window
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
+        long playerGeneration = _vkCurrentPlaybackGeneration;
+        _vkTestMediaPlayer.EndReached += (_, _) =>
+        {
+            VkTestLog("LIBVLC_EVENT EndReached");
+            Dispatcher.BeginInvoke(new Action(() => AdvanceVkTrackAfterEnd(playerGeneration)));
+        };
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
         {
             VkTestLog("LIBVLC_EVENT EncounteredError");
@@ -2446,9 +2459,12 @@ public partial class MainWindow : Window
                         }
                         else if (message.StartsWith("ASIO_STREAM_ENDED", StringComparison.Ordinal))
                         {
-                            StatusText.Text = "Воспроизведение завершено";
                             if (_vkCurrentPlaybackGeneration == generation)
+                            {
+                                StatusText.Text = "Воспроизведение завершено";
                                 VkTestOutputInfo.Text = "ASIO · остановлен";
+                                AdvanceVkTrackAfterEnd(generation);
+                            }
                         }
                         else if (message.StartsWith("ASIO_HOST_STOPPED", StringComparison.Ordinal) &&
                                  _vkCurrentPlaybackGeneration == generation)
@@ -2661,15 +2677,7 @@ public partial class MainWindow : Window
         double position = GetVkPlayerPositionSeconds();
         bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
         if (duration > 0 && position >= duration && !_vkAutoAdvanceTriggered)
-        {
-            position = duration;
-            _vkPlayerPositionSeconds = duration;
-            _vkPlaybackClock.Reset();
-            _vkPlaybackStopped = true;
-            _vkTestPaused = false;
-            _vkAutoAdvanceTriggered = true;
-            _vkMusicWorkspace?.PlayNextAfterEnd();
-        }
+            AdvanceVkTrackAfterEnd(_vkCurrentPlaybackGeneration);
         _updatingVkPlayerUi = true;
         try
         {
@@ -2697,6 +2705,24 @@ public partial class MainWindow : Window
             _vkPlaybackVolume);
         _vkMusicWorkspace?.SetAudioInfo(VkTestFormatInfo.Text, VkTestOutputInfo.Text);
         _vkMusicWorkspace?.SetDownloadEnabled(hasTrack && !_vkDownloadInProgress);
+    }
+
+    private void AdvanceVkTrackAfterEnd(long generation)
+    {
+        if (generation != _vkCurrentPlaybackGeneration ||
+            generation != _vkPendingTrackGeneration ||
+            _vkAutoAdvanceTriggered ||
+            string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+            return;
+
+        _vkAutoAdvanceTriggered = true;
+        _vkPlayerPositionSeconds = Math.Max(0, _vkCurrentTrackDurationSeconds);
+        _vkPlaybackClock.Reset();
+        _vkPlaybackStopped = true;
+        _vkTestPaused = false;
+        _vkPlayerTimer?.Stop();
+        _vkMusicWorkspace?.PlayNextAfterEnd();
+        UpdateVkPlayerUi();
     }
 
     private void SetVkPlaybackPaused(bool paused)
@@ -2814,6 +2840,8 @@ public partial class MainWindow : Window
 
     private void StopVkTestPlayback(bool clearTrack = true)
     {
+        // A user stop or a track replacement must not be mistaken for natural end.
+        _vkAutoAdvanceTriggered = true;
         _vkTestPaused = false;
         _vkPlaybackStopped = !clearTrack;
         _vkPlaybackClock.Reset();
@@ -2922,7 +2950,7 @@ public partial class MainWindow : Window
         if (_environment is null) return;
         var browser = new Microsoft.Web.WebView2.Wpf.WebView2
         {
-            DefaultBackgroundColor = System.Drawing.Color.FromArgb(15, 15, 15),
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 9, 9),
             Visibility = Visibility.Hidden,
             IsHitTestVisible = false
         };
@@ -3249,7 +3277,9 @@ public partial class MainWindow : Window
         double dockOffset = Math.Min(offset, vuHeight);
         double pageOffset = Math.Max(0, offset - vuHeight);
         if (section == 3) {
-            double toolbarOffset = Math.Min(pageOffset, InternetToolbar.Height);
+            // Keep the toolbar and browser surfaces on the same physical pixel
+            // boundary; fractional Canvas offsets exposed a flashing dark seam.
+            double toolbarOffset = Math.Round(Math.Min(pageOffset, InternetToolbar.Height));
             Canvas.SetTop(InternetToolbar, -toolbarOffset);
             Canvas.SetTop(ContentHost, InternetToolbar.Height - toolbarOffset);
         } else Canvas.SetTop(ContentHost, 0);
