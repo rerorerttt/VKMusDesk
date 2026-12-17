@@ -1689,7 +1689,7 @@ public partial class MainWindow : Window
   const ids = __IDS_JSON__;
   try {
     const parts = ids.split('_');
-    if (parts.length < 2 || !/^-?\\d+$/.test(parts[0]) || !/^-?\\d+$/.test(parts[1]))
+    if (parts.length < 2 || !/^-?\d+$/.test(parts[0]) || !/^-?\d+$/.test(parts[1]))
       return { ok:false, stage:'id', error:'Некорректный ID аудиозаписи' };
 
     const ownerId = parts[0], audioId = parts[1];
@@ -1700,7 +1700,7 @@ public partial class MainWindow : Window
     });
     const pageHtml = await pageResponse.text();
     const finalPageUrl = new URL(pageResponse.url);
-    if (!pageResponse.ok || /\\/login\\/?$/i.test(finalPageUrl.pathname))
+    if (!pageResponse.ok || /\/login\/?$/i.test(finalPageUrl.pathname))
       return { ok:false, stage:'track-page', status:pageResponse.status,
         finalPath:finalPageUrl.pathname, htmlLength:pageHtml.length,
         error:'VK вернул страницу авторизации вместо страницы трека' };
