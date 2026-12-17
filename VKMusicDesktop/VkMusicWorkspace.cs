@@ -265,7 +265,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _updatingSeek = true;
         try
         {
-            _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
+            if (!_seekSlider.IsMouseCaptureWithin)
+                _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             _volumeSlider.Value = Math.Clamp(volume, 0, 1);
             _positionLabel.Text = FormatTime(position);
             _durationLabel.Text = FormatTime(duration);
