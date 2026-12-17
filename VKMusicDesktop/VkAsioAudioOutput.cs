@@ -106,7 +106,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (decoder.OutputFormat.BitsPerSample != 16)
                 throw new NotSupportedException("The Windows MP3 decoder returned an unsupported PCM depth: " + decoder.OutputFormat.BitsPerSample);
 
-            StartHost(decoder.OutputFormat.SampleRate, 2);
+            StartHost(decoder.OutputFormat.SampleRate, 2, generation);
             ReportStatus($"ASIO_STREAM_CONNECTED codec=MP3 sourceRate={frame.SampleRate} sourceChannels={sourceChannels} sourceBitrate={frame.BitRate} pcmRate={decoder.OutputFormat.SampleRate} pcmBits={decoder.OutputFormat.BitsPerSample} driver={_driverName}");
 
             byte[] decoded = new byte[16384];
@@ -179,7 +179,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         return result;
     }
 
-    private void StartHost(int rate, int channels)
+    private void StartHost(int rate, int channels, int generation)
     {
         StopHost();
         _queue = CreateQueue();
@@ -220,7 +220,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
         if (ready != 1)
             throw new InvalidOperationException("ASIO host did not confirm successful driver initialization.");
 
-        _writerTask = Task.Run(WriterLoop);
+        var pipe = _pipe;
+        var queue = _queue;
+        _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
         LastError = "";
         ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={_host.Id} rate={rate} channels={channels}");
     }
@@ -236,14 +238,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
             Interlocked.Increment(ref _dropped);
     }
 
-    private async Task WriterLoop()
+    private async Task WriterLoop(NamedPipeClientStream pipe, ChannelReader<Packet> packets, int generation)
     {
         try
         {
-            if (_pipe is null) return;
-            using var writer = new BinaryWriter(_pipe, System.Text.Encoding.UTF8, leaveOpen: true);
-            using var reader = new BinaryReader(_pipe, System.Text.Encoding.UTF8, leaveOpen: true);
-            await foreach (var packet in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
+            using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
+            using var reader = new BinaryReader(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
+            await foreach (var packet in packets.ReadAllAsync().ConfigureAwait(false))
             {
                 writer.Write(packet.Data?.Length ?? packet.Command);
                 if (packet.Data is not null) writer.Write(packet.Data);
@@ -261,7 +262,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
         catch (Exception ex)
         {
-            if (Volatile.Read(ref _disposed) == 0)
+            // Closing the old pipe while switching tracks can interrupt a pending
+            // acknowledgement. That is expected once Stop() advances generation.
+            if (generation == Volatile.Read(ref _generation) && Volatile.Read(ref _disposed) == 0)
             {
                 LastError = ex.ToString();
                 ReportStatus("ASIO_PIPE_FAILED error=" + LastError);
