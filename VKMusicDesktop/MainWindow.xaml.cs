@@ -25,8 +25,12 @@ public partial class MainWindow : Window
     private const string YouTubeUrl = "https://www.youtube.com/";
     private const string InternetStartUrl = "https://www.google.com/";
     private const string DnsSettingsPathName = "dns-settings.json";
+    private const string AudioOutputSettingsPathName = "audio-output-settings.json";
     private const string DefaultDnsProvider = "https://api.magicinfo.art/dns-query";
     private sealed class DnsSettings { public string Mode { get; set; } = "custom"; public string Provider { get; set; } = DefaultDnsProvider; }
+    private sealed class AudioOutputSettings { public string Mode { get; set; } = "standard"; public string AsioDriver { get; set; } = ""; }
+    private AudioOutputSettings _audioOutputSettings = new();
+    private const string AudioOutputSettingsPath = "audio-output-settings.json";
     private sealed record VkApiAudioTrack(string Url, string Title, string Artist);
     private string _vkPendingTrackId = "";
     private string _vkPendingTrackTitle = "";
@@ -140,6 +144,8 @@ public partial class MainWindow : Window
     private bool _vkTestInitialized;
     private LibVLC? _vkTestLibVlc;
     private LibVLCSharp.Shared.MediaPlayer? _vkTestMediaPlayer;
+    private VkAsioAudioOutput? _vkTestAsioOutput;
+    private string _vkTestPlayerOutputMode = "";
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
     private readonly double[] _vuScrollPositions = new double[4];
@@ -1677,7 +1683,88 @@ public partial class MainWindow : Window
         DnsModeCombo.SelectionChanged -= DnsModeCombo_SelectionChanged;
         SelectDnsSettingsInUi();
         DnsModeCombo.SelectionChanged += DnsModeCombo_SelectionChanged;
+        LoadAudioOutputSettings();
+        RefreshAsioDrivers();
+        SelectAudioOutputSettingsInUi();
         SetActiveSection(4);
+    }
+
+    private static string AudioOutputSettingsFile =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusicDesktop", AudioOutputSettingsPath);
+
+    private void LoadAudioOutputSettings()
+    {
+        try
+        {
+            if (File.Exists(AudioOutputSettingsFile))
+                _audioOutputSettings = JsonSerializer.Deserialize<AudioOutputSettings>(
+                    File.ReadAllText(AudioOutputSettingsFile)) ?? new();
+        }
+        catch { _audioOutputSettings = new(); }
+    }
+
+    private void SelectAudioOutputSettingsInUi()
+    {
+        string mode = _audioOutputSettings.Mode == "asio" ? "asio" : "standard";
+        foreach (ComboBoxItem item in AudioOutputModeCombo.Items)
+            if (Equals(item.Tag?.ToString(), mode)) { AudioOutputModeCombo.SelectedItem = item; break; }
+        AsioDriverCombo.SelectedItem = AsioDriverCombo.Items
+            .OfType<string>().FirstOrDefault(name => string.Equals(name, _audioOutputSettings.AsioDriver, StringComparison.Ordinal));
+        AsioDriverCombo.IsEnabled = mode == "asio";
+        AsioDriverStatus.Text = AsioDriverCombo.Items.Count == 0
+            ? "ASIO-драйверы не обнаружены. Установи драйвер аудиоинтерфейса и нажми «Обновить список»."
+            : $"Обнаружено драйверов: {AsioDriverCombo.Items.Count}. Драйвер будет открыт при начале воспроизведения.";
+    }
+
+    private void AudioOutputModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (AudioOutputModeCombo.SelectedItem is not ComboBoxItem item) return;
+        AsioDriverCombo.IsEnabled = item.Tag?.ToString() == "asio";
+    }
+
+    private void RefreshAsioDrivers_Click(object sender, RoutedEventArgs e) => RefreshAsioDrivers();
+
+    private void RefreshAsioDrivers()
+    {
+        string previous = AsioDriverCombo.SelectedItem as string ?? _audioOutputSettings.AsioDriver;
+        AsioDriverCombo.Items.Clear();
+        try
+        {
+            foreach (string name in AsioOut.GetDriverNames().Where(name => !string.IsNullOrWhiteSpace(name))
+                         .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
+                AsioDriverCombo.Items.Add(name);
+            AsioDriverCombo.SelectedItem = AsioDriverCombo.Items.OfType<string>()
+                .FirstOrDefault(name => string.Equals(name, previous, StringComparison.OrdinalIgnoreCase));
+            if (AsioDriverCombo.SelectedItem is null && AsioDriverCombo.Items.Count > 0)
+                AsioDriverCombo.SelectedIndex = 0;
+            AsioDriverStatus.Text = AsioDriverCombo.Items.Count == 0
+                ? "Windows не зарегистрировала ни одного ASIO-драйвера."
+                : $"Найдено {AsioDriverCombo.Items.Count} зарегистрированных ASIO-драйверов. Физическое подключение проверяется при открытии драйвера.";
+        }
+        catch (Exception ex)
+        {
+            AsioDriverStatus.Text = "Не удалось прочитать список ASIO: " + ex.Message;
+        }
+    }
+
+    private void SaveAudioSettings_Click(object sender, RoutedEventArgs e)
+    {
+        string mode = (AudioOutputModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "asio"
+            ? "asio" : "standard";
+        string driver = AsioDriverCombo.SelectedItem as string ?? "";
+        if (mode == "asio" && string.IsNullOrWhiteSpace(driver))
+        {
+            AudioSettingsStatus.Text = "Выбери один из обнаруженных ASIO-драйверов.";
+            return;
+        }
+
+        _audioOutputSettings = new AudioOutputSettings { Mode = mode, AsioDriver = driver };
+        Directory.CreateDirectory(Path.GetDirectoryName(AudioOutputSettingsFile)!);
+        File.WriteAllText(AudioOutputSettingsFile, JsonSerializer.Serialize(_audioOutputSettings));
+        AudioSettingsStatus.Text = mode == "asio"
+            ? $"Сохранено: ASIO — {driver}. Следующий трек будет выведен через этот драйвер."
+            : "Сохранено: стандартный аудиовыход Windows.";
     }
 
     private void DnsModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1917,6 +2004,54 @@ public partial class MainWindow : Window
         return System.Net.WebUtility.HtmlDecode(plain).Trim();
     }
 
+    private void EnsureVkTestMediaPlayer()
+    {
+        string mode = _audioOutputSettings.Mode == "asio" ? "asio" : "standard";
+        if (mode == "asio" && string.IsNullOrWhiteSpace(_audioOutputSettings.AsioDriver))
+            throw new InvalidOperationException("В настройках не выбран ASIO-драйвер.");
+
+        if (_vkTestMediaPlayer is not null && _vkTestPlayerOutputMode == mode &&
+            (mode != "asio" || _vkTestAsioOutput is not null))
+            return;
+
+        try { _vkTestMediaPlayer?.Stop(); } catch { }
+        try { _vkTestMediaPlayer?.Dispose(); } catch { }
+        _vkTestMediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_vkTestLibVlc!);
+        _vkTestPlayerOutputMode = mode;
+        _vkTestAsioOutput?.Dispose();
+        _vkTestAsioOutput = null;
+
+        if (mode == "asio")
+        {
+            _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
+            _vkTestAsioOutput.Attach(_vkTestMediaPlayer);
+            VkTestLog("AUDIO_OUTPUT mode=ASIO driver=" + _audioOutputSettings.AsioDriver);
+        }
+        else
+        {
+            VkTestLog("AUDIO_OUTPUT mode=STANDARD");
+        }
+
+        _vkTestMediaPlayer.Opening += (_, _) => VkTestLog("LIBVLC_EVENT Opening");
+        _vkTestMediaPlayer.Playing += (_, _) =>
+        {
+            VkTestLog("LIBVLC_EVENT Playing");
+            if (_vkTestPlayerOutputMode == "asio")
+                VkTestLog("ASIO_OUTPUT_ACTIVE driver=" + _audioOutputSettings.AsioDriver);
+        };
+        _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
+        _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
+        _vkTestMediaPlayer.EncounteredError += (_, _) =>
+        {
+            VkTestLog("LIBVLC_EVENT EncounteredError" +
+                (_vkTestAsioOutput?.LastError is string error && error.Length > 0 ? " asio=" + error : ""));
+            Dispatcher.BeginInvoke(new Action(() =>
+                StatusText.Text = _vkTestPlayerOutputMode == "asio"
+                    ? "Ошибка запуска ASIO-драйвера или аудиопотока"
+                    : "Ошибка декодирования или получения аудиопотока"));
+        };
+    }
+
     private void StartVkTestPlayback(string url)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
@@ -1924,19 +2059,8 @@ public partial class MainWindow : Window
         StopVkTestPlayback();
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
-        if (_vkTestMediaPlayer is null)
-        {
-            _vkTestMediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_vkTestLibVlc);
-            _vkTestMediaPlayer.Opening += (_, _) => VkTestLog("LIBVLC_EVENT Opening");
-            _vkTestMediaPlayer.Playing += (_, _) => VkTestLog("LIBVLC_EVENT Playing");
-            _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
-            _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
-            _vkTestMediaPlayer.EncounteredError += (_, _) =>
-            {
-                VkTestLog("LIBVLC_EVENT EncounteredError");
-                Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
-            };
-        }
+        EnsureVkTestMediaPlayer();
+
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
@@ -2431,6 +2555,8 @@ public partial class MainWindow : Window
         StopVkTestPlayback();
         try { _vkTestMediaPlayer?.Dispose(); } catch { }
         _vkTestMediaPlayer = null;
+        try { _vkTestAsioOutput?.Dispose(); } catch { }
+        _vkTestAsioOutput = null;
         try { _vkTestLibVlc?.Dispose(); } catch { }
         _vkTestLibVlc = null;
 
