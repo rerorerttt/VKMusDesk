@@ -42,6 +42,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private string _streamUrl = "";
     private double _seekStartSeconds;
     private int _volumePercent = 100;
+    private bool _pauseAfterNextStart;
 
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
@@ -62,7 +63,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public void Start(string streamUrl, double startSeconds = 0)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        bool pauseAfterStart = _pauseAfterNextStart;
+        _pauseAfterNextStart = false;
         Stop();
+        _pauseAfterNextStart = pauseAfterStart;
         _streamUrl = streamUrl;
         _seekStartSeconds = Math.Max(0, startSeconds);
         LastError = "";
@@ -97,6 +101,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         string url = _streamUrl;
         if (string.IsNullOrWhiteSpace(url)) return;
+        _pauseAfterNextStart = !_resumeEvent.IsSet;
         Start(url, Math.Max(0, seconds));
     }
 
@@ -266,6 +271,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
         var pipe = _pipe;
         var queue = _queue;
         _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
+        if (_pauseAfterNextStart)
+        {
+            _resumeEvent.Reset();
+            QueueCommand(-1);
+            _pauseAfterNextStart = false;
+        }
         LastError = "";
         ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={_host.Id} rate={rate} channels={channels}");
     }
@@ -345,6 +356,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Stop()
     {
+        _pauseAfterNextStart = false;
         Interlocked.Increment(ref _generation);
         try { _playbackCts?.Cancel(); } catch { }
         _resumeEvent.Set();
