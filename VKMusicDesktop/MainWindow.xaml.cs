@@ -1780,11 +1780,13 @@ public partial class MainWindow : Window
     }
     private void SetActiveSection(int section)
     {
-        _vkWorkspaceGlobalScrollOffset = 0;
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         VuMeterHost.Clip = null;
+        _vkWorkspaceGlobalScrollOffset = section == 0 && _vkMusicWorkspace is not null
+            ? (VuMeterHost.IsVisible ? VuMeterHost.Height : 0) + _vkMusicWorkspace.VerticalOffset
+            : 0;
         _activeSection = section;
         UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
