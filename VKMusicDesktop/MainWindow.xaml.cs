@@ -513,13 +513,14 @@ public partial class MainWindow : Window
   let lastSent = -1;
   let lastMaximumSent = -1;
   let baseViewportHeight = window.innerHeight || 1;
+  let extraContentHeight = 0;
 
   const pageHeight = () => Math.max(
     document.documentElement?.scrollHeight || 0,
     document.body?.scrollHeight || 0
   );
   const maxGlobalScroll = () =>
-    Math.max(0, pageHeight() - baseViewportHeight);
+    Math.max(0, pageHeight() - baseViewportHeight + extraContentHeight);
   const clampScroll = value => Math.max(0, Math.min(value, maxGlobalScroll()));
 
   const publish = () => {
@@ -567,10 +568,12 @@ public partial class MainWindow : Window
     publish();
   };
 
-  window.__vkmdSetScrollState = (height, offset) => {
+  window.__vkmdSetScrollState = (height, offset, extraHeight) => {
     vuHeight = Math.max(0, Number(height) || 0);
-    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(globalScroll, vuHeight));
-    targetScroll = clampScroll(Number(offset) || 0);
+    extraContentHeight = Math.max(0, Number(extraHeight) || 0);
+    const requestedOffset = Math.max(0, Number(offset) || 0);
+    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(requestedOffset, vuHeight - extraContentHeight));
+    targetScroll = clampScroll(requestedOffset);
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
     globalScroll = targetScroll;
@@ -661,7 +664,7 @@ public partial class MainWindow : Window
   if (document.body) sizeObserver.observe(document.body);
   window.addEventListener('load', publish, { once:true });
   window.addEventListener('resize', () => {
-    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(globalScroll, vuHeight));
+    baseViewportHeight = Math.max(1, window.innerHeight - Math.min(globalScroll, vuHeight - extraContentHeight));
     publish();
   });
   publish();
@@ -1634,10 +1637,11 @@ public partial class MainWindow : Window
                 double globalMaximum = Math.Max(0, maximum);
                 _updatingGlobalScrollBar = true;
                 GlobalScrollBar.Maximum = globalMaximum;
-                GlobalScrollBar.ViewportSize = _vkMusicWorkspace.ViewportHeight;
+                double vuHeight = VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.ActualHeight : 0;
+                GlobalScrollBar.ViewportSize = RootLayoutGrid.RowDefinitions[2].ActualHeight + vuHeight;
                 GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, globalMaximum);
                 GlobalScrollBar.Visibility = globalMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
-                GlobalScrollBar.Height = PageViewport.ActualHeight;
+                GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
                 _updatingGlobalScrollBar = false;
                 ApplyVuMeterScrollPosition(section);
             }
@@ -3070,7 +3074,10 @@ public partial class MainWindow : Window
         ContentHost.Width = width; ContentHost.Height = height;
         Canvas.SetLeft(ContentHost, 0); Canvas.SetTop(ContentHost, 0);
         InternetToolbar.Width = width; Canvas.SetLeft(InternetToolbar, 0);
-        GlobalScrollBar.ViewportSize = _vkMusicWorkspace?.ViewportHeight ?? Math.Max(1, height);
+        double vuViewport = VuMeterHost.Visibility == Visibility.Visible ? VuMeterHost.ActualHeight : 0;
+        GlobalScrollBar.ViewportSize = _activeSection == 0 && _vkMusicWorkspace is not null
+            ? _vkMusicWorkspace.ViewportHeight
+            : Math.Max(1, RootLayoutGrid.RowDefinitions[2].ActualHeight + vuViewport);
         if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
     }
@@ -3179,7 +3186,7 @@ public partial class MainWindow : Window
         double toolbarHeight = _activeSection == 3 ? InternetToolbar.Height : 0;
         double totalHeaderHeight = vuHeight + toolbarHeight;
         double offset = _vuScrollPositions[_activeSection];
-        string script = $"window.__vkmdSetScrollState?.({totalHeaderHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)});";
+        string script = $"window.__vkmdSetScrollState?.({totalHeaderHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)}, {toolbarHeight.ToString(CultureInfo.InvariantCulture)});";
         _ = browser.CoreWebView2.ExecuteScriptAsync(script);
     }
 
