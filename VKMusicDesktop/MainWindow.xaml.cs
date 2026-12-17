@@ -1668,6 +1668,9 @@ public partial class MainWindow : Window
         if (VkTestBrowser.CoreWebView2 is null)
             throw new InvalidOperationException("VK Test ещё не авторизован.");
 
+        // VK does not resolve a bare owner_id_audio_id pair. The reload_audio
+        // endpoint requires both per-track hashes, obtained from the track page's
+        // data-audio payload (same flow used by python273/vk_api).
         var cookies = new CookieContainer();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string origin in new[] { "https://m.vk.ru/", "https://vk.ru/" })
@@ -1693,8 +1696,6 @@ public partial class MainWindow : Window
             }
         }
 
-        // These two non-authentication cookies are required by the VK mobile audio
-        // endpoint on fresh profiles; preserve any values already present in the profile.
         if (!seen.Any(k => k.StartsWith("remixaudio_show_alert_today|", StringComparison.Ordinal)))
             cookies.Add(new Cookie("remixaudio_show_alert_today", "0", "/", "vk.ru") { Secure = true });
         if (!seen.Any(k => k.StartsWith("remixmdevice|", StringComparison.Ordinal)))
@@ -1708,19 +1709,77 @@ public partial class MainWindow : Window
             AutomaticDecompression = DecompressionMethods.All
         };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
+
+        string[] basicId = ids.Split('_');
+        if (basicId.Length < 2 ||
+            !long.TryParse(basicId[0], out long ownerId) ||
+            !long.TryParse(basicId[1], out long audioId))
+            throw new InvalidOperationException("VK передал некорректный ID аудиозаписи.");
+
+        using var pageRequest = new HttpRequestMessage(HttpMethod.Get,
+            $"https://m.vk.ru/audio{ownerId}_{audioId}");
+        pageRequest.Headers.Referrer = new Uri("https://m.vk.ru/");
+        pageRequest.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        using var pageResponse = await client.SendAsync(pageRequest, HttpCompletionOption.ResponseContentRead);
+        string pageHtml = await pageResponse.Content.ReadAsStringAsync();
+        VkTestLog($"VK_TRACK_PAGE status={(int)pageResponse.StatusCode} contentType={pageResponse.Content.Headers.ContentType} htmlLength={pageHtml.Length}");
+        if (!pageResponse.IsSuccessStatusCode)
+            throw new InvalidOperationException($"VK не открыл страницу аудиозаписи: HTTP {(int)pageResponse.StatusCode}.");
+
+        string? audioJson = null;
+        var audioAttribute = System.Text.RegularExpressions.Regex.Match(
+            pageHtml, @"data-audio\s*=\s*""([^""]+)""",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (audioAttribute.Success)
+            audioJson = WebUtility.HtmlDecode(audioAttribute.Groups[1].Value);
+
+        if (string.IsNullOrWhiteSpace(audioJson))
+            throw new InvalidOperationException("VK открыл страницу трека, но не вернул data-audio с ключами доступа.");
+
+        string actionHash;
+        string urlHash;
+        using (var audioDocument = JsonDocument.Parse(audioJson))
+        {
+            var audioRoot = audioDocument.RootElement;
+            if (audioRoot.ValueKind == JsonValueKind.Array)
+            {
+                if (audioRoot.GetArrayLength() <= 13)
+                    throw new InvalidOperationException("VK вернул неполные данные аудиозаписи (нет хэшей).");
+                string hashes = audioRoot[13].GetString() ?? "";
+                string[] hashParts = hashes.Split('/');
+                if (hashParts.Length <= 5)
+                    throw new InvalidOperationException("VK вернул некорректные хэши аудиозаписи.");
+                actionHash = hashParts[2];
+                urlHash = hashParts[5];
+            }
+            else if (audioRoot.ValueKind == JsonValueKind.Object)
+            {
+                actionHash = audioRoot.TryGetProperty("actionHash", out var action) ? action.GetString() ?? "" : "";
+                urlHash = audioRoot.TryGetProperty("urlHash", out var url) ? url.GetString() ?? "" : "";
+            }
+            else
+                throw new InvalidOperationException("VK вернул неизвестный формат data-audio.");
+        }
+
+        if (string.IsNullOrWhiteSpace(actionHash) || string.IsNullOrWhiteSpace(urlHash))
+            throw new InvalidOperationException("VK не предоставил ключи доступа к аудиозаписи.");
+
+        string fullTrackId = $"{ownerId}_{audioId}_{actionHash}_{urlHash}";
+        VkTestLog($"VK_TRACK_HASHES_RESOLVED owner={ownerId} audio={audioId} actionHashLength={actionHash.Length} urlHashLength={urlHash.Length}");
+
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://m.vk.ru/audio")
         {
             Content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["act"] = "reload_audio",
-                ["ids"] = ids
+                ["ids"] = fullTrackId
             })
         };
         request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
-        request.Headers.Referrer = new Uri("https://m.vk.ru/");
+        request.Headers.Referrer = new Uri($"https://m.vk.ru/audio{ownerId}_{audioId}");
         request.Headers.Accept.ParseAdd("application/json, text/javascript, */*; q=0.01");
 
-        VkTestLog($"VK_HTTP_REQUEST method=POST host=m.vk.ru path=/audio cookieCount={seen.Count}");
+        VkTestLog($"VK_HTTP_REQUEST method=POST host=m.vk.ru path=/audio cookieCount={seen.Count} idParts=4");
         using var result = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead);
         string body = await result.Content.ReadAsStringAsync();
         VkTestLog($"VK_HTTP_RESPONSE status={(int)result.StatusCode} contentType={result.Content.Headers.ContentType} bodyLength={body.Length}");
