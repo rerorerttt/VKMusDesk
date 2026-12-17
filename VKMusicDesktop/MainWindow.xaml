@@ -222,6 +222,7 @@
                     <TextBlock x:Name="VkTestOutputInfo" Text="Выход: ожидание" Width="230" Foreground="#9295A3" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0" ToolTip="Фактический аудиодрайвер активного вывода"/>
                     <Button x:Name="VkTestDownloadButton" Content="Скачать" MinWidth="78" IsEnabled="False" Padding="12,6" Background="#29233A" Foreground="White" BorderThickness="0" Click="VkTestDownload_Click" Margin="0,0,8,0"/>
                     <Button x:Name="VkTestLogToggleButton" Content="Лог: вкл" MinWidth="82" Padding="12,6" Background="#242631" Foreground="White" BorderThickness="0" Click="VkTestLogToggle_Click"/>
+                    <Button x:Name="VkTestPlayPauseButton" Visibility="Collapsed"/>
                 </StackPanel>
                 <TextBlock x:Name="PageTitle" Text="VK Музыка" Visibility="Collapsed"/>
                 <TextBlock x:Name="StatusText" Text="Подключение…" Visibility="Collapsed"/>
