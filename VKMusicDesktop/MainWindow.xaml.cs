@@ -393,11 +393,16 @@ public partial class MainWindow : Window
   };
   const elementLabel = node => {
     const classText = value => typeof value === 'string' ? value : value?.baseVal || '';
-    const parts = [classText(node.className), node.getAttribute('aria-label'), node.getAttribute('title'),
+    const ownClass = classText(node.className);
+    const parts = [ownClass, node.getAttribute('aria-label'), node.getAttribute('title'),
       node.getAttribute('data-testid'), node.getAttribute('data-action')];
-    for (const child of node.querySelectorAll?.('svg,[aria-label],[title],[data-testid]') || []) {
-      parts.push(classText(child.className), child.getAttribute('aria-label'), child.getAttribute('title'),
-        child.getAttribute('data-testid'));
+    // Read icon labels only from the actual control, never from the player root;
+    // otherwise every slider inherits the play/next icons of its siblings.
+    if (node.matches('button,[role="button"]') || /play|pause|next|prev|stop/i.test(ownClass)) {
+      for (const child of node.querySelectorAll?.('svg,[aria-label],[title],[data-testid]') || []) {
+        parts.push(classText(child.className), child.getAttribute('aria-label'), child.getAttribute('title'),
+          child.getAttribute('data-testid'));
+      }
     }
     return parts.filter(Boolean).join(' ').toLowerCase();
   };
