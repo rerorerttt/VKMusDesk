@@ -244,8 +244,9 @@ internal sealed class VkMusicWorkspace : UserControl
         seekControl.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (!seekControl.IsEnabled) return;
+            if (!seekControl.CaptureMouse()) return;
             _seekDragging = true;
-            seekControl.CaptureMouse();
+            seekControl.Focus();
             SetSliderValueFromPointer(seekControl, e);
             e.Handled = true;
         };
