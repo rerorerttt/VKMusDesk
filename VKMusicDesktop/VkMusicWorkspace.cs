@@ -233,7 +233,17 @@ internal sealed class VkMusicWorkspace : UserControl
             Width = 104, Height = 34, Margin = new Thickness(0, 0, 6, 0),
             ItemsSource = new[] { "Треки", "Плейлисты", "Альбомы" },
             SelectedIndex = 0, Background = Brush("#20232D"), Foreground = Brush("#F4F4F5"),
-            BorderBrush = Brush("#343845"), VerticalContentAlignment = VerticalAlignment.Center
+            BorderBrush = Brush("#343845"), VerticalContentAlignment = VerticalAlignment.Center,
+            ItemContainerStyle = new Style(typeof(ComboBoxItem))
+            {
+                Setters =
+                {
+                    new Setter(Control.BackgroundProperty, Brush("#20232D")),
+                    new Setter(Control.ForegroundProperty, Brush("#F4F4F5")),
+                    new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)),
+                    new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch)
+                }
+            }
         };
         DockPanel.SetDock(scope, Dock.Left);
         searchPanel.Children.Add(scope);
