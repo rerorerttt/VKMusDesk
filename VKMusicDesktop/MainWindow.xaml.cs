@@ -746,6 +746,13 @@ public partial class MainWindow : Window
     private WindowState _preFullscreenWindowState;
     private WindowStyle _preFullscreenWindowStyle;
     private ResizeMode _preFullscreenResizeMode;
+    private GridLength _preFullscreenSidebarWidth;
+    private GridLength _preFullscreenHeaderHeight;
+    private GridLength _preFullscreenVuRowHeight;
+    private GridLength _preFullscreenFooterHeight;
+    private Visibility _preFullscreenSidebarVisibility;
+    private Visibility _preFullscreenVuVisibility;
+    private Visibility _preFullscreenScrollbarVisibility;
 
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaCaptionColor = 35;
@@ -786,9 +793,30 @@ public partial class MainWindow : Window
             _preFullscreenWindowState = WindowState;
             _preFullscreenWindowStyle = WindowStyle;
             _preFullscreenResizeMode = ResizeMode;
+            _preFullscreenSidebarWidth = RootLayoutGrid.ColumnDefinitions[0].Width;
+            _preFullscreenHeaderHeight = RootLayoutGrid.RowDefinitions[0].Height;
+            _preFullscreenVuRowHeight = RootLayoutGrid.RowDefinitions[1].Height;
+            _preFullscreenFooterHeight = RootLayoutGrid.RowDefinitions[3].Height;
+            _preFullscreenSidebarVisibility = SidebarBorder.Visibility;
+            _preFullscreenVuVisibility = VuMeterHost.Visibility;
+            _preFullscreenScrollbarVisibility = GlobalScrollBar.Visibility;
             _youtubeFullscreen = true;
+
+            // Make the actual WebView2 viewport occupy the entire window. Maximizing
+            // the app alone leaves the navigation rail and reserved header/footer rows.
+            SidebarBorder.Visibility = Visibility.Collapsed;
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
+            VuMeterHost.Visibility = Visibility.Collapsed;
+            GlobalScrollBar.Visibility = Visibility.Collapsed;
+            RootLayoutGrid.ColumnDefinitions[0].Width = new GridLength(0);
+            RootLayoutGrid.RowDefinitions[0].Height = new GridLength(0);
+            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(0);
+            RootLayoutGrid.RowDefinitions[3].Height = new GridLength(0);
+            Grid.SetColumn(PageViewport, 0);
+            Grid.SetColumnSpan(PageViewport, 2);
+            Grid.SetRow(PageViewport, 0);
+            Grid.SetRowSpan(PageViewport, 4);
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
@@ -799,9 +827,22 @@ public partial class MainWindow : Window
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
             WindowState = _preFullscreenWindowState;
+            RootLayoutGrid.ColumnDefinitions[0].Width = _preFullscreenSidebarWidth;
+            RootLayoutGrid.RowDefinitions[0].Height = _preFullscreenHeaderHeight;
+            RootLayoutGrid.RowDefinitions[1].Height = _preFullscreenVuRowHeight;
+            RootLayoutGrid.RowDefinitions[3].Height = _preFullscreenFooterHeight;
+            SidebarBorder.Visibility = _preFullscreenSidebarVisibility;
             AppHeader.Visibility = Visibility.Visible;
             FooterBorder.Visibility = Visibility.Visible;
+            VuMeterHost.Visibility = _preFullscreenVuVisibility;
+            GlobalScrollBar.Visibility = _preFullscreenScrollbarVisibility;
+            Grid.SetColumn(PageViewport, 1);
+            Grid.SetColumnSpan(PageViewport, 1);
+            Grid.SetRow(PageViewport, 2);
+            Grid.SetRowSpan(PageViewport, 1);
             Window_SourceInitialized(this, EventArgs.Empty);
+            PageViewport_SizeChanged(PageViewport,
+                new SizeChangedEventArgs(PageViewport.RenderSize, PageViewport.RenderSize));
         }
     }
 
@@ -1297,18 +1338,37 @@ public partial class MainWindow : Window
       if (!(port instanceof HTMLElement) || port === document.body || port === root)
         continue;
       const css = getComputedStyle(port);
-      const verticalOverflow = ['auto', 'scroll', 'overlay'].includes(css.overflowY);
-      if (!verticalOverflow || port.scrollHeight <= port.clientHeight + 2) continue;
+      const hasIndependentViewport = port.scrollHeight > port.clientHeight + 2 &&
+        ['auto', 'scroll', 'overlay', 'hidden', 'clip'].includes(css.overflowY);
+      const hasFixedViewport = port.clientHeight > 0 &&
+        css.height !== 'auto' && css.maxHeight !== 'none' &&
+        port.scrollHeight > port.clientHeight + 2;
+      if (!hasIndependentViewport && !hasFixedViewport) continue;
 
+      // VK switches between different dialog-list implementations at narrow
+      // window widths. Expand every actual nested scrollport and its layout
+      // ancestors, including custom/hidden-overflow variants, not just elements
+      // whose computed overflow is "auto".
       let node = port;
       let depth = 0;
-      while (node instanceof HTMLElement && node !== document.body && node !== root && depth++ < 8) {
+      while (node instanceof HTMLElement && node !== document.body && node !== root && depth++ < 12) {
         const parentCss = getComputedStyle(node);
         const constrained = node === port ||
           ['auto', 'scroll', 'overlay', 'hidden', 'clip'].includes(parentCss.overflowY) ||
-          (parentCss.height !== 'auto' && node.clientHeight > 0);
+          (parentCss.height !== 'auto' && parentCss.maxHeight !== 'none' && node.clientHeight > 0);
         if (constrained) expand(node);
         node = node.parentElement;
+      }
+    }
+
+    // VK's custom dialog scrollbar is rendered separately from the scrollport.
+    // Hide its track/thumb as well; the document's scrollbar is the only one
+    // exposed by the application.
+    for (const node of root.querySelectorAll(
+      '[class*="scroll_bar"],[class*="scrollbar"],[class*="ScrollBar"],[class*="scrollBar"]')) {
+      if (node instanceof HTMLElement && !node.matches('body,html')) {
+        set(node, 'display', 'none');
+        set(node, 'visibility', 'hidden');
       }
     }
   };
