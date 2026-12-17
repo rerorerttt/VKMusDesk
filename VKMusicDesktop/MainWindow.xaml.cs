@@ -2941,7 +2941,7 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Музыкальная библиотека ещё не инициализирована.");
 
             VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
-            await SpekProcessLauncher.LaunchAsync(resolved.StreamUrl);
+            await SpekProcessLauncher.LaunchAsync(resolved);
         }
         catch (Exception ex)
         {
