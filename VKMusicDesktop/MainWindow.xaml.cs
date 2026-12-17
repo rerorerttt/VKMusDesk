@@ -3409,7 +3409,8 @@ public partial class MainWindow : Window
 
     private void PageViewport_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        double width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+        double width = Math.Max(1, PageViewport.ActualWidth -
+            (GlobalScrollBar.Visibility == Visibility.Visible ? GlobalScrollBar.Width : 0));
         double height = Math.Max(1, PageViewport.ActualHeight);
         bool browserOwnsVu = _activeSection > 0 && _activeSection < 4 &&
             ReferenceEquals(VuMeterHost.Parent, PageViewport);
