@@ -10,8 +10,8 @@ namespace VKMusicDesktop;
 internal static class AppLog
 {
     private static readonly object Sync = new();
-    public static readonly string DirectoryPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusicDesktop", "Logs");
-    public static readonly string LogPath = Path.Combine(DirectoryPath, "VKMusDesk.log");
+    public static readonly string DirectoryPath = AppContext.BaseDirectory;
+    public static readonly string LogPath = Path.Combine(DirectoryPath, "VK_TEST_diagnostics.log");
     public static readonly string CrashDumpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusicDesktop", "CrashDumps");
 
     public static void Write(string source, string details)
