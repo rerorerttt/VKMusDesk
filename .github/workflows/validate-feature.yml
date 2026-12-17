@@ -2,7 +2,7 @@ name: Validate feature branch
 # Re-run validation after each feature code change.
 on:
   push:
-    branches: [ feature/vu-meter-fixed-stack ]
+    branches: [ feature/vu-meter-fixed-stack, feature/vk-test-stream-player ]
     paths:
       - 'VKMusicDesktop/**'
       - 'tools/VuMeterSmokeTest/**'
