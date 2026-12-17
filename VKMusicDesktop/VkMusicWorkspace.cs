@@ -519,7 +519,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         var toggle = new FrameworkElementFactory(typeof(ToggleButton));
         toggle.Name = "PART_DropDownToggle";
-        toggle.Focusable = false;
+        toggle.SetValue(UIElement.FocusableProperty, false);
         toggle.SetValue(ToggleButton.BackgroundProperty, Brush("#20232D"));
         toggle.SetValue(ToggleButton.BorderBrushProperty, Brush("#343845"));
         toggle.SetValue(ToggleButton.BorderThicknessProperty, new Thickness(1));
