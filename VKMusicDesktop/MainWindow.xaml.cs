@@ -2099,10 +2099,10 @@ public partial class MainWindow : Window
                 {
                     if (message.StartsWith("ASIO_SETUP_OK", StringComparison.Ordinal))
                         StatusText.Text = $"ASIO: драйвер открыт ({_audioOutputSettings.AsioDriver}), ожидание PCM.";
-                    else if (message.StartsWith("ASIO_PCM_RECEIVED", StringComparison.Ordinal))
+                    else if ((message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal) || message.StartsWith("ASIO_PCM_PROGRESS", StringComparison.Ordinal)))
                         StatusText.Text = $"ASIO активен: PCM поступает в {_audioOutputSettings.AsioDriver}.";
                     else if (message.StartsWith("ASIO_SETUP_FAILED", StringComparison.Ordinal) ||
-                             message.StartsWith("ASIO_PCM_FAILED", StringComparison.Ordinal))
+                             message.StartsWith("ASIO_PCM_FAILED", StringComparison.Ordinal) ||\n                             message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal) ||\n                             message.StartsWith("ASIO_PIPE_FAILED", StringComparison.Ordinal))
                         StatusText.Text = "ASIO не запущен: " + message;
                 }));
             };
