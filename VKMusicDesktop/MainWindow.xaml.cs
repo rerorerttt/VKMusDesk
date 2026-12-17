@@ -656,31 +656,9 @@ public partial class MainWindow : Window
 
   window.__vkmdScrollBy = delta => changeGlobalScroll(Number(delta) || 0);
 
-  const isAttachmentMiniScroll = (path, delta) => {
-    const attachmentSelector =
-      '[class*="attachment" i],[data-testid*="attachment" i],[aria-label*="attachment" i]';
-    return path.some(node => {
-      if (!(node instanceof Element)) return false;
-      const attachment = node.closest(attachmentSelector);
-      if (!attachment) return false;
-      let current = node;
-      while (current && current !== attachment.parentElement) {
-        const style = getComputedStyle(current);
-        const overflowY = style.overflowY;
-        const scrollable = (overflowY === 'auto' || overflowY === 'scroll') &&
-                           current.scrollHeight > current.clientHeight + 1;
-        if (scrollable) {
-          const canMove = delta < 0
-            ? current.scrollTop > 0
-            : current.scrollTop + current.clientHeight < current.scrollHeight - 1;
-          if (canMove) return true;
-        }
-        if (current === attachment) break;
-        current = current.parentElement;
-      }
-      return false;
-    });
-  };
+  // Messages are one document: no dialog list, chat pane, or attachment gets
+  // a separate wheel-scroll surface inside this section.
+  const isAttachmentMiniScroll = () => false;
 
   window.addEventListener('wheel', event => {
     if (!event.deltaY || event.ctrlKey) return;
@@ -1294,6 +1272,18 @@ public partial class MainWindow : Window
           overflow-x: hidden !important;
         }
         *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+        .im-page--dialogs, ._im_dialogs_list, .im-page--history, ._im_peer_history,
+        .im-page--chat-body, .vkuiCustomScrollView__host,
+        .ui_scroll_container, .ui_scroll_overflow, .ui_scroll_outer,
+        .ui_scroll_inner, .ui_scroll_content {
+          height:auto !important;
+          min-height:max-content !important;
+          max-height:none !important;
+          overflow:visible !important;
+          overscroll-behavior:auto !important;
+        }
+        .ui_scroll_content { transform:none !important; }
+        .ui_scroll_bar_container, .ui_scroll_resize_sensor { display:none !important; }
       `;
       root.appendChild(style);
     }
@@ -1302,8 +1292,7 @@ public partial class MainWindow : Window
     // This removes the dialog-list and chat-pane viewports instead of merely hiding
     // their scrollbar tracks; the document remains the only vertical scroll surface.
     for (const port of root.querySelectorAll('*')) {
-      if (!(port instanceof HTMLElement) || port === document.body ||
-          port === root || port.closest('[class*="attachment" i],[data-testid*="attachment" i]'))
+      if (!(port instanceof HTMLElement) || port === document.body || port === root)
         continue;
       const css = getComputedStyle(port);
       const verticalOverflow = ['auto', 'scroll', 'overlay'].includes(css.overflowY);
@@ -1833,8 +1822,7 @@ public partial class MainWindow : Window
                 double globalMaximum = Math.Max(0, maximum);
                 _updatingGlobalScrollBar = true;
                 GlobalScrollBar.Maximum = globalMaximum;
-                double visibleVuHeight = Math.Max(0, RootLayoutGrid.RowDefinitions[1].ActualHeight);
-                GlobalScrollBar.ViewportSize = RootLayoutGrid.RowDefinitions[2].ActualHeight + visibleVuHeight;
+                GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
                 GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, globalMaximum);
                 GlobalScrollBar.Visibility = globalMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
                 GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
@@ -2012,16 +2000,16 @@ public partial class MainWindow : Window
         else
         {
             _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
-            if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, RootLayoutGrid))
+            if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, PageViewport))
                 oldParent.Children.Remove(VuMeterHost);
-            if (!RootLayoutGrid.Children.Contains(VuMeterHost))
-                RootLayoutGrid.Children.Add(VuMeterHost);
-            Grid.SetColumn(VuMeterHost, 1);
-            Grid.SetRow(VuMeterHost, 1);
-            Grid.SetRowSpan(VuMeterHost, 1);
-            VuMeterHost.VerticalAlignment = VerticalAlignment.Stretch;
-            RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
-                ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
+            if (!PageViewport.Children.Contains(VuMeterHost))
+                PageViewport.Children.Add(VuMeterHost);
+            Canvas.SetLeft(VuMeterHost, 0);
+            Canvas.SetTop(VuMeterHost, 0);
+            VuMeterHost.Width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+            VuMeterHost.VerticalAlignment = VerticalAlignment.Top;
+            Panel.SetZIndex(VuMeterHost, 20);
+            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(0);
         }
         Grid.SetRow(GlobalScrollBar, section == 4 ? 1 : 2);
         Grid.SetRowSpan(GlobalScrollBar, section == 4 ? 2 : 1);
@@ -3337,9 +3325,12 @@ public partial class MainWindow : Window
         VuMeterHost.Height = height;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings && _activeSection == 3)
+        bool vuInBrowserCanvas = ReferenceEquals(VuMeterHost.Parent, PageViewport) &&
+            _activeSection > 0 && _activeSection < 4;
+        if (vuInBrowserCanvas)
         {
-            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(height);
+            VuMeterHost.Width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
+            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(0);
         }
         else if (!vuInWorkspace && !vuInSettings && _activeSection != 4)
         {
@@ -3358,16 +3349,31 @@ public partial class MainWindow : Window
     {
         double width = Math.Max(1, PageViewport.ActualWidth - GlobalScrollBar.Width);
         double height = Math.Max(1, PageViewport.ActualHeight);
-        double visibleVuHeight = Math.Max(0, RootLayoutGrid.RowDefinitions[1].ActualHeight);
-        // Keep the WebView's physical surface at the full page size. As the VU row
-        // collapses, the viewport reveals more of this unchanged surface instead of
-        // repeatedly resizing the WebView during every wheel tick.
-        ContentHost.Width = width; ContentHost.Height = height + visibleVuHeight;
-        Canvas.SetLeft(ContentHost, 0); Canvas.SetTop(ContentHost, 0);
-        InternetToolbar.Width = width; Canvas.SetLeft(InternetToolbar, 0);
+        bool browserOwnsVu = _activeSection > 0 && _activeSection < 4 &&
+            ReferenceEquals(VuMeterHost.Parent, PageViewport);
+        double visibleVuHeight = browserOwnsVu && VuMeterHost.Visibility == Visibility.Visible
+            ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
+        double offset = _activeSection > 0 && _activeSection < 4
+            ? _vuScrollPositions[_activeSection] : 0;
+        double dockOffset = Math.Min(offset, visibleVuHeight);
+        // The VU and browser surface share one clipped Canvas. Moving Canvas children
+        // updates the native WebView2 bounds, unlike RenderTransform on its HWND.
+        ContentHost.Width = width;
+        ContentHost.Height = height + visibleVuHeight;
+        Canvas.SetLeft(ContentHost, 0);
+        Canvas.SetTop(ContentHost, visibleVuHeight - dockOffset);
+        InternetToolbar.Width = width;
+        Canvas.SetLeft(InternetToolbar, 0);
+        Canvas.SetTop(InternetToolbar, visibleVuHeight - dockOffset);
+        if (browserOwnsVu)
+        {
+            VuMeterHost.Width = width;
+            Canvas.SetLeft(VuMeterHost, 0);
+            Canvas.SetTop(VuMeterHost, -offset);
+        }
         GlobalScrollBar.ViewportSize = _activeSection == 0 && _vkMusicWorkspace is not null
             ? _vkMusicWorkspace.ViewportHeight
-            : Math.Max(1, RootLayoutGrid.RowDefinitions[2].ActualHeight + (_activeSection == 3 ? 0 : visibleVuHeight));
+            : height;
         if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
         if (VuMeterHost.Visibility == Visibility.Visible &&
@@ -3407,7 +3413,8 @@ public partial class MainWindow : Window
         // WPF forwards wheels only from its own VU and browser-toolbar surfaces.
         bool overWpfPageChrome = VuMeterHost.IsMouseOver || GlobalScrollBar.IsMouseOver ||
                                  (_activeSection == 3 && InternetToolbar.IsMouseOver);
-        if (!overWpfPageChrome || (PageViewport.IsMouseOver && !InternetToolbar.IsMouseOver))
+        if (!overWpfPageChrome ||
+            (PageViewport.IsMouseOver && !InternetToolbar.IsMouseOver && !VuMeterHost.IsMouseOver))
             return;
 
         e.Handled = true;
@@ -3466,7 +3473,6 @@ public partial class MainWindow : Window
         double vuHeight = VuMeterHost.Visibility == Visibility.Visible
             ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
         double dockOffset = Math.Min(offset, vuHeight);
-        Canvas.SetTop(ContentHost, 0);
 
         if (section == 4 && ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent))
         {
@@ -3476,27 +3482,28 @@ public partial class MainWindow : Window
             return;
         }
 
+        bool browserOwnsVuMeter = section > 0 && section < 4 &&
+            ReferenceEquals(VuMeterHost.Parent, PageViewport);
         bool workspaceOwnsVuMeter = section == 0 &&
             _vkMusicWorkspace is not null &&
             _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
-        if (!workspaceOwnsVuMeter)
+        VuMeterHost.RenderTransform = Transform.Identity;
+        PageViewport.RenderTransform = Transform.Identity;
+        PageViewport.ClearValue(FrameworkElement.HeightProperty);
+        if (browserOwnsVuMeter)
         {
-            VuMeterHost.RenderTransform = vuHeight > 0
-                ? new TranslateTransform(0, -offset)
-                : Transform.Identity;
-            // Scroll the VU and browser as one document using WPF row layout.
-            // The WebView2 HWND is never moved with RenderTransform.
-            double remainingVuHeight = Math.Max(0, vuHeight - dockOffset);
-            RootLayoutGrid.RowDefinitions[1].Height = remainingVuHeight > 0
-                ? new GridLength(remainingVuHeight)
-                : new GridLength(0);
-            PageViewport.RenderTransform = Transform.Identity;
-            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+            // Canvas layout moves the native WebView2 surface and the VU together.
+            Canvas.SetLeft(VuMeterHost, 0);
+            Canvas.SetTop(VuMeterHost, -offset);
+            Canvas.SetTop(ContentHost, vuHeight - dockOffset);
+            Canvas.SetTop(InternetToolbar, vuHeight - dockOffset);
+            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(0);
         }
         else
         {
-            PageViewport.RenderTransform = Transform.Identity;
-            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+            Canvas.SetTop(ContentHost, 0);
+            if (!workspaceOwnsVuMeter && section != 4)
+                RootLayoutGrid.RowDefinitions[1].Height = new GridLength(0);
         }
     }
 
@@ -3552,10 +3559,10 @@ public partial class MainWindow : Window
         VuMeterHost.Height = newHeight;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings && _activeSection == 3)
-        {
-            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(newHeight);
-        }
+        bool vuInBrowserCanvas = ReferenceEquals(VuMeterHost.Parent, PageViewport) &&
+            _activeSection > 0 && _activeSection < 4;
+        if (vuInBrowserCanvas)
+            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(0);
         else if (!vuInWorkspace && !vuInSettings && _activeSection != 4)
         {
             double offset = _activeSection > 0 && _activeSection < 4 ? _vuScrollPositions[_activeSection] : 0;
