@@ -2402,6 +2402,14 @@ public partial class MainWindow : Window
         if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
             throw new InvalidOperationException("VK music session is not ready.");
 
+        string selectedTrackKey = track.OwnerId + "_" + track.Id;
+        if (selectedTrackKey == _vkCurrentTrackId && !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+        {
+            if (_vkPlaybackStopped) _ = RestartStoppedVkTrackAsync();
+            else if (_vkTestPaused) SetVkPlaybackPaused(false);
+            return;
+        }
+
         _vkCurrentUserId = await _vkMusicLibrary.GetUserIdAsync();
         VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
         string streamUrl = resolved.StreamUrl;
