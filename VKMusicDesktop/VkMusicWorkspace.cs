@@ -204,7 +204,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Minimum = 0, Maximum = 1, Value = 0, Height = 20,
             Margin = new Thickness(0, 0, 0, 0), Foreground = Brush("#C4C4C4"),
-            IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center
+            IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
         bool pointerSeeking = false;
@@ -683,9 +683,18 @@ internal sealed class VkMusicWorkspace : UserControl
         layout.Children.Add(imageFrame);
         var close = new Button
         {
-            Content = "×", Width = 42, Height = 42,
+            Content = new Path
+            {
+                Data = Geometry.Parse("M 4,4 L 16,16 M 16,4 L 4,16"),
+                Stroke = Brush("#F5F5F5"), StrokeThickness = 2,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                Width = 20, Height = 20, Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                SnapsToDevicePixels = true
+            }, Width = 42, Height = 42,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(8), FontSize = 27, FontWeight = FontWeights.Light,
+            Margin = new Thickness(8),
             Foreground = Brush("#F5F5F5"), Background = Brush("#252525"),
             BorderBrush = Brush("#555555"), BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand
