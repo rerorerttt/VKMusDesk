@@ -50,7 +50,7 @@ public partial class MainWindow : Window
     private bool _messagesInitialized;
     private bool _vkTestInitialized;
     private LibVLC? _vkTestLibVlc;
-    private MediaPlayer? _vkTestMediaPlayer;
+    private LibVLCSharp.Shared.MediaPlayer? _vkTestMediaPlayer;
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
     private TaskCompletionSource<string>? _vkTestResolveTcs;
@@ -1478,7 +1478,7 @@ public partial class MainWindow : Window
         StopVkTestPlayback();
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
-        _vkTestMediaPlayer ??= new MediaPlayer(_vkTestLibVlc);
+        _vkTestMediaPlayer ??= new LibVLCSharp.Shared.MediaPlayer(_vkTestLibVlc);
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
             Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
