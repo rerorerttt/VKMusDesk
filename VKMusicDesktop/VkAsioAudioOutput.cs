@@ -8,7 +8,7 @@ namespace VKMusicDesktop;
 
 /// <summary>
 /// Bridges LibVLC decoded PCM to a real installed ASIO driver.
-/// LibVLC is forced to native-endian signed 16-bit PCM; sample rate is retained
+/// LibVLC is forced to 32-bit float PCM; sample rate is retained
 /// from the decoded stream and the ASIO driver is opened for that exact rate.
 /// </summary>
 internal sealed class VkAsioAudioOutput : IDisposable
@@ -58,8 +58,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     throw new InvalidOperationException($"Недопустимая частота потока: {rate} Гц.");
                 _channels = 2;
                 channels = 2;
-                Marshal.Copy(Encoding.ASCII.GetBytes("S16N"), 0, format, 4);
-                var waveFormat = new WaveFormat((int)rate, 16, _channels);
+                Marshal.Copy(Encoding.ASCII.GetBytes("FL32"), 0, format, 4);
+                var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat((int)rate, _channels);
                 _buffer = new BufferedWaveProvider(waveFormat)
                 {
                     BufferDuration = TimeSpan.FromSeconds(2),
@@ -85,7 +85,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         try
         {
-            int byteCount = checked((int)count * _channels * 2);
+            int byteCount = checked((int)count * _channels * sizeof(float));
             if (byteCount <= 0 || samples == IntPtr.Zero) return;
             byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
             try
