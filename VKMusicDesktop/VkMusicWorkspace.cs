@@ -47,6 +47,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _updatingSeek;
     private bool _volumeUserInteracting;
     private bool _isSeeking;
+    private bool _settingSeekFromPointer;
     private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
     private Image? _coverPreviewImage;
@@ -232,12 +233,14 @@ internal sealed class VkMusicWorkspace : UserControl
         seekControl.PreviewMouseLeftButtonDown += (_, e) =>
         {
             _isSeeking = true;
-            SetSliderValueFromPointer(seekControl, e);
+            _settingSeekFromPointer = true;
+            try { SetSliderValueFromPointer(seekControl, e); }
+            finally { _settingSeekFromPointer = false; }
             _seek(seekControl.Value);
         };
         seekControl.ValueChanged += (_, e) =>
         {
-            if (_isSeeking && !_updatingSeek)
+            if (_isSeeking && !_updatingSeek && !_settingSeekFromPointer)
                 _seek(e.NewValue);
         };
         void EndSeek() => _isSeeking = false;
