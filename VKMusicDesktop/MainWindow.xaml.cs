@@ -184,10 +184,13 @@ public partial class MainWindow : Window
         _vkSeekPreviewToolTip ??= new ToolTip
         {
             PlacementTarget = VkPlayerSeekSlider,
-            Placement = PlacementMode.MousePoint,
+            Placement = PlacementMode.RelativePoint,
             StaysOpen = true,
         };
         _vkSeekPreviewToolTip.PlacementTarget = VkPlayerSeekSlider;
+        _vkSeekPreviewToolTip.Placement = PlacementMode.RelativePoint;
+        Point cursorPoint = e.GetPosition(VkPlayerSeekSlider);
+        _vkSeekPreviewToolTip.PlacementRectangle = new Rect(cursorPoint, new Size(0, 0));
         _vkSeekPreviewToolTip.HorizontalOffset = 12;
         _vkSeekPreviewToolTip.VerticalOffset = -28;
         _vkSeekPreviewToolTip.Content = text;
@@ -579,6 +582,7 @@ public partial class MainWindow : Window
   let lastMaximumSent = -1;
   let baseViewportHeight = Math.max(1, (window.innerHeight || 1) - vuHeight);
   let extraContentHeight = 0;
+  let pinVuAtTop = false;
 
   const pageHeight = () => Math.max(
     document.documentElement?.scrollHeight || 0,
@@ -602,7 +606,7 @@ public partial class MainWindow : Window
     // to the newest position. No easing tail, queued scroll calls, or catch-up.
     animationFrame = 0;
     globalScroll = clampScroll(targetScroll);
-    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    const pageScroll = pinVuAtTop ? globalScroll : Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
     if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
       window.scrollTo({ top: pageScroll, behavior: 'instant' });
@@ -627,15 +631,16 @@ public partial class MainWindow : Window
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
     globalScroll = targetScroll;
-    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    const pageScroll = pinVuAtTop ? globalScroll : Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
     if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
       window.scrollTo({ top: pageScroll, behavior: 'instant' });
     publish();
   };
 
-  window.__vkmdSetScrollState = (height, offset, extraHeight) => {
+  window.__vkmdSetScrollState = (height, offset, extraHeight, keepVuPinned) => {
     vuHeight = Math.max(0, Number(height) || 0);
+    pinVuAtTop = keepVuPinned === true;
     extraContentHeight = Math.max(0, Number(extraHeight) || 0);
     const requestedOffset = Math.max(0, Number(offset) || 0);
     baseViewportHeight = Math.max(1, window.innerHeight - vuHeight);
@@ -644,7 +649,7 @@ public partial class MainWindow : Window
     animationFrame = 0;
     globalScroll = targetScroll;
     renderScrollFrame.lastTime = 0;
-    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    const pageScroll = pinVuAtTop ? globalScroll : Math.max(0, globalScroll - vuHeight);
     expectedPageScroll = pageScroll;
     window.scrollTo({ top: pageScroll, behavior: 'instant' });
     publish();
@@ -1257,32 +1262,60 @@ public partial class MainWindow : Window
 (() => {
   if (window.__vkmdMessagesSinglePage) return;
   window.__vkmdMessagesSinglePage = true;
+  const dialogRoots = [
+    '.im-page--dialogs-wrapper', '.im-page--dialogs', '#im_dialogs',
+    '.im-dialogs', '[class*="dialogs" i]', '[id*="dialogs" i]',
+    '[data-testid*="dialogs" i]'
+  ].join(',');
   const install = () => {
-    if (!document.documentElement || document.getElementById('__vkmd_messages_single_page')) return;
-    const style = document.createElement('style');
-    style.id = '__vkmd_messages_single_page';
-    style.textContent = `
-      html, body {
-        height: auto !important;
-        min-height: 100% !important;
-        max-height: none !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
+    if (!document.documentElement) return;
+    let style = document.getElementById('__vkmd_messages_single_page');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = '__vkmd_messages_single_page';
+      style.textContent = `
+        html, body {
+          height: auto !important;
+          min-height: 100% !important;
+          max-height: none !important;
+          overflow-y: auto !important;
+          overflow-x: hidden !important;
+        }
+        #page_wrap, #page_layout, #page_body, #content, #page_content,
+        #app, #root, .vkui__root, .vkuiAppRoot, .im-page,
+        .im-page--dialogs-wrapper, .im-page--dialogs,
+        .im-page--history-wrapper, .im-page--history,
+        .im-page--chat-body, .im-page--chat-content {
+          height: auto !important;
+          min-height: 0 !important;
+          max-height: none !important;
+          overflow-y: visible !important;
+        }
+      `;
+      document.documentElement.appendChild(style);
+    }
+    // Remove nested vertical scrollports only inside the dialogs pane.
+    // The document remains the sole scroll owner for the Messages page.
+    for (const root of document.querySelectorAll(dialogRoots)) {
+      for (const node of [root, ...root.querySelectorAll('*')]) {
+        if (!(node instanceof HTMLElement)) continue;
+        const css = getComputedStyle(node);
+        const hasOwnVerticalScroll =
+          (css.overflowY === 'auto' || css.overflowY === 'scroll' ||
+           css.overflowY === 'overlay') &&
+          node.scrollHeight > node.clientHeight + 2;
+        if (!hasOwnVerticalScroll) continue;
+        node.style.setProperty('overflow-y', 'visible', 'important');
+        node.style.setProperty('max-height', 'none', 'important');
+        node.style.setProperty('height', 'auto', 'important');
       }
-      #page_wrap, #page_layout, #page_body, #content, #page_content,
-      #app, #root, .vkui__root, .vkuiAppRoot, .im-page,
-      .im-page--dialogs-wrapper, .im-page--history-wrapper,
-      .im-page--history, .im-page--chat-body, .im-page--chat-content {
-        height: auto !important;
-        min-height: 0 !important;
-        max-height: none !important;
-        overflow-y: visible !important;
-      }
-    `;
-    document.documentElement.appendChild(style);
+    }
   };
   install();
-  new MutationObserver(install).observe(document, { childList: true, subtree: true });
+  new MutationObserver(install).observe(document, {
+    childList: true, subtree: true, attributes: true,
+    attributeFilter: ['class', 'style', 'data-testid']
+  });
 })();
 """;
 
@@ -1781,7 +1814,7 @@ public partial class MainWindow : Window
                 _updatingGlobalScrollBar = true;
                 GlobalScrollBar.Maximum = globalMaximum;
                 double visibleVuHeight = Math.Max(0, RootLayoutGrid.RowDefinitions[1].ActualHeight);
-                GlobalScrollBar.ViewportSize = RootLayoutGrid.RowDefinitions[2].ActualHeight + visibleVuHeight;
+                GlobalScrollBar.ViewportSize = RootLayoutGrid.RowDefinitions[2].ActualHeight + (section == 3 ? 0 : visibleVuHeight);
                 GlobalScrollBar.Value = Math.Clamp(scrollTop, 0, globalMaximum);
                 GlobalScrollBar.Visibility = globalMaximum > 1 ? Visibility.Visible : Visibility.Collapsed;
                 GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
@@ -3200,6 +3233,7 @@ public partial class MainWindow : Window
             if (_settingsScrollOffset > 0)
                 _settingsScrollOffset = Math.Max(0, _settingsScrollOffset - removedHeight);
             if (_activeSection > 0 && _activeSection < 4)
+                if (_activeSection != 3)
                 _vuScrollPositions[_activeSection] = Math.Max(0, _vuScrollPositions[_activeSection] - removedHeight);
             if (_activeSection == 0 && _vkMusicWorkspace is not null)
                 _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
@@ -3235,7 +3269,7 @@ public partial class MainWindow : Window
                 _vkWorkspaceGlobalScrollOffset += VuMeterHost.ActualHeight;
             if (_settingsScrollOffset > 0)
                 _settingsScrollOffset += VuMeterHost.ActualHeight;
-            if (_activeSection > 0 && _activeSection < 4 && _vuScrollPositions[_activeSection] > 0)
+            if (_activeSection > 0 && _activeSection < 4 && _activeSection != 3 && _vuScrollPositions[_activeSection] > 0)
                 _vuScrollPositions[_activeSection] += VuMeterHost.ActualHeight;
             if (_activeSection == 0 && _vkMusicWorkspace is not null)
                 _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
@@ -3284,7 +3318,7 @@ public partial class MainWindow : Window
         VuMeterHost.Height = height;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings && _activeSection != 4)
+        if (!vuInWorkspace && !vuInSettings && _activeSection != 4 && _activeSection != 3)
         {
             double offset = _activeSection > 0 && _activeSection < 4 ? _vuScrollPositions[_activeSection] : 0;
             double remaining = Math.Max(0, height - Math.Min(offset, height));
@@ -3310,7 +3344,7 @@ public partial class MainWindow : Window
         InternetToolbar.Width = width; Canvas.SetLeft(InternetToolbar, 0);
         GlobalScrollBar.ViewportSize = _activeSection == 0 && _vkMusicWorkspace is not null
             ? _vkMusicWorkspace.ViewportHeight
-            : Math.Max(1, RootLayoutGrid.RowDefinitions[2].ActualHeight + visibleVuHeight);
+            : Math.Max(1, RootLayoutGrid.RowDefinitions[2].ActualHeight + (_activeSection == 3 ? 0 : visibleVuHeight));
         if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
         if (VuMeterHost.Visibility == Visibility.Visible &&
@@ -3422,6 +3456,16 @@ public partial class MainWindow : Window
         bool workspaceOwnsVuMeter = section == 0 &&
             _vkMusicWorkspace is not null &&
             _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
+        if (section == 3)
+        {
+            // Internet keeps the VU meters docked above the page; only the browser document scrolls.
+            VuMeterHost.RenderTransform = Transform.Identity;
+            RootLayoutGrid.RowDefinitions[1].Height = vuHeight > 0 ? new GridLength(vuHeight) : new GridLength(0);
+            PageViewport.RenderTransform = Transform.Identity;
+            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+            return;
+        }
+
         if (!workspaceOwnsVuMeter)
         {
             VuMeterHost.RenderTransform = vuHeight > 0
@@ -3449,9 +3493,10 @@ public partial class MainWindow : Window
         double vuHeight = VuMeterHost.Visibility == Visibility.Visible
             ? Math.Max(0, VuMeterHost.ActualHeight) : 0;
         double toolbarHeight = 0;
+        bool pinVuAtTop = _activeSection == 3;
         double totalHeaderHeight = vuHeight + toolbarHeight;
         double offset = _vuScrollPositions[_activeSection];
-        string script = $"window.__vkmdSetScrollState?.({totalHeaderHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)}, {toolbarHeight.ToString(CultureInfo.InvariantCulture)});";
+        string script = $"window.__vkmdSetScrollState?.({totalHeaderHeight.ToString(CultureInfo.InvariantCulture)}, {offset.ToString(CultureInfo.InvariantCulture)}, {toolbarHeight.ToString(CultureInfo.InvariantCulture)}, {(pinVuAtTop ? "true" : "false")});";
         _ = browser.CoreWebView2.ExecuteScriptAsync(script);
     }
 
@@ -3494,7 +3539,7 @@ public partial class MainWindow : Window
         VuMeterHost.Height = newHeight;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings && _activeSection != 4)
+        if (!vuInWorkspace && !vuInSettings && _activeSection != 4 && _activeSection != 3)
         {
             double offset = _activeSection > 0 && _activeSection < 4 ? _vuScrollPositions[_activeSection] : 0;
             double remaining = Math.Max(0, newHeight - Math.Min(offset, newHeight));
