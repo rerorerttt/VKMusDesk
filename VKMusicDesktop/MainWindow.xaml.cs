@@ -550,7 +550,20 @@ public partial class MainWindow : Window
 
   const changeGlobalScroll = delta => applyGlobalScroll(targetScroll + delta);
 
-  window.__vkmdSetGlobalScroll = value => applyGlobalScroll(Number(value) || 0);
+  window.__vkmdSetGlobalScroll = value => {
+    // A scrollbar thumb click/drag is an authoritative position, not a queued wheel delta.
+    // Apply it synchronously so an older pending frame cannot publish a stale position
+    // and pull the native scrollbar back under the pointer.
+    targetScroll = clampScroll(Number(value) || 0);
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    globalScroll = targetScroll;
+    const pageScroll = Math.max(0, globalScroll - vuHeight);
+    expectedPageScroll = pageScroll;
+    if (Math.abs((window.scrollY || 0) - pageScroll) > 0.25)
+      window.scrollTo({ top: pageScroll, behavior: 'instant' });
+    publish();
+  };
 
   window.__vkmdSetScrollState = (height, offset) => {
     vuHeight = Math.max(0, Number(height) || 0);
