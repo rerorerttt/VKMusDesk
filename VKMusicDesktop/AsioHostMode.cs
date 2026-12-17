@@ -36,19 +36,47 @@ internal static class AsioHostMode
             if (!asio.IsSampleRateSupported(rate))
                 throw new InvalidOperationException($"ASIO driver '{driverName}' does not support {rate} Hz.");
             asio.Init(buffer);
-            asio.Play();
+            bool asioStarted = false;
+            bool paused = false;
+            int startThresholdBytes = Math.Max(format.AverageBytesPerSecond / 4, format.BlockAlign * 256);
             writer.Write((byte)1);
             writer.Flush();
-            AppLog.Write("ASIO_HOST_DEVICE_STARTED", $"driver={driverName} rate={rate} channels={channels} framesPerBuffer={asio.FramesPerBuffer} outputChannels={asio.NumberOfOutputChannels} format={asio.OutputWaveFormat}");
+            AppLog.Write("ASIO_HOST_DEVICE_INITIALIZED", $"driver={driverName} rate={rate} channels={channels} framesPerBuffer={asio.FramesPerBuffer} outputChannels={asio.NumberOfOutputChannels} format={asio.OutputWaveFormat} prebufferBytes={startThresholdBytes}");
             while (pipe.IsConnected)
             {
                 int length;
                 try { length = reader.ReadInt32(); }
                 catch (EndOfStreamException) { break; }
                 if (length == 0) break;
-                if (length == -1) { asio.Pause(); continue; }
-                if (length == -2) { asio.Play(); continue; }
-                if (length == -3) { buffer.ClearBuffer(); continue; }
+                if (length == -1)
+                {
+                    paused = true;
+                    if (asioStarted) asio.Pause();
+                    writer.Write(buffer.BufferedBytes);
+                    writer.Flush();
+                    continue;
+                }
+                if (length == -2)
+                {
+                    paused = false;
+                    if (asioStarted) asio.Play();
+                    writer.Write(buffer.BufferedBytes);
+                    writer.Flush();
+                    continue;
+                }
+                if (length == -3)
+                {
+                    buffer.ClearBuffer();
+                    writer.Write(buffer.BufferedBytes);
+                    writer.Flush();
+                    continue;
+                }
+                if (length == -4)
+                {
+                    writer.Write(buffer.BufferedBytes);
+                    writer.Flush();
+                    continue;
+                }
                 if (length < 0 || length > 4 * 1024 * 1024)
                     throw new InvalidDataException("Invalid PCM packet length: " + length);
                 byte[] pcm = reader.ReadBytes(length);
@@ -56,10 +84,18 @@ internal static class AsioHostMode
                 buffer.AddSamples(pcm, 0, pcm.Length);
                 receivedFrames += pcm.Length / (channels * sizeof(float));
                 receivedBytes += pcm.Length;
+                if (!asioStarted && !paused && buffer.BufferedBytes >= startThresholdBytes)
+                {
+                    asio.Play();
+                    asioStarted = true;
+                    AppLog.Write("ASIO_HOST_DEVICE_STARTED", $"driver={driverName} rate={rate} channels={channels} prebufferedBytes={buffer.BufferedBytes} framesPerBuffer={asio.FramesPerBuffer} outputChannels={asio.NumberOfOutputChannels} format={asio.OutputWaveFormat}");
+                }
                 if (receivedFrames == pcm.Length / (channels * sizeof(float)))
                     AppLog.Write("ASIO_HOST_PCM_FIRST", $"bytes={receivedBytes} frames={receivedFrames} bufferedBytes={buffer.BufferedBytes}");
                 else if (receivedFrames % (rate * 10L) < pcm.Length / (channels * sizeof(float)))
                     AppLog.Write("ASIO_HOST_PCM_PROGRESS", $"frames={receivedFrames} bytes={receivedBytes} bufferedBytes={buffer.BufferedBytes}");
+                writer.Write(buffer.BufferedBytes);
+                writer.Flush();
             }
             AppLog.Write("ASIO_HOST_STOP", "Pipe closed normally.");
             return 0;
