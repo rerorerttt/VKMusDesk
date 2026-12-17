@@ -1,0 +1,64 @@
+using System.IO.Pipes;
+using NAudio.Wave;
+
+namespace VKMusicDesktop;
+
+internal static class AsioHostMode
+{
+    public static int Run(string[] args)
+    {
+        string pipeName = args[1];
+        string driverName = args[2];
+        AppLog.Write("ASIO_HOST_START", $"pid={Environment.ProcessId} driver={driverName}");
+        try
+        {
+            using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.None);
+            pipe.WaitForConnection();
+            using var reader = new BinaryReader(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
+            using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
+            int rate = reader.ReadInt32();
+            int channels = reader.ReadInt32();
+            if (rate < 8000 || rate > 384000 || channels != 2)
+                throw new InvalidDataException($"Unsupported PCM format: {rate} Hz, {channels} channels.");
+            var format = WaveFormat.CreateIeeeFloatWaveFormat(rate, channels);
+            var buffer = new BufferedWaveProvider(format)
+            {
+                BufferDuration = TimeSpan.FromSeconds(2),
+                DiscardOnBufferOverflow = true,
+                ReadFully = true
+            };
+            using var asio = new AsioOut(driverName);
+            asio.PlaybackStopped += (_, e) =>
+                AppLog.Write("ASIO_HOST_PLAYBACK_STOPPED", e.Exception?.ToString() ?? "No exception supplied.");
+            if (!asio.IsSampleRateSupported(rate))
+                throw new InvalidOperationException($"ASIO driver '{driverName}' does not support {rate} Hz.");
+            asio.Init(buffer);
+            asio.Play();
+            writer.Write((byte)1);
+            writer.Flush();
+            AppLog.Write("ASIO_HOST_DEVICE_STARTED", $"driver={driverName} rate={rate} channels={channels} framesPerBuffer={asio.FramesPerBuffer} outputChannels={asio.NumberOfOutputChannels} format={asio.OutputWaveFormat}");
+            while (pipe.IsConnected)
+            {
+                int length;
+                try { length = reader.ReadInt32(); }
+                catch (EndOfStreamException) { break; }
+                if (length == 0) break;
+                if (length == -1) { asio.Pause(); continue; }
+                if (length == -2) { asio.Play(); continue; }
+                if (length == -3) { buffer.ClearBuffer(); continue; }
+                if (length < 0 || length > 4 * 1024 * 1024)
+                    throw new InvalidDataException("Invalid PCM packet length: " + length);
+                byte[] pcm = reader.ReadBytes(length);
+                if (pcm.Length != length) break;
+                buffer.AddSamples(pcm, 0, pcm.Length);
+            }
+            AppLog.Write("ASIO_HOST_STOP", "Pipe closed normally.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("ASIO_HOST_FATAL", ex.ToString());
+            return 2;
+        }
+    }
+}
