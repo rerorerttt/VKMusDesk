@@ -22,20 +22,43 @@ cp "$ROOT/SpekSource/spek-fft.cc" "$BUILD_DIR/src/spek-fft.cc"
 
 cd "$BUILD_DIR"
 ./autogen.sh --disable-nls
-make -C src -j2
+# Verbose linking is intentional: CI must retain the actual linker command.
+make -C src V=1 -j2
 
 OUT="$ROOT/SpekSource"
 mkdir -p "$OUT/runtime"
-cp src/spek.exe "$OUT/spek.exe"
 
-# Bundle every non-Windows DLL dependency recursively so the custom Spek
-# remains portable and does not depend on an installed MSYS2 environment.
-OBJDUMP="$(command -v x86_64-w64-mingw32-objdump || command -v objdump)"
-if [[ -z "$OBJDUMP" ]]; then
-    echo "PE objdump was not found; cannot collect Spek runtime dependencies." >&2
+# Libtool creates a small launcher at src/spek.exe on some MinGW builds.
+# The real PE application is in .libs; never ship the launcher.
+REAL_EXE="$BUILD_DIR/src/.libs/spek.exe"
+if [[ ! -f "$REAL_EXE" ]]; then
+    echo "Libtool's real Spek executable was not produced: $REAL_EXE" >&2
+    find "$BUILD_DIR/src" -maxdepth 3 -iname 'spek.exe' -print >&2
     exit 1
 fi
 
+OBJDUMP="$(command -v x86_64-w64-mingw32-objdump || command -v objdump)"
+if [[ -z "$OBJDUMP" ]]; then
+    echo "PE objdump was not found; cannot validate Spek executable." >&2
+    exit 1
+fi
+FILE_SIZE="$(wc -c < "$REAL_EXE")"
+if (( FILE_SIZE < 500000 )); then
+    echo "Refusing to package suspiciously small Spek executable: $FILE_SIZE bytes" >&2
+    "$OBJDUMP" -f "$REAL_EXE" >&2 || true
+    exit 1
+fi
+if ! "$OBJDUMP" -f "$REAL_EXE" | grep -qi 'pei-x86-64'; then
+    echo "Spek output is not a 64-bit Windows PE executable." >&2
+    "$OBJDUMP" -f "$REAL_EXE" >&2 || true
+    exit 1
+fi
+
+cp "$REAL_EXE" "$OUT/spek.exe"
+: > "$OUT/runtime/.keep"
+
+# Bundle every non-Windows DLL dependency recursively so the custom Spek
+# remains portable and does not depend on an installed MSYS2 environment.
 declare -A copied
 queue=("$OUT/spek.exe")
 while (( ${#queue[@]} )); do
@@ -63,8 +86,10 @@ while (( ${#queue[@]} )); do
     done < <("$OBJDUMP" -p "$current" | awk '/DLL Name:/ {print $3}')
 done
 
-echo "Built custom Spek:"
+echo "Built custom Spek from Libtool real executable:"
 ls -lh "$OUT/spek.exe"
+echo "Spek PE format:"
+"$OBJDUMP" -f "$OUT/spek.exe"
 DLL_COUNT="$(find "$OUT/runtime" -maxdepth 1 -type f -iname '*.dll' | wc -l)"
 echo "Bundled runtime DLL count: $DLL_COUNT"
 if (( DLL_COUNT == 0 )); then
