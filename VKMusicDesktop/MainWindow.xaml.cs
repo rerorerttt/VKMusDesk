@@ -3317,7 +3317,11 @@ public partial class MainWindow : Window
         VuMeterHost.Height = height;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings && _activeSection != 4 && _activeSection != 3)
+        if (!vuInWorkspace && !vuInSettings && _activeSection == 3)
+        {
+            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(height);
+        }
+        else if (!vuInWorkspace && !vuInSettings && _activeSection != 4)
         {
             double offset = _activeSection > 0 && _activeSection < 4 ? _vuScrollPositions[_activeSection] : 0;
             double remaining = Math.Max(0, height - Math.Min(offset, height));
@@ -3538,7 +3542,11 @@ public partial class MainWindow : Window
         VuMeterHost.Height = newHeight;
         bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
-        if (!vuInWorkspace && !vuInSettings && _activeSection != 4 && _activeSection != 3)
+        if (!vuInWorkspace && !vuInSettings && _activeSection == 3)
+        {
+            RootLayoutGrid.RowDefinitions[1].Height = new GridLength(newHeight);
+        }
+        else if (!vuInWorkspace && !vuInSettings && _activeSection != 4)
         {
             double offset = _activeSection > 0 && _activeSection < 4 ? _vuScrollPositions[_activeSection] : 0;
             double remaining = Math.Max(0, newHeight - Math.Min(offset, newHeight));
