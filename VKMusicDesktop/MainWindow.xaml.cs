@@ -871,25 +871,28 @@ public partial class MainWindow : Window
             PageViewport.InvalidateMeasure();
             UpdateLayout();
 
-            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-            var info = new NativeMonitorInfo { Size = Marshal.SizeOf<NativeMonitorInfo>() };
-            if (!GetMonitorInfo(monitor, ref info))
+            try
             {
-                _youtubeFullscreen = false;
-                Topmost = _preFullscreenTopmost;
-                WindowStyle = _preFullscreenWindowStyle;
-                ResizeMode = _preFullscreenResizeMode;
-                WindowState = _preFullscreenWindowState;
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
-                    "Не удалось получить размеры монитора для полноэкранного режима YouTube.");
-            }
+                IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+                var info = new NativeMonitorInfo { Size = Marshal.SizeOf<NativeMonitorInfo>() };
+                if (!GetMonitorInfo(monitor, ref info))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                        "Не удалось получить размеры монитора для полноэкранного режима YouTube.");
 
-            int width = info.Monitor.Right - info.Monitor.Left;
-            int height = info.Monitor.Bottom - info.Monitor.Top;
-            if (!SetWindowPos(hwnd, HwndTopmost, info.Monitor.Left, info.Monitor.Top,
-                    width, height, SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow))
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
-                    "Не удалось развернуть окно YouTube на весь монитор.");
+                int width = info.Monitor.Right - info.Monitor.Left;
+                int height = info.Monitor.Bottom - info.Monitor.Top;
+                if (!SetWindowPos(hwnd, HwndTopmost, info.Monitor.Left, info.Monitor.Top,
+                        width, height, SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                        "Не удалось развернуть окно YouTube на весь монитор.");
+            }
+            catch
+            {
+                // Never leave the application chrome hidden if the native
+                // fullscreen transition fails.
+                SetYouTubeFullscreen(false);
+                throw;
+            }
             PageViewport.InvalidateMeasure();
             PageViewport.UpdateLayout();
         }
