@@ -354,6 +354,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
             using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
             using var reader = new BinaryReader(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
             bool dataCompleted = false, controlsCompleted = false;
+            Task<bool>? controlWait = null;
+            Task<bool>? dataWait = null;
 
             async Task<int> SendAsync(Packet packet)
             {
@@ -390,17 +392,26 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     continue;
                 }
 
-                Task<bool>? controlWait = controlsCompleted ? null : controls.WaitToReadAsync().AsTask();
-                Task<bool>? dataWait = dataCompleted ? null : packets.WaitToReadAsync().AsTask();
+                if (!controlsCompleted && controlWait is null)
+                    controlWait = controls.WaitToReadAsync().AsTask();
+                if (!dataCompleted && dataWait is null)
+                    dataWait = packets.WaitToReadAsync().AsTask();
                 if (controlWait is null && dataWait is null) break;
                 if (controlWait is not null && dataWait is not null)
                     await Task.WhenAny(controlWait, dataWait).ConfigureAwait(false);
                 else
                     await (controlWait ?? dataWait)!.ConfigureAwait(false);
-                if (controlWait?.IsCompletedSuccessfully == true && !controlWait.Result)
-                    controlsCompleted = true;
-                if (dataWait?.IsCompletedSuccessfully == true && !dataWait.Result)
-                    dataCompleted = true;
+
+                if (controlWait?.IsCompletedSuccessfully == true)
+                {
+                    if (!controlWait.Result) controlsCompleted = true;
+                    controlWait = null;
+                }
+                if (dataWait?.IsCompletedSuccessfully == true)
+                {
+                    if (!dataWait.Result) dataCompleted = true;
+                    dataWait = null;
+                }
             }
         }
         catch (Exception ex)
