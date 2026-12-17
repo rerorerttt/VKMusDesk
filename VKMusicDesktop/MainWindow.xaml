@@ -217,9 +217,9 @@
         <Border x:Name="AppHeader" Grid.Column="1" Grid.Row="0" Background="#101116" BorderBrush="#292C36" BorderThickness="0,0,0,1">
             <Grid Margin="14,0">
                 <StackPanel x:Name="VkTestControls" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock x:Name="VkTestNowPlaying" Text="Выберите трек в VK" Width="250" Foreground="#F4F4F5" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0"/>
-                    <TextBlock x:Name="VkTestFormatInfo" Text="MP3 · формат ожидается" Width="300" Foreground="#B8BAC5" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0" ToolTip="Фактический кодек, битрейт, частота дискретизации и каналы потока"/>
-                    <TextBlock x:Name="VkTestOutputInfo" Text="Выход: ожидание" Width="230" Foreground="#9295A3" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0" ToolTip="Фактический аудиодрайвер активного вывода"/>
+                    <TextBlock x:Name="VkTestNowPlaying" Text="Выберите трек в VK" Width="220" Foreground="#F4F4F5" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="VkTestFormatInfo" Text="MP3 · формат ожидается" Width="260" Foreground="#B8BAC5" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0" ToolTip="Фактический кодек, битрейт, частота дискретизации и каналы потока"/>
+                    <TextBlock x:Name="VkTestOutputInfo" Text="Выход: ожидание" Width="200" Foreground="#9295A3" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,14,0" ToolTip="Фактический аудиодрайвер активного вывода"/>
                     <Button x:Name="VkTestDownloadButton" Content="Скачать" MinWidth="78" IsEnabled="False" Padding="12,6" Background="#29233A" Foreground="White" BorderThickness="0" Click="VkTestDownload_Click" Margin="0,0,8,0"/>
                     <Button x:Name="VkTestLogToggleButton" Content="Лог: вкл" MinWidth="82" Padding="12,6" Background="#242631" Foreground="White" BorderThickness="0" Click="VkTestLogToggle_Click"/>
                     <Button x:Name="VkTestPlayPauseButton" Visibility="Collapsed"/>
