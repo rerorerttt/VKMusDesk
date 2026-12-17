@@ -35,6 +35,12 @@ internal sealed class VkMusicWorkspace : UserControl
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
     private readonly List<Grid> _trackRowVisuals = new();
+    private readonly List<Button> _trackPlayButtons = new();
+    private readonly List<string> _trackIds = new();
+    private readonly TextBlock _formatInfo = new();
+    private string _currentTrackId = "";
+    private bool _currentTrackStopped = true;
+    private bool _currentTrackPaused;
     private int _queueIndex = -1;
     private bool _updatingSeek;
     private VkMusicPlaylist? _openedPlaylist;
@@ -136,11 +142,16 @@ internal sealed class VkMusicWorkspace : UserControl
         _artist.Foreground = Brush("#A1A1A1");
         labels.Children.Add(_nowPlaying);
         labels.Children.Add(_artist);
+        _formatInfo.Text = "MP3 · ожидание трека · выход не выбран";
+        _formatInfo.FontSize = 9;
+        _formatInfo.Foreground = Brush("#888888");
+        _formatInfo.TextTrimming = TextTrimming.CharacterEllipsis;
+        labels.Children.Add(_formatInfo);
         Grid.SetColumn(labels, 1);
         grid.Children.Add(labels);
 
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var previous = MakeButton("‹", 38);
+        var previous = MakeArrowButton(previous: true);
         previous.Click += (_, _) => PlayRelative(-1);
         controls.Children.Add(previous);
         playPause = MakeButton("▶", 44, true);
@@ -149,7 +160,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var stopButton = MakeButton("■", 38);
         stopButton.Click += (_, _) => _stop();
         controls.Children.Add(stopButton);
-        var next = MakeButton("›", 38);
+        var next = MakeArrowButton(previous: false);
         next.Click += (_, _) => PlayRelative(1);
         controls.Children.Add(next);
         Grid.SetColumn(controls, 2);
@@ -227,7 +238,7 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(350) });
 
         var my = MakeNavButton("Моя музыка");
         my.Click += async (_, _) => await LoadMyMusicAsync();
@@ -266,13 +277,13 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         DockPanel.SetDock(scope, Dock.Left);
         searchPanel.Children.Add(scope);
-        var searchButton = MakeButton("Поиск", 72, true);
+        var searchButton = MakeButton("Поиск", 82, true);
         searchButton.Click += async (_, _) => await SearchAsync();
         DockPanel.SetDock(searchButton, Dock.Right);
         searchPanel.Children.Add(searchButton);
         search = new TextBox
         {
-            Height = 34, Padding = new Thickness(10, 5, 10, 5),
+            Height = 36, MinWidth = 140, Padding = new Thickness(10, 5, 10, 5),
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
             BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1),
             CaretBrush = Brush("#F5F5F5"), SelectionBrush = Brush("#A1A1A1"),
@@ -289,11 +300,23 @@ internal sealed class VkMusicWorkspace : UserControl
         return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
     }
 
-    public void SetPlaybackState(string title, string artist, bool paused, double position, double duration, double volume)
+    public void SetPlaybackState(string trackId, string title, string artist, bool stopped, bool paused,
+        double position, double duration, double volume)
     {
+        _currentTrackId = trackId ?? "";
+        _currentTrackStopped = stopped;
+        _currentTrackPaused = paused;
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
         _artist.Text = string.IsNullOrWhiteSpace(artist) ? "VK Музыка" : artist;
-        _playPauseButton.Content = paused ? "▶" : "Ⅱ";
+        _playPauseButton.Content = stopped || paused ? "▶" : "Ⅱ";
+        for (int i = 0; i < _trackPlayButtons.Count; i++)
+        {
+            bool active = i < _trackIds.Count && _trackIds[i] == _currentTrackId && !string.IsNullOrEmpty(_currentTrackId);
+            _trackPlayButtons[i].Content = active ? (stopped ? "■" : paused ? "▶" : "Ⅱ") : "▶";
+            _trackPlayButtons[i].Foreground = active ? Brush("#FFFFFF") : Brush("#A1A1A1");
+            if (i < _trackRowVisuals.Count)
+                _trackRowVisuals[i].Background = active ? Brush("#292929") : Brush("#141414");
+        }
         _updatingSeek = true;
         try
         {
@@ -304,6 +327,14 @@ internal sealed class VkMusicWorkspace : UserControl
             _durationLabel.Text = FormatTime(duration);
         }
         finally { _updatingSeek = false; }
+    }
+
+    public void SetAudioInfo(string format, string output)
+    {
+        string left = string.IsNullOrWhiteSpace(format) ? "Формат неизвестен" : format;
+        string right = string.IsNullOrWhiteSpace(output) ? "Выход не определён" : output;
+        _formatInfo.Text = left + " · " + right;
+        _formatInfo.ToolTip = _formatInfo.Text;
     }
 
     public event Action<double, double>? ScrollMetricsChanged;
@@ -411,6 +442,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _queue = tracks.ToList();
         _queueIndex = -1;
         _trackRowVisuals.Clear();
+        _trackPlayButtons.Clear();
+        _trackIds.Clear();
         _content.Children.Clear();
         if (_openedPlaylist is { } opened)
             AddOpenedPlaylistHeader(opened);
@@ -426,23 +459,56 @@ internal sealed class VkMusicWorkspace : UserControl
             SetStatus("0 треков");
             return;
         }
+
         for (int i = 0; i < _queue.Count; i++)
         {
             int index = i;
             VkMusicTrack track = _queue[i];
-            var row = new Grid { Height = 54, Margin = new Thickness(0, 1, 0, 1), Background = Brush("#141414") };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+            string trackId = track.OwnerId + "_" + track.Id;
+            var row = new Grid
+            {
+                Height = 56, Margin = new Thickness(0, 1, 0, 1),
+                Background = Brush("#141414"), Cursor = Cursors.Hand,
+                SnapsToDevicePixels = true
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-            row.Children.Add(new TextBlock
+
+            var playButton = new Button
             {
-                Text = (i + 1).ToString("00"), Foreground = Brush("#888888"),
-                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+                Content = "▶", Width = 34, Height = 34, Padding = new Thickness(0),
+                Margin = new Thickness(6, 0, 4, 0), Background = Brushes.Transparent,
+                Foreground = Brush("#A1A1A1"), BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(0), FontSize = 14, FontWeight = FontWeights.SemiBold,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand, Focusable = false
+            };
+            playButton.Click += async (_, _) =>
+            {
+                if (_currentTrackId == trackId && !_currentTrackStopped)
+                    _playPause();
+                else
+                    await PlayAtAsync(index);
+            };
+            Grid.SetColumn(playButton, 0);
+            row.Children.Add(playButton);
+
+            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
+            labels.Children.Add(new TextBlock
+            {
+                Text = track.Title, Foreground = Brush("#F5F5F5"), FontSize = 13,
+                TextTrimming = TextTrimming.CharacterEllipsis
             });
-            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            labels.Children.Add(new TextBlock { Text = track.Title, Foreground = Brush("#F5F5F5"), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-            labels.Children.Add(new TextBlock { Text = track.Artist, Foreground = Brush("#A1A1A1"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
-            Grid.SetColumn(labels, 1); row.Children.Add(labels);
+            labels.Children.Add(new TextBlock
+            {
+                Text = track.Artist, Foreground = Brush("#A1A1A1"), FontSize = 11,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            Grid.SetColumn(labels, 1);
+            row.Children.Add(labels);
+
             var duration = TimeSpan.FromSeconds(Math.Max(0, track.Duration));
             var durationText = new TextBlock
             {
@@ -450,19 +516,31 @@ internal sealed class VkMusicWorkspace : UserControl
                 Foreground = Brush("#A1A1A1"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 16, 0)
             };
-            Grid.SetColumn(durationText, 2); row.Children.Add(durationText);
-            var button = new Button
+            Grid.SetColumn(durationText, 2);
+            row.Children.Add(durationText);
+
+            row.MouseEnter += (_, _) =>
             {
-                Content = row, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 0, 10, 0),
-                Cursor = Cursors.Hand, Tag = index
+                if (_currentTrackId != trackId) row.Background = Brush("#202020");
             };
-            button.MouseEnter += (_, _) => { if (_queueIndex != index) row.Background = Brush("#252525"); };
-            button.MouseLeave += (_, _) => { if (_queueIndex != index) row.Background = Brush("#141414"); };
-            button.Click += async (_, _) => await PlayAtAsync(index);
+            row.MouseLeave += (_, _) =>
+            {
+                if (_currentTrackId != trackId) row.Background = Brush("#141414");
+            };
+            row.MouseLeftButtonUp += async (_, e) =>
+            {
+                if (e.Handled) return;
+                await PlayAtAsync(index);
+                e.Handled = true;
+            };
+
+            _trackIds.Add(trackId);
+            _trackPlayButtons.Add(playButton);
             _trackRowVisuals.Add(row);
-            _content.Children.Add(button);
+            _content.Children.Add(row);
         }
+        SetPlaybackState(_currentTrackId, _nowPlaying.Text, _artist.Text,
+            _currentTrackStopped, _currentTrackPaused, 0, 0, _volumeSlider.Value);
         SetStatus(_queue.Count + " треков");
     }
 
@@ -549,12 +627,12 @@ internal sealed class VkMusicWorkspace : UserControl
             Focusable = true
         };
         Grid.SetRowSpan(overlay, 4);
-        var layout = new Grid { Margin = new Thickness(56) };
+        var layout = new Grid { Margin = new Thickness(24), ClipToBounds = false };
         _coverPreviewImage = new Image
         {
             Stretch = Stretch.Uniform,
             MaxWidth = 900,
-            MaxHeight = 760,
+            MaxHeight = 700,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -570,12 +648,13 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Content = "×", Width = 42, Height = 42,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 0, 0, 0), FontSize = 27, FontWeight = FontWeights.Light,
+            Margin = new Thickness(8), FontSize = 27, FontWeight = FontWeights.Light,
             Foreground = Brush("#F5F5F5"), Background = Brush("#252525"),
             BorderBrush = Brush("#555555"), BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand
         };
         close.Click += (_, _) => CloseCoverPreview();
+        Panel.SetZIndex(close, 10);
         layout.Children.Add(close);
         overlay.Child = layout;
         overlay.MouseDown += (_, e) =>
@@ -773,6 +852,31 @@ internal sealed class VkMusicWorkspace : UserControl
         });
         border.AppendChild(host);
         return new ControlTemplate(typeof(TextBox)) { VisualTree = border };
+    }
+
+    private static Button MakeArrowButton(bool previous)
+    {
+        var path = new Path
+        {
+            Data = Geometry.Parse(previous ? "M 14,3 L 6,10 L 14,17" : "M 6,3 L 14,10 L 6,17"),
+            Stroke = Brush("#F5F5F5"), StrokeThickness = 2,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 20, Height = 20, Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true
+        };
+        return new Button
+        {
+            Content = path, Width = 38, Height = 36, Margin = new Thickness(3, 0, 3, 0),
+            Padding = new Thickness(0), Background = Brush("#242424"),
+            Foreground = Brush("#F5F5F5"), BorderBrush = Brush("#3A3A3A"),
+            BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true
+        };
     }
 
     private static Button MakeButton(string text, double width, bool accent = false)
