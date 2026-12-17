@@ -210,7 +210,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
         _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
         _pipe.Connect(12000);
-        _pipe.ReadTimeout = 15000;
         using (var writer = new BinaryWriter(_pipe, System.Text.Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(rate);
