@@ -26,6 +26,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private TextBox _searchBox = null!;
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
+    private readonly List<Grid> _trackRowVisuals = new();
     private int _queueIndex = -1;
     private bool _updatingSeek;
     private string _currentView = "tracks";
@@ -308,6 +309,7 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         _queue = tracks.ToList();
         _queueIndex = -1;
+        _trackRowVisuals.Clear();
         _content.Children.Clear();
         _content.Children.Add(new TextBlock
         {
@@ -351,9 +353,10 @@ internal sealed class VkMusicWorkspace : UserControl
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 0, 8, 0),
                 Cursor = Cursors.Hand, Tag = index
             };
-            button.MouseEnter += (_, _) => row.Background = Brush("#242331");
-            button.MouseLeave += (_, _) => row.Background = Brush("#11141C");
+            button.MouseEnter += (_, _) => { if (_queueIndex != index) row.Background = Brush("#242331"); };
+            button.MouseLeave += (_, _) => { if (_queueIndex != index) row.Background = Brush("#11141C"); };
             button.Click += async (_, _) => await PlayAtAsync(index);
+            _trackRowVisuals.Add(row);
             _content.Children.Add(button);
         }
         SetStatus(_queue.Count + " треков");
@@ -414,6 +417,8 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         if (index < 0 || index >= _queue.Count) return;
         _queueIndex = index;
+        for (int i = 0; i < _trackRowVisuals.Count; i++)
+            _trackRowVisuals[i].Background = Brush(i == index ? "#292433" : "#11141C");
         try
         {
             SetStatus("Подготовка потока…");
