@@ -1750,6 +1750,12 @@ public partial class MainWindow : Window
     }
     private void SetActiveSection(int section)
     {
+        if (section != 0)
+        {
+            _vkWorkspaceGlobalScrollOffset = 0;
+            VuMeterHost.RenderTransform = Transform.Identity;
+            RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
+        }
         _activeSection = section;
         UpdateTopDockLayout();
         SettingsPanel.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
@@ -2900,6 +2906,9 @@ public partial class MainWindow : Window
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_activeSection >= 4) return;
+        _vkWorkspaceGlobalScrollOffset = 0;
+        VuMeterHost.RenderTransform = Transform.Identity;
+        RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
             VuMeterHost.Visibility = Visibility.Collapsed;
