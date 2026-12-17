@@ -529,11 +529,10 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 var bitmap = new BitmapImage();
                 bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.CacheOption = BitmapCacheOption.OnDemand;
                 bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
                 bitmap.UriSource = uri;
                 bitmap.EndInit();
-                bitmap.Freeze();
                 image.Source = bitmap;
             }
             catch { }
