@@ -270,7 +270,6 @@ internal sealed class VkMusicWorkspace : UserControl
             _volumeSlider.Value = Math.Clamp(volume, 0, 1);
             _positionLabel.Text = FormatTime(position);
             _durationLabel.Text = FormatTime(duration);
-            _downloadButton.IsEnabled = !string.IsNullOrWhiteSpace(title);
         }
         finally { _updatingSeek = false; }
     }
