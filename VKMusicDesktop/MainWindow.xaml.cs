@@ -54,19 +54,67 @@ public partial class MainWindow : Window
 
     private void VkTestSaveLog_Click(object sender, RoutedEventArgs e)
     {
+        string savedPath = VkTestLogPath;
         try
         {
             VkTestLog("========== SAVE REQUESTED ==========");
             string content;
             lock (_vkTestLogLock) content = _vkTestLog.ToString();
-            File.WriteAllText(VkTestLogPath, content, new UTF8Encoding(false));
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(savedPath)!);
+                using var stream = new FileStream(savedPath, FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.Write(content);
+                writer.Flush();
+                stream.Flush(true);
+            }
+            catch (Exception appFolderError)
+            {
+                string fallbackDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "VKMusDesk Logs");
+                Directory.CreateDirectory(fallbackDirectory);
+                savedPath = Path.Combine(fallbackDirectory, "VK_TEST_diagnostics.log");
+                using var stream = new FileStream(savedPath, FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.Write(content);
+                writer.Flush();
+                stream.Flush(true);
+                VkTestLog("APP_FOLDER_WRITE_FAILED path=" + VkTestLogPath + " error=" + appFolderError);
+            }
+
+            var info = new FileInfo(savedPath);
+            if (!info.Exists || info.Length == 0)
+                throw new IOException("Файл лога не создан или пуст. Путь: " + savedPath);
+
             VkTestSaveLogButton.Content = "Лог сохранён";
-            StatusText.Text = "VK Test: лог сохранён в папке приложения";
+            StatusText.Text = "VK Test: " + savedPath;
+            MessageBox.Show(
+                $"Лог записан и проверен. Размер: {info.Length:N0} байт.\n\n{savedPath}",
+                "VK Test — лог сохранён", MessageBoxButton.OK, MessageBoxImage.Information);
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "/select,\"" + savedPath + "\"",
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception revealError)
+            {
+                VkTestLog("EXPLORER_REVEAL_FAILED " + revealError);
+            }
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Ошибка сохранения лога";
-            MessageBox.Show(ex.ToString(), "VK Test — лог", MessageBoxButton.OK, MessageBoxImage.Error);
+            VkTestSaveLogButton.Content = "Ошибка сохранения";
+            StatusText.Text = "VK Test: ошибка сохранения лога";
+            MessageBox.Show(
+                "Не удалось записать лог.\n\nПуть: " + savedPath + "\n\n" + ex,
+                "VK Test — ошибка сохранения", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
