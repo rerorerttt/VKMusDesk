@@ -1089,6 +1089,7 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (ReferenceEquals(browser, VkTestBrowser)) return;
             const string prefix = "VKMD_SCROLL:";
             if (!message.StartsWith(prefix, StringComparison.Ordinal)) return;
             string[] values = message.AsSpan(prefix.Length).ToString().Split('|');
