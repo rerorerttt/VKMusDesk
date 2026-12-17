@@ -2410,8 +2410,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        long generation = ++_vkPendingTrackGeneration;
+        _vkPendingTrackId = selectedTrackKey;
+        _vkPendingTrackCompletion?.TrySetCanceled();
         _vkCurrentUserId = await _vkMusicLibrary.GetUserIdAsync();
+        if (generation != _vkPendingTrackGeneration) return;
         VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+        if (generation != _vkPendingTrackGeneration) return;
         string streamUrl = resolved.StreamUrl;
         if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
             streamUrl = VkAudioUrlDecoder.Decode(streamUrl, _vkCurrentUserId);
@@ -2419,10 +2424,7 @@ public partial class MainWindow : Window
             (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
             throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
 
-        long generation = Math.Max(_vkPendingTrackGeneration, _vkCurrentPlaybackGeneration) + 1;
-        _vkPendingTrackGeneration = generation;
         _vkPendingTrackId = resolved.OwnerId + "_" + resolved.Id;
-        _vkPendingTrackCompletion?.TrySetCanceled();
         await StartVkTestPlaybackAsync(streamUrl, generation);
         if (generation != _vkPendingTrackGeneration) return;
 
