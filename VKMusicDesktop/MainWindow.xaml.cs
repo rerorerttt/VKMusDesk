@@ -1684,9 +1684,7 @@ public partial class MainWindow : Window
         string uri = args.Request.Uri;
         bool audioResponse = uri.Contains("audio.getById", StringComparison.OrdinalIgnoreCase) ||
             uri.Contains("reload_audio", StringComparison.OrdinalIgnoreCase) ||
-            uri.Contains("/al_audio.php", StringComparison.OrdinalIgnoreCase) ||
-            (uri.Contains("/audio", StringComparison.OrdinalIgnoreCase) &&
-             args.Response.MimeType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true);
+            uri.Contains("/al_audio.php", StringComparison.OrdinalIgnoreCase);
         if (!audioResponse || string.IsNullOrWhiteSpace(_vkPendingTrackId)) return;
 
         try
