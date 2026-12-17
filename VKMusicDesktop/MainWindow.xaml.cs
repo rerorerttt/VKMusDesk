@@ -1418,6 +1418,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SettingsScrollContent.SizeChanged += (_, _) =>
+        {
+            if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
+                UpdateVuMeterSize(VuMeterHost.Height);
+        };
         SettingsScrollViewer.ScrollChanged += (_, e) =>
         {
             if (_activeSection != 4) return;
@@ -1880,11 +1885,18 @@ public partial class MainWindow : Window
         }
         if (section == 4)
         {
-            GlobalScrollBar.Minimum = 0;
-            GlobalScrollBar.Maximum = SettingsScrollViewer.ScrollableHeight;
-            GlobalScrollBar.ViewportSize = Math.Max(1, SettingsScrollViewer.ViewportHeight);
-            GlobalScrollBar.Value = Math.Clamp(_settingsScrollOffset, 0, GlobalScrollBar.Maximum);
-            GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+            _settingsScrollOffset = Math.Clamp(_settingsScrollOffset, 0, SettingsScrollViewer.ScrollableHeight);
+            SettingsScrollViewer.ScrollToVerticalOffset(_settingsScrollOffset);
+            _updatingGlobalScrollBar = true;
+            try
+            {
+                GlobalScrollBar.Minimum = 0;
+                GlobalScrollBar.Maximum = SettingsScrollViewer.ScrollableHeight;
+                GlobalScrollBar.ViewportSize = Math.Max(1, SettingsScrollViewer.ViewportHeight);
+                GlobalScrollBar.Value = _settingsScrollOffset;
+                GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { _updatingGlobalScrollBar = false; }
         }
         else if (section == 0 && _vkMusicWorkspace is not null)
         {
@@ -3309,7 +3321,7 @@ public partial class MainWindow : Window
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
         if (!vuInWorkspace && !vuInSettings)
             RootLayoutGrid.RowDefinitions[1].Height = new GridLength(newHeight);
-        VuMeterFrame.Width = Math.Min(Math.Max(1, PageViewport.ActualWidth - 24), newHeight * _vuMeterAspectRatio);
+        VuMeterFrame.Width = Math.Min(GetVuMeterAvailableWidth(), newHeight * _vuMeterAspectRatio);
         VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
