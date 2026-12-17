@@ -100,6 +100,30 @@ internal sealed class VkMusicLibraryService
         return ParseTracks(result.RootElement);
     }
 
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 50, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument result = await CallApiAsync("audio.searchPlaylists", new
+        {
+            q = query.Trim(),
+            count = Math.Clamp(count, 1, 100),
+            offset = 0
+        }, cancellationToken);
+        return ParsePlaylists(result.RootElement, false);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(string query, int count = 50, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument result = await CallApiAsync("audio.searchAlbums", new
+        {
+            q = query.Trim(),
+            count = Math.Clamp(count, 1, 100),
+            offset = 0
+        }, cancellationToken);
+        return ParsePlaylists(result.RootElement, true);
+    }
+
     public async Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         string audioId = track.OwnerId + "_" + track.Id +
@@ -238,12 +262,14 @@ internal sealed class VkMusicLibraryService
         {
             JsonElement.ArrayEnumerator values = node.EnumerateArray();
             var items = values.ToArray();
-            if (items.Length >= 5 &&
+            if (items.Length >= 3 &&
                 items[2].ValueKind == JsonValueKind.String &&
                 items[2].GetString() is string url && url.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
                 ((items[0].ToString() == audioId && items[1].ToString() == ownerId) ||
                  (items[0].ToString() == ownerId && items[1].ToString() == audioId)))
-                return new VkMusicTrack(audioId, ownerId, items[3].ToString(), items[4].ToString(), 0, StreamUrl: url);
+                return new VkMusicTrack(audioId, ownerId,
+                    items.Length > 3 ? items[3].ToString() : "",
+                    items.Length > 4 ? items[4].ToString() : "", 0, StreamUrl: url);
             foreach (JsonElement child in items)
             {
                 VkMusicTrack? found = FindResolvedTrack(child, ownerId, audioId);
