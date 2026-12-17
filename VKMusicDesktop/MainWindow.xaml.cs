@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private bool _vkDownloadInProgress;
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
+    private Task _asioStopTask = Task.CompletedTask;
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
@@ -2221,6 +2222,7 @@ public partial class MainWindow : Window
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
+        await _asioStopTask;
         _vkCurrentPlaybackGeneration = generation;
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
@@ -2583,7 +2585,7 @@ public partial class MainWindow : Window
         if (duration <= 0) { StatusText.Text = "VK не сообщил длительность трека — перемотка недоступна."; return; }
         double targetSeconds = duration * ratio;
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
-            _vkTestAsioOutput.Seek(targetSeconds);
+            _ = SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
         else if (_vkTestMediaPlayer is not null)
         {
             long length = _vkTestMediaPlayer.Length;
@@ -2593,6 +2595,16 @@ public partial class MainWindow : Window
         _vkPlayerPositionSeconds = targetSeconds;
         if (_vkTestPaused) _vkPlaybackClock.Reset(); else _vkPlaybackClock.Restart();
         UpdateVkPlayerUi();
+    }
+
+    private async Task SeekAsioAsync(VkAsioAudioOutput output, double targetSeconds)
+    {
+        try { await output.SeekAsync(targetSeconds); }
+        catch (Exception ex)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+                _vkMusicWorkspace?.SetStatus("Ошибка перемотки: " + ex.Message)));
+        }
     }
 
     private void VkTestStop_Click(object sender, RoutedEventArgs e)
@@ -2618,7 +2630,17 @@ public partial class MainWindow : Window
             if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
             if (VkTestNowPlaying is not null) VkTestNowPlaying.Text = "Выберите трек в VK";
         }
-        try { _vkTestAsioOutput?.Stop(); } catch (Exception ex) { VkTestLog("ASIO_STOP_FAILED " + ex); }
+        var asioToStop = _vkTestAsioOutput;
+        _vkTestAsioOutput = null;
+        if (asioToStop is not null)
+        {
+            _asioStopTask = Task.Run(() =>
+            {
+                try { asioToStop.Stop(); }
+                catch (Exception ex) { VkTestLog("ASIO_STOP_FAILED " + ex); }
+                finally { try { asioToStop.Dispose(); } catch { } }
+            });
+        }
         try { _vkTestMediaPlayer?.Stop(); } catch { }
         try { _vkTestMedia?.Dispose(); } catch { }
         _vkTestMedia = null;
