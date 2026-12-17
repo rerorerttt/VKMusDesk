@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="VK Music Desktop" Width="1360" Height="860" MinWidth="980" MinHeight="650"
-        Background="#090909" Foreground="#F4F4F5" WindowStartupLocation="CenterScreen"
+        Background="#090909" Foreground="#F4F4F5" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen"
         SourceInitialized="Window_SourceInitialized" PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseWheel="Window_PreviewMouseWheel">
     <Window.Resources>
         <Style TargetType="{x:Type Button}">
@@ -312,7 +312,7 @@
                             Margin="2" Background="#242424" Foreground="#F4F4F5" BorderThickness="0"
                             FontSize="15" ToolTip="Предыдущий трек" Click="VkPlayerPrevious_Click"/>
                     <Button x:Name="VkTestPlayPauseButton" Content="▶" Width="44" Height="40"
-                            Margin="4,0" Background="#D4D4D8" Foreground="White" BorderThickness="0"
+                            Margin="4,0" Background="#E5E5E5" Foreground="#111111" BorderThickness="0"
                             FontSize="17" FontWeight="Bold" ToolTip="Воспроизвести или поставить на паузу"
                             Click="VkTestPlayPause_Click"/>
                     <Button x:Name="VkPlayerStopButton" Content="■" Width="38" Height="36"
@@ -424,8 +424,8 @@
                                  Background="#202020" Foreground="#F4F4F5" BorderBrush="#343434"
                                  FontSize="13" KeyDown="InternetAddressBox_KeyDown"/>
                         <Button x:Name="InternetGoButton" Grid.Column="3" Content="Перейти"
-                                Margin="7,0,0,0" Padding="13,0" Background="#D4D4D8"
-                                Foreground="White" BorderThickness="0" Click="InternetGo_Click"/>
+                                Margin="7,0,0,0" Padding="13,0" Background="#E5E5E5"
+                                Foreground="#111111" BorderThickness="0" Click="InternetGo_Click"/>
                         <Button Grid.Column="4" Content="Закрыть вкладку" Margin="6,0,0,0" Padding="10,0"
                                 Background="#30232A" Foreground="White" BorderThickness="0" Click="InternetCloseTab_Click"/>
                     </Grid>
@@ -458,7 +458,7 @@
                 <TextBlock Text="Адрес сохраняется без изменения пути. Встроенный браузер использует режим Secure DNS без отката на обычные DNS-запросы."
                            Foreground="#A1A1AA" TextWrapping="Wrap" Margin="0,8,0,18"/>
                 <Button Content="Сохранить и применить после перезапуска" Width="300" Height="38" HorizontalAlignment="Left"
-                        Background="#D4D4D8" Foreground="White" BorderThickness="0" Click="SaveDnsSettings_Click"/>
+                        Background="#E5E5E5" Foreground="#111111" BorderThickness="0" Click="SaveDnsSettings_Click"/>
                 <TextBlock x:Name="DnsSettingsStatus" Foreground="#A1A1AA" Margin="0,12,0,0"
                            Text="Настройка применяется ко всем вкладкам WebView2 после полного перезапуска приложения." TextWrapping="Wrap"/>
                 <Border Height="1" Background="#333333" Margin="0,26,0,22"/>
