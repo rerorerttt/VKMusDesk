@@ -233,15 +233,16 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _isSeeking = true;
             SetSliderValueFromPointer(seekControl, e);
-        };
-        void CommitSeek()
-        {
-            if (!_isSeeking) return;
             _seek(seekControl.Value);
-            _isSeeking = false;
-        }
-        seekControl.PreviewMouseLeftButtonUp += (_, _) => CommitSeek();
-        seekControl.LostMouseCapture += (_, _) => CommitSeek();
+        };
+        seekControl.ValueChanged += (_, e) =>
+        {
+            if (_isSeeking && !_updatingSeek)
+                _seek(e.NewValue);
+        };
+        void EndSeek() => _isSeeking = false;
+        seekControl.PreviewMouseLeftButtonUp += (_, _) => EndSeek();
+        seekControl.LostMouseCapture += (_, _) => EndSeek();
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
         Grid.SetColumn(seekControl, 1);
@@ -262,7 +263,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private Border BuildNavigation(out TextBox search, out Button back, out ComboBox scope)
     {
         var grid = new Grid { Margin = new Thickness(18, 9, 18, 9) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -283,13 +285,13 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         Grid.SetColumn(back, 2); grid.Children.Add(back);
 
-        var searchPanel = new Grid { Margin = new Thickness(8, 0, 0, 0), MinWidth = 300 };
-        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
+        var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
         scope = new ComboBox
         {
-            Width = 92, Height = 34, Margin = new Thickness(0, 0, 6, 0),
+            Width = 104, Height = 36, Margin = new Thickness(0, 0, 6, 0),
             ItemsSource = new[] { "Треки", "Плейлисты" },
             SelectedIndex = 0, IsEditable = false,
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
@@ -306,13 +308,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
             }
         };
-        scope.Width = 88;
+        scope.Width = 104;
         Grid.SetColumn(scope, 0);
         searchPanel.Children.Add(scope);
-        var searchButton = MakeButton("Поиск", 92, true);
-        searchButton.Width = 92;
-        searchButton.MinWidth = 92;
+        var searchButton = MakeButton("Поиск", 112, true);
+        searchButton.Width = 112;
+        searchButton.MinWidth = 112;
         searchButton.HorizontalContentAlignment = HorizontalAlignment.Center;
+        searchButton.Template = (ControlTemplate)Application.Current.MainWindow.FindResource("PillButtonTemplate");
         searchButton.Click += async (_, _) => await SearchAsync();
         Grid.SetColumn(searchButton, 2);
         searchPanel.Children.Add(searchButton);
@@ -329,10 +332,12 @@ internal sealed class VkMusicWorkspace : UserControl
         search.Text = "";
         search.ToolTip = "Поиск музыки VK";
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
-        search.MinWidth = 120;
+        search.MinWidth = 0;
         Grid.SetColumn(search, 1);
         searchPanel.Children.Add(search);
-        Grid.SetColumn(searchPanel, 4); grid.Children.Add(searchPanel);
+        Grid.SetRow(searchPanel, 1);
+        Grid.SetColumnSpan(searchPanel, 4);
+        grid.Children.Add(searchPanel);
 
         return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
     }
