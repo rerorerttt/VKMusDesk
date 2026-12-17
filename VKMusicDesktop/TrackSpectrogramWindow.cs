@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.IO;
+using System.Net.Http;
 using System.Net;
 using System.Windows;
 using System.Windows.Controls;
