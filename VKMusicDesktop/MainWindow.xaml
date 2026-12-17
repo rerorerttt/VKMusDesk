@@ -300,7 +300,8 @@
                                Foreground="#9295A3" FontSize="10" VerticalAlignment="Center"/>
                     <Slider x:Name="VkPlayerSeekSlider" Grid.Column="1" Minimum="0" Maximum="1" Value="0"
                             Height="22" Margin="8,0" VerticalAlignment="Center" Foreground="#A78BFA"
-                            IsMoveToPointEnabled="True" PreviewMouseLeftButtonUp="VkPlayerSeek_MouseUp"
+                            IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="VkPlayerSeek_MouseDown"
+                            PreviewMouseLeftButtonUp="VkPlayerSeek_MouseUp"
                             KeyUp="VkPlayerSeek_KeyUp" ToolTip="Перемотка воспроизведения"/>
                     <TextBlock x:Name="VkPlayerDurationText" Grid.Column="2" Text="0:00"
                                Foreground="#9295A3" FontSize="10" VerticalAlignment="Center"
