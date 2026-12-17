@@ -2862,19 +2862,13 @@ public partial class MainWindow : Window
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_activeSection >= 4) return;
-        double savedPageScroll = _vuScrollPositions[_activeSection];
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
-            _vuScrollPositions[_activeSection] = Math.Max(
-                0, _vuScrollPositions[_activeSection] - VuMeterHost.Height);
             VuMeterHost.Visibility = Visibility.Collapsed;
-            Canvas.SetTop(VuMeterHost, 0);
-            Canvas.SetTop(ContentHost, 0);
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
-            ApplyVuMeterScrollState(ActiveBrowser);
             return;
         }
 
@@ -2886,10 +2880,6 @@ public partial class MainWindow : Window
             _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
             UpdateVuMeterSize(VuMeterHost.Height, adjustPagePosition: false, applyBrowserState: false);
-            _vuScrollPositions[_activeSection] = savedPageScroll > 0
-                ? savedPageScroll + VuMeterHost.Height : 0;
-            ApplyVuMeterScrollPosition(_activeSection);
-            ApplyVuMeterScrollState(ActiveBrowser);
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(41, 35, 58));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -2902,12 +2892,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _vuScrollPositions[_activeSection] = savedPageScroll;
             VuMeterHost.Visibility = Visibility.Collapsed;
-            Canvas.SetTop(VuMeterHost, 0);
-            Canvas.SetTop(ContentHost, 0);
             _vuMeterTimer?.Stop();
-            ApplyVuMeterScrollState(ActiveBrowser);
             _vuMeterCapture?.Dispose();
             _vuMeterCapture = null;
             StatusText.Text = "Ошибка VU meter";
