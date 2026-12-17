@@ -286,7 +286,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var searchPanel = new Grid { Margin = new Thickness(8, 0, 0, 0), MinWidth = 300 };
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) };
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
         scope = new ComboBox
         {
             Width = 92, Height = 34, Margin = new Thickness(0, 0, 6, 0),
