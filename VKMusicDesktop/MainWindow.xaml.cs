@@ -1413,15 +1413,56 @@ public partial class MainWindow : Window
         .ui_scroll_outer { margin:0 !important; }
         .ui_scroll_content { transform:none !important; }
         .ui_scroll_bar_container, .ui_scroll_resize_sensor,
-        [role="scrollbar"], [class*="scroll_bar"], [class*="scrollbar"],
-        [class*="ScrollBar"], [class*="scrollBar"] {
+        [role="scrollbar"], [class*="scroll_bar"], [class*="scrollbar" i],
+        [class*="ScrollBar"], [class*="scrollBar"],
+        #im_dialogs [class*="scroll" i],
+        .im-page--dialogs [class*="scroll" i],
+        ._im_dialogs_list [class*="scroll" i] {
           display:none !important;
           visibility:hidden !important;
           width:0 !important;
+          min-width:0 !important;
           height:0 !important;
+          min-height:0 !important;
+          max-height:0 !important;
+          pointer-events:none !important;
         }
       `;
       root.appendChild(style);
+    }
+
+    // The compact VK layout has a separate dialogs list viewport. Flatten
+    // the entire dialogs subtree, not just elements whose current scrollHeight
+    // happens to overflow: at narrow widths VK changes the list implementation
+    // and otherwise recreates its own mini scrollbar.
+    const dialogsRoot = root.querySelector('#im_dialogs') ||
+      root.querySelector('.im-page--dialogs') ||
+      root.querySelector('._im_dialogs_list');
+    if (dialogsRoot instanceof HTMLElement) {
+      const flatten = node => {
+        if (!(node instanceof HTMLElement) || node === document.body || node === root) return;
+        expand(node);
+        set(node, 'min-height', '0');
+        set(node, 'max-width', '100%');
+        set(node, 'overflow', 'visible');
+      };
+      flatten(dialogsRoot);
+      for (const child of dialogsRoot.querySelectorAll('*')) {
+        if (!(child instanceof HTMLElement)) continue;
+        const css = getComputedStyle(child);
+        const constrained = ['auto', 'scroll', 'overlay', 'hidden', 'clip'].includes(css.overflowY) ||
+          (css.height !== 'auto' && child.clientHeight > 0) ||
+          (css.maxHeight !== 'none' && child.clientHeight > 0);
+        if (constrained) flatten(child);
+      }
+      let parent = dialogsRoot.parentElement;
+      let depth = 0;
+      while (parent instanceof HTMLElement && parent !== document.body && parent !== root && depth++ < 10) {
+        const css = getComputedStyle(parent);
+        if (['auto', 'scroll', 'overlay', 'hidden', 'clip'].includes(css.overflowY) ||
+            (css.height !== 'auto' && parent.clientHeight > 0)) flatten(parent);
+        parent = parent.parentElement;
+      }
     }
 
     // Expand each real nested scrollport and its constrained layout ancestors.
