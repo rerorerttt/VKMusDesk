@@ -306,11 +306,11 @@ public partial class MainWindow : Window
     // VK wraps reload_audio JSON in <!json> ... <!>; it is not a plain JSON
     // document. Some responses also include an HTML comment or escaped entities.
     const candidates = [];
-    const envelope = /<!json>\\s*([\\s\\S]*?)\\s*<!>/gi;
+    const envelope = /<!json>\s*([\s\S]*?)\s*<!>/gi;
     let match;
     while ((match = envelope.exec(rawBody)) !== null) candidates.push(match[1]);
     if (!candidates.length) {
-      const cleaned = rawBody.replace(/^\\s*<!--/, '').replace(/-->\\s*$/, '').trim();
+      const cleaned = rawBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '').trim();
       if (cleaned) candidates.push(cleaned);
     }
     for (let candidate of candidates) {
@@ -1850,7 +1850,7 @@ public partial class MainWindow : Window
         {
             string json = body;
             var envelope = System.Text.RegularExpressions.Regex.Match(
-                body, @"<!json>\\s*(.*?)\\s*<!>",
+                body, @"<!json>\s*(.*?)\s*<!>",
                 System.Text.RegularExpressions.RegexOptions.Singleline |
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (envelope.Success)
