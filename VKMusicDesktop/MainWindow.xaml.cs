@@ -243,27 +243,79 @@ public partial class MainWindow : Window
     }
     let data = null;
     try { if (raw) data = JSON.parse(raw); } catch {}
-    let ids = '', title = '', artist = '', ownerId = '';
-    // Prefer the canonical /audio link over data-audio-id; signed data-audio
-    // payloads, when present, still provide the complete hash-bearing ID.
+    let ids = '', title = '', artist = '', ownerId = '', signedIds = '';
     const pageTrackId = hrefId || directId;
     if (/^-?[0-9]+_-?[0-9]+$/.test(pageTrackId)) {
       ids = pageTrackId;
       ownerId = pageTrackId.slice(0, pageTrackId.lastIndexOf('_'));
     }
-    // The current VK API resolver needs only the canonical owner_id/audio_id pair.
-    // Keep signed legacy hashes out of the ID so stale data-audio payloads cannot override it.
+    // reload_audio requires the two access hashes for tracks that are not
+    // freely addressable by the bare owner_id/audio_id pair.
     if (Array.isArray(data)) {
       title = String(data[3] || '');
       artist = String(data[4] || '');
+      const hashParts = String(data[13] || '').split('/');
+      if (data.length > 13 && hashParts.length > 5 && data[0] != null && data[1] != null &&
+          hashParts[2] && hashParts[5]) {
+        signedIds = String(data[1]) + '_' + String(data[0]) + '_' + hashParts[2] + '_' + hashParts[5];
+      }
     } else if (data && typeof data === 'object') {
       title = String(data.title || '');
       artist = String(data.artist || data.performer || '');
+      if (data.owner_id != null && data.id != null && data.actionHash && data.urlHash)
+        signedIds = String(data.owner_id) + '_' + String(data.id) + '_' + String(data.actionHash) + '_' + String(data.urlHash);
     }
+    if (!signedIds) signedIds = ids;
     if (!title) title = row?.querySelector?.('a[href^="/audio-"]')?.textContent?.trim() ||
       row?.querySelector?.('[class*="title"], [data-testid*="title"]')?.textContent?.trim() || '';
     if (!artist) artist = row?.querySelector?.('a[href*="performer"], [class*="subtitle"], [class*="artist"], [data-testid*="artist"]')?.textContent?.trim() || '';
     return { ids, title, artist, ownerId, rawFound: !!raw || !!directId || !!hrefId, rawLength: raw?.length || directId.length || hrefId.length };
+  };
+  const findResolvedTrack = (value, ownerId, audioId) => {
+    if (Array.isArray(value)) {
+      if (value.length >= 3 && String(value[0]) === audioId && String(value[1]) === ownerId &&
+          typeof value[2] === 'string' && /^https?:\\/\\//i.test(value[2])) {
+        return { url: value[2], title: String(value[3] || ''), artist: String(value[4] || '') };
+      }
+      for (const child of value) {
+        const found = findResolvedTrack(child, ownerId, audioId);
+        if (found) return found;
+      }
+    } else if (value && typeof value === 'object') {
+      if (String(value.id ?? '') === audioId && String(value.owner_id ?? '') === ownerId &&
+          typeof value.url === 'string' && /^https?:\\/\\//i.test(value.url)) {
+        return { url: value.url, title: String(value.title || ''), artist: String(value.artist || '') };
+      }
+      for (const child of Object.values(value)) {
+        const found = findResolvedTrack(child, ownerId, audioId);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const resolveDirectTrack = async info => {
+    if (!info?.ids || !info?.signedIds) return;
+    const [ownerId, audioId] = info.ids.split('_');
+    if (!ownerId || !audioId) return;
+    const response = await fetch(location.origin + '/audio', {
+      method: 'POST', credentials: 'include',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: new URLSearchParams({ act: 'reload_audio', ids: info.signedIds })
+    });
+    if (!response.ok) throw new Error('VK reload_audio HTTP ' + response.status);
+    const rawBody = await response.text();
+    const jsonBody = rawBody.replace(/^\\s*<!--/, '').replace(/-->\\s*$/, '');
+    const data = JSON.parse(jsonBody);
+    const track = findResolvedTrack(data, ownerId, audioId);
+    if (!track?.url) throw new Error('VK reload_audio returned no matching track');
+    window.chrome.webview.postMessage('VKMD_TEST_STREAM:' + JSON.stringify({
+      ids: info.ids, url: track.url, title: track.title || info.title,
+      artist: track.artist || info.artist,
+      userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
+    }));
   };
   const capture = event => {
     const row = findRow(event);
@@ -1280,6 +1332,28 @@ public partial class MainWindow : Window
                 return;
             }
 
+            const streamPrefix = "VKMD_TEST_STREAM:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(streamPrefix, StringComparison.Ordinal))
+            {
+                try
+                {
+                    using var resolved = JsonDocument.Parse(message[streamPrefix.Length..]);
+                    var root = resolved.RootElement;
+                    string resolvedId = root.GetProperty("ids").GetString() ?? "";
+                    string resolvedUrl = root.GetProperty("url").GetString() ?? "";
+                    if (resolvedId == _vkPendingTrackId && !string.IsNullOrWhiteSpace(resolvedUrl))
+                    {
+                        var track = new VkApiAudioTrack(resolvedUrl,
+                            root.TryGetProperty("title", out var title) ? title.GetString() ?? "" : "",
+                            root.TryGetProperty("artist", out var artist) ? artist.GetString() ?? "" : "");
+                        VkTestLog("VK_DIRECT_RESOLVE_MATCH id=" + resolvedId);
+                        _vkPendingTrackCompletion?.TrySetResult(track);
+                    }
+                }
+                catch (Exception ex) { VkTestLog("VK_DIRECT_RESOLVE_MESSAGE_FAILED " + ex.GetType().Name); }
+                return;
+            }
+
             const string trackPrefix = "VKMD_TEST_TRACK:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(trackPrefix, StringComparison.Ordinal))
             {
@@ -1332,6 +1406,10 @@ public partial class MainWindow : Window
 
         if (ReferenceEquals(browser, VkTestBrowser))
         {
+            // Mute the complete WebView audio graph. LibVLC runs outside WebView2
+            // and remains audible; this prevents the embedded VK player from
+            // producing a second copy even when it uses cached/WebAudio media.
+            core.IsMuted = true;
             core.AddWebResourceRequestedFilter("*://vk.com/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://*.vk.com/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://vk.ru/*", CoreWebView2WebResourceContext.All);
