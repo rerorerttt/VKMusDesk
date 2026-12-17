@@ -103,7 +103,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         start.ArgumentList.Add(_driverName);
         _host = Process.Start(start) ?? throw new InvalidOperationException("Could not start isolated ASIO host.");
         _host.EnableRaisingEvents = true;
-        _host.Exited += (_, _) => ReportStatus($"ASIO_HOST_EXITED exitCode={SafeExitCode()}");
+        _host.Exited += (_, _) => { LastError = "ASIO host exited with code " + SafeExitCode(); ReportStatus("ASIO_HOST_EXITED exitCode=" + SafeExitCode()); };
         _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
         _pipe.Connect(12000);
         _pipe.ReadTimeout = 15000;
