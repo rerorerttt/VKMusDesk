@@ -2747,7 +2747,7 @@ public partial class MainWindow : Window
             2 => YouTubeBrowser,
             3 when _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count =>
                 _internetTabs[_activeInternetTab].Browser,
-            _ => MusicBrowser
+            _ => VkTestBrowser
         };
 
     private void Back_Click(object sender, RoutedEventArgs e)
