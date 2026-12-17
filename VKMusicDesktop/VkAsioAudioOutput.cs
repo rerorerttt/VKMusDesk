@@ -32,6 +32,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private HttpResponseMessage? _activeResponse;
     private readonly ManualResetEventSlim _resumeEvent = new(true);
     private int _disposed;
+    private int _generation;
     private int _callbacks;
     private long _frames;
     private long _bytes;
@@ -60,7 +61,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
         LastError = "";
         _playbackCts = new CancellationTokenSource();
         var token = _playbackCts.Token;
-        _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, token), token);
+        int generation = Interlocked.Increment(ref _generation);
+        _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, token, generation), token);
         ReportStatus("ASIO_STREAM_CONNECTING driver=" + _driverName);
     }
 
@@ -78,7 +80,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         ReportStatus("ASIO_STREAM_RESUMED");
     }
 
-    private async Task DecodeAndForwardAsync(string url, CancellationToken token)
+    private async Task DecodeAndForwardAsync(string url, CancellationToken token, int generation)
     {
         IMp3FrameDecompressor? decoder = null;
         try
@@ -145,7 +147,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             decoder?.Dispose();
             _activeResponse = null;
-            StopHost();
+            if (generation == Volatile.Read(ref _generation)) StopHost();
         }
     }
 
@@ -156,18 +158,18 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
         int samples = bytes / sizeof(short);
         int frames = samples / sourceChannels;
-        var result = new byte[checked(frames * 2 * sizeof(float))];
+        var stereo = new float[checked(frames * 2)];
         for (int i = 0; i < frames; i++)
         {
             short left = BitConverter.ToInt16(source, i * sourceChannels * sizeof(short));
             short right = sourceChannels == 2
                 ? BitConverter.ToInt16(source, (i * 2 + 1) * sizeof(short))
                 : left;
-            float leftFloat = left / 32768f;
-            float rightFloat = right / 32768f;
-            Buffer.BlockCopy(BitConverter.GetBytes(leftFloat), 0, result, i * 2 * sizeof(float), sizeof(float));
-            Buffer.BlockCopy(BitConverter.GetBytes(rightFloat), 0, result, (i * 2 + 1) * sizeof(float), sizeof(float));
+            stereo[i * 2] = left / 32768f;
+            stereo[i * 2 + 1] = right / 32768f;
         }
+        var result = new byte[stereo.Length * sizeof(float)];
+        Buffer.BlockCopy(stereo, 0, result, 0, result.Length);
         return result;
     }
 
@@ -281,6 +283,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Stop()
     {
+        Interlocked.Increment(ref _generation);
         try { _playbackCts?.Cancel(); } catch { }
         _resumeEvent.Set();
         try { Interlocked.Exchange(ref _activeResponse, null)?.Dispose(); } catch { }
