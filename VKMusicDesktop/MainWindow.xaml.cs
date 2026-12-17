@@ -392,10 +392,11 @@ public partial class MainWindow : Window
     return inPlayer ? path.filter(node => node instanceof Element) : [];
   };
   const elementLabel = node => {
-    const parts = [node.className, node.getAttribute('aria-label'), node.getAttribute('title'),
-      node.getAttribute('data-testid'), node.getAttribute('data-action'), node.getAttribute('data-testid')];
+    const classText = value => typeof value === 'string' ? value : value?.baseVal || '';
+    const parts = [classText(node.className), node.getAttribute('aria-label'), node.getAttribute('title'),
+      node.getAttribute('data-testid'), node.getAttribute('data-action')];
     for (const child of node.querySelectorAll?.('svg,[aria-label],[title],[data-testid]') || []) {
-      parts.push(child.className, child.getAttribute('aria-label'), child.getAttribute('title'),
+      parts.push(classText(child.className), child.getAttribute('aria-label'), child.getAttribute('title'),
         child.getAttribute('data-testid'));
     }
     return parts.filter(Boolean).join(' ').toLowerCase();
@@ -415,18 +416,19 @@ public partial class MainWindow : Window
   const findPlayerSlider = event => {
     const path = playerPath(event);
     for (const node of path) {
-      const label = elementLabel(node);
+      const label = elementLabel(node) + ' ' + elementLabel(node.parentElement || node);
       const slider = node.matches('input[type="range"],[role="slider"]') ||
-        /volume|громк|звук|progress|seek|timeline|перемот|ползунок/.test(label);
+        /volume|громк|звук|progress|seek|timeline|перемот|ползунок|slider/.test(label);
       if (!slider) continue;
       const volume = /volume|громк|звук/.test(label);
-      const value = Number(node.value ?? node.getAttribute('aria-valuenow'));
-      const min = Number(node.min ?? node.getAttribute('aria-valuemin') ?? 0);
-      const max = Number(node.max ?? node.getAttribute('aria-valuemax') ?? 1);
+      const control = event.target instanceof Element ? event.target : node;
+      const value = Number(control.value ?? control.getAttribute('aria-valuenow') ?? node.getAttribute('aria-valuenow'));
+      const min = Number(control.min ?? control.getAttribute('aria-valuemin') ?? node.getAttribute('aria-valuemin') ?? 0);
+      const max = Number(control.max ?? control.getAttribute('aria-valuemax') ?? node.getAttribute('aria-valuemax') ?? 1);
       let ratio = Number.isFinite(value) && Number.isFinite(max) && max > min
         ? (value - min) / (max - min) : NaN;
       if (!Number.isFinite(ratio) && event.clientX != null) {
-        const rect = node.getBoundingClientRect();
+        const rect = control.getBoundingClientRect();
         if (rect.width > 0) ratio = (event.clientX - rect.left) / rect.width;
       }
       if (!Number.isFinite(ratio)) continue;
@@ -475,9 +477,9 @@ public partial class MainWindow : Window
       return;
     }
     const slider = findPlayerSlider(event);
-    if (slider && (slider.kind === 'seek' || event.type === 'input' || event.type === 'change')) {
+    if (slider) {
       sendSlider(event);
-      if (slider.kind === 'seek') return;
+      return;
     }
     const row = findRow(event);
     if (!row) return;
