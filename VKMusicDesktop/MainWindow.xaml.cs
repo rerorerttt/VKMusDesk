@@ -2999,10 +2999,20 @@ public partial class MainWindow : Window
         if (_activeSection >= 4) return;
         if (VuMeterHost.Visibility == Visibility.Visible)
         {
+            double removedHeight = VuMeterHost.ActualHeight;
             VuMeterHost.Visibility = Visibility.Collapsed;
+            if (_activeSection > 0 && _activeSection < 4)
+                _vuScrollPositions[_activeSection] = Math.Max(0, _vuScrollPositions[_activeSection] - removedHeight);
             PageViewport.RenderTransform = Transform.Identity;
+            PageViewport.ClearValue(FrameworkElement.HeightProperty);
+            VuMeterHost.RenderTransform = Transform.Identity;
             RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
             UpdateTopDockLayout();
+            if (_activeSection > 0 && _activeSection < 4)
+            {
+                ApplyVuMeterScrollPosition(_activeSection);
+                ApplyVuMeterScrollState(ActiveBrowser);
+            }
             VuMeterToggleButton.Background = Brushes.Transparent;
             _vuMeterTimer?.Stop();
             _vuMeterCapture?.Dispose();
@@ -3020,6 +3030,8 @@ public partial class MainWindow : Window
             UpdateTopDockLayout();
             UpdateVuMeterSize(VuMeterHost.Height);
             ApplyVuMeterScrollPosition(_activeSection);
+            if (_activeSection > 0 && _activeSection < 4)
+                ApplyVuMeterScrollState(ActiveBrowser);
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(48, 48, 48));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
