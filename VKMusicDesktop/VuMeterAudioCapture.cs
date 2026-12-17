@@ -1,13 +1,23 @@
+using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
 namespace VKMusicDesktop;
 
+/// <summary>
+/// Captures every active Windows render endpoint through WASAPI loopback.
+/// The ASIO path is added separately from the application's decoded PCM because
+/// exclusive ASIO output is intentionally outside the Windows shared audio graph.
+/// </summary>
 internal sealed class VuMeterAudioCapture : IDisposable
 {
     private static readonly Guid PcmSubFormat = new("00000001-0000-0010-8000-00aa00389b71");
     private static readonly Guid FloatSubFormat = new("00000003-0000-0010-8000-00aa00389b71");
 
-    private WasapiLoopbackCapture? _capture;
+    private readonly object _sync = new();
+    private readonly List<MMDevice> _devices = new();
+    private readonly List<WasapiLoopbackCapture> _captures = new();
+    private readonly Dictionary<WasapiLoopbackCapture, (float Left, float Right)> _endpointLevels = new();
+    private MMDeviceEnumerator? _enumerator;
     private volatile float _left;
     private volatile float _right;
     private volatile float _directLeft;
@@ -16,8 +26,8 @@ internal sealed class VuMeterAudioCapture : IDisposable
     public float Left => Math.Max(_left, _directLeft);
     public float Right => Math.Max(_right, _directRight);
 
-    // ASIO is an exclusive output device and is invisible to WASAPI loopback.
-    // Feed the meter directly from the decoded stereo samples instead.
+    // ASIO is exclusive and is not visible to WASAPI loopback. The app's own
+    // ASIO output therefore contributes its decoded PCM level directly.
     public void SetDirectLevels(float leftRms, float rightRms)
     {
         _directLeft = ApplyBallistics(_directLeft, Math.Clamp(leftRms, 0f, 1f), 0.025);
@@ -26,23 +36,71 @@ internal sealed class VuMeterAudioCapture : IDisposable
 
     public void Start()
     {
-        if (_capture is not null) return;
-        var capture = new WasapiLoopbackCapture();
-        capture.DataAvailable += OnDataAvailable;
-        capture.RecordingStopped += (_, _) =>
+        lock (_sync)
         {
-            if (ReferenceEquals(_capture, capture))
-                _capture = null;
-        };
-        _capture = capture;
-        capture.StartRecording();
+            if (_captures.Count > 0) return;
+            _enumerator = new MMDeviceEnumerator();
+            MMDeviceCollection endpoints;
+            try
+            {
+                endpoints = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+            }
+            catch
+            {
+                _enumerator.Dispose();
+                _enumerator = null;
+                throw;
+            }
+
+            foreach (MMDevice device in endpoints)
+            {
+                WasapiLoopbackCapture? capture = null;
+                try
+                {
+                    capture = new WasapiLoopbackCapture(device);
+                    capture.DataAvailable += OnDataAvailable;
+                    capture.RecordingStopped += OnRecordingStopped;
+                    capture.StartRecording();
+                    _devices.Add(device);
+                    _captures.Add(capture);
+                    _endpointLevels[capture] = (0, 0);
+                }
+                catch
+                {
+                    if (capture is not null)
+                    {
+                        capture.DataAvailable -= OnDataAvailable;
+                        capture.RecordingStopped -= OnRecordingStopped;
+                        try { capture.Dispose(); } catch { }
+                    }
+                    try { device.Dispose(); } catch { }
+                }
+            }
+
+            if (_captures.Count == 0)
+            {
+                _enumerator.Dispose();
+                _enumerator = null;
+            }
+        }
+    }
+
+    private void OnRecordingStopped(object? sender, StoppedEventArgs e)
+    {
+        if (sender is not WasapiLoopbackCapture capture) return;
+        lock (_sync)
+        {
+            _endpointLevels.Remove(capture);
+            _left = _endpointLevels.Count == 0 ? 0 : _endpointLevels.Values.Max(x => x.Left);
+            _right = _endpointLevels.Count == 0 ? 0 : _endpointLevels.Values.Max(x => x.Right);
+        }
     }
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
-        var capture = _capture;
-        var format = capture?.WaveFormat;
-        if (format is null || e.BytesRecorded <= 0 || format.BlockAlign <= 0) return;
+        if (sender is not WasapiLoopbackCapture capture ||
+            e.BytesRecorded <= 0 || capture.WaveFormat is not WaveFormat format ||
+            format.BlockAlign <= 0) return;
 
         int bytesPerSample = (format.BitsPerSample + 7) / 8;
         int channels = Math.Max(1, format.Channels);
@@ -103,10 +161,17 @@ internal sealed class VuMeterAudioCapture : IDisposable
         if (leftCount == 0) return;
         float leftRms = (float)Math.Sqrt(leftSum / leftCount);
         float rightRms = rightCount > 0 ? (float)Math.Sqrt(rightSum / rightCount) : leftRms;
-
         double elapsedSeconds = frameCount / (double)Math.Max(1, format.SampleRate);
-        _left = ApplyBallistics(_left, leftRms, elapsedSeconds);
-        _right = ApplyBallistics(_right, rightRms, elapsedSeconds);
+
+        lock (_sync)
+        {
+            if (!_endpointLevels.TryGetValue(capture, out var previous)) return;
+            float left = ApplyBallistics(previous.Left, leftRms, elapsedSeconds);
+            float right = ApplyBallistics(previous.Right, rightRms, elapsedSeconds);
+            _endpointLevels[capture] = (left, right);
+            _left = _endpointLevels.Values.Max(x => x.Left);
+            _right = _endpointLevels.Values.Max(x => x.Right);
+        }
     }
 
     private static int ReadInt24(byte[] buffer, int offset)
@@ -117,7 +182,6 @@ internal sealed class VuMeterAudioCapture : IDisposable
 
     private static float ApplyBallistics(float current, float target, double elapsedSeconds)
     {
-        // VU-style response: quick attack, slower release, without peak-triggered jumps.
         double timeConstant = target > current ? 0.004 : 0.110;
         double coefficient = 1.0 - Math.Exp(-Math.Max(0, elapsedSeconds) / timeConstant);
         return Math.Clamp((float)(current + (target - current) * coefficient), 0f, 1f);
@@ -125,11 +189,30 @@ internal sealed class VuMeterAudioCapture : IDisposable
 
     public void Dispose()
     {
-        var capture = _capture;
-        _capture = null;
-        if (capture is null) return;
-        capture.DataAvailable -= OnDataAvailable;
-        try { capture.StopRecording(); } catch { }
-        capture.Dispose();
+        List<WasapiLoopbackCapture> captures;
+        List<MMDevice> devices;
+        MMDeviceEnumerator? enumerator;
+        lock (_sync)
+        {
+            captures = _captures.ToList();
+            devices = _devices.ToList();
+            enumerator = _enumerator;
+            _captures.Clear();
+            _devices.Clear();
+            _endpointLevels.Clear();
+            _enumerator = null;
+            _left = _right = _directLeft = _directRight = 0;
+        }
+
+        foreach (WasapiLoopbackCapture capture in captures)
+        {
+            capture.DataAvailable -= OnDataAvailable;
+            capture.RecordingStopped -= OnRecordingStopped;
+            try { capture.StopRecording(); } catch { }
+            try { capture.Dispose(); } catch { }
+        }
+        foreach (MMDevice device in devices)
+            try { device.Dispose(); } catch { }
+        try { enumerator?.Dispose(); } catch { }
     }
 }
