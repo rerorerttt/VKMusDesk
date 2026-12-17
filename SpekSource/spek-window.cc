@@ -68,7 +68,6 @@ SpekWindow::SpekWindow(const wxString& path)
       path(path)
 {
     SetBackgroundColour(*wxBLACK);
-    SetBackgroundStyle(wxBG_STYLE_PAINT);
     SetSize(1200, 760);
     SetMinSize(wxSize(480, 320));
 
