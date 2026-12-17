@@ -42,6 +42,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
+    public event Action<int, int, int>? FormatDetected;
 
     private readonly record struct Packet(byte[]? Data, int Command);
 
@@ -101,6 +102,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 throw new InvalidDataException("VK returned an empty or invalid MP3 stream.");
 
             int sourceChannels = frame.ChannelMode == ChannelMode.Mono ? 1 : 2;
+            try { FormatDetected?.Invoke(frame.SampleRate, frame.BitRate, sourceChannels); } catch { }
             var sourceFormat = new Mp3WaveFormat(frame.SampleRate, sourceChannels, frame.FrameLength, frame.BitRate);
             decoder = new AcmMp3FrameDecompressor(sourceFormat);
             if (decoder.OutputFormat.BitsPerSample != 16)
