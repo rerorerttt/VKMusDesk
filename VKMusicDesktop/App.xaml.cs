@@ -51,6 +51,7 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        base.OnStartup(e);
         if (e.Args.Length >= 3 && e.Args[0] == "--asio-host")
         {
             int hostExit = AsioHostMode.Run(e.Args);
@@ -69,7 +70,6 @@ public partial class App : Application
         };
         TaskScheduler.UnobservedTaskException += (_, args) => { AppLog.Write("UNOBSERVED_TASK_EXCEPTION", args.Exception.ToString()); args.SetObserved(); };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => AppLog.Write("APP_PROCESS_EXIT", "Process is exiting.");
-        base.OnStartup(e);
         try
         {
             var window = new MainWindow();
