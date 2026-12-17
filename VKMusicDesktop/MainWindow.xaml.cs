@@ -1754,6 +1754,7 @@ public partial class MainWindow : Window
         {
             _vkWorkspaceGlobalScrollOffset = 0;
             VuMeterHost.RenderTransform = Transform.Identity;
+            VuMeterHost.Clip = null;
             RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         }
         _activeSection = section;
@@ -3006,11 +3007,16 @@ public partial class MainWindow : Window
             if (VuMeterHost.IsVisible)
             {
                 VuMeterHost.RenderTransform = new TranslateTransform(0, -vuOffset);
+                VuMeterHost.Clip = vuOffset > 0
+                    ? new RectangleGeometry(new Rect(0, vuOffset, Math.Max(1, VuMeterHost.ActualWidth),
+                        Math.Max(0, vuHeight - vuOffset)))
+                    : null;
                 RootLayoutGrid.RowDefinitions[1].Height = new GridLength(Math.Max(0, vuHeight - vuOffset));
             }
             else
             {
                 VuMeterHost.RenderTransform = Transform.Identity;
+                VuMeterHost.Clip = null;
                 RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
             }
 
