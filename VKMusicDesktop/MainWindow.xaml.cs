@@ -1295,7 +1295,19 @@ public partial class MainWindow : Window
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(trackPrefix, StringComparison.Ordinal))
             {
                 string payload = message[trackPrefix.Length..];
-                VkTestLog("TRACK_CAPTURE " + payload);
+                VkTestLog("TRACK_CAPTURE payloadLength=" + payload.Length);
+                try
+                {
+                    using var captured = JsonDocument.Parse(payload);
+                    _vkPendingTrackId = captured.RootElement.GetProperty("ids").GetString() ?? "";
+                    _vkPendingTrackCompletion = new TaskCompletionSource<VkApiAudioTrack>(
+                        TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+                catch
+                {
+                    _vkPendingTrackId = "";
+                    _vkPendingTrackCompletion = null;
+                }
                 _ = Dispatcher.BeginInvoke(new Action(() => _ = HandleVkTestTrackAsync(payload)));
                 return;
             }
@@ -1621,7 +1633,7 @@ public partial class MainWindow : Window
             _vkPendingTrackId = ids;
             _vkPendingTrackTitle = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
             _vkPendingTrackArtist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
-            _vkPendingTrackCompletion = new TaskCompletionSource<VkApiAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _vkPendingTrackCompletion ??= new TaskCompletionSource<VkApiAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (root.TryGetProperty("userId", out var userIdElement))
                 long.TryParse(userIdElement.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _vkCurrentUserId);
 
