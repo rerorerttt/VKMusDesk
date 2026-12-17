@@ -440,9 +440,15 @@ public partial class MainWindow : Window
     }
     return null;
   };
+  let lastSliderKey = '', lastSliderAt = 0;
   const sendSlider = event => {
     const value = findPlayerSlider(event);
     if (!value) return;
+    const key = value.kind + ':' + value.ratio.toFixed(3);
+    const now = Date.now();
+    if (key === lastSliderKey && now - lastSliderAt < 250) return;
+    lastSliderKey = key;
+    lastSliderAt = now;
     try {
       window.chrome.webview.postMessage('VKMD_TEST_' + value.kind.toUpperCase() + ':' +
         value.ratio.toString());
