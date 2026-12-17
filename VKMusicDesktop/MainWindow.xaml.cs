@@ -2133,7 +2133,8 @@ public partial class MainWindow : Window
                 () => VkTestStop_Click(this, new RoutedEventArgs()),
                 () => VkTestDownload_Click(this, new RoutedEventArgs()),
                 ApplyVkPlayerSeek,
-                ApplyVkPlayerVolume);
+                ApplyVkPlayerVolume,
+                ShowTrackSpectrogramAsync);
             _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_activeSection != 0 || _vkMusicWorkspace is null) return;
@@ -2931,6 +2932,13 @@ public partial class MainWindow : Window
         }
     }
 
+
+    private async Task ShowTrackSpectrogramAsync(VkMusicTrack track)
+    {
+        if (_vkMusicLibrary is null) throw new InvalidOperationException("Музыкальная библиотека ещё не инициализирована.");
+        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+        await TrackSpectrogramWindow.ShowAsync(this, resolved);
+    }
 
     private async Task PlayLibraryTrackAsync(VkMusicTrack track)
     {
