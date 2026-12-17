@@ -14,10 +14,35 @@ internal static class AppLog
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "diagnostics-enabled.txt");
     private static int _enabled = LoadEnabled() ? 1 : 0;
+    private static long _settingsTimestamp = GetSettingsTimestamp();
     public static readonly string DirectoryPath = AppContext.BaseDirectory;
     public static readonly string LogPath = Path.Combine(DirectoryPath, "VK_TEST_diagnostics.log");
     public static readonly string CrashDumpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusicDesktop", "CrashDumps");
-    public static bool IsEnabled => Volatile.Read(ref _enabled) != 0;
+    public static bool IsEnabled
+    {
+        get
+        {
+            long timestamp = GetSettingsTimestamp();
+            if (timestamp != Interlocked.Read(ref _settingsTimestamp))
+            {
+                lock (Sync)
+                {
+                    if (timestamp != Interlocked.Read(ref _settingsTimestamp))
+                    {
+                        Volatile.Write(ref _enabled, LoadEnabled() ? 1 : 0);
+                        Interlocked.Exchange(ref _settingsTimestamp, GetSettingsTimestamp());
+                    }
+                }
+            }
+            return Volatile.Read(ref _enabled) != 0;
+        }
+    }
+
+    private static long GetSettingsTimestamp()
+    {
+        try { return File.GetLastWriteTimeUtc(SettingsPath).Ticks; }
+        catch { return 0; }
+    }
 
     private static bool LoadEnabled()
     {
@@ -38,6 +63,10 @@ internal static class AppLog
             File.WriteAllText(SettingsPath, enabled ? "true" : "false", new UTF8Encoding(false));
         }
         catch { }
+        finally
+        {
+            Interlocked.Exchange(ref _settingsTimestamp, GetSettingsTimestamp());
+        }
     }
 
     public static void Write(string source, string details)
