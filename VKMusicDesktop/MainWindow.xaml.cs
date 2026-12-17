@@ -277,7 +277,6 @@ public partial class MainWindow : Window
   };
   const capture = event => {
     const row = findRow(event);
-    reportEvent(row ? "AUDIO_GESTURE" : "PAGE_GESTURE", event, row);
     if (!row) return;
     const now = Date.now();
     if (row === lastRow && now - lastAt < 700) return;
@@ -1280,7 +1279,7 @@ public partial class MainWindow : Window
             string message;
             try { message = args.TryGetWebMessageAsString(); }
             catch { return; }
-            if (ReferenceEquals(browser, VkTestBrowser)) VkTestLog("WEB_MESSAGE " + message);
+            if (ReferenceEquals(browser, VkTestBrowser)) VkTestLog("WEB_MESSAGE received");
             const string captureErrorPrefix = "VKMD_TEST_CAPTURE_ERROR:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(captureErrorPrefix, StringComparison.Ordinal))
             {
