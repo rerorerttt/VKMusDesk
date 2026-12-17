@@ -214,13 +214,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#C4C4C4"), IsMoveToPointEnabled = true
         };
         volume = volumeControl;
-        volumeControl.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            _volumeUserInteracting = true;
-            SetSliderValueFromPointer(volumeControl, e);
-        };
-        volumeControl.PreviewMouseLeftButtonUp += (_, _) => _volumeUserInteracting = false;
-        volumeControl.LostMouseCapture += (_, _) => _volumeUserInteracting = false;
+        ConfigureSliderPointerDrag(volumeControl, active => _volumeUserInteracting = active);
         volumeControl.ValueChanged += (_, e) => { if (!_updatingSeek) _volume(e.NewValue); };
         volumePanel.Children.Add(volumeControl);
         Grid.SetColumn(volumePanel, 3);
@@ -258,16 +252,9 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
-        // Use the exact same pointer-down/value synchronization as the volume
-        // slider. Do not mark the event handled or capture the Slider manually:
-        // WPF's Thumb must retain its native mouse capture for uninterrupted drag.
-        seekControl.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            _seekUserInteracting = true;
-            SetSliderValueFromPointer(seekControl, e);
-        };
-        seekControl.PreviewMouseLeftButtonUp += (_, _) => _seekUserInteracting = false;
-        seekControl.LostMouseCapture += (_, _) => _seekUserInteracting = false;
+        // Explicit subtree capture prevents the parent ScrollViewer/WebView host
+        // from stealing the mouse while the pointer is held outside the thumb.
+        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active);
 
         var seekPreview = new ToolTip
         {
@@ -1355,6 +1342,39 @@ internal sealed class VkMusicWorkspace : UserControl
             VerticalContentAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true
         };
+    }
+
+    private static void ConfigureSliderPointerDrag(Slider slider, Action<bool> interactionChanged)
+    {
+        slider.IsMoveToPointEnabled = false;
+        slider.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            interactionChanged(true);
+            e.Handled = true;
+            if (!Mouse.Capture(slider, CaptureMode.SubTree))
+            {
+                interactionChanged(false);
+                return;
+            }
+            SetSliderValueFromPointer(slider, e);
+        };
+        slider.PreviewMouseMove += (_, e) =>
+        {
+            if (slider.IsMouseCaptureWithin && e.LeftButton == MouseButtonState.Pressed)
+            {
+                e.Handled = true;
+                SetSliderValueFromPointer(slider, e);
+            }
+        };
+        slider.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (!slider.IsMouseCaptureWithin) return;
+            SetSliderValueFromPointer(slider, e);
+            e.Handled = true;
+            Mouse.Capture(null);
+            interactionChanged(false);
+        };
+        slider.LostMouseCapture += (_, _) => interactionChanged(false);
     }
 
     private static void SetSliderValueFromPointer(Slider slider, MouseEventArgs e)
