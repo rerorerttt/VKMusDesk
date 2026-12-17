@@ -76,7 +76,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         _scrollViewer = new ScrollViewer
         {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Padding = new Thickness(26, 22, 26, 24),
             Background = Brush("#090909"),
