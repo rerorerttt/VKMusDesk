@@ -417,8 +417,10 @@ public partial class MainWindow : Window
     const path = playerPath(event).reverse();
     for (const node of path) {
       const label = elementLabel(node) + ' ' + elementLabel(node.parentElement || node);
-      const slider = node.matches('input[type="range"],[role="slider"]') ||
-        /volume|громк|звук|progress|seek|timeline|перемот|ползунок|slider/.test(label);
+      const explicitSlider = node.matches('input[type="range"],[role="slider"]');
+      const slider = explicitSlider ||
+        /progress|seek|timeline|перемот|ползунок|slider/.test(label) ||
+        (/volume|громк|звук/.test(label) && /slider|range|bar/.test(label));
       if (!slider) continue;
       const volume = /volume|громк|звук/.test(label);
       const control = event.target instanceof Element &&
