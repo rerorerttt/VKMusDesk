@@ -1344,7 +1344,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            const streamPrefix = "VKMD_TEST_STREAM:";
+            const string streamPrefix = "VKMD_TEST_STREAM:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(streamPrefix, StringComparison.Ordinal))
             {
                 try
