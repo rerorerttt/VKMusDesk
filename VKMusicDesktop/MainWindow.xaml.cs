@@ -1680,127 +1680,97 @@ public partial class MainWindow : Window
         if (VkTestBrowser.CoreWebView2 is null)
             throw new InvalidOperationException("VK Test ещё не авторизован.");
 
-        // VK does not resolve a bare owner_id_audio_id pair. The reload_audio
-        // endpoint requires both per-track hashes, obtained from the track page's
-        // data-audio payload (same flow used by python273/vk_api).
-        var cookies = new CookieContainer();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string origin in new[] { "https://m.vk.ru/", "https://vk.ru/" })
+        // Resolve the track inside the already-authenticated VK WebView. This
+        // avoids copying an incomplete cookie set into a separate HttpClient and
+        // keeps reload_audio same-origin, with no CORS preflight.
+        string serializedIds = JsonSerializer.Serialize(ids);
+        string script = """
+(async () => {
+  const ids = __IDS_JSON__;
+  try {
+    const parts = ids.split('_');
+    if (parts.length < 2 || !/^-?\\d+$/.test(parts[0]) || !/^-?\\d+$/.test(parts[1]))
+      return { ok:false, stage:'id', error:'Некорректный ID аудиозаписи' };
+
+    const ownerId = parts[0], audioId = parts[1];
+    const pageUrl = new URL('/audio' + ownerId + '_' + audioId, location.origin);
+    const pageResponse = await fetch(pageUrl.href, {
+      method:'GET', credentials:'include', redirect:'follow',
+      headers:{'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'}
+    });
+    const pageHtml = await pageResponse.text();
+    const finalPageUrl = new URL(pageResponse.url);
+    if (!pageResponse.ok || /\\/login\\/?$/i.test(finalPageUrl.pathname))
+      return { ok:false, stage:'track-page', status:pageResponse.status,
+        finalPath:finalPageUrl.pathname, htmlLength:pageHtml.length,
+        error:'VK вернул страницу авторизации вместо страницы трека' };
+
+    const parsedPage = new DOMParser().parseFromString(pageHtml, 'text/html');
+    let rawAudio = parsedPage.querySelector('[data-audio]')?.getAttribute('data-audio') || '';
+    if (!rawAudio) {
+      const match = pageHtml.match(/data-audio\\s*=\\s*"([^"]+)"/i);
+      if (match) rawAudio = match[1];
+    }
+    if (!rawAudio)
+      return { ok:false, stage:'data-audio', status:pageResponse.status,
+        finalPath:finalPageUrl.pathname, htmlLength:pageHtml.length,
+        error:'На странице трека отсутствует data-audio' };
+
+    const decoder = document.createElement('textarea');
+    decoder.innerHTML = rawAudio;
+    const audio = JSON.parse(decoder.value);
+    let actionHash = '', urlHash = '';
+    if (Array.isArray(audio)) {
+      const hashes = String(audio[13] || '').split('/');
+      if (audio.length <= 13 || hashes.length <= 5)
+        return { ok:false, stage:'hashes', error:'В data-audio отсутствуют ключи трека' };
+      actionHash = String(hashes[2] || '');
+      urlHash = String(hashes[5] || '');
+    } else if (audio && typeof audio === 'object') {
+      actionHash = String(audio.actionHash || '');
+      urlHash = String(audio.urlHash || '');
+    }
+    if (!actionHash || !urlHash)
+      return { ok:false, stage:'hashes', error:'VK не предоставил ключи доступа к треку' };
+
+    const fullTrackId = ownerId + '_' + audioId + '_' + actionHash + '_' + urlHash;
+    const form = new URLSearchParams({ act:'reload_audio', ids:fullTrackId });
+    const response = await fetch(new URL('/audio', location.origin).href, {
+      method:'POST', credentials:'include', redirect:'follow',
+      headers:{
+        'Accept':'application/json, text/javascript, */*; q=0.01',
+        'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With':'XMLHttpRequest'
+      },
+      body:form.toString()
+    });
+    const body = await response.text();
+    return { ok:response.ok, stage:'reload_audio', status:response.status,
+      finalPath:new URL(response.url).pathname, bodyLength:body.length, body };
+  } catch (error) {
+    return { ok:false, stage:'exception', error:String(error?.stack || error) };
+  }
+})()
+""".Replace("__IDS_JSON__", serializedIds);
+
+        string resultJson = await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(script);
+        using var resultDocument = JsonDocument.Parse(resultJson);
+        var result = resultDocument.RootElement;
+        string stage = result.TryGetProperty("stage", out var stageElement) ? stageElement.GetString() ?? "unknown" : "unknown";
+        string finalPath = result.TryGetProperty("finalPath", out var pathElement) ? pathElement.GetString() ?? "" : "";
+        int status = result.TryGetProperty("status", out var statusElement) && statusElement.TryGetInt32(out int parsedStatus) ? parsedStatus : 0;
+        int bodyLength = result.TryGetProperty("bodyLength", out var lengthElement) && lengthElement.TryGetInt32(out int parsedLength) ? parsedLength : 0;
+        VkTestLog($"VK_BROWSER_REQUEST stage={stage} status={status} finalPath={finalPath} bodyLength={bodyLength}");
+
+        if (!result.TryGetProperty("ok", out var okElement) || !okElement.GetBoolean())
         {
-            var browserCookies = await VkTestBrowser.CoreWebView2.CookieManager.GetCookiesAsync(origin);
-            foreach (var browserCookie in browserCookies)
-            {
-                if (string.IsNullOrWhiteSpace(browserCookie.Name) ||
-                    string.IsNullOrWhiteSpace(browserCookie.Domain)) continue;
-                string domain = browserCookie.Domain.TrimStart('.');
-                string key = browserCookie.Name + "|" + domain + "|" + browserCookie.Path;
-                if (!seen.Add(key)) continue;
-                try
-                {
-                    cookies.Add(new Cookie(browserCookie.Name, browserCookie.Value,
-                        string.IsNullOrEmpty(browserCookie.Path) ? "/" : browserCookie.Path, domain)
-                    {
-                        Secure = browserCookie.IsSecure,
-                        HttpOnly = browserCookie.IsHttpOnly
-                    });
-                }
-                catch (CookieException) { }
-            }
+            string error = result.TryGetProperty("error", out var errorElement) ? errorElement.GetString() ?? "Неизвестная ошибка VK" : "Неизвестная ошибка VK";
+            throw new InvalidOperationException($"VK browser request failed ({stage}, HTTP {status}, {finalPath}): {error}");
         }
 
-        if (!seen.Any(k => k.StartsWith("remixaudio_show_alert_today|", StringComparison.Ordinal)))
-            cookies.Add(new Cookie("remixaudio_show_alert_today", "0", "/", "vk.ru") { Secure = true });
-        if (!seen.Any(k => k.StartsWith("remixmdevice|", StringComparison.Ordinal)))
-            cookies.Add(new Cookie("remixmdevice", "1920/1080/2/!!-!!!!", "/", "vk.ru") { Secure = true });
-
-        using var handler = new HttpClientHandler
-        {
-            CookieContainer = cookies,
-            UseCookies = true,
-            // The mobile audio page routinely redirects to the canonical vk.ru
-            // route. Follow it just as the upstream requests-based implementation does.
-            AllowAutoRedirect = true,
-            AutomaticDecompression = DecompressionMethods.All
-        };
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
-
-        string[] basicId = ids.Split('_');
-        if (basicId.Length < 2 ||
-            !long.TryParse(basicId[0], out long ownerId) ||
-            !long.TryParse(basicId[1], out long audioId))
-            throw new InvalidOperationException("VK передал некорректный ID аудиозаписи.");
-
-        using var pageRequest = new HttpRequestMessage(HttpMethod.Get,
-            $"https://m.vk.ru/audio{ownerId}_{audioId}");
-        pageRequest.Headers.Referrer = new Uri("https://m.vk.ru/");
-        pageRequest.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
-        using var pageResponse = await client.SendAsync(pageRequest, HttpCompletionOption.ResponseContentRead);
-        string pageHtml = await pageResponse.Content.ReadAsStringAsync();
-        var finalPageUri = pageResponse.RequestMessage?.RequestUri;
-        VkTestLog($"VK_TRACK_PAGE status={(int)pageResponse.StatusCode} finalHost={finalPageUri?.Host ?? "unknown"} finalPath={finalPageUri?.AbsolutePath ?? "unknown"} contentType={pageResponse.Content.Headers.ContentType} htmlLength={pageHtml.Length}");
-        if (!pageResponse.IsSuccessStatusCode)
-            throw new InvalidOperationException($"VK не открыл страницу аудиозаписи: HTTP {(int)pageResponse.StatusCode}.");
-
-        string? audioJson = null;
-        var audioAttribute = System.Text.RegularExpressions.Regex.Match(
-            pageHtml, @"data-audio\s*=\s*""([^""]+)""",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (audioAttribute.Success)
-            audioJson = WebUtility.HtmlDecode(audioAttribute.Groups[1].Value);
-
-        if (string.IsNullOrWhiteSpace(audioJson))
-            throw new InvalidOperationException("VK открыл страницу трека, но не вернул data-audio с ключами доступа.");
-
-        string actionHash;
-        string urlHash;
-        using (var audioDocument = JsonDocument.Parse(audioJson))
-        {
-            var audioRoot = audioDocument.RootElement;
-            if (audioRoot.ValueKind == JsonValueKind.Array)
-            {
-                if (audioRoot.GetArrayLength() <= 13)
-                    throw new InvalidOperationException("VK вернул неполные данные аудиозаписи (нет хэшей).");
-                string hashes = audioRoot[13].GetString() ?? "";
-                string[] hashParts = hashes.Split('/');
-                if (hashParts.Length <= 5)
-                    throw new InvalidOperationException("VK вернул некорректные хэши аудиозаписи.");
-                actionHash = hashParts[2];
-                urlHash = hashParts[5];
-            }
-            else if (audioRoot.ValueKind == JsonValueKind.Object)
-            {
-                actionHash = audioRoot.TryGetProperty("actionHash", out var action) ? action.GetString() ?? "" : "";
-                urlHash = audioRoot.TryGetProperty("urlHash", out var url) ? url.GetString() ?? "" : "";
-            }
-            else
-                throw new InvalidOperationException("VK вернул неизвестный формат data-audio.");
-        }
-
-        if (string.IsNullOrWhiteSpace(actionHash) || string.IsNullOrWhiteSpace(urlHash))
-            throw new InvalidOperationException("VK не предоставил ключи доступа к аудиозаписи.");
-
-        string fullTrackId = $"{ownerId}_{audioId}_{actionHash}_{urlHash}";
-        VkTestLog($"VK_TRACK_HASHES_RESOLVED owner={ownerId} audio={audioId} actionHashLength={actionHash.Length} urlHashLength={urlHash.Length}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://m.vk.ru/audio")
-        {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["act"] = "reload_audio",
-                ["ids"] = fullTrackId
-            })
-        };
-        request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
-        request.Headers.Referrer = new Uri($"https://m.vk.ru/audio{ownerId}_{audioId}");
-        request.Headers.Accept.ParseAdd("application/json, text/javascript, */*; q=0.01");
-
-        VkTestLog($"VK_HTTP_REQUEST method=POST host=m.vk.ru path=/audio cookieCount={seen.Count} idParts=4");
-        using var result = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead);
-        string body = await result.Content.ReadAsStringAsync();
-        VkTestLog($"VK_HTTP_RESPONSE status={(int)result.StatusCode} contentType={result.Content.Headers.ContentType} bodyLength={body.Length}");
-        if (!result.IsSuccessStatusCode)
-            throw new InvalidOperationException($"VK отклонил запрос аудиоссылки: HTTP {(int)result.StatusCode}.");
-        return body;
+        if (!result.TryGetProperty("body", out var bodyElement))
+            throw new InvalidOperationException("VK не вернул тело ответа reload_audio.");
+        return bodyElement.GetString() ?? "";
     }
 
     private static string StripVkHtml(string? value)
