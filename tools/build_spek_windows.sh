@@ -34,7 +34,7 @@ while (("\${#queue[@]}")); do
         key="\${dll,,}"
         [[ -n "\${copied[$key]:-}" ]] && continue
         copied[$key]=1
-        candidate="/mingw64/bin/$dll"
+        candidate="/ucrt64/bin/$dll"
         if [[ -f "$candidate" ]]; then
             cp -f "$candidate" "$OUT/runtime/$dll"
             queue+=("$candidate")
