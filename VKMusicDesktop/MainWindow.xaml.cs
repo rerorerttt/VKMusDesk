@@ -2375,11 +2375,11 @@ public partial class MainWindow : Window
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
-        long playerGeneration = _vkCurrentPlaybackGeneration;
         _vkTestMediaPlayer.EndReached += (_, _) =>
         {
             VkTestLog("LIBVLC_EVENT EndReached");
-            Dispatcher.BeginInvoke(new Action(() => AdvanceVkTrackAfterEnd(playerGeneration)));
+            Dispatcher.BeginInvoke(new Action(() =>
+                AdvanceVkTrackAfterEnd(_vkCurrentPlaybackGeneration)));
         };
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
         {
