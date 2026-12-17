@@ -27,6 +27,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private int _channels = 2;
     private int _firstPcmReported;
     private long _receivedSampleFrames;
+    private long _receivedBytes;
+    private int _playCallbackCount;
+    private uint _inputRate;
+    private uint _inputChannels;
+    private string _inputFormat = "(unknown)";
+    private string _outputFormat = "(not initialized)";
+    private int _framesPerBuffer;
     private bool _disposed;
 
     public string LastError { get; private set; } = "";
@@ -61,9 +68,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 DisposeDevice();
                 if (rate < 8000 || rate > 384000)
                     throw new InvalidOperationException($"Недопустимая частота потока: {rate} Гц.");
+                _inputRate = rate;
+                _inputChannels = channels;
+                byte[] originalFormatBytes = new byte[4];
+                if (format != IntPtr.Zero) Marshal.Copy(format, originalFormatBytes, 0, 4);
+                _inputFormat = Encoding.ASCII.GetString(originalFormatBytes).Replace("\\0", "").Trim();
                 _channels = 2;
                 channels = (uint)_channels;
                 Marshal.Copy(Encoding.ASCII.GetBytes("FL32"), 0, format, 4);
+                _outputFormat = "FL32 IEEE_FLOAT 32-bit little-endian";
                 var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat((int)rate, _channels);
                 _buffer = new BufferedWaveProvider(waveFormat)
                 {
@@ -72,14 +85,30 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     ReadFully = true
                 };
                 _asio = new AsioOut(_driverName);
+                _asio.PlaybackStopped += (_, args) =>
+                {
+                    LastError = args.Exception?.ToString() ?? "ASIO driver stopped unexpectedly.";
+                    StatusChanged?.Invoke("ASIO_DRIVER_STOPPED error=" + LastError);
+                };
+                _asio.DriverResetRequest += (_, _) =>
+                {
+                    LastError = "ASIO driver requested reset while playing.";
+                    StatusChanged?.Invoke("ASIO_DRIVER_RESET_REQUESTED");
+                };
+                bool rateSupported = _asio.IsSampleRateSupported((int)rate);
+                if (!rateSupported)
+                    throw new InvalidOperationException($"ASIO-драйвер {_driverName} не поддерживает частоту потока {rate} Гц.");
                 _asio.Init(_buffer);
+                _framesPerBuffer = _asio.FramesPerBuffer;
                 _asio.Play();
                 LastError = "";
                 Interlocked.Exchange(ref _firstPcmReported, 0);
                 Interlocked.Exchange(ref _receivedSampleFrames, 0);
+                Interlocked.Exchange(ref _receivedBytes, 0);
+                Interlocked.Exchange(ref _playCallbackCount, 0);
             }
 
-            StatusChanged?.Invoke($"ASIO_SETUP_OK driver={_driverName} rate={rate} channels={channels}");
+            StatusChanged?.Invoke($"ASIO_SETUP_OK driver={_driverName} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} outputFormat={_outputFormat} outputRate={rate} outputChannels={channels} driverChannels={_asio?.DriverOutputChannelCount} selectedOutputChannels={_asio?.NumberOfOutputChannels} framesPerBuffer={_framesPerBuffer} latencySamples={_asio?.PlaybackLatency}");
             return 0;
         }
         catch (Exception ex)
@@ -116,9 +145,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 ArrayPool<byte>.Shared.Return(rented);
             }
 
-            Interlocked.Add(ref _receivedSampleFrames, count);
+            long totalFrames = Interlocked.Add(ref _receivedSampleFrames, count);
+            long totalBytes = Interlocked.Add(ref _receivedBytes, byteCount);
+            int callbackNumber = Interlocked.Increment(ref _playCallbackCount);
             if (Interlocked.Exchange(ref _firstPcmReported, 1) == 0)
-                StatusChanged?.Invoke($"ASIO_PCM_RECEIVED driver={_driverName} frames={count}");
+                StatusChanged?.Invoke($"ASIO_PCM_FIRST_CALLBACK driver={_driverName} callbackFrames={count} totalFrames={totalFrames} bytes={totalBytes} pts={pts}");
+            else if (callbackNumber % 250 == 0)
+                StatusChanged?.Invoke($"ASIO_PCM_PROGRESS driver={_driverName} callbacks={callbackNumber} totalFrames={totalFrames} bytes={totalBytes} bufferBytes={_buffer?.BufferedBytes} pts={pts}");
         }
         catch (Exception ex)
         {
@@ -142,9 +175,41 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private void OnFlush(IntPtr data, long pts)
     {
         lock (_sync) _buffer?.ClearBuffer();
+        StatusChanged?.Invoke("ASIO_FLUSH pts=" + pts);
     }
 
-    private void OnDrain(IntPtr data) { }
+    private void OnDrain(IntPtr data)
+    {
+        StatusChanged?.Invoke("ASIO_DRAIN");
+    }
+
+    public string GetDiagnosticsSnapshot()
+    {
+        lock (_sync)
+        {
+            if (_asio is null)
+                return $"ASIO_RUNTIME opened=false driver={_driverName} lastError={LastError} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes}";
+
+            string rateSupport;
+            try
+            {
+                int[] rates = { 32000, 44100, 48000, 88200, 96000, 176400, 192000 };
+                rateSupport = string.Join(",", rates.Select(rate => rate + ":" + _asio.IsSampleRateSupported(rate)));
+            }
+            catch (Exception ex) { rateSupport = "query-error:" + ex.Message; }
+
+            string buffer = _buffer is null ? "none" :
+                $"bufferedBytes={_buffer.BufferedBytes} bufferLength={_buffer.BufferLength} bufferDurationMs={_buffer.BufferDuration.TotalMilliseconds:0.##}";
+            string device;
+            try
+            {
+                device = $"driverName={_asio.DriverName} driverOutputChannels={_asio.DriverOutputChannelCount} selectedOutputChannels={_asio.NumberOfOutputChannels} outputWaveFormat={_asio.OutputWaveFormat} framesPerBuffer={_asio.FramesPerBuffer} playbackLatencySamples={_asio.PlaybackLatency} playbackState={_asio.PlaybackState}";
+            }
+            catch (Exception ex) { device = "device-query-error=" + ex.Message; }
+
+            return $"ASIO_RUNTIME opened=true {device} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbackOutputFormat={_outputFormat} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes} {buffer} supportedRatesHz=[{rateSupport}] lastError={LastError}";
+        }
+    }
 
     private void OnCleanup(IntPtr opaque)
     {
