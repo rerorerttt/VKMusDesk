@@ -309,34 +309,37 @@ public partial class MainWindow : Window
     // VK's current reload_audio response from al_audio.php is commonly wrapped
     // in the legacy <!json>...<!> envelope. m.vk.ru/audio returns HTTP 418 in
     // the current WebView session, so use the authenticated desktop endpoint.
-    const requestBody = new URLSearchParams({
-      al: '1', act: 'reload_audio', ids: info.signedIds
-    });
+    // VK's signed hashes are required for private tracks, but some public
+    // tracks are returned only when reload_audio receives the plain owner_audio ID.
+    const requestIds = [info.signedIds];
+    if (info.signedIds !== info.ids) requestIds.push(info.ids);
     let track = null, lastError = '';
-    try {
-      const response = await fetch(location.origin + '/al_audio.php', {
-        method: 'POST', credentials: 'include',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: requestBody
-      });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const rawBody = await response.text();
-      let jsonBody = rawBody.trim();
-      const taggedJson = jsonBody.match(/<!json>\s*([\s\S]*?)\s*<!>/i);
-      if (taggedJson) {
-        jsonBody = taggedJson[1];
-      } else {
-        jsonBody = jsonBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '').trim();
-        jsonBody = jsonBody.replace(/^<!json>/i, '').replace(/<!>\s*$/i, '').trim();
+    for (const requestId of requestIds) {
+      try {
+        const response = await fetch(location.origin + '/al_audio.php', {
+          method: 'POST', credentials: 'include',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          body: new URLSearchParams({ al: '1', act: 'reload_audio', ids: requestId })
+        });
+        if (!response.ok) { lastError = 'HTTP ' + response.status; continue; }
+        const rawBody = await response.text();
+        let jsonBody = rawBody.trim();
+        const taggedJson = jsonBody.match(/<!json>\s*([\s\S]*?)\s*<!>/i);
+        if (taggedJson) jsonBody = taggedJson[1];
+        else {
+          jsonBody = jsonBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '').trim();
+          jsonBody = jsonBody.replace(/^<!json>/i, '').replace(/<!>\s*$/i, '').trim();
+        }
+        const data = JSON.parse(jsonBody);
+        track = findResolvedTrack(data, ownerId, audioId);
+        if (track?.url) break;
+        lastError = 'VK response parsed, but selected audio was absent';
+      } catch (error) {
+        lastError = String(error?.message || error);
       }
-      const data = JSON.parse(jsonBody);
-      track = findResolvedTrack(data, ownerId, audioId);
-      if (!track?.url) lastError = 'VK response parsed, but selected track was absent';
-    } catch (error) {
-      lastError = String(error?.message || error);
     }
     if (!track?.url) throw new Error('VK reload_audio failed: ' + lastError);
   const capture = event => {
