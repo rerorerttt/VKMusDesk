@@ -535,6 +535,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task RunLoadAsync(Func<Task> action, string loading)
     {
+        ++_renderGeneration;
         SetStatus(loading);
         _content.Children.Clear();
         try { await action(); }
