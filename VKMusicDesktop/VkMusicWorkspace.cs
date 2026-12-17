@@ -513,9 +513,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private static ControlTemplate CreateSearchTextBoxTemplate()
     {
         var border = new FrameworkElementFactory(typeof(Border));
-        border.SetBinding(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        border.SetBinding(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
-        border.SetBinding(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+        border.SetValue(Border.BackgroundProperty, Brush("#20232D"));
+        border.SetValue(Border.BorderBrushProperty, Brush("#343845"));
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         var host = new FrameworkElementFactory(typeof(ScrollViewer));
         host.Name = "PART_ContentHost";
         host.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
