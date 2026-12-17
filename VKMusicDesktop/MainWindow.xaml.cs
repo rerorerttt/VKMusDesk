@@ -307,13 +307,13 @@ public partial class MainWindow : Window
   const parseReloadAudioBody = rawBody => {
     let source = String(rawBody || '').trim();
     if (!source) return null;
-    const wrapped = /<!json>\\s*([\\s\\S]*?)\\s*<!>/i.exec(source);
+    const wrapped = /<!json>\s*([\s\S]*?)\s*<!>/i.exec(source);
     if (wrapped) source = wrapped[1].trim();
     if (source.startsWith('<!--'))
       source = source.slice(4).replace(/-->\\s*$/, '').trim();
     source = source.replace(/^\)\]\}',?\s*/, '').replace(/^for\s*\(\s*;\s*;\s*\)\s*;?\s*/, '');
     try { return JSON.parse(source); } catch {}
-    const blocks = [...String(rawBody || '').matchAll(/<!json>\\s*([\\s\\S]*?)\\s*<!>/gi)];
+    const blocks = [...String(rawBody || '').matchAll(/<!json>\s*([\s\S]*?)\s*<!>/gi)];
     for (const block of blocks) {
       try { return JSON.parse(block[1].trim()); } catch {}
     }
