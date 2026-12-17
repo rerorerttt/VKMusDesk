@@ -1819,6 +1819,7 @@ public partial class MainWindow : Window
         }
         if (section == 0 && _vkMusicWorkspace is not null)
         {
+            GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
             double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
             GlobalScrollBar.Minimum = 0;
             GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
