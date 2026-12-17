@@ -69,15 +69,19 @@ internal sealed class VkMusicLibraryService
             count = Math.Clamp(count, 1, 100),
             offset = Math.Max(0, offset)
         }, cancellationToken);
-        return ParsePlaylists(result.RootElement, true);
+        return ParseAlbums(result.RootElement);
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
+        if (!long.TryParse(playlist.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ownerId))
+            throw new InvalidOperationException($"VK вернул некорректный ID владельца плейлиста: '{playlist.OwnerId}'.");
+        if (!long.TryParse(playlist.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long albumId))
+            throw new InvalidOperationException($"VK вернул некорректный ID плейлиста: '{playlist.Id}'.");
         using JsonDocument result = await CallApiAsync("audio.get", new
         {
-            owner_id = long.Parse(playlist.OwnerId, CultureInfo.InvariantCulture),
-            album_id = long.Parse(playlist.Id, CultureInfo.InvariantCulture),
+            owner_id = ownerId,
+            album_id = albumId,
             access_key = playlist.AccessKey,
             count = Math.Clamp(count, 1, 200),
             offset = Math.Max(0, offset)
@@ -280,6 +284,41 @@ internal sealed class VkMusicLibraryService
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                 CollectTracks(property.Value, tracks, seen);
+    }
+
+    // audio.getAlbums uses a legacy response shape where "id" is the owner
+    // and "owner_id" is the album id. Normalize it to the app's owner/id model.
+    private static IReadOnlyList<VkMusicPlaylist> ParseAlbums(JsonElement root)
+    {
+        var result = new List<VkMusicPlaylist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        CollectAlbums(root, result, seen);
+        return result;
+    }
+
+    private static void CollectAlbums(JsonElement node, List<VkMusicPlaylist> result, HashSet<string> seen)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in node.EnumerateArray()) CollectAlbums(child, result, seen);
+            return;
+        }
+        if (node.ValueKind != JsonValueKind.Object) return;
+        if (TryString(node, "id", out string owner) &&
+            TryString(node, "owner_id", out string id) &&
+            TryString(node, "title", out string title) &&
+            long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+            long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            string key = owner + "_" + id;
+            if (seen.Add(key))
+                result.Add(new VkMusicPlaylist(id, owner, title, FirstString(node, "description"),
+                    FindCoverUrl(node), (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
+                    FirstString(node, "access_key", "accessKey"), true));
+        }
+        foreach (JsonProperty property in node.EnumerateObject())
+            if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                CollectAlbums(property.Value, result, seen);
     }
 
     private static IReadOnlyList<VkMusicPlaylist> ParsePlaylists(JsonElement root, bool albums)
