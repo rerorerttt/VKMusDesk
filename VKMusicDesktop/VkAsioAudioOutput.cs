@@ -21,9 +21,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private readonly MediaPlayer.LibVLCAudioDrainCb _drainCallback;
     private readonly MediaPlayer.LibVLCAudioSetupCb _setupCallback;
     private readonly MediaPlayer.LibVLCAudioCleanupCb _cleanupCallback;
-    private readonly Channel<Packet> _queue = Channel.CreateBounded<Packet>(new BoundedChannelOptions(48)
+    private Channel<Packet> _queue = CreateQueue()
     {
-        SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.DropOldest
+        SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait
     });
     private NamedPipeClientStream? _pipe;
     private Process? _host;
@@ -38,7 +38,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
 
-    private readonly record struct Packet(byte[]? Data, int Command);
+    private readonly record struct Packet(byte[]? Data, int Command);\n\n    private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(new BoundedChannelOptions(48)\n    { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait });
 
     public VkAsioAudioOutput(string driverName)
     {
