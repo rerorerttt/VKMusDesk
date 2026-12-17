@@ -404,23 +404,36 @@ public partial class MainWindow : Window
   };
   let selectedRow = null;
   let selectedTrackId = '';
-  const markSelectedRow = (row, ids) => {
-    for (const old of document.querySelectorAll('.vkmd-selected-track')) old.classList.remove('vkmd-selected-track');
-    selectedRow = row;
-    selectedTrackId = ids;
-    if (row?.isConnected) row.classList.add('vkmd-selected-track');
-  };
-  const selectRelativeTrack = delta => {
-    const candidates = [], seen = new Set();
-    for (const row of document.querySelectorAll('.audio_row, [class*="audio_row"], [data-audio]')) {
+  let selectedListRoot = document;
+  const audioRowSelector = '.audio_row, [class*="audio_row"], [data-audio]';
+  const collectTrackRows = root => {
+    const rows = [], seen = new Set();
+    for (const row of root.querySelectorAll(audioRowSelector)) {
       if (!(row instanceof Element) || row.getClientRects().length === 0) continue;
       const style = getComputedStyle(row);
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const info = readData(row);
       if (!info.ids || seen.has(info.ids)) continue;
       seen.add(info.ids);
-      candidates.push({ row, info });
+      rows.push({ row, info });
     }
+    return rows;
+  };
+  const findSelectedListRoot = row => {
+    for (let parent = row?.parentElement, depth = 0; parent && depth < 10; parent = parent.parentElement, depth++) {
+      if (collectTrackRows(parent).length >= 2) return parent;
+    }
+    return document;
+  };
+  const markSelectedRow = (row, ids) => {
+    for (const old of document.querySelectorAll('.vkmd-selected-track')) old.classList.remove('vkmd-selected-track');
+    selectedRow = row;
+    selectedTrackId = ids;
+    selectedListRoot = findSelectedListRoot(row);
+    if (row?.isConnected) row.classList.add('vkmd-selected-track');
+  };
+  const selectRelativeTrack = delta => {
+    const candidates = collectTrackRows(selectedListRoot || document);
     if (!candidates.length) {
       try { window.chrome.webview.postMessage('VKMD_TEST_QUEUE_EMPTY'); } catch {}
       return false;
@@ -434,6 +447,7 @@ public partial class MainWindow : Window
     return true;
   };
   window.__vkmdSelectRelativeTrack = selectRelativeTrack;
+
 
   const capture = event => {
     const row = findRow(event);
