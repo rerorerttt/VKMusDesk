@@ -79,6 +79,7 @@ public partial class MainWindow : Window
     private async void VkTestDownload_Click(object sender, RoutedEventArgs e)
     {
         if (_vkDownloadInProgress || string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
+        string requestedUrl = _vkCurrentStreamUrl;
         _vkDownloadInProgress = true;
         VkTestDownloadButton.IsEnabled = false;
         VkTestDownloadButton.Content = "Скачивание…";
@@ -94,7 +95,7 @@ public partial class MainWindow : Window
             for (int suffix = 2; File.Exists(filePath); suffix++)
                 filePath = Path.Combine(directory, baseName + " (" + suffix.ToString(CultureInfo.InvariantCulture) + ").mp3");
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, _vkCurrentStreamUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestedUrl);
             request.Headers.Referrer = new Uri("https://vk.com/");
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
@@ -103,12 +104,14 @@ public partial class MainWindow : Window
             await using var destination = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             await source.CopyToAsync(destination);
             await destination.FlushAsync();
-            VkTestDownloadButton.Content = "Скачано";
+            if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
+                VkTestDownloadButton.Content = "Скачано";
             StatusText.Text = "Сохранено: " + filePath;
         }
         catch (Exception ex)
         {
-            VkTestDownloadButton.Content = "Ошибка";
+            if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
+                VkTestDownloadButton.Content = "Ошибка";
             StatusText.Text = "Не удалось скачать трек: " + ex.Message;
             VkTestLog("TRACK_DOWNLOAD_FAILED " + ex);
         }
