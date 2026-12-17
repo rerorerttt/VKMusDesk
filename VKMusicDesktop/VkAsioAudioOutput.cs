@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading.Channels;
 using NAudio.Wave;
 
@@ -45,6 +46,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private string _streamUrl = "";
     private double _seekStartSeconds;
     private int _volumePercent = 100;
+    private int _averageBitrate;
     private bool _pauseAfterNextStart;
 
     public string LastError { get; private set; } = "";
@@ -137,6 +139,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            int knownBitrate = Volatile.Read(ref _averageBitrate);
+            bool requestedRange = _seekStartSeconds > 0 && knownBitrate > 0;
+            if (requestedRange)
+            {
+                long byteOffset = Math.Max(0, (long)(_seekStartSeconds * knownBitrate / 8d));
+                request.Headers.Range = new RangeHeaderValue(byteOffset, null);
+            }
             request.Headers.Referrer = new Uri("https://vk.com/");
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
             response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -152,6 +161,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             int sourceChannels = frame.ChannelMode == ChannelMode.Mono ? 1 : 2;
             long bitrateTotal = frame.BitRate;
             int bitrateFrameCount = 1;
+            Interlocked.Exchange(ref _averageBitrate, frame.BitRate);
             try { FormatDetected?.Invoke(frame.SampleRate, frame.BitRate, sourceChannels); } catch { }
             var sourceFormat = new Mp3WaveFormat(frame.SampleRate, sourceChannels, frame.FrameLength, frame.BitRate);
             decoder = new AcmMp3FrameDecompressor(sourceFormat);
@@ -162,7 +172,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
             ReportStatus($"ASIO_STREAM_CONNECTED codec=MP3 sourceRate={frame.SampleRate} sourceChannels={sourceChannels} sourceBitrate={frame.BitRate} pcmRate={decoder.OutputFormat.SampleRate} pcmBits={decoder.OutputFormat.BitsPerSample} driver={_driverName}");
 
             byte[] decoded = new byte[16384];
-            long framesToSkip = (long)(_seekStartSeconds * decoder.OutputFormat.SampleRate);
+            // A server honoring HTTP Range starts close to the target immediately.
+            // Fall back to decoded-frame skipping only when the server ignores Range.
+            long framesToSkip = response.StatusCode == HttpStatusCode.PartialContent
+                ? 0
+                : (long)(_seekStartSeconds * decoder.OutputFormat.SampleRate);
             do
             {
                 token.ThrowIfCancellationRequested();
@@ -200,6 +214,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     if (bitrateFrameCount % 25 == 0)
                     {
                         int averageBitrate = (int)(bitrateTotal / bitrateFrameCount);
+                        Interlocked.Exchange(ref _averageBitrate, averageBitrate);
                         try { FormatDetected?.Invoke(frame.SampleRate, averageBitrate, sourceChannels); } catch { }
                     }
                 }
