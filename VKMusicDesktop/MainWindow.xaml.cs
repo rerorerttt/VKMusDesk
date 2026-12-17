@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private TaskCompletionSource<VkApiAudioTrack>? _vkPendingTrackCompletion;
     private long _vkPendingTrackGeneration;
     private string _vkCurrentStreamUrl = "";
+    private string _vkCurrentTrackId = "";
     private string _vkCurrentTrackTitle = "";
     private string _vkCurrentTrackArtist = "";
     private bool _vkDownloadInProgress;
@@ -2064,6 +2065,7 @@ public partial class MainWindow : Window
                 await StartVkTestPlaybackAsync(streamUrl, generation);
                 if (generation != _vkPendingTrackGeneration) return;
                 _vkCurrentStreamUrl = streamUrl;
+                _vkCurrentTrackId = ids;
                 _vkCurrentTrackTitle = title;
                 _vkCurrentTrackArtist = artist;
                 VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
@@ -2421,6 +2423,7 @@ public partial class MainWindow : Window
     {
         _vkTestPaused = false;
         _vkCurrentStreamUrl = "";
+        _vkCurrentTrackId = "";
         _vkCurrentTrackTitle = "";
         _vkCurrentTrackArtist = "";
         if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
