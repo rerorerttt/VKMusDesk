@@ -2264,6 +2264,8 @@ public partial class MainWindow : Window
                 _vkTestPlayerOutputMode = "asio";
                 _vkTestPlayerAsioDriver = _audioOutputSettings.AsioDriver;
                 _vkTestAsioOutput.SetVolume((float)_vkPlaybackVolume);
+                _vkTestAsioOutput.AudioLevelsAvailable += (left, right) =>
+                    _vuMeterCapture?.SetDirectLevels(left, right);
                 var firstPcm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _vkTestAsioOutput.StatusChanged += message =>
                 {
@@ -2885,7 +2887,8 @@ public partial class MainWindow : Window
             _vuMeterRenderer ??= new VuMeterRenderer();
             _vuMeterAspectRatio = (double)_vuMeterRenderer.Width / _vuMeterRenderer.Height;
             _vuMeterCapture ??= new VuMeterAudioCapture();
-            _vuMeterCapture.Start();
+            if (_vkTestPlayerOutputMode != "asio")
+                _vuMeterCapture.Start();
             VuMeterHost.Visibility = Visibility.Visible;
             UpdateTopDockLayout();
             UpdateVuMeterSize(VuMeterHost.Height);
