@@ -384,7 +384,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
         catch (Exception ex)
         {
-            if (generation == Volatile.Read(ref _generation) && Volatile.Read(ref _disposed) == 0)
+            if (ReferenceEquals(pipe, _pipe) && Volatile.Read(ref _disposed) == 0)
             {
                 LastError = ex.ToString();
                 ReportStatus("ASIO_PIPE_FAILED error=" + LastError);
