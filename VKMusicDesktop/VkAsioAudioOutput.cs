@@ -60,8 +60,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Attach(MediaPlayer player)
     {
-        player.SetAudioCallbacks(_playCallback, _pauseCallback, _resumeCallback, _flushCallback, _drainCallback);
+        // Match the official LibVLCSharp AudioCallbacks sample: register format setup first.
         player.SetAudioFormatCallback(_setupCallback, _cleanupCallback);
+        player.SetAudioCallbacks(_playCallback, _pauseCallback, _resumeCallback, _flushCallback, _drainCallback);
     }
 
     private int OnSetup(ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels)
