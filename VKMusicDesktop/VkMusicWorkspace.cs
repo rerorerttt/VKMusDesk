@@ -40,6 +40,10 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
     private int _renderGeneration;
+    private StackPanel? _trackRowsHost;
+    private WrapPanel? _playlistWrapHost;
+    private Task _trackRenderTask = Task.CompletedTask;
+    private Task _playlistRenderTask = Task.CompletedTask;
     private readonly TextBlock _formatInfo = new();
     private string _currentTrackId = "";
     private bool _currentTrackStopped = true;
@@ -414,19 +418,25 @@ internal sealed class VkMusicWorkspace : UserControl
 
             // Load both collections independently: a failure in audio.get must not
             // prevent the user's playlists from appearing (and vice versa).
-            Task<IReadOnlyList<VkMusicTrack>> tracksTask = _library.GetMyTracksAsync();
-            Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = _library.GetMyPlaylistsAsync();
+            const int firstTrackPage = 40;
+            const int firstPlaylistPage = 24;
+            Task<IReadOnlyList<VkMusicTrack>> tracksTask = _library.GetMyTracksAsync(count: firstTrackPage);
+            Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = _library.GetMyPlaylistsAsync(count: firstPlaylistPage);
             try { tracks = await tracksTask; }
             catch (Exception ex) { tracksError = ex.Message; }
             if (tracksError is null)
             {
                 ShowTracks(tracks, "Сохранённые треки");
+                if (tracks.Count == firstTrackPage)
+                    _ = LoadRemainingTracksAsync(tracks.Count, _renderGeneration);
                 await Task.Yield();
             }
             try { playlists = await playlistsTask; }
             catch (Exception ex) { playlistsError = ex.Message; }
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
+            if (playlists.Count == firstPlaylistPage)
+                _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
             if (tracksError is null && playlistsError is null)
                 SetStatus(tracks.Count + " треков · " + playlists.Count + " плейлистов");
             else
@@ -441,9 +451,50 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
-            var playlists = await _library.GetMyPlaylistsAsync();
+            const int firstPage = 24;
+            var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
             ShowPlaylists(playlists, false);
+            if (playlists.Count == firstPage)
+                _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
         }, "Загрузка плейлистов…");
+    }
+
+    private async Task LoadRemainingTracksAsync(int offset, int generation)
+    {
+        await _trackRenderTask;
+        if (generation != _renderGeneration || _trackRowsHost is null) return;
+        try
+        {
+            var more = await _library.GetMyTracksAsync(offset: offset, count: 160);
+            if (generation != _renderGeneration || more.Count == 0) return;
+            int firstIndex = _queue.Count;
+            _queue.AddRange(more);
+            _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, more.ToArray(), firstIndex, generation);
+            await _trackRenderTask;
+            SetStatus(_queue.Count + " треков");
+        }
+        catch (Exception ex)
+        {
+            if (generation == _renderGeneration) SetStatus("Не удалось дозагрузить треки: " + ex.Message);
+        }
+    }
+
+    private async Task LoadRemainingPlaylistsAsync(int offset, int generation)
+    {
+        await _playlistRenderTask;
+        if (generation != _renderGeneration || _playlistWrapHost is null) return;
+        try
+        {
+            var more = await _library.GetMyPlaylistsAsync(offset: offset, count: 76);
+            if (generation != _renderGeneration || more.Count == 0) return;
+            _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, more.ToArray(), 0, generation);
+            await _playlistRenderTask;
+            SetStatus(_queue.Count + " треков · " + (offset + more.Count) + " плейлистов");
+        }
+        catch (Exception ex)
+        {
+            if (generation == _renderGeneration) SetStatus("Не удалось дозагрузить плейлисты: " + ex.Message);
+        }
     }
 
     private async Task SearchAsync()
@@ -515,14 +566,16 @@ internal sealed class VkMusicWorkspace : UserControl
         }
 
         var rows = new StackPanel();
+        _trackRowsHost = rows;
         _content.Children.Add(rows);
         VkMusicTrack[] snapshot = _queue.ToArray();
         const int firstBatch = 24;
         int initialCount = Math.Min(firstBatch, snapshot.Length);
         for (int i = 0; i < initialCount; i++)
             AddTrackRow(rows, snapshot[i], i);
-        if (initialCount < snapshot.Length)
-            _ = AppendTrackRowsAsync(rows, snapshot, initialCount, generation);
+        _trackRenderTask = initialCount < snapshot.Length
+            ? AppendTrackRowsAsync(rows, snapshot, initialCount, generation)
+            : Task.CompletedTask;
         SetPlaybackState(_currentTrackId, _nowPlaying.Text, _artist.Text,
             _currentTrackStopped, _currentTrackPaused, 0, 0, _volumeSlider.Value);
         SetStatus(_queue.Count + " треков");
@@ -781,14 +834,16 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 22)
         });
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        _playlistWrapHost = wrap;
         _content.Children.Add(wrap);
         VkMusicPlaylist[] snapshot = playlists.ToArray();
         const int firstBatch = 8;
         int initialCount = Math.Min(firstBatch, snapshot.Length);
         for (int i = 0; i < initialCount; i++)
             AddPlaylistCard(wrap, snapshot[i]);
-        if (initialCount < snapshot.Length)
-            _ = AppendPlaylistCardsAsync(wrap, snapshot, initialCount, generation);
+        _playlistRenderTask = initialCount < snapshot.Length
+            ? AppendPlaylistCardsAsync(wrap, snapshot, initialCount, generation)
+            : Task.CompletedTask;
         SetStatus(snapshot.Length + (albums ? " альбомов" : " плейлистов"));
     }
 
