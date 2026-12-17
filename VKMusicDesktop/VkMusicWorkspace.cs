@@ -234,7 +234,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Width = 104, Height = 34, Margin = new Thickness(0, 0, 6, 0),
             ItemsSource = new[] { "Треки", "Плейлисты", "Альбомы" },
-            SelectedIndex = 0, Background = Brush("#20232D"), Foreground = Brush("#F4F4F5"),
+            SelectedIndex = 0, IsEditable = true, IsReadOnly = true, StaysOpenOnEdit = true,
+            Background = Brush("#20232D"), Foreground = Brush("#F4F4F5"),
             BorderBrush = Brush("#343845"), VerticalContentAlignment = VerticalAlignment.Center,
             ItemContainerStyle = new Style(typeof(ComboBoxItem))
             {
