@@ -1,15 +1,15 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using LibVLCSharp.Shared;
 using NAudio.Wave;
 
 namespace VKMusicDesktop;
 
 /// <summary>
-/// Bridges LibVLC decoded PCM to a real installed ASIO driver.
-/// LibVLC is forced to 32-bit float PCM; sample rate is retained
-/// from the decoded stream and the ASIO driver is opened for that exact rate.
+/// Routes LibVLC decoded PCM directly to the selected ASIO driver.
+/// LibVLC's own audio output is disabled while these callbacks are attached.
 /// </summary>
 internal sealed class VkAsioAudioOutput : IDisposable
 {
@@ -25,9 +25,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private AsioOut? _asio;
     private BufferedWaveProvider? _buffer;
     private int _channels = 2;
+    private int _firstPcmReported;
+    private long _receivedSampleFrames;
     private bool _disposed;
 
     public string LastError { get; private set; } = "";
+    public event Action<string>? StatusChanged;
 
     public VkAsioAudioOutput(string driverName)
     {
@@ -43,6 +46,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Attach(MediaPlayer player)
     {
+        // Per LibVLCSharp documentation, setting audio callbacks overrides every
+        // other LibVLC audio output. There is deliberately no Windows-output fallback.
         player.SetAudioCallbacks(_playCallback, _pauseCallback, _resumeCallback, _flushCallback, _drainCallback);
         player.SetAudioFormatCallback(_setupCallback, _cleanupCallback);
     }
@@ -57,7 +62,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 if (rate < 8000 || rate > 384000)
                     throw new InvalidOperationException($"Недопустимая частота потока: {rate} Гц.");
                 _channels = 2;
-                channels = 2;
+                channels = (uint)_channels;
                 Marshal.Copy(Encoding.ASCII.GetBytes("FL32"), 0, format, 4);
                 var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat((int)rate, _channels);
                 _buffer = new BufferedWaveProvider(waveFormat)
@@ -70,13 +75,20 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 _asio.Init(_buffer);
                 _asio.Play();
                 LastError = "";
-                return 0;
+                Interlocked.Exchange(ref _firstPcmReported, 0);
+                Interlocked.Exchange(ref _receivedSampleFrames, 0);
             }
+
+            StatusChanged?.Invoke($"ASIO_SETUP_OK driver={_driverName} rate={rate} channels={channels}");
+            return 0;
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
-            DisposeDevice();
+            lock (_sync) DisposeDevice();
+            StatusChanged?.Invoke($"ASIO_SETUP_FAILED driver={_driverName} error={LastError}");
+            // LibVLC skips audio when setup returns non-zero; it must not silently
+            // route this stream through the Windows audio output.
             return -1;
         }
     }
@@ -87,32 +99,44 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             int byteCount = checked((int)count * _channels * sizeof(float));
             if (byteCount <= 0 || samples == IntPtr.Zero) return;
+
             byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
             try
             {
                 Marshal.Copy(samples, rented, 0, byteCount);
                 lock (_sync)
-                    _buffer?.AddSamples(rented, 0, byteCount);
+                {
+                    if (_buffer is null)
+                        throw new InvalidOperationException("LibVLC передал PCM, но ASIO-буфер уже закрыт.");
+                    _buffer.AddSamples(rented, 0, byteCount);
+                }
             }
             finally
             {
                 ArrayPool<byte>.Shared.Return(rented);
             }
+
+            Interlocked.Add(ref _receivedSampleFrames, count);
+            if (Interlocked.Exchange(ref _firstPcmReported, 1) == 0)
+                StatusChanged?.Invoke($"ASIO_PCM_RECEIVED driver={_driverName} frames={count}");
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
+            StatusChanged?.Invoke($"ASIO_PCM_FAILED driver={_driverName} error={LastError}");
         }
     }
 
     private void OnPause(IntPtr data, long pts)
     {
-        try { lock (_sync) _asio?.Pause(); } catch (Exception ex) { LastError = ex.Message; }
+        try { lock (_sync) _asio?.Pause(); }
+        catch (Exception ex) { LastError = ex.Message; StatusChanged?.Invoke("ASIO_PAUSE_FAILED error=" + LastError); }
     }
 
     private void OnResume(IntPtr data, long pts)
     {
-        try { lock (_sync) _asio?.Play(); } catch (Exception ex) { LastError = ex.Message; }
+        try { lock (_sync) _asio?.Play(); }
+        catch (Exception ex) { LastError = ex.Message; StatusChanged?.Invoke("ASIO_RESUME_FAILED error=" + LastError); }
     }
 
     private void OnFlush(IntPtr data, long pts)
@@ -125,6 +149,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private void OnCleanup(IntPtr opaque)
     {
         lock (_sync) DisposeDevice();
+        StatusChanged?.Invoke("ASIO_OUTPUT_CLOSED");
     }
 
     private void DisposeDevice()
