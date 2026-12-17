@@ -1,92 +1,174 @@
-using System.IO;
 using System.Diagnostics;
+using System.IO;
 using System.IO.Pipes;
+using System.Net;
+using System.Net.Http;
 using System.Threading.Channels;
-using System.Runtime.InteropServices;
-using System.Text;
-using LibVLCSharp.Shared;
+using NAudio.Wave;
 
 namespace VKMusicDesktop;
 
 /// <summary>
-/// Keeps the ASIO driver out of the player process. LibVLC PCM is copied into a
-/// bounded queue; a background writer forwards it to an isolated ASIO host.
+/// Direct VK MP3 -> NAudio MP3 frame decoder -> isolated ASIO host.
+/// LibVLC is deliberately not involved in the ASIO path.
 /// </summary>
 internal sealed class VkAsioAudioOutput : IDisposable
 {
+    private static readonly HttpClient Http = new(new HttpClientHandler
+    {
+        AutomaticDecompression = DecompressionMethods.None
+    })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
     private readonly string _driverName;
-    private readonly MediaPlayer.LibVLCAudioPlayCb _playCallback;
-    private readonly MediaPlayer.LibVLCAudioPauseCb _pauseCallback;
-    private readonly MediaPlayer.LibVLCAudioResumeCb _resumeCallback;
-    private readonly MediaPlayer.LibVLCAudioFlushCb _flushCallback;
-    private readonly MediaPlayer.LibVLCAudioDrainCb _drainCallback;
-    private readonly MediaPlayer.LibVLCAudioSetupCb _setupCallback;
-    private readonly MediaPlayer.LibVLCAudioCleanupCb _cleanupCallback;
     private Channel<Packet> _queue = CreateQueue();
     private NamedPipeClientStream? _pipe;
     private Process? _host;
     private Task? _writerTask;
-    private int _channels = 2;
-    private int _playCallbacks;
+    private Task? _decodeTask;
+    private CancellationTokenSource? _playbackCts;
+    private HttpResponseMessage? _activeResponse;
+    private readonly ManualResetEventSlim _resumeEvent = new(true);
+    private int _disposed;
+    private int _callbacks;
     private long _frames;
     private long _bytes;
     private long _dropped;
-    private int _disposed;
     private string _pipeName = "";
+
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
 
     private readonly record struct Packet(byte[]? Data, int Command);
 
     private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(
-        new BoundedChannelOptions(48)
+        new BoundedChannelOptions(96)
         {
             SingleReader = true,
-            SingleWriter = false,
+            SingleWriter = true,
             FullMode = BoundedChannelFullMode.Wait
         });
 
-    public VkAsioAudioOutput(string driverName)
+    public VkAsioAudioOutput(string driverName) => _driverName = driverName;
+
+    public void Start(string streamUrl)
     {
-        _driverName = driverName;
-        _playCallback = OnPlay;
-        _pauseCallback = (_, _) => QueueCommand(-1);
-        _resumeCallback = (_, _) => QueueCommand(-2);
-        _flushCallback = (_, _) => QueueCommand(-3);
-        _drainCallback = _ => { };
-        _setupCallback = OnSetup;
-        _cleanupCallback = OnCleanup;
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        Stop();
+        LastError = "";
+        _playbackCts = new CancellationTokenSource();
+        var token = _playbackCts.Token;
+        _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, token), token);
+        ReportStatus("ASIO_STREAM_CONNECTING driver=" + _driverName);
     }
 
-    public void Attach(MediaPlayer player)
+    public void Pause()
     {
-        // Match the official LibVLCSharp AudioCallbacks sample: register format setup first.
-        player.SetAudioFormatCallback(_setupCallback, _cleanupCallback);
-        player.SetAudioCallbacks(_playCallback, _pauseCallback, _resumeCallback, _flushCallback, _drainCallback);
+        _resumeEvent.Reset();
+        QueueCommand(-1);
+        ReportStatus("ASIO_STREAM_PAUSED");
     }
 
-    private int OnSetup(ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels)
+    public void Resume()
     {
+        _resumeEvent.Set();
+        QueueCommand(-2);
+        ReportStatus("ASIO_STREAM_RESUMED");
+    }
+
+    private async Task DecodeAndForwardAsync(string url, CancellationToken token)
+    {
+        IMp3FrameDecompressor? decoder = null;
         try
         {
-            if (rate < 8000 || rate > 384000 || channels is 0 or > 8 || format == IntPtr.Zero)
-                throw new InvalidOperationException($"Invalid LibVLC audio format: rate={rate}, channels={channels}.");
-            byte[] original = new byte[4];
-            Marshal.Copy(format, original, 0, 4);
-            _channels = 2;
-            channels = 2;
-            Marshal.Copy(Encoding.ASCII.GetBytes("FL32"), 0, format, 4);
-            StartHost((int)rate, _channels);
-            ReportStatus($"ASIO_SETUP_OK driver={_driverName} isolatedHost=true inputFormat={Encoding.ASCII.GetString(original)} inputRate={rate} inputChannels={channels} outputFormat=FL32");
-            return 0;
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Referrer = new Uri("https://vk.com/");
+            request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+            var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            _activeResponse = response;
+            response.EnsureSuccessStatusCode();
+            await using var network = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var stream = new ReadFullyStream(network, token);
+
+            Mp3Frame? frame = Mp3Frame.LoadFromStream(stream);
+            if (frame is null)
+                throw new InvalidDataException("VK returned an empty or invalid MP3 stream.");
+
+            int sourceChannels = frame.ChannelMode == ChannelMode.Mono ? 1 : 2;
+            var sourceFormat = new Mp3WaveFormat(frame.SampleRate, sourceChannels, frame.FrameLength, frame.BitRate);
+            decoder = new AcmMp3FrameDecompressor(sourceFormat);
+            if (decoder.OutputFormat.BitsPerSample != 16)
+                throw new NotSupportedException("The Windows MP3 decoder returned an unsupported PCM depth: " + decoder.OutputFormat.BitsPerSample);
+
+            StartHost(decoder.OutputFormat.SampleRate, 2);
+            ReportStatus($"ASIO_STREAM_CONNECTED codec=MP3 sourceRate={frame.SampleRate} sourceChannels={sourceChannels} sourceBitrate={frame.BitRate} pcmRate={decoder.OutputFormat.SampleRate} pcmBits={decoder.OutputFormat.BitsPerSample} driver={_driverName}");
+
+            byte[] decoded = new byte[16384];
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                _resumeEvent.Wait(token);
+                int decodedBytes = decoder.DecompressFrame(frame, decoded, 0);
+                if (decodedBytes > 0)
+                {
+                    byte[] floatPcm = ConvertPcm16ToStereoFloat(decoded, decodedBytes, decoder.OutputFormat.Channels);
+                    await _queue.Writer.WriteAsync(new Packet(floatPcm, 0), token).ConfigureAwait(false);
+                    long frameCount = floatPcm.Length / (sizeof(float) * 2);
+                    Interlocked.Add(ref _frames, frameCount);
+                    Interlocked.Add(ref _bytes, floatPcm.Length);
+                    int packets = Interlocked.Increment(ref _callbacks);
+                    if (packets == 1)
+                        ReportStatus($"ASIO_PCM_FIRST_CALLBACK frames={frameCount} bytes={floatPcm.Length}");
+                    else if (packets % 250 == 0)
+                        ReportStatus($"ASIO_PCM_PROGRESS callbacks={packets} frames={Interlocked.Read(ref _frames)} bytes={Interlocked.Read(ref _bytes)} dropped={Interlocked.Read(ref _dropped)}");
+                }
+
+                frame = Mp3Frame.LoadFromStream(stream);
+            }
+            while (frame is not null && !token.IsCancellationRequested);
+
+            if (!token.IsCancellationRequested)
+                ReportStatus("ASIO_STREAM_ENDED");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            ReportStatus("ASIO_STREAM_CANCELLED");
         }
         catch (Exception ex)
         {
             LastError = ex.ToString();
-            StopHost();
-            ReportStatus("ASIO_SETUP_FAILED driver=" + _driverName + " error=" + LastError);
-            return -1;
+            ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
         }
+        finally
+        {
+            decoder?.Dispose();
+            _activeResponse = null;
+            StopHost();
+        }
+    }
+
+    private static byte[] ConvertPcm16ToStereoFloat(byte[] source, int bytes, int sourceChannels)
+    {
+        if (sourceChannels is not (1 or 2))
+            throw new NotSupportedException("Only mono and stereo VK MP3 streams are supported.");
+
+        int samples = bytes / sizeof(short);
+        int frames = samples / sourceChannels;
+        var result = new byte[checked(frames * 2 * sizeof(float))];
+        for (int i = 0; i < frames; i++)
+        {
+            short left = BitConverter.ToInt16(source, i * sourceChannels * sizeof(short));
+            short right = sourceChannels == 2
+                ? BitConverter.ToInt16(source, (i * 2 + 1) * sizeof(short))
+                : left;
+            float leftFloat = left / 32768f;
+            float rightFloat = right / 32768f;
+            Buffer.BlockCopy(BitConverter.GetBytes(leftFloat), 0, result, i * 2 * sizeof(float), sizeof(float));
+            Buffer.BlockCopy(BitConverter.GetBytes(rightFloat), 0, result, (i * 2 + 1) * sizeof(float), sizeof(float));
+        }
+        return result;
     }
 
     private void StartHost(int rate, int channels)
@@ -106,11 +188,21 @@ internal sealed class VkAsioAudioOutput : IDisposable
         start.ArgumentList.Add(_driverName);
         _host = Process.Start(start) ?? throw new InvalidOperationException("Could not start isolated ASIO host.");
         _host.EnableRaisingEvents = true;
-        _host.Exited += (_, _) => { int code = SafeExitCode(); if (code != 0) { LastError = "ASIO host exited with code " + code; ReportStatus("ASIO_HOST_EXITED exitCode=" + code); } else ReportStatus("ASIO_HOST_STOPPED"); };
+        _host.Exited += (_, _) =>
+        {
+            int code = SafeExitCode();
+            if (code != 0)
+            {
+                LastError = "ASIO host exited with code " + code;
+                ReportStatus("ASIO_HOST_EXITED exitCode=" + code);
+            }
+            else ReportStatus("ASIO_HOST_STOPPED");
+        };
+
         _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
         _pipe.Connect(12000);
         _pipe.ReadTimeout = 15000;
-        using (var writer = new BinaryWriter(_pipe, Encoding.UTF8, leaveOpen: true))
+        using (var writer = new BinaryWriter(_pipe, System.Text.Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(rate);
             writer.Write(channels);
@@ -119,6 +211,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         int ready = _pipe.ReadByte();
         if (ready != 1)
             throw new InvalidOperationException("ASIO host did not confirm successful driver initialization.");
+
         _writerTask = Task.Run(WriterLoop);
         LastError = "";
         ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={_host.Id} rate={rate} channels={channels}");
@@ -127,31 +220,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private int SafeExitCode()
     {
         try { return _host?.ExitCode ?? -1; } catch { return -1; }
-    }
-
-    private void OnPlay(IntPtr data, IntPtr samples, uint count, long pts)
-    {
-        try
-        {
-            if (Volatile.Read(ref _disposed) != 0 || samples == IntPtr.Zero || count == 0) return;
-            int length = checked((int)count * _channels * sizeof(float));
-            var copy = new byte[length];
-            Marshal.Copy(samples, copy, 0, length);
-            if (!_queue.Writer.TryWrite(new Packet(copy, 0)))
-                Interlocked.Increment(ref _dropped);
-            Interlocked.Add(ref _frames, count);
-            Interlocked.Add(ref _bytes, length);
-            int callbacks = Interlocked.Increment(ref _playCallbacks);
-            if (callbacks == 1)
-                ReportStatus($"ASIO_PCM_FIRST_CALLBACK driver={_driverName} frames={count} bytes={length} pts={pts}");
-            else if (callbacks % 250 == 0)
-                ReportStatus($"ASIO_PCM_PROGRESS callbacks={callbacks} frames={Interlocked.Read(ref _frames)} bytes={Interlocked.Read(ref _bytes)} dropped={Interlocked.Read(ref _dropped)}");
-        }
-        catch (Exception ex)
-        {
-            LastError = ex.ToString();
-            ReportStatus("ASIO_PCM_FAILED error=" + LastError);
-        }
     }
 
     private void QueueCommand(int command)
@@ -165,31 +233,30 @@ internal sealed class VkAsioAudioOutput : IDisposable
         try
         {
             if (_pipe is null) return;
-            using var writer = new BinaryWriter(_pipe, Encoding.UTF8, leaveOpen: true);
-            await foreach (var packet in _queue.Reader.ReadAllAsync())
+            using var writer = new BinaryWriter(_pipe, System.Text.Encoding.UTF8, leaveOpen: true);
+            await foreach (var packet in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
                 writer.Write(packet.Data?.Length ?? packet.Command);
                 if (packet.Data is not null) writer.Write(packet.Data);
                 writer.Flush();
-                if (packet.Command == int.MinValue) break;
             }
         }
         catch (Exception ex)
         {
-            LastError = ex.ToString();
-            ReportStatus("ASIO_PIPE_FAILED error=" + LastError);
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                LastError = ex.ToString();
+                ReportStatus("ASIO_PIPE_FAILED error=" + LastError);
+            }
         }
     }
 
-    private void OnCleanup(IntPtr opaque) => StopHost();
-
     private void StopHost()
     {
-        try { _queue.Writer.TryWrite(new Packet(null, 0)); } catch { }
         try { _queue.Writer.TryComplete(); } catch { }
-        try { _writerTask?.Wait(500); } catch { }
         try { _pipe?.Dispose(); } catch { }
         _pipe = null;
+        try { _writerTask?.Wait(1000); } catch { }
         try
         {
             if (_host is { HasExited: false })
@@ -210,11 +277,75 @@ internal sealed class VkAsioAudioOutput : IDisposable
     }
 
     public string GetDiagnosticsSnapshot() =>
-        $"ASIO_RUNTIME isolatedHost={(_host is { HasExited: false })} pid={(_host is { HasExited: false } ? _host.Id : 0)} callbacks={Interlocked.CompareExchange(ref _playCallbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} lastError={LastError}";
+        $"ASIO_RUNTIME directMp3Decode=true isolatedHost={(_host is { HasExited: false })} pid={(_host is { HasExited: false } ? _host.Id : 0)} callbacks={Interlocked.CompareExchange(ref _callbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} lastError={LastError}";
+
+    public void Stop()
+    {
+        try { _playbackCts?.Cancel(); } catch { }
+        _resumeEvent.Set();
+        try { Interlocked.Exchange(ref _activeResponse, null)?.Dispose(); } catch { }
+        try { _queue.Writer.TryComplete(); } catch { }
+        StopHost();
+        _playbackCts?.Dispose();
+        _playbackCts = null;
+        _decodeTask = null;
+    }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        StopHost();
+        Stop();
+        _resumeEvent.Dispose();
+    }
+
+    private sealed class ReadFullyStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly CancellationToken _token;
+        private long _position;
+
+        public ReadFullyStream(Stream inner, CancellationToken token)
+        {
+            _inner = inner;
+            _token = token;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                _token.ThrowIfCancellationRequested();
+                int read = _inner.Read(buffer, offset + total, count - total);
+                if (read == 0) break;
+                total += read;
+                _position += read;
+            }
+            return total;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            int total = 0;
+            while (total < buffer.Length)
+            {
+                _token.ThrowIfCancellationRequested();
+                int read = _inner.Read(buffer[total..]);
+                if (read == 0) break;
+                total += read;
+                _position += read;
+            }
+            return total;
+        }
     }
 }
