@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace VKMusicDesktop;
 
@@ -40,11 +41,18 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
     private readonly HashSet<string> _loadedPlaylistKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _loadedTrackKeys = new(StringComparer.Ordinal);
+    private bool _isMyMusicView;
+    private bool _isMyPlaylistsView;
+    private bool _hasMoreTrackPages;
+    private bool _hasMorePlaylistPages;
+    private bool _loadingTrackPage;
+    private bool _loadingPlaylistPage;
+    private int _trackPageOffset;
+    private int _playlistPageOffset;
     private readonly HashSet<string> _myTrackIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _myPlaylistKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
-    private Task? _savedStateTask;
-    private bool _savedStateLoaded;
     private double _currentDuration;
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
@@ -111,7 +119,10 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         Content = _scrollViewer;
         _scrollViewer.ScrollChanged += (_, _) =>
+        {
             ScrollMetricsChanged?.Invoke(_scrollViewer.VerticalOffset, _scrollViewer.ScrollableHeight);
+            RequestMoreLibraryItems();
+        };
         Loaded += async (_, _) => await LoadMyMusicAsync();
     }
 
@@ -469,6 +480,10 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadMyMusicAsync()
     {
+        _isMyMusicView = true;
+        _isMyPlaylistsView = false;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
@@ -497,8 +512,8 @@ internal sealed class VkMusicWorkspace : UserControl
                     _savedTrackIds[fingerprint] = track.Id;
                 }
                 ShowTracks(tracks, "Сохранённые треки");
-                if (tracks.Count == firstTrackPage)
-                    _ = LoadRemainingTracksAsync(tracks.Count, _renderGeneration);
+                _trackPageOffset = tracks.Count;
+                _hasMoreTrackPages = tracks.Count > 0;
                 await Task.Yield();
             }
             try { playlists = await playlistsTask; }
@@ -507,7 +522,8 @@ internal sealed class VkMusicWorkspace : UserControl
             _loadedPlaylistKeys.Clear();
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
-            _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
+            _playlistPageOffset = playlists.Count;
+            _hasMorePlaylistPages = playlists.Count > 0;
             if (tracksError is null && playlistsError is null)
                 SetStatus(tracks.Count + " треков · " + playlists.Count + " плейлистов");
             else
@@ -518,6 +534,10 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadPlaylistsAsync()
     {
+        _isMyMusicView = false;
+        _isMyPlaylistsView = true;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
@@ -526,19 +546,51 @@ internal sealed class VkMusicWorkspace : UserControl
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
-            _ = LoadRemainingPlaylistsAsync(playlists.Count, _renderGeneration);
+            _playlistPageOffset = playlists.Count;
+            _hasMorePlaylistPages = playlists.Count > 0;
         }, "Загрузка плейлистов…");
     }
 
-    private async Task LoadRemainingTracksAsync(int offset, int generation)
+    private void RequestMoreLibraryItems()
     {
-        await _trackRenderTask;
-        if (generation != _renderGeneration || _trackRowsHost is null) return;
+        if (!_isMyMusicView && !_isMyPlaylistsView) return;
+        double remaining = _scrollViewer.ScrollableHeight - _scrollViewer.VerticalOffset;
+        double threshold = Math.Max(520, _scrollViewer.ViewportHeight * 0.8);
+        if (remaining > threshold) return;
+        if (_isMyMusicView && _hasMoreTrackPages && !_loadingTrackPage)
+            _ = LoadNextTrackPageAsync();
+        if ((_isMyMusicView || _isMyPlaylistsView) && _hasMorePlaylistPages && !_loadingPlaylistPage)
+            _ = LoadNextPlaylistPageAsync();
+    }
+
+    private async Task LoadNextTrackPageAsync()
+    {
+        if (!_isMyMusicView || !_hasMoreTrackPages || _loadingTrackPage || _trackRowsHost is null) return;
+        _loadingTrackPage = true;
+        int generation = _renderGeneration;
         try
         {
-            var more = await _library.GetMyTracksAsync(offset: offset, count: 160);
-            if (generation != _renderGeneration || more.Count == 0) return;
-            foreach (var track in more)
+            await _trackRenderTask;
+            if (generation != _renderGeneration || !_isMyMusicView) return;
+            var page = await _library.GetMyTracksAsync(offset: _trackPageOffset, count: 80);
+            if (generation != _renderGeneration || !_isMyMusicView) return;
+            if (page.Count == 0)
+            {
+                _hasMoreTrackPages = false;
+                return;
+            }
+
+            var unseen = page
+                .Where(track => _loadedTrackKeys.Add(track.OwnerId + "_" + track.Id))
+                .ToArray();
+            _trackPageOffset += page.Count;
+            if (unseen.Length == 0)
+            {
+                _hasMoreTrackPages = false;
+                return;
+            }
+
+            foreach (var track in unseen)
             {
                 _myTrackIds.Add(track.Id);
                 _savedTrackIds[track.Id] = track.Id;
@@ -546,109 +598,73 @@ internal sealed class VkMusicWorkspace : UserControl
                 _myTrackIds.Add(fingerprint);
                 _savedTrackIds[fingerprint] = track.Id;
             }
+
             int firstIndex = _queue.Count;
-            _queue.AddRange(more);
-            _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, more.ToArray(), 0, generation, firstIndex);
+            _queue.AddRange(unseen);
+            _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, unseen, 0, generation, firstIndex);
             await _trackRenderTask;
-            SetStatus(_queue.Count + " треков");
-        }
-        catch (Exception ex)
-        {
-            if (generation == _renderGeneration) SetStatus("Не удалось дозагрузить треки: " + ex.Message);
-        }
-    }
-
-    private async Task LoadRemainingPlaylistsAsync(int offset, int generation)
-    {
-        await _playlistRenderTask;
-        if (generation != _renderGeneration || _playlistWrapHost is null) return;
-        try
-        {
-            int offsetCursor = offset;
-            while (generation == _renderGeneration)
-            {
-                var page = await _library.GetMyPlaylistsAsync(offset: offsetCursor, count: 100);
-                if (generation != _renderGeneration || page.Count == 0) return;
-                foreach (var playlist in page) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
-
-                // Some VK accounts receive a short page even when more playlists
-                // exist. Advance by the raw page size and stop only when VK returns
-                // no new playlist IDs, not when a page is shorter than requested.
-                offsetCursor += page.Count;
-                var unseen = page
-                    .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
-                    .ToArray();
-                if (unseen.Length == 0) return;
-
-                _playlistRenderTask = AppendPlaylistCardsAsync(
-                    _playlistWrapHost, unseen, 0, generation);
-                await _playlistRenderTask;
-                if (generation != _renderGeneration) return;
-
-                SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
-            }
+            if (generation == _renderGeneration)
+                SetStatus(_queue.Count + " треков загружено");
         }
         catch (Exception ex)
         {
             if (generation == _renderGeneration)
-                SetStatus("Не удалось дозагрузить плейлисты: " + ex.Message);
+                SetStatus("Не удалось загрузить следующую страницу треков: " + ex.Message);
+        }
+        finally
+        {
+            _loadingTrackPage = false;
+            if (generation == _renderGeneration)
+                Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         }
     }
 
-    private async Task EnsureSavedItemsLoadedAsync()
+    private async Task LoadNextPlaylistPageAsync()
     {
-        if (_savedStateLoaded) return;
-        if (_savedStateTask is not null)
+        if ((!_isMyMusicView && !_isMyPlaylistsView) ||
+            !_hasMorePlaylistPages || _loadingPlaylistPage || _playlistWrapHost is null) return;
+        _loadingPlaylistPage = true;
+        int generation = _renderGeneration;
+        try
         {
-            await _savedStateTask;
-            return;
-        }
-        _savedStateTask = LoadSavedItemsAsync();
-        try { await _savedStateTask; }
-        finally { _savedStateTask = null; }
-    }
-
-    private async Task LoadSavedItemsAsync()
-    {
-        var trackIds = new HashSet<string>(StringComparer.Ordinal);
-        var savedTrackIds = new Dictionary<string, string>(StringComparer.Ordinal);
-        var trackOffset = 0;
-        while (true)
-        {
-            var page = await _library.GetMyTracksAsync(trackOffset, 200);
-            if (page.Count == 0) break;
-            int added = 0;
-            foreach (var track in page)
+            await _playlistRenderTask;
+            if (generation != _renderGeneration) return;
+            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: 40);
+            if (generation != _renderGeneration) return;
+            if (page.Count == 0)
             {
-                if (trackIds.Add(track.Id)) added++;
-                savedTrackIds[track.Id] = track.Id;
-                savedTrackIds[TrackFingerprint(track)] = track.Id;
+                _hasMorePlaylistPages = false;
+                return;
             }
-            trackOffset += page.Count;
-            if (added == 0) break;
-        }
 
-        var playlistKeys = new HashSet<string>(StringComparer.Ordinal);
-        var playlistOffset = 0;
-        while (true)
-        {
-            var page = await _library.GetMyPlaylistsAsync(playlistOffset, 100);
-            if (page.Count == 0) break;
-            int added = 0;
+            _playlistPageOffset += page.Count;
             foreach (var playlist in page)
-                if (playlistKeys.Add(playlist.OwnerId + "_" + playlist.Id)) added++;
-            playlistOffset += page.Count;
-            if (added == 0) break;
-        }
+                _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            var unseen = page
+                .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
+                .ToArray();
+            if (unseen.Length == 0)
+            {
+                _hasMorePlaylistPages = false;
+                return;
+            }
 
-        _myTrackIds.Clear();
-        _myTrackIds.UnionWith(trackIds);
-        _myTrackIds.UnionWith(savedTrackIds.Keys);
-        _savedTrackIds.Clear();
-        foreach (var pair in savedTrackIds) _savedTrackIds[pair.Key] = pair.Value;
-        _myPlaylistKeys.Clear();
-        _myPlaylistKeys.UnionWith(playlistKeys);
-        _savedStateLoaded = true;
+            _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, unseen, 0, generation);
+            await _playlistRenderTask;
+            if (generation == _renderGeneration)
+                SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
+        }
+        catch (Exception ex)
+        {
+            if (generation == _renderGeneration)
+                SetStatus("Не удалось загрузить следующую страницу плейлистов: " + ex.Message);
+        }
+        finally
+        {
+            _loadingPlaylistPage = false;
+            if (generation == _renderGeneration)
+                Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+        }
     }
 
     private bool IsTrackSaved(VkMusicTrack track) =>
@@ -724,10 +740,12 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task SearchAsync()
     {
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
         string query = _searchBox.Text.Trim();
         if (query.Length == 0) { SetStatus("Введите поисковый запрос."); return; }
-        try { await EnsureSavedItemsLoadedAsync(); }
-        catch (Exception ex) { SetStatus("Не удалось проверить сохранённые элементы VK: " + ex.Message); return; }
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         switch (_searchScope.SelectedIndex)
@@ -751,6 +769,10 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
     {
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
         _openedPlaylist = playlist;
         _backButton.Visibility = Visibility.Visible;
         await RunLoadAsync(async () =>
@@ -777,6 +799,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _trackRowVisuals.Clear();
         _trackPlayButtons.Clear();
         _trackIds.Clear();
+        _loadedTrackKeys.Clear();
+        _trackRowsHost = null;
         _content.Children.Clear();
         if (_openedPlaylist is { } opened)
             AddOpenedPlaylistHeader(opened);
@@ -815,14 +839,15 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddTrackRow(rows, tracks[i], indexOffset + i);
-            if ((i - start + 1) % 16 == 0)
-                await Task.Yield();
+            if ((i - start + 1) % 8 == 0)
+                await Dispatcher.Yield(DispatcherPriority.Background);
         }
     }
 
     private void AddTrackRow(Panel rows, VkMusicTrack track, int index)
     {
         string trackId = track.OwnerId + "_" + track.Id;
+        _loadedTrackKeys.Add(trackId);
         bool active = _currentTrackId == trackId && !string.IsNullOrEmpty(trackId);
         var row = new Grid
         {
@@ -1114,8 +1139,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddPlaylistCard(wrap, playlists[i]);
-            if ((i - start + 1) % 6 == 0)
-                await Task.Yield();
+            if ((i - start + 1) % 3 == 0)
+                await Dispatcher.Yield(DispatcherPriority.Background);
         }
     }
 

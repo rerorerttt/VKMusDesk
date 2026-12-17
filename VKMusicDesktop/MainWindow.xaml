@@ -386,7 +386,7 @@
             </Grid>
         </Border>
 
-        <Border x:Name="VuMeterHost" Grid.Column="1" Grid.Row="2" Height="190" MinHeight="90"
+        <Border x:Name="VuMeterHost" Grid.Column="1" Grid.Row="1" Height="190" MinHeight="90"
                 HorizontalAlignment="Stretch" VerticalAlignment="Top"
                 Background="#090909" Visibility="Collapsed" ClipToBounds="False"
                 Panel.ZIndex="50">
