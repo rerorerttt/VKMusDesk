@@ -32,6 +32,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private HttpResponseMessage? _activeResponse;
     private readonly ManualResetEventSlim _resumeEvent = new(true);
     private int _disposed;
+    private readonly object _lifecycleSync = new();
     private int _generation;
     private int _callbacks;
     private long _frames;
@@ -62,19 +63,22 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Start(string streamUrl, double startSeconds = 0)
     {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        bool pauseAfterStart = _pauseAfterNextStart;
-        _pauseAfterNextStart = false;
-        Stop();
-        _pauseAfterNextStart = pauseAfterStart;
-        _streamUrl = streamUrl;
-        _seekStartSeconds = Math.Max(0, startSeconds);
-        LastError = "";
-        _playbackCts = new CancellationTokenSource();
-        var token = _playbackCts.Token;
-        int generation = Interlocked.Increment(ref _generation);
-        _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, token, generation), token);
-        ReportStatus("ASIO_STREAM_CONNECTING driver=" + _driverName);
+        lock (_lifecycleSync)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            bool pauseAfterStart = _pauseAfterNextStart;
+            _pauseAfterNextStart = false;
+            Stop();
+            _pauseAfterNextStart = pauseAfterStart;
+            _streamUrl = streamUrl;
+            _seekStartSeconds = Math.Max(0, startSeconds);
+            LastError = "";
+            _playbackCts = new CancellationTokenSource();
+            var token = _playbackCts.Token;
+            int generation = Interlocked.Increment(ref _generation);
+            _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, token, generation), token);
+            ReportStatus("ASIO_STREAM_CONNECTING driver=" + _driverName);
+        }
     }
 
     public void Pause()
@@ -99,10 +103,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Seek(double seconds)
     {
-        string url = _streamUrl;
-        if (string.IsNullOrWhiteSpace(url)) return;
-        _pauseAfterNextStart = !_resumeEvent.IsSet;
-        Start(url, Math.Max(0, seconds));
+        lock (_lifecycleSync)
+        {
+            string url = _streamUrl;
+            if (string.IsNullOrWhiteSpace(url)) return;
+            _pauseAfterNextStart = !_resumeEvent.IsSet;
+            Start(url, Math.Max(0, seconds));
+        }
     }
 
     // ASIO host shutdown/restart can wait for pipe acknowledgements. Keep that
@@ -360,18 +367,21 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Stop()
     {
-        _pauseAfterNextStart = false;
-        Interlocked.Increment(ref _generation);
-        try { _playbackCts?.Cancel(); } catch { }
-        _resumeEvent.Set();
-        try { Interlocked.Exchange(ref _activeResponse, null)?.Dispose(); } catch { }
-        try { _queue.Writer.TryComplete(); } catch { }
-        StopHost();
-        _playbackCts?.Dispose();
-        _playbackCts = null;
-        _decodeTask = null;
-        _streamUrl = "";
-        _seekStartSeconds = 0;
+        lock (_lifecycleSync)
+        {
+            _pauseAfterNextStart = false;
+            Interlocked.Increment(ref _generation);
+            try { _playbackCts?.Cancel(); } catch { }
+            _resumeEvent.Set();
+            try { Interlocked.Exchange(ref _activeResponse, null)?.Dispose(); } catch { }
+            try { _queue.Writer.TryComplete(); } catch { }
+            StopHost();
+            _playbackCts?.Dispose();
+            _playbackCts = null;
+            _decodeTask = null;
+            _streamUrl = "";
+            _seekStartSeconds = 0;
+        }
     }
 
     public void Dispose()
