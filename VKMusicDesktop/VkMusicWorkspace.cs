@@ -47,8 +47,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _updatingSeek;
     private bool _volumeUserInteracting;
     private bool _isSeeking;
-    private bool _settingSeekFromPointer;
-    private VkMusicPlaylist? _openedPlaylist;
+        private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
     private Image? _coverPreviewImage;
 
@@ -179,7 +178,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(controls, 2);
         grid.Children.Add(controls);
 
-        var volumePanel = new StackPanel { Width = 132, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var volumePanel = new StackPanel { Width = 122, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#A1A1A1") };
         volumePanel.Children.Add(volumeLabel);
         var volumeControl = new Slider
@@ -978,7 +977,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
     }
 
-    private static void SetSliderValueFromPointer(Slider slider, MouseButtonEventArgs e)
+    private static void SetSliderValueFromPointer(Slider slider, MouseEventArgs e)
     {
         if (slider.Template.FindName("PART_Track", slider) is not Track track || track.ActualWidth <= 0)
             return;
