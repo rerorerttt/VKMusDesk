@@ -302,48 +302,39 @@ public partial class MainWindow : Window
     }
     return null;
   };
-  const parseReloadAudioBody = rawBody => {
-    // VK wraps reload_audio JSON in <!json> ... <!>; it is not a plain JSON
-    // document. Some responses also include an HTML comment or escaped entities.
-    const candidates = [];
-    const envelope = /<!json>\s*([\s\S]*?)\s*<!>/gi;
-    let match;
-    while ((match = envelope.exec(rawBody)) !== null) candidates.push(match[1]);
-    if (!candidates.length) {
-      const cleaned = rawBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '').trim();
-      if (cleaned) candidates.push(cleaned);
-    }
-    for (let candidate of candidates) {
-      try { return JSON.parse(candidate); } catch {}
-      try {
-        const decoder = document.createElement('textarea');
-        decoder.innerHTML = candidate;
-        return JSON.parse(decoder.value);
-      } catch {}
-    }
-    throw new Error('VK returned an unrecognized reload_audio response envelope');
-  };
   const resolveDirectTrack = async info => {
-    if (!info?.ids || !info?.signedIds) throw new Error('Selected track has no VK access hashes');
+    if (!info?.ids || !info?.signedIds) return;
     const [ownerId, audioId] = info.ids.split('_');
-    if (!ownerId || !audioId) throw new Error('Selected track ID is invalid');
-    // Current VK reload_audio contract: POST al_audio.php with al=1 and the
-    // owner_audio_actionHash_urlHash key; the result is an array of audio rows.
-    const endpoint = location.origin + '/al_audio.php';
-    const body = new URLSearchParams({ al: '1', act: 'reload_audio', ids: info.signedIds });
-    const response = await fetch(endpoint, {
-      method: 'POST', credentials: 'include',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'X-Requested-With': 'XMLHttpRequest'
-      },
-      body
-    });
-    if (!response.ok) throw new Error('VK reload_audio HTTP ' + response.status);
-    const rawBody = await response.text();
-    const data = parseReloadAudioBody(rawBody);
-    const track = findResolvedTrack(data, ownerId, audioId);
-    if (!track?.url) throw new Error('VK reload_audio response did not contain selected track');
+    if (!ownerId || !audioId) return;
+    const requestBody = new URLSearchParams({ act: 'reload_audio', ids: info.signedIds });
+    const endpoints = [
+      // VK's working reload_audio endpoint is served by the mobile audio backend.
+      // The desktop SPA route at vk.ru/audio is a page endpoint and can return a
+      // successful HTTP response without the selected audio payload.
+      { url: 'https://m.vk.ru/audio', body: requestBody },
+      { url: location.origin + '/al_audio.php', body: new URLSearchParams({ al: '1', act: 'reload_audio', ids: info.signedIds }) }
+    ];
+    let track = null, lastError = '';
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint.url, {
+          method: 'POST', credentials: 'include',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          body: endpoint.body
+        });
+        if (!response.ok) { lastError = 'HTTP ' + response.status; continue; }
+        const rawBody = await response.text();
+        const jsonBody = rawBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '');
+        const data = JSON.parse(jsonBody);
+        track = findResolvedTrack(data, ownerId, audioId);
+        if (track?.url) break;
+        lastError = 'response did not contain selected track';
+      } catch (error) { lastError = String(error?.message || error); }
+    }
+    if (!track?.url) throw new Error('VK reload_audio failed: ' + lastError);
     window.chrome.webview.postMessage('VKMD_TEST_STREAM:' + JSON.stringify({
       ids: info.ids, url: track.url, title: track.title || info.title,
       artist: track.artist || info.artist,
@@ -1848,22 +1839,11 @@ public partial class MainWindow : Window
         if (ids.Length < 2) return false;
         try
         {
-            string json = body;
-            var envelope = System.Text.RegularExpressions.Regex.Match(
-                body, @"<!json>\s*(.*?)\s*<!>",
-                System.Text.RegularExpressions.RegexOptions.Singleline |
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (envelope.Success)
-                json = envelope.Groups[1].Value;
-            else
-                json = json.Replace("<!--", "").Replace("-->", "").Trim();
-
-            json = WebUtility.HtmlDecode(json);
-            int objectStart = json.IndexOf('{');
-            int arrayStart = json.IndexOf('[');
+            int objectStart = body.IndexOf('{');
+            int arrayStart = body.IndexOf('[');
             int start = objectStart < 0 ? arrayStart : arrayStart < 0 ? objectStart : Math.Min(objectStart, arrayStart);
             if (start < 0) return false;
-            using var document = JsonDocument.Parse(json[start..]);
+            using var document = JsonDocument.Parse(body[start..]);
             return FindVkTrack(document.RootElement, ids[0], ids[1], out track);
         }
         catch { return false; }
