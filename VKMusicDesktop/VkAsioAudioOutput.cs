@@ -53,7 +53,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private readonly record struct Packet(byte[]? Data, int Command);
 
     private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(
-        new BoundedChannelOptions(4)
+        new BoundedChannelOptions(96)
         {
             SingleReader = true,
             SingleWriter = false,
@@ -260,7 +260,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         StopHost();
         _queue = CreateQueue();
-        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 8, 4096);
+        _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
         _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate application executable.");
         var start = new ProcessStartInfo(exe)
@@ -357,22 +357,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private void StopHost()
     {
-        // Close the pipe first so a writer waiting for the host acknowledgement is
-        // released immediately. Waiting for the writer before closing the pipe used
-        // to consume 1.5 seconds, followed by another 1.5-second host wait.
         try { _queue.Writer.TryComplete(); } catch { }
+        try { _writerTask?.Wait(1500); } catch { }
         try { _pipe?.Dispose(); } catch { }
         _pipe = null;
-        try { _writerTask?.Wait(250); } catch { }
         try
         {
             if (_host is { HasExited: false })
             {
-                if (!_host.WaitForExit(250))
-                {
-                    _host.Kill(entireProcessTree: true);
-                    _host.WaitForExit(250);
-                }
+                if (!_host.WaitForExit(1500)) _host.Kill(entireProcessTree: true);
             }
         }
         catch { }
