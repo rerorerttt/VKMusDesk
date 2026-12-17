@@ -33,7 +33,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly List<Grid> _trackRowVisuals = new();
     private int _queueIndex = -1;
     private bool _updatingSeek;
-    private string _currentView = "tracks";
     private VkMusicPlaylist? _openedPlaylist;
 
     public VkMusicWorkspace(
@@ -177,18 +176,19 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(_durationLabel, 4);
         grid.Children.Add(_durationLabel);
 
-        seek = new Slider
+        var seekControl = new Slider
         {
             Minimum = 0, Maximum = 1, Value = 0, Height = 20,
             Margin = new Thickness(0, 0, 0, 0), Foreground = Brush("#A78BFA"),
             IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
-        seek.PreviewMouseLeftButtonUp += (_, _) => _seek(seek.Value);
-        seek.KeyUp += (_, _) => _seek(seek.Value);
-        Grid.SetRow(seek, 1);
-        Grid.SetColumn(seek, 1);
-        Grid.SetColumnSpan(seek, 3);
-        grid.Children.Add(seek);
+        seek = seekControl;
+        seekControl.PreviewMouseLeftButtonUp += (_, _) => _seek(seekControl.Value);
+        seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
+        Grid.SetRow(seekControl, 1);
+        Grid.SetColumn(seekControl, 1);
+        Grid.SetColumnSpan(seekControl, 3);
+        grid.Children.Add(seekControl);
 
         return new Border
         {
@@ -286,7 +286,6 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadMyMusicAsync()
     {
-        _currentView = "tracks";
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
@@ -298,7 +297,6 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadPlaylistsAsync()
     {
-        _currentView = "playlists";
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
@@ -310,7 +308,6 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadAlbumsAsync()
     {
-        _currentView = "albums";
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
@@ -329,7 +326,6 @@ internal sealed class VkMusicWorkspace : UserControl
         switch (_searchScope.SelectedIndex)
         {
             case 1:
-                _currentView = "playlist-search";
                 await RunLoadAsync(async () =>
                 {
                     var items = await _library.SearchPlaylistsAsync(query);
@@ -337,7 +333,6 @@ internal sealed class VkMusicWorkspace : UserControl
                 }, "Поиск плейлистов VK…");
                 break;
             case 2:
-                _currentView = "album-search";
                 await RunLoadAsync(async () =>
                 {
                     var items = await _library.SearchAlbumsAsync(query);
@@ -345,7 +340,6 @@ internal sealed class VkMusicWorkspace : UserControl
                 }, "Поиск альбомов VK…");
                 break;
             default:
-                _currentView = "search";
                 await RunLoadAsync(async () =>
                 {
                     var tracks = await _library.SearchTracksAsync(query);
@@ -358,7 +352,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
     {
         _openedPlaylist = playlist;
-        _currentView = "playlist-tracks";
         _backButton.Visibility = Visibility.Visible;
         await RunLoadAsync(async () =>
         {
