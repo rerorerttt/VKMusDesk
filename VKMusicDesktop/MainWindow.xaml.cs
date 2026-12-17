@@ -244,26 +244,34 @@ public partial class MainWindow : Window
     let data = null;
     try { if (raw) data = JSON.parse(raw); } catch {}
     let ids = '', title = '', artist = '', ownerId = '', signedIds = '';
-    const pageTrackId = hrefId || directId;
-    if (/^-?[0-9]+_-?[0-9]+$/.test(pageTrackId)) {
-      ids = pageTrackId;
-      ownerId = pageTrackId.slice(0, pageTrackId.lastIndexOf('_'));
-    }
-    // reload_audio requires the two access hashes for tracks that are not
-    // freely addressable by the bare owner_id/audio_id pair.
-    if (Array.isArray(data)) {
+    const validPair = (owner, audio) =>
+      owner != null && audio != null &&
+      /^-?[0-9]+$/.test(String(owner)) && /^[0-9]+$/.test(String(audio));
+    // The href and data-audio payload are two independent representations.
+    // Prefer the payload pair because its access hashes belong to that exact pair;
+    // mixing an href ID with hashes from another nested row makes private tracks fail.
+    if (Array.isArray(data) && validPair(data[1], data[0])) {
+      ownerId = String(data[1]);
+      ids = ownerId + '_' + String(data[0]);
       title = String(data[3] || '');
       artist = String(data[4] || '');
       const hashParts = String(data[13] || '').split('/');
-      if (data.length > 13 && hashParts.length > 5 && data[0] != null && data[1] != null &&
-          hashParts[2] && hashParts[5]) {
-        signedIds = String(data[1]) + '_' + String(data[0]) + '_' + hashParts[2] + '_' + hashParts[5];
-      }
-    } else if (data && typeof data === 'object') {
+      if (hashParts.length > 5 && hashParts[2] && hashParts[5])
+        signedIds = ids + '_' + hashParts[2] + '_' + hashParts[5];
+    } else if (data && typeof data === 'object' && validPair(data.owner_id, data.id)) {
+      ownerId = String(data.owner_id);
+      ids = ownerId + '_' + String(data.id);
       title = String(data.title || '');
       artist = String(data.artist || data.performer || '');
-      if (data.owner_id != null && data.id != null && data.actionHash && data.urlHash)
-        signedIds = String(data.owner_id) + '_' + String(data.id) + '_' + String(data.actionHash) + '_' + String(data.urlHash);
+      if (data.actionHash && data.urlHash)
+        signedIds = ids + '_' + String(data.actionHash) + '_' + String(data.urlHash);
+    }
+    // Fall back to the visible audio permalink only when the embedded payload
+    // does not expose a canonical owner/audio pair.
+    const pageTrackId = hrefId || directId;
+    if (!ids && /^-?[0-9]+_[0-9]+$/.test(pageTrackId)) {
+      ids = pageTrackId;
+      ownerId = pageTrackId.slice(0, pageTrackId.lastIndexOf('_'));
     }
     if (!signedIds) signedIds = ids;
     if (!title) title = row?.querySelector?.('a[href^="/audio-"]')?.textContent?.trim() ||
@@ -273,8 +281,9 @@ public partial class MainWindow : Window
   };
   const findResolvedTrack = (value, ownerId, audioId) => {
     if (Array.isArray(value)) {
-      if (value.length >= 3 && String(value[0]) === audioId && String(value[1]) === ownerId &&
-          typeof value[2] === 'string' && /^https?:\/\//i.test(value[2])) {
+      if (value.length >= 3 && typeof value[2] === 'string' && /^https?:\/\//i.test(value[2]) &&
+          ((String(value[0]) === audioId && String(value[1]) === ownerId) ||
+           (String(value[0]) === ownerId && String(value[1]) === audioId))) {
         return { url: value[2], title: String(value[3] || ''), artist: String(value[4] || '') };
       }
       for (const child of value) {
@@ -1860,7 +1869,8 @@ public partial class MainWindow : Window
         else if (element.ValueKind == JsonValueKind.Array)
         {
             if (element.GetArrayLength() >= 3 &&
-                element[0].ToString() == audioId && element[1].ToString() == ownerId &&
+                ((element[0].ToString() == audioId && element[1].ToString() == ownerId) ||
+                 (element[0].ToString() == ownerId && element[1].ToString() == audioId)) &&
                 element[2].ValueKind == JsonValueKind.String &&
                 Uri.TryCreate(element[2].GetString(), UriKind.Absolute, out var url))
             {
