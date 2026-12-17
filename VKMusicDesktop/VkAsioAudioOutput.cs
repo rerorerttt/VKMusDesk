@@ -72,7 +72,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 _inputChannels = channels;
                 byte[] originalFormatBytes = new byte[4];
                 if (format != IntPtr.Zero) Marshal.Copy(format, originalFormatBytes, 0, 4);
-                _inputFormat = Encoding.ASCII.GetString(originalFormatBytes).Replace("\\0", "").Trim();
+                _inputFormat = Encoding.ASCII.GetString(originalFormatBytes).TrimEnd('\0');
                 _channels = 2;
                 channels = (uint)_channels;
                 Marshal.Copy(Encoding.ASCII.GetBytes("FL32"), 0, format, 4);
@@ -188,7 +188,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         lock (_sync)
         {
             if (_asio is null)
-                return $"ASIO_RUNTIME opened=false driver={_driverName} lastError={LastError} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes}";
+                return $"ASIO_RUNTIME opened=false bitPerfectStatus=NOT_PROVEN driver={_driverName} lastError={LastError} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes}";
 
             string rateSupport;
             try
@@ -207,7 +207,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             }
             catch (Exception ex) { device = "device-query-error=" + ex.Message; }
 
-            return $"ASIO_RUNTIME opened=true {device} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbackOutputFormat={_outputFormat} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes} {buffer} supportedRatesHz=[{rateSupport}] lastError={LastError}";
+            return $"ASIO_RUNTIME opened=true bitPerfectStatus=NOT_PROVEN reason=LibVLC_PCM_is_forced_to_FL32_and_NAudio_ASIO_converts_to_driver_sample_type {device} inputFormat={_inputFormat} inputRate={_inputRate} inputChannels={_inputChannels} callbackOutputFormat={_outputFormat} callbacks={_playCallbackCount} receivedFrames={_receivedSampleFrames} receivedBytes={_receivedBytes} {buffer} supportedRatesHz=[{rateSupport}] lastError={LastError}";
         }
     }
 
