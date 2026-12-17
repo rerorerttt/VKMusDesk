@@ -25,6 +25,7 @@ internal sealed class VkMusicLibraryService
 
     public async Task<long> GetUserIdAsync(CancellationToken cancellationToken = default)
     {
+        await EnsureApiReadyAsync(cancellationToken);
         const string script = "String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)";
         string raw = await _web.ExecuteScriptAsync(script);
         string value = JsonSerializer.Deserialize<string>(raw) ?? "0";
@@ -121,9 +122,24 @@ internal sealed class VkMusicLibraryService
         if (_userId <= 0) await GetUserIdAsync();
     }
 
+    private async Task EnsureApiReadyAsync(CancellationToken cancellationToken)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        while (started.Elapsed < TimeSpan.FromSeconds(45))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string ready = await _web.ExecuteScriptAsync(
+                "String(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)");
+            if (string.Equals(ready, "true", StringComparison.OrdinalIgnoreCase)) return;
+            await Task.Delay(250, cancellationToken);
+        }
+        throw new TimeoutException("VK не завершил загрузку авторизованной музыкальной сессии.");
+    }
+
     private async Task<JsonDocument> CallApiAsync(string method, object parameters, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        await EnsureApiReadyAsync(cancellationToken);
         string methodJson = JsonSerializer.Serialize(method);
         string argsJson = JsonSerializer.Serialize(parameters);
         string script = $"(async()=>{{if(typeof window.vkApi?.api!=='function')throw new Error('VK authenticated API is not ready');const r=await window.vkApi.api({methodJson},{argsJson});return JSON.stringify(r);}})()";
