@@ -1624,7 +1624,7 @@ public partial class MainWindow : Window
                           ReferenceEquals(browser, MessagesBrowser) ? 1 :
                           ReferenceEquals(browser, YouTubeBrowser) ? 2 : 3;
             _vuScrollPositions[section] = Math.Max(0, scrollTop);
-            if (section == _activeSection)
+            if (section == _activeSection && !(section == 0 && _vkMusicWorkspace is not null))
             {
                 double globalMaximum = Math.Max(0, maximum);
                 _updatingGlobalScrollBar = true;
@@ -3193,7 +3193,7 @@ public partial class MainWindow : Window
             try
             {
                 GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, newHeight) + _vkMusicWorkspace.ScrollableHeight;
-                GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+                GlobalScrollBar.ViewportSize = Math.Max(1, RootLayoutGrid.RowDefinitions[1].ActualHeight + PageViewport.ActualHeight);
                 GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset;
             }
             finally { _updatingGlobalScrollBar = false; }
