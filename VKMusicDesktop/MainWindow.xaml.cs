@@ -416,9 +416,56 @@ public partial class MainWindow : Window
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
     }));
   };
+  const findPlayerAction = event => {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    for (const node of path) {
+      if (!(node instanceof Element)) continue;
+      const cls = typeof node.className === 'string' ? node.className : '';
+      if (!node.matches('button,[role="button"],[class*="audio_page_player"],[class*="audio_player"],[class*="play_btn"]') &&
+          !/audio.*(play|pause|next|prev)|(play|pause|next|prev).*audio/i.test(cls)) continue;
+      const label = [
+        cls, node.getAttribute('aria-label') || '', node.getAttribute('title') || '',
+        node.getAttribute('data-testid') || '', node.getAttribute('data-action') || ''
+      ].join(' ').toLowerCase();
+      if (/previous|prev|предыдущ/.test(label)) return 'previous';
+      if (/next|следующ/.test(label)) return 'next';
+      if (/pause|пауза/.test(label)) return 'pause';
+      if (/play|воспроизвести|слушать/.test(label)) return 'play';
+      if (/stop|стоп/.test(label)) return 'stop';
+    }
+    return '';
+  };
+  const dispatchTrack = info => {
+    const generation = ++selectionGeneration;
+    window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
+      ids: info.ids, generation, title: info.title, artist: info.artist,
+      userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
+      ownerId: info.ownerId
+    }));
+    resolveDirectTrack(info, generation).catch(error => {
+      try {
+        window.chrome.webview.postMessage('VKMD_TEST_RESOLVE_ERROR:' + JSON.stringify({
+          ids: info.ids, generation, reason: String(error?.message || error).slice(0, 240)
+        }));
+      } catch {}
+    });
+  };
+  const captureCurrentPlayerTrack = () => {
+    const player = document.querySelector('.audio_page_player, [class*="audio_page_player"], [data-testid*="audio-player"]');
+    if (!player) return;
+    const info = readData(player);
+    if (info.ids) dispatchTrack(info);
+  };
   const capture = event => {
     const row = findRow(event);
-    if (!row) return;
+    if (!row) {
+      const action = findPlayerAction(event);
+      if (!action) return;
+      try { window.chrome.webview.postMessage('VKMD_TEST_CONTROL:' + action); } catch {}
+      if (action === 'next' || action === 'previous' || action === 'play')
+        setTimeout(captureCurrentPlayerTrack, 280);
+      return;
+    }
     const now = Date.now();
     if (row === lastRow && now - lastAt < 700) return;
     lastRow = row; lastAt = now;
@@ -432,21 +479,9 @@ public partial class MainWindow : Window
       }));
       return;
     }
-    const generation = ++selectionGeneration;
-    window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
-      ids: info.ids, generation, title: info.title, artist: info.artist,
-      userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
-      ownerId: info.ownerId
-    }));
     // Resolve the selected track directly instead of waiting only for VK's
     // unrelated background player requests to expose a matching response.
-    resolveDirectTrack(info, generation).catch(error => {
-      try {
-        window.chrome.webview.postMessage('VKMD_TEST_RESOLVE_ERROR:' + JSON.stringify({
-          ids: info.ids, reason: String(error?.message || error).slice(0, 240)
-        }));
-      } catch {}
-    });
+    dispatchTrack(info);
   };
 
   // Pointer-down is the earliest reliable point for VK's player gesture.
