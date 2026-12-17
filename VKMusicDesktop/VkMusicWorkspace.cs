@@ -423,8 +423,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void PlayNextAfterEnd()
     {
-        if (_queueIndex >= 0 && _queueIndex + 1 < _queue.Count)
-            _ = PlayAtAsync(_queueIndex + 1);
+        if (_queue.Count == 0) return;
+        int nextIndex = _queueIndex < 0 ? 0 : (_queueIndex + 1) % _queue.Count;
+        _ = PlayAtAsync(nextIndex);
     }
 
     public void SetStatus(string message) => _status.Text = message;
@@ -524,15 +525,30 @@ internal sealed class VkMusicWorkspace : UserControl
         if (generation != _renderGeneration || _playlistWrapHost is null) return;
         try
         {
-            var more = await _library.GetMyPlaylistsAsync(offset: offset, count: 76);
-            if (generation != _renderGeneration || more.Count == 0) return;
-            _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, more.ToArray(), 0, generation);
-            await _playlistRenderTask;
-            SetStatus(_queue.Count + " треков · " + (offset + more.Count) + " плейлистов");
+            int loadedCount = offset;
+            const int pageSize = 100;
+            while (generation == _renderGeneration)
+            {
+                var more = await _library.GetMyPlaylistsAsync(offset: loadedCount, count: pageSize);
+                if (generation != _renderGeneration || more.Count == 0) return;
+
+                _playlistRenderTask = AppendPlaylistCardsAsync(
+                    _playlistWrapHost, more.ToArray(), 0, generation);
+                await _playlistRenderTask;
+                if (generation != _renderGeneration) return;
+
+                loadedCount += more.Count;
+                SetStatus(loadedCount + " плейлистов загружено");
+
+                // VK returns at most 100 playlists per request. Continue until
+                // the final partial page (or an empty page) rather than stopping at 100 total.
+                if (more.Count < pageSize) return;
+            }
         }
         catch (Exception ex)
         {
-            if (generation == _renderGeneration) SetStatus("Не удалось дозагрузить плейлисты: " + ex.Message);
+            if (generation == _renderGeneration)
+                SetStatus("Не удалось дозагрузить плейлисты: " + ex.Message);
         }
     }
 
