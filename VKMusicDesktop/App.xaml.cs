@@ -51,6 +51,12 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Length >= 3 && e.Args[0] == "--asio-host")
+        {
+            int hostExit = AsioHostMode.Run(e.Args);
+            Shutdown(hostExit);
+            return;
+        }
         AppLog.ConfigureNativeCrashDumps();
         AppLog.Write("APP_START", "version=" + System.Reflection.Assembly.GetExecutingAssembly().GetName().Version + " os=" + Environment.OSVersion + " framework=" + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
         AppDomain.CurrentDomain.UnhandledException += (_, args) => AppLog.Write("FATAL_APPDOMAIN_UNHANDLED_EXCEPTION", "isTerminating=" + args.IsTerminating + Environment.NewLine + args.ExceptionObject);
