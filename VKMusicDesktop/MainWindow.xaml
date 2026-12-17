@@ -359,13 +359,13 @@
 
         <Border x:Name="VuMeterHost" Grid.Column="1" Grid.Row="1" Height="190" MinHeight="90"
                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                Background="#090909" Visibility="Collapsed" ClipToBounds="True"
+                Background="#090909" Visibility="Collapsed" ClipToBounds="False"
                 Panel.ZIndex="50">
             <Border x:Name="VuMeterFrame" Width="950" HorizontalAlignment="Center"
-                    Background="Transparent" ClipToBounds="True">
-                <Grid ClipToBounds="True">
+                    Background="Transparent" ClipToBounds="False">
+                <Grid ClipToBounds="False">
                     <Image x:Name="VuMeterImage" Stretch="Uniform" HorizontalAlignment="Center"
-                           VerticalAlignment="Center" Margin="8"/>
+                           VerticalAlignment="Center" Margin="8" SnapsToDevicePixels="True"/>
                     <Thumb x:Name="VuMeterResizeGrip" Width="18" Height="18"
                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
                            DragStarted="VuMeterResizeGrip_DragStarted"
@@ -431,12 +431,14 @@
                     </Grid>
                 </Grid>
             </Border>
-            <ScrollBar x:Name="GlobalScrollBar" Style="{StaticResource UnifiedScrollBarStyle}" Orientation="Vertical" Width="18"
-                       Minimum="0" Maximum="0" ViewportSize="1"
-                       SmallChange="48" LargeChange="600" Visibility="Collapsed"
-                       PreviewMouseLeftButtonDown="GlobalScrollBar_PreviewMouseLeftButtonDown"
-                       ValueChanged="GlobalScrollBar_ValueChanged"/>
         </Canvas>
+        <ScrollBar x:Name="GlobalScrollBar" Grid.Column="1" Grid.Row="2"
+                   Style="{StaticResource UnifiedScrollBarStyle}" Orientation="Vertical" Width="18"
+                   HorizontalAlignment="Right" VerticalAlignment="Stretch" Panel.ZIndex="200"
+                   Minimum="0" Maximum="0" ViewportSize="1"
+                   SmallChange="48" LargeChange="600" Visibility="Collapsed"
+                   PreviewMouseLeftButtonDown="GlobalScrollBar_PreviewMouseLeftButtonDown"
+                   ValueChanged="GlobalScrollBar_ValueChanged"/>
 
         <Border x:Name="SettingsPanel" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
                 Background="#090909" Padding="36" Visibility="Collapsed">
