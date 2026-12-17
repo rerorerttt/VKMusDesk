@@ -14,6 +14,14 @@ internal sealed class VuMeterAudioCapture : IDisposable
     public float Left => _left;
     public float Right => _right;
 
+    // ASIO is an exclusive output device and is invisible to WASAPI loopback.
+    // Feed the meter directly from the decoded stereo samples instead.
+    public void SetDirectLevels(float leftRms, float rightRms)
+    {
+        _left = ApplyBallistics(_left, Math.Clamp(leftRms, 0f, 1f), 0.025);
+        _right = ApplyBallistics(_right, Math.Clamp(rightRms, 0f, 1f), 0.025);
+    }
+
     public void Start()
     {
         if (_capture is not null) return;
