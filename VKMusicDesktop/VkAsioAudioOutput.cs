@@ -35,7 +35,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
 
-    private readonly record struct Packet(byte[]? Data, int Command);\n\n    private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(new BoundedChannelOptions(48)\n    { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait });
+    private readonly record struct Packet(byte[]? Data, int Command);
+
+    private static Channel<Packet> CreateQueue() => Channel.CreateBounded<Packet>(
+        new BoundedChannelOptions(48)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait
+        });
 
     public VkAsioAudioOutput(string driverName)
     {
