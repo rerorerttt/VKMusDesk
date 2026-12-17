@@ -274,7 +274,7 @@ public partial class MainWindow : Window
   const findResolvedTrack = (value, ownerId, audioId) => {
     if (Array.isArray(value)) {
       if (value.length >= 3 && String(value[0]) === audioId && String(value[1]) === ownerId &&
-          typeof value[2] === 'string' && /^https?:\\/\\//i.test(value[2])) {
+          typeof value[2] === 'string' && /^https?:\/\//i.test(value[2])) {
         return { url: value[2], title: String(value[3] || ''), artist: String(value[4] || '') };
       }
       for (const child of value) {
@@ -283,7 +283,7 @@ public partial class MainWindow : Window
       }
     } else if (value && typeof value === 'object') {
       if (String(value.id ?? '') === audioId && String(value.owner_id ?? '') === ownerId &&
-          typeof value.url === 'string' && /^https?:\\/\\//i.test(value.url)) {
+          typeof value.url === 'string' && /^https?:\/\//i.test(value.url)) {
         return { url: value.url, title: String(value.title || ''), artist: String(value.artist || '') };
       }
       for (const child of Object.values(value)) {
@@ -297,20 +297,32 @@ public partial class MainWindow : Window
     if (!info?.ids || !info?.signedIds) return;
     const [ownerId, audioId] = info.ids.split('_');
     if (!ownerId || !audioId) return;
-    const response = await fetch(location.origin + '/audio', {
-      method: 'POST', credentials: 'include',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'X-Requested-With': 'XMLHttpRequest'
-      },
-      body: new URLSearchParams({ act: 'reload_audio', ids: info.signedIds })
-    });
-    if (!response.ok) throw new Error('VK reload_audio HTTP ' + response.status);
-    const rawBody = await response.text();
-    const jsonBody = rawBody.replace(/^\\s*<!--/, '').replace(/-->\\s*$/, '');
-    const data = JSON.parse(jsonBody);
-    const track = findResolvedTrack(data, ownerId, audioId);
-    if (!track?.url) throw new Error('VK reload_audio returned no matching track');
+    const requestBody = new URLSearchParams({ act: 'reload_audio', ids: info.signedIds });
+    const endpoints = [
+      { url: location.origin + '/audio', body: requestBody },
+      { url: location.origin + '/al_audio.php', body: new URLSearchParams({ al: '1', act: 'reload_audio', ids: info.signedIds }) }
+    ];
+    let track = null, lastError = '';
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint.url, {
+          method: 'POST', credentials: 'include',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          body: endpoint.body
+        });
+        if (!response.ok) { lastError = 'HTTP ' + response.status; continue; }
+        const rawBody = await response.text();
+        const jsonBody = rawBody.replace(/^\s*<!--/, '').replace(/-->\s*$/, '');
+        const data = JSON.parse(jsonBody);
+        track = findResolvedTrack(data, ownerId, audioId);
+        if (track?.url) break;
+        lastError = 'response did not contain selected track';
+      } catch (error) { lastError = String(error?.message || error); }
+    }
+    if (!track?.url) throw new Error('VK reload_audio failed: ' + lastError);
     window.chrome.webview.postMessage('VKMD_TEST_STREAM:' + JSON.stringify({
       ids: info.ids, url: track.url, title: track.title || info.title,
       artist: track.artist || info.artist,
