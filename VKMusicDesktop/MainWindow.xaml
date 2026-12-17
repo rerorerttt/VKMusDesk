@@ -466,8 +466,10 @@
 
         <Border x:Name="SettingsPanel" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2"
                 Background="#090909" Padding="0" Visibility="Collapsed">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          Padding="36,24,36,24">
+            <ScrollViewer x:Name="SettingsScrollViewer" VerticalScrollBarVisibility="Hidden"
+                          HorizontalScrollBarVisibility="Disabled" Padding="36,24,36,24">
+                <StackPanel x:Name="SettingsScrollContent" HorizontalAlignment="Stretch">
+                    <Border HorizontalAlignment="Stretch" Background="Transparent">
                 <StackPanel x:Name="SettingsContentStack" MaxWidth="720" HorizontalAlignment="Left">
                 <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
                 <TextBlock Text="Защищённый DNS (DNS-over-HTTPS)" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -517,6 +519,8 @@
                 <Border Height="1" Background="#333333" Margin="0,26,0,22"/>
                 <TextBlock Text="VK Test получает аудиопоток из авторизованной сессии VK автоматически. Пароль, cookies и токены не запрашиваются."
                            Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </Border>
