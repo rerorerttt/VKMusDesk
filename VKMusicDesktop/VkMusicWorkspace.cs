@@ -110,7 +110,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private Border BuildPlayer(out Button playPause, out Slider seek, out Slider volume)
     {
-        var grid = new Grid { Margin = new Thickness(18, 12, 18, 10) };
+        var grid = new Grid { Margin = new Thickness(18, 4, 18, 4) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
