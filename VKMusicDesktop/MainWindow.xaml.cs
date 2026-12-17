@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private string _vkPendingTrackId = "";
     private string _vkPendingTrackTitle = "";
     private string _vkPendingTrackArtist = "";
+    private long _vkCurrentUserId;
     private TaskCompletionSource<VkApiAudioTrack>? _vkPendingTrackCompletion;
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -1332,6 +1333,8 @@ public partial class MainWindow : Window
         {
             core.AddWebResourceRequestedFilter("*://vk.com/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://*.vk.com/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://vk.ru/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*://*.vk.ru/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://vk.com/audio*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter("*://*.vk.com/audio*", CoreWebView2WebResourceContext.All);
             foreach (string pattern in new[]
@@ -1355,7 +1358,11 @@ public partial class MainWindow : Window
                 if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var mediaUri)) return;
                 // Filter every VK/useraudio CDN hostname registered above, not just
                 // the two legacy suffixes. The app-owned LibVLC request is outside WebView2.
-                if (mediaUri.Host.Contains("useraudio", StringComparison.OrdinalIgnoreCase))
+                bool audioResource = args.ResourceContext == CoreWebView2WebResourceContext.Media ||
+                    mediaUri.Host.Contains("useraudio", StringComparison.OrdinalIgnoreCase) ||
+                    mediaUri.AbsolutePath.Contains(".mp3", StringComparison.OrdinalIgnoreCase) ||
+                    mediaUri.AbsolutePath.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
+                if (audioResource)
                     args.Response = _environment.CreateWebResourceResponse(
                         null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
             };
@@ -1615,6 +1622,8 @@ public partial class MainWindow : Window
             _vkPendingTrackTitle = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
             _vkPendingTrackArtist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
             _vkPendingTrackCompletion = new TaskCompletionSource<VkApiAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (root.TryGetProperty("userId", out var userIdElement))
+                long.TryParse(userIdElement.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _vkCurrentUserId);
 
             VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(_vkPendingTrackArtist)
                 ? _vkPendingTrackTitle : _vkPendingTrackArtist + " — " + _vkPendingTrackTitle;
@@ -1628,12 +1637,18 @@ public partial class MainWindow : Window
                     (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                     throw new InvalidOperationException("VK не вернул прямой HTTP(S) URL аудиопотока.");
 
+                string streamUrl = track.Url;
+                if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+                    streamUrl = VkAudioUrlDecoder.Decode(streamUrl, _vkCurrentUserId);
+                if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out streamUri) ||
+                    (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
+                    throw new InvalidOperationException("VK вернул защищённый URL, который не удалось преобразовать в прямую ссылку.");
                 string title = string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle;
                 string artist = string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist;
                 VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
                 VkTestLog("STREAM_URL_CAPTURED host=" + streamUri.Host);
                 VkTestFormatInfo.Text = "Прямой поток VK · " + streamUri.Host + " · LibVLC";
-                StartVkTestPlayback(track.Url);
+                StartVkTestPlayback(streamUrl);
                 StatusText.Text = "Собственный плеер воспроизводит поток VK";
             }
         }
