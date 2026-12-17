@@ -228,6 +228,5 @@ ASIO playback на Audient подтверждён реальным прослу�
 - [NAudio AsioOut API (используемый legacy API)](https://naudio.github.io/NAudio/api/NAudio.Wave.AsioOut.html)
 - [NAudio: типы устройств вывода и ASIO](https://github.com/naudio/NAudio/blob/main/Docs/OutputDeviceTypes.md)
 - [NAudio: ASIO playback](https://github.com/naudio/NAudio/blob/main/Docs/AsioPlayback.md) — описание современной ветки NAudio 3.x; API примеры нужно адаптировать, не вставлять как есть в NAudio 2.2.1.
-- [NAudio: MP3 frame parsing and ReadFullyStream discussion](https://github.com/naudio/NAudio/issues/?) — найти актуальную дискуссию по `Mp3Frame.LoadFromStream` / `ReadFullyStream` перед цитированием точного issue URL.
 - [NAudio source](https://github.com/naudio/NAudio)
 - [foobar2000 official ASIO Output component](https://www.foobar2000.org/components/view/foo_out_asio) — только архитектурный ориентир, не библиотека для линковки.
