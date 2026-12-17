@@ -1,4 +1,6 @@
 using Microsoft.Web.WebView2.Core;
+using NAudio.Wave;
+using System.Text.Json;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -45,6 +47,10 @@ public partial class MainWindow : Window
     private int _activeSection;
     private bool _youtubeInitialized;
     private bool _messagesInitialized;
+    private bool _vkTestInitialized;
+    private WaveOutEvent? _vkTestOutput;
+    private MediaFoundationReader? _vkTestReader;
+    private bool _vkTestPaused;
     private readonly double[] _vuScrollPositions = new double[4];
     private readonly List<InternetTab> _internetTabs = new();
     private int _activeInternetTab = -1;
@@ -66,6 +72,33 @@ public partial class MainWindow : Window
     private VuMeterAudioCapture? _vuMeterCapture;
     private DispatcherTimer? _vuMeterTimer;
 
+    private const string VkTestCaptureScript = """
+(() => {
+  if (window.__vkmdTestCaptureInstalled || !window.chrome?.webview) return;
+  window.__vkmdTestCaptureInstalled = true;
+  document.addEventListener('click', event => {
+    const row = event.target instanceof Element ? event.target.closest('[data-audio]') : null;
+    if (!row) return;
+    let data;
+    try { data = JSON.parse(row.getAttribute('data-audio') || 'null'); } catch { return; }
+    let ids = '', title = '', artist = '';
+    if (Array.isArray(data) && data.length >= 14) {
+      const hashes = String(data[13] || '').split('/');
+      if (hashes.length < 6) return;
+      ids = [data[1], data[0], hashes[2], hashes[5]].join('_');
+      title = String(data[3] || ''); artist = String(data[4] || '');
+    } else if (data && typeof data === 'object') {
+      ids = [data.id, data.owner_id, data.actionHash, data.urlHash].join('_');
+      title = String(data.title || ''); artist = String(data.artist || data.performer || '');
+    } else return;
+    if (!ids || ids.split('_').length !== 4 || ids.split('_').some(v => !v)) return;
+    event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
+    window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
+      ids, title, artist, userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)
+    }));
+  }, true);
+})();
+""";
     private const string VuMeterScrollScript = """
 (() => {
   if (window.__vkmdVuScrollInstalled || !window.chrome?.webview || window !== window.top) return;
@@ -1034,6 +1067,14 @@ public partial class MainWindow : Window
             string message;
             try { message = args.TryGetWebMessageAsString(); }
             catch { return; }
+            const string trackPrefix = "VKMD_TEST_TRACK:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(trackPrefix, StringComparison.Ordinal))
+            {
+                string payload = message[trackPrefix.Length..];
+                _ = Dispatcher.BeginInvoke(new Action(() => _ = HandleVkTestTrackAsync(payload)));
+                return;
+            }
+
             const string prefix = "VKMD_SCROLL:";
             if (!message.StartsWith(prefix, StringComparison.Ordinal)) return;
             string[] values = message.AsSpan(prefix.Length).ToString().Split('|');
