@@ -429,6 +429,30 @@ internal sealed class VkMusicLibraryService
 
     private static string FindCoverUrl(JsonElement element)
     {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            string bestUrl = "";
+            long bestArea = -1;
+            foreach (JsonElement item in element.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                string candidate = FirstString(item, "url", "src");
+                long area = (long)TryNumber(item, "width") * (long)TryNumber(item, "height");
+                if (area > bestArea && Uri.TryCreate(candidate, UriKind.Absolute, out var itemUri) &&
+                    (itemUri.Scheme == Uri.UriSchemeHttps || itemUri.Scheme == Uri.UriSchemeHttp))
+                {
+                    bestArea = area;
+                    bestUrl = candidate;
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(bestUrl)) return bestUrl;
+            foreach (JsonElement item in element.EnumerateArray())
+            {
+                string found = FindCoverUrl(item);
+                if (!string.IsNullOrWhiteSpace(found)) return found;
+            }
+            return "";
+        }
         if (element.ValueKind != JsonValueKind.Object) return "";
 
         // Prefer the largest image variant from VK's sizes collection when present.
