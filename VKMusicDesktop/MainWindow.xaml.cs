@@ -2249,7 +2249,7 @@ public partial class MainWindow : Window
                 _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
                 {
                     string rateText = (sampleRate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz";
-                    string bitrateText = (bitRate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps";
+                    string bitrateText = "≈" + (bitRate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps";
                     string channelText = channels == 1 ? "Mono" : "Stereo";
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
