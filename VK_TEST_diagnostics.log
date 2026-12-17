@@ -1,370 +1,172 @@
-[2026-12-17T04:51:51.3085232+03:00] VK_TEST_TAB_OPEN
-[2026-12-17T04:51:51.3697391+03:00] VK_TEST_INITIALIZED source=about:blank
-[2026-12-17T04:51:51.3700862+03:00] ENVIRONMENT appBase=E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\ os=Microsoft Windows NT 10.0.19045.0 process64Bit=True framework=.NET 8.0.34 webView2=159.0.4402.55
-[2026-12-17T04:51:51.3729840+03:00] NAVIGATION_START uri=https://vk.com/audio userInitiated=True
-[2026-12-17T04:51:51.4352910+03:00] NAVIGATION_START uri=https://vk.ru/audio userInitiated=True
-[2026-12-17T04:51:51.4390543+03:00] VK_AUDIO_RESPONSE status=301 uri=https://vk.com/audio
-[2026-12-17T04:51:51.7735730+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
-[2026-12-17T04:51:51.7832409+03:00] WEB_MESSAGE received
-[2026-12-17T04:51:52.1700334+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/css/audio_legacy_entry.0cffb097.css
-[2026-12-17T04:51:52.3069546+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/css/audio_layer_entry.a7d5e7f9.css
-[2026-12-17T04:51:52.3134778+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_legacy_entry.b53c5ec6.js
-[2026-12-17T04:51:52.3135878+03:00] WEB_MESSAGE received
-[2026-12-17T04:51:52.3138588+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_legacy_entry.cf3d98cba25ff922.js?[query-redacted]
-[2026-12-17T04:51:52.3148589+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_EVA_AudioEffects.7a9c2fc95c1c8bd4.js?[query-redacted]
-[2026-12-17T04:51:52.3150464+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_EVA_AudioEffects.5e35850b.js
-[2026-12-17T04:51:52.3153422+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_EVA_AudioPlayer.7f49632f.js
-[2026-12-17T04:51:52.3155655+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_EVA_AudioPlayer.9f1fdc5d417a18dd.js?[query-redacted]
-[2026-12-17T04:51:52.3185524+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_layer_entry.7ac4ade724a1a195.js?[query-redacted]
-[2026-12-17T04:51:52.3209509+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_layer_entry.9439c22e.js
-[2026-12-17T04:51:52.3438449+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/css/audio_pages.bcefed69.css
-[2026-12-17T04:51:52.3440604+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/css/audio_config_legacy.2c5b8834.css
-[2026-12-17T04:51:52.3622025+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/css/audioplayer-async-chunk.d1e0783b.css
-[2026-12-17T04:51:52.3946210+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_config_legacy.49d0727040b3fb66.js?[query-redacted]
-[2026-12-17T04:51:52.3947200+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_config_audioAdvertisingBannerViewModelProvider.ec6e7e43.js
-[2026-12-17T04:51:52.3947989+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_config_overrides.03f8741c9871974e.js?[query-redacted]
-[2026-12-17T04:51:52.3954245+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_pages.b1cdb9f8.js
-[2026-12-17T04:51:52.3957110+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_config_legacy.a113b6dc.js
-[2026-12-17T04:51:52.3960593+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_pages.6550ca7ef5d3c576.js?[query-redacted]
-[2026-12-17T04:51:52.3968082+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_config_overrides.2e933921.js
-[2026-12-17T04:51:52.3999682+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audioplayer-async-chunk.3980db4b.js
-[2026-12-17T04:51:52.4003029+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audioplayer-async-chunk.6307199ded350c72.js?[query-redacted]
-[2026-12-17T04:51:52.4021683+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_onMediaAttachmentPlayer.725573cf.js
-[2026-12-17T04:51:52.4023139+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_postingPlayer.30577b8c.js
-[2026-12-17T04:51:52.8843304+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audio_EVA_AudioPlayer.7c62c299.js
-[2026-12-17T04:51:52.8847323+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/web/audio_EVA_AudioPlayer.9f1fdc5d417a18dd.js?[query-redacted]
-[2026-12-17T04:51:52.9660614+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audioplayer-lib.6e3d1a24.css
-[2026-12-17T04:51:53.0451534+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audioplayer-lib.13b1a7c2.js
-[2026-12-17T04:51:53.0490327+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audio_config_legacy.8cacc62b.js
-[2026-12-17T04:51:53.0492974+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/web/audio_config_legacy.ad28415f6639e508.js?[query-redacted]
-[2026-12-17T04:51:53.0494724+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audio_config_audioAdvertisingBannerViewModelProvider.5082434f.js
-[2026-12-17T04:51:53.0512631+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/web/audio_config_overrides.b2465c79072d0487.js?[query-redacted]
-[2026-12-17T04:51:53.0515427+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audio_config_overrides.1a2915bc.js
-[2026-12-17T04:51:53.0516733+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audio_onMediaAttachmentPlayer.146fa029.js
-[2026-12-17T04:51:53.0517580+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audio_postingPlayer.a594590e.js
-[2026-12-17T04:51:53.1448084+03:00] WEB_MESSAGE received
-[2026-12-17T04:51:53.1620208+03:00] WEB_MESSAGE received
-[2026-12-17T04:51:53.2196307+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
-[2026-12-17T04:51:53.2198529+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
-[2026-12-17T04:51:53.2199034+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
-[2026-12-17T04:51:53.5363431+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_messenger_player.f054c257.js
-[2026-12-17T04:51:53.5528649+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
-[2026-12-17T04:51:54.2482501+03:00] NAVIGATION_COMPLETED success=True status=200 source=https://vk.ru/audio
-[2026-12-17T04:51:55.0333122+03:00] WEB_MESSAGE received
-[2026-12-17T04:51:55.8755066+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-46.vkuserphoto.ru/impg/k9bWACGL6g8Lx-a0eV5zJyiGTSBk8p8Uf_fEgg/cVMABgEcoYQ.jpg?[query-redacted]
-[2026-12-17T04:51:55.8756888+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-85.vkuserphoto.ru/impg/Lnn2vgt4MAv31wavmajv_gA0G-OM4OqFFnFwAg/-3CJJD_VnCQ.jpg?[query-redacted]
-[2026-12-17T04:51:55.8758174+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/v4zvc2GLne6BFVVzY_jrJlidWAmqj3UZ-jLq1g/BUIAKKeDzF8.jpg?[query-redacted]
-[2026-12-17T04:51:55.8759231+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-61.vkuserphoto.ru/impg/FE4rg5Ov-quqLgzw4CPEaC5Js41OZWSVM9T5yQ/ekSKT_A2vko.jpg?[query-redacted]
-[2026-12-17T04:51:55.8760219+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-48.vkuserphoto.ru/impg/nbmFYP0zWsZ1J6bDJ373OFAPMpdcCjh7F_sxOg/Sak82K-sSVE.jpg?[query-redacted]
-[2026-12-17T04:51:55.8762028+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-55.vkuserphoto.ru/impg/pLzz8Xq40hIa3Z8IHNlMlHSCKLyiVx2dGBqeZw/koPhxzcCgg0.jpg?[query-redacted]
-[2026-12-17T04:51:55.8763029+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-64.vkuserphoto.ru/impg/GLVDhlvQAG-QiBVlfNuV4iWDI8i5Lq1_ihgUXg/JZYB7shsHPY.jpg?[query-redacted]
-[2026-12-17T04:51:55.8763683+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-66.vkuserphoto.ru/impg/ywFTBBTGPLMHBE0aRNTGBqXPwMXZszMXP5cCmA/6VAXQDmEMhk.jpg?[query-redacted]
-[2026-12-17T04:51:55.8764246+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-50.vkuserphoto.ru/impg/dp5AERkSOqMHCtCrTspYqm63tI-ZS9y5H75VPg/mR956gmTLEI.jpg?[query-redacted]
-[2026-12-17T04:51:55.8765083+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-70.vkuserphoto.ru/impg/B2NimZx-X6Iv3O2viS-Odmc2J66-HqdYryIK2g/cREsMUVXnaE.jpg?[query-redacted]
-[2026-12-17T04:51:55.8770885+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/U26u_YtNSdtwZqfBrmMyUuU4uWoN8bhR_9UcyA/aSQRS1hJefs.jpg?[query-redacted]
-[2026-12-17T04:51:55.8772565+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-40.vkuserphoto.ru/impg/c845523/v845523387/1594f6/dtajfurlRRQ.jpg?[query-redacted]
-[2026-12-17T04:51:55.8774042+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/XW2XGG3X0sd0adJPZx_aoIzgMqXBJdOJpNyamg/VfbwZrqkM1I.jpg?[query-redacted]
-[2026-12-17T04:51:55.8775307+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-66.vkuserphoto.ru/impg/c844418/v844418432/14e8ec/Bght0aZfCjg.jpg?[query-redacted]
-[2026-12-17T04:51:55.8776405+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-67.vkuserphoto.ru/impg/c849136/v849136637/150796/mnt22oNLEUk.jpg?[query-redacted]
-[2026-12-17T04:51:55.8778788+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/35jIVIY2VMwIbCOjRCNfKpfjNIEc5B6tchDUsg/E-3hiaPO3xk.jpg?[query-redacted]
-[2026-12-17T04:51:55.8781604+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-50.vkuserphoto.ru/impg/5_xwM6gODEUtrNUGlkGF4RlmHu8O6xLQzlXFbw/0w5_ivYfGMg.jpg?[query-redacted]
-[2026-12-17T04:51:55.8783091+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-67.vkuserphoto.ru/impg/ujJBfGMTQWVDAmUDqVuUOW1mtRecqGs2BYlxIA/SvuIZvxc850.jpg?[query-redacted]
-[2026-12-17T04:51:55.8788181+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-61.vkuserphoto.ru/impg/-vOPwxXR6-17k4XJXZUPDl9wFJRn0cumUP8D4Q/Z4P0Plx4w_0.jpg?[query-redacted]
-[2026-12-17T04:51:55.8789833+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-9.vkuserphoto.ru/impg/c844723/v844723190/13c3cb/9kfB0mP6aiY.jpg?[query-redacted]
-[2026-12-17T04:51:55.8791178+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-53.vkuserphoto.ru/impg/Iem7osvEcSmIDHbcpiXy_KsgEDwBQqy_coOjkw/KbE4ay2TtPs.jpg?[query-redacted]
-[2026-12-17T04:51:55.8792149+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-81.vkuserphoto.ru/impg/c847019/v847019989/1599ea/GHgVvXa4MTk.jpg?[query-redacted]
-[2026-12-17T04:51:55.8792725+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-7.vkuserphoto.ru/impg/aSP3N4ADp3gJIKwWF_oEtxBKQsBxcBaKx-Pbrg/Yh414JVxKTc.jpg?[query-redacted]
-[2026-12-17T04:51:55.8793327+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-63.vkuserphoto.ru/impg/c852236/v852236194/59691/DzORcTsES3E.jpg?[query-redacted]
-[2026-12-17T04:51:55.8796755+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-15.vkuserphoto.ru/impg/jmQFxe6q3iPpiyYH6P29xAL5nopLeMEigaBXrQ/8YeTvWfWAS8.jpg?[query-redacted]
-[2026-12-17T04:51:55.8798652+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-46.vkuserphoto.ru/impg/c856120/v856120870/12b893/GjvZnnSh-AY.jpg?[query-redacted]
-[2026-12-17T04:51:55.8799951+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-50.vkuserphoto.ru/impg/c855420/v855420924/138995/XBVvrjdWgZk.jpg?[query-redacted]
-[2026-12-17T04:51:55.8801273+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-48.vkuserphoto.ru/impg/UGRUh0uSXNfoupy5qacfvK4TKFZJVGL8c3knDw/kSGaGo2vt24.jpg?[query-redacted]
-[2026-12-17T04:51:55.8802730+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-66.vkuserphoto.ru/impg/bXPYxULu2M7kuk9BJ3mK8co5Dj9lGIQksd75gA/OrMdiri0VRQ.jpg?[query-redacted]
-[2026-12-17T04:51:55.8804034+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-85.vkuserphoto.ru/impg/c855528/v855528635/3d06/dvHO0Ir4DJw.jpg?[query-redacted]
-[2026-12-17T04:51:55.8806364+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-84.vkuserphoto.ru/impg/c854016/v854016471/25a72d/7oboiQ8Li1s.jpg?[query-redacted]
-[2026-12-17T04:51:55.8807126+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-7.vkuserphoto.ru/impg/g82h35EtnNNtC8s2WaO5JLi62IivW6VeXRtvlQ/Lj18w45VLtw.jpg?[query-redacted]
-[2026-12-17T04:51:55.8809997+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-63.vkuserphoto.ru/impg/mOC-gty6WTnoktOpB85dtqb8NKxGh_9mpmFfsA/lsXw4QqWNko.jpg?[query-redacted]
-[2026-12-17T04:51:55.8811622+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-47.vkuserphoto.ru/impg/Ki1Nlt5-05-n9DoCZwYLttCElFTMvHWRjHgWbw/8gTvhHm5_8I.jpg?[query-redacted]
-[2026-12-17T04:51:55.8812980+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-7.vkuserphoto.ru/impg/kKBC0HXWikhGUMrK_G7HjVZ4ge9fO82HU99MKg/sCZMcMPDQ3A.jpg?[query-redacted]
-[2026-12-17T04:51:55.8814318+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-47.vkuserphoto.ru/impg/oEFB9v7eSRC4S2Q3U4nANiserdnD1JiCw8h1Qw/OxgrvNlvZvY.jpg?[query-redacted]
-[2026-12-17T04:51:55.8815749+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-45.vkuserphoto.ru/impg/qEWhmaAfmbDf5RzWiponjQjezfc9LyLftiLDbA/UsAIuRYOHQ0.jpg?[query-redacted]
-[2026-12-17T04:51:55.8816975+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-82.vkuserphoto.ru/impg/73Yk7ion6PDBTSuylPh0umEHCF7YGOZ6UGPDYA/-L3k5KO0_1w.jpg?[query-redacted]
-[2026-12-17T04:51:55.8818106+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-81.vkuserphoto.ru/impg/3aRezklhDwTY4yLCKK94M7Sw5FaVmgyYycYjyw/7j1MpIX8eC0.jpg?[query-redacted]
-[2026-12-17T04:51:55.8819260+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-4.vkuserphoto.ru/impg/MSn8zhYKQIwRPsXSJh2eMWqmiqeGOky2HrVBFg/VSGJsWkBuVQ.jpg?[query-redacted]
-[2026-12-17T04:51:55.8825363+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-40.vkuserphoto.ru/impg/6hxKRHnjZTKR6P3NKdv-ddOHWRgVnjyZRDQdPg/koxH-yn6kMA.jpg?[query-redacted]
-[2026-12-17T04:51:55.8827906+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-40.vkuserphoto.ru/impg/c857432/v857432200/22e645/qoaI8hxONCg.jpg?[query-redacted]
-[2026-12-17T04:51:55.8830938+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-47.vkuserphoto.ru/impg/cirmyJc6SWKopG9_H9fM_mKrYauWr3nJkfNAmg/ciC42uPxYOQ.jpg?[query-redacted]
-[2026-12-17T04:51:55.8831964+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-61.vkuserphoto.ru/impg/c850520/v850520218/45cf8/sa8Pa6resRE.jpg?[query-redacted]
-[2026-12-17T04:51:55.8835582+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-51.vkuserphoto.ru/impg/c856028/v856028635/3886/EDN3QlXZnls.jpg?[query-redacted]
-[2026-12-17T04:51:55.8837077+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-71.vkuserphoto.ru/impg/A1kOOFhF7kXE6dQ5vTg_li5ZQF0uqGzVLC7IoA/mcVAJjAq9YQ.jpg?[query-redacted]
-[2026-12-17T04:51:55.8838171+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-52.vkuserphoto.ru/impg/aEVZ3PjY16oua6afB-I0xi2uHm4h14_wjp2auw/juspLQy6Zqc.jpg?[query-redacted]
-[2026-12-17T04:51:55.8839311+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-6.vkuserphoto.ru/impg/-O5oAkL838hrU22i8mOBVO9tT62Id1YfKSPO0A/AMC0zyY76NU.jpg?[query-redacted]
-[2026-12-17T04:51:55.8840302+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-87.vkuserphoto.ru/impg/c858324/v858324515/2393c4/_RuNuvu7xf8.jpg?[query-redacted]
-[2026-12-17T04:51:55.8841499+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-83.vkuserphoto.ru/impg/c856128/v856128550/251bd2/mgNDvD8NF4c.jpg?[query-redacted]
-[2026-12-17T04:51:55.8856397+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-56.vkuserphoto.ru/impg/R_ufXas7BfSXqur8fK_eej7U3WiDIQch1Z7Cnw/92YrXaCGXmI.jpg?[query-redacted]
-[2026-12-17T04:51:55.8857654+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-71.vkuserphoto.ru/impg/c857228/v857228203/2063c0/nMwEwhotllY.jpg?[query-redacted]
-[2026-12-17T04:51:55.8861282+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-37.vkuserphoto.ru/impg/c856136/v856136846/1f7763/2IG6TlS6uWI.jpg?[query-redacted]
-[2026-12-17T04:51:55.8865892+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-49.vkuserphoto.ru/impg/Zr6N3RneFx2_RkuI85fMKeFYqKDSA4t-suNG0g/Fz2TOaKX57U.jpg?[query-redacted]
-[2026-12-17T04:51:55.8869078+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-85.vkuserphoto.ru/impg/c846418/v846418973/1cbf23/vP2R531UC90.jpg?[query-redacted]
-[2026-12-17T04:51:55.8870219+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-51.vkuserphoto.ru/impg/JcmBdaeTSNHV0T7acBUFebWLUCyGEgvFewkToQ/5_xLsgVBG4Y.jpg?[query-redacted]
-[2026-12-17T04:51:55.8871544+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-8.vkuserphoto.ru/impg/u1GQYzlMPXVLVA_N5hxhIT5-BDdxgeLjKPYNiQ/oG1a0hqGhj8.jpg?[query-redacted]
-[2026-12-17T04:51:55.8872539+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-38.vkuserphoto.ru/impg/c845324/v845324009/19441f/OOgWunx3PCk.jpg?[query-redacted]
-[2026-12-17T04:51:55.8873658+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-77.vkuserphoto.ru/impg/YMC6jRLsShH73--kBY9OfnfPCaIf4OGkXEy_Jw/O1L6UX-htao.jpg?[query-redacted]
-[2026-12-17T04:51:55.8874643+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-4.vkuserphoto.ru/impg/NrXVxjgymgjewpwiRArEvFLiuy89yqq1_D4hcQ/Xrs6fdW2iZk.jpg?[query-redacted]
-[2026-12-17T04:51:55.9077874+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getFullscreenBanner?[query-redacted]
-[2026-12-17T04:51:55.9146126+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:51:56.0351693+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/browserCoreAudioPlayer_legacy.bdf0d264.js
-[2026-12-17T04:51:56.2876552+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:51:56.3124886+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:51:59.5092442+03:00] WEB_MESSAGE received
-[2026-12-17T04:51:59.5151468+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/css/al/audio.00b1b613.css
-[2026-12-17T04:51:59.5168144+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/entry/web/audio.c6c5464bac404619.js?[query-redacted]
-[2026-12-17T04:51:59.6118165+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/audio.8ccc5e5d.css
-[2026-12-17T04:51:59.7354247+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/chunks/audioplayer-lib.13b1a7c2.js
-[2026-12-17T04:51:59.7476571+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getFullscreenBanner?[query-redacted]
-[2026-12-17T04:51:59.8007102+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/web/audio.748e4174.js
-[2026-12-17T04:52:01.6541044+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:02.1945900+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-14.vkuserphoto.ru/impg/pUFZMJ8k0orBkcSQ20Mq8zpc9Wc0aOdJoscYEA/XZVSN9trDpI.jpg?[query-redacted]
-[2026-12-17T04:52:02.1946685+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-14.vkuserphoto.ru/impg/c858336/v858336583/22ec2b/upjBZ41b7sA.jpg?[query-redacted]
-[2026-12-17T04:52:02.1947330+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-22.vkuserphoto.ru/impg/rWhIwmuvV8PEKtk4SdVmjgPNQGxjeNP3veRHPQ/vhNo8hOOTrw.jpg?[query-redacted]
-[2026-12-17T04:52:02.1947864+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-14.vkuserphoto.ru/impg/c849228/v849228786/ac613/hc30ngxfs_s.jpg?[query-redacted]
-[2026-12-17T04:52:02.1948427+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-86.vkuserphoto.ru/impg/41MCsxpJ2ADMe7DzIuy_OZGrX0RdbdJwh7wSJw/VvAN9PQsLLw.jpg?[query-redacted]
-[2026-12-17T04:52:02.1948986+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-15.vkuserphoto.ru/impg/c858224/v858224514/242834/mfL4SIoPlXw.jpg?[query-redacted]
-[2026-12-17T04:52:02.1951703+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-30.vkuserphoto.ru/impg/Iewg4LYbVHkSVoc74FGRUJ6zsMI1JPS04PYd6Q/29a254tb2BE.jpg?[query-redacted]
-[2026-12-17T04:52:02.1954177+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-9.vkuserphoto.ru/impg/xAR8YWxylOnImurS_7jYjJGqQ8m8nk6G1fU1Jw/2dQylG5dCvY.jpg?[query-redacted]
-[2026-12-17T04:52:02.1955987+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-15.vkuserphoto.ru/impg/qeQmbR4YfmV_Hmm2b9ADbi-TtNuUispKVIfYrA/lw5e2GKZ-l4.jpg?[query-redacted]
-[2026-12-17T04:52:02.1956713+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-15.vkuserphoto.ru/impg/QyPSlc6GHTUcJg_91A0CB66b4cz7yb3mRGtiaA/NKgbW_IU9wQ.jpg?[query-redacted]
-[2026-12-17T04:52:02.1958094+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-22.vkuserphoto.ru/impg/c852132/v852132792/46461/EjZYP5DVjW0.jpg?[query-redacted]
-[2026-12-17T04:52:02.1958796+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-15.vkuserphoto.ru/impg/Zr6N3RneFx2_RkuI85fMKeFYqKDSA4t-suNG0g/Fz2TOaKX57U.jpg?[query-redacted]
-[2026-12-17T04:52:02.1960594+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-13.vkuserphoto.ru/impg/XW2XGG3X0sd0adJPZx_aoIzgMqXBJdOJpNyamg/VfbwZrqkM1I.jpg?[query-redacted]
-[2026-12-17T04:52:02.1962199+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-12.vkuserphoto.ru/impg/a14tnqjbgW5oG43dn7ktccQJLKLE1MAovnxOPg/PrmC_td_vtk.jpg?[query-redacted]
-[2026-12-17T04:52:02.1963757+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-12.vkuserphoto.ru/impg/HehctiE1-frKpws7s78wznrtkXgv1gTioSSmAQ/aEqrkJepsII.jpg?[query-redacted]
-[2026-12-17T04:52:02.1964428+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-9.vkuserphoto.ru/impg/uj4d5F6sAYSxGyQGlMgWhbwQ4Tv7bFHmW2aX9A/l1NwxNUwF-8.jpg?[query-redacted]
-[2026-12-17T04:52:02.1968819+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-9.vkuserphoto.ru/impg/c844723/v844723190/13c3cb/9kfB0mP6aiY.jpg?[query-redacted]
-[2026-12-17T04:52:02.1972255+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-8.vkuserphoto.ru/impg/U26u_YtNSdtwZqfBrmMyUuU4uWoN8bhR_9UcyA/aSQRS1hJefs.jpg?[query-redacted]
-[2026-12-17T04:52:02.1973384+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-8.vkuserphoto.ru/impg/c847019/v847019989/1599ea/GHgVvXa4MTk.jpg?[query-redacted]
-[2026-12-17T04:52:02.1974580+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-7.vkuserphoto.ru/impg/aSP3N4ADp3gJIKwWF_oEtxBKQsBxcBaKx-Pbrg/Yh414JVxKTc.jpg?[query-redacted]
-[2026-12-17T04:52:02.1975603+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-22.vkuserphoto.ru/impg/c852236/v852236194/59691/DzORcTsES3E.jpg?[query-redacted]
-[2026-12-17T04:52:02.1976205+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-8.vkuserphoto.ru/impg/c854016/v854016471/25a72d/7oboiQ8Li1s.jpg?[query-redacted]
-[2026-12-17T04:52:02.1977243+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-7.vkuserphoto.ru/impg/g82h35EtnNNtC8s2WaO5JLi62IivW6VeXRtvlQ/Lj18w45VLtw.jpg?[query-redacted]
-[2026-12-17T04:52:02.1979625+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-22.vkuserphoto.ru/impg/c844418/v844418432/14e8ec/Bght0aZfCjg.jpg?[query-redacted]
-[2026-12-17T04:52:02.1980484+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-7.vkuserphoto.ru/impg/mOC-gty6WTnoktOpB85dtqb8NKxGh_9mpmFfsA/lsXw4QqWNko.jpg?[query-redacted]
-[2026-12-17T04:52:02.1981026+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-9.vkuserphoto.ru/impg/5_xwM6gODEUtrNUGlkGF4RlmHu8O6xLQzlXFbw/0w5_ivYfGMg.jpg?[query-redacted]
-[2026-12-17T04:52:02.1981510+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-12.vkuserphoto.ru/impg/c846017/v846017865/11a416/mfvFmWm68pY.jpg?[query-redacted]
-[2026-12-17T04:52:02.1983596+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-14.vkuserphoto.ru/impg/tYiJducZJOYHo_AO9dMJ3vRZ219mntj1fZKaHA/-0BTMzPgmaM.jpg?[query-redacted]
-[2026-12-17T04:52:02.1985030+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-94.vkuserphoto.ru/impg/wMGFoLdMyyhiqhuGJvaGbpVbY4kYiIIaji9CZg/KiY6WtrQW24.jpg?[query-redacted]
-[2026-12-17T04:52:02.1986019+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-86.vkuserphoto.ru/impg/WI-ka0029Ws2T523Y5kxVNELOamFRCWBDHUzcg/PJOLnKiAYB0.jpg?[query-redacted]
-[2026-12-17T04:52:02.1988246+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-1.vkuserphoto.ru/impg/c849136/v849136637/150796/mnt22oNLEUk.jpg?[query-redacted]
-[2026-12-17T04:52:02.1988801+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-19.vkuserphoto.ru/impg/Iem7osvEcSmIDHbcpiXy_KsgEDwBQqy_coOjkw/KbE4ay2TtPs.jpg?[query-redacted]
-[2026-12-17T04:52:02.1989295+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-15.vkuserphoto.ru/impg/c845522/v845522186/170ef6/Ql-dJWutRdY.jpg?[query-redacted]
-[2026-12-17T04:52:02.1989962+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-6.vkuserphoto.ru/impg/2qwBX1r7oVGDDTg_LHhnZguoYolX_CwbP06QoA/6vg1r610VW0.jpg?[query-redacted]
-[2026-12-17T04:52:02.1992169+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-13.vkuserphoto.ru/impg/nXwIxUb-9cnZVSFNFleykIOIdaSWy5UwXYTN8Q/gOfonUmg2to.jpg?[query-redacted]
-[2026-12-17T04:52:02.1992856+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-1.vkuserphoto.ru/impg/97VjFiQv2r4mVG2DC-DM0O6RYfOclmgZrWLCnQ/AJogqCEvtUs.jpg?[query-redacted]
-[2026-12-17T04:52:02.1993403+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-14.vkuserphoto.ru/impg/c857428/v857428969/242af2/Cmgz4ihgeQc.jpg?[query-redacted]
-[2026-12-17T04:52:02.1993971+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-22.vkuserphoto.ru/impg/c857720/v857720986/24231d/2OE4mlJ81ko.jpg?[query-redacted]
-[2026-12-17T04:52:02.1995319+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-1.vkuserphoto.ru/impg/c854416/v854416345/13cb9a/1WCXejnicGw.jpg?[query-redacted]
-[2026-12-17T04:52:02.1995890+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-8.vkuserphoto.ru/impg/3CUvV-ZysqRYfdPxYjdRhsvpjYhZtPPntYfJLQ/F8_uS1uCAnI.jpg?[query-redacted]
-[2026-12-17T04:52:02.1997826+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-23.vkuserphoto.ru/impg/c847018/v847018569/14a3bb/J2KTUFTwWuk.jpg?[query-redacted]
-[2026-12-17T04:52:02.1998932+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-24.vkuserphoto.ru/impg/H7bK7Qx7n7Jd5wVPuESJObgM9-iXq6KfvFrG9g/EDUr2os738E.jpg?[query-redacted]
-[2026-12-17T04:52:02.1999551+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-16.vkuserphoto.ru/impg/35jIVIY2VMwIbCOjRCNfKpfjNIEc5B6tchDUsg/E-3hiaPO3xk.jpg?[query-redacted]
-[2026-12-17T04:52:02.2000082+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-57.vkuserphoto.ru/impg/Ki1Nlt5-05-n9DoCZwYLttCElFTMvHWRjHgWbw/8gTvhHm5_8I.jpg?[query-redacted]
-[2026-12-17T04:52:02.2001641+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-84.vkuserphoto.ru/impg/ujJBfGMTQWVDAmUDqVuUOW1mtRecqGs2BYlxIA/SvuIZvxc850.jpg?[query-redacted]
-[2026-12-17T04:52:02.2002848+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-88.vkuserphoto.ru/impg/c855024/v855024003/25064a/fuRIC0DuChA.jpg?[query-redacted]
-[2026-12-17T04:52:02.2003465+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-13.vkuserphoto.ru/impg/dWqKwMFZR3VqkkTzywsdcF2XQe12IGali9_RAA/rZStadBfCC0.jpg?[query-redacted]
-[2026-12-17T04:52:02.2003977+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-96.vkuserphoto.ru/impg/ZJhtSh06tJxd3EcUxC4bnRvXz9ACpMZkTh9Sgw/CZ4_5XlYhVw.jpg?[query-redacted]
-[2026-12-17T04:52:02.2005909+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-7.vkuserphoto.ru/impg/PeLf-YckgEg0p1ZAhNzn5Wxcp6s0T735G9QFwg/zwWBJIWSVf8.jpg?[query-redacted]
-[2026-12-17T04:52:02.2006979+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-13.vkuserphoto.ru/impg/c855320/v855320939/2466e5/kl3tjkZNMGw.jpg?[query-redacted]
-[2026-12-17T04:52:02.2007617+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-29.vkuserphoto.ru/impg/c854216/v854216173/30a4d/uKlgsSzwo34.jpg?[query-redacted]
-[2026-12-17T04:52:02.2008095+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-6.vkuserphoto.ru/impg/c855420/v855420405/1ec108/PFdz68XDa7Y.jpg?[query-redacted]
-[2026-12-17T04:52:02.2008609+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-94.vkuserphoto.ru/impg/buqOD6r6B23HQEhxVvYyz0UImTKD9SzTa0KILQ/wOGiVIzWPHI.jpg?[query-redacted]
-[2026-12-17T04:52:02.2009659+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-9.vkuserphoto.ru/impg/c858528/v858528720/1f5f86/JKAyV9LQMFw.jpg?[query-redacted]
-[2026-12-17T04:52:02.2011140+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-7.vkuserphoto.ru/impg/Br50JBp8_LXDPimMmjwUDCWiTPRLKfTQyEgvOw/QLR1rTQ08ok.jpg?[query-redacted]
-[2026-12-17T04:52:02.2011805+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-16.vkuserphoto.ru/impg/n1_imXlOvE18bcZI88KW8pfHdjPy-j0-X07eyw/7TMSEZz50mE.jpg?[query-redacted]
-[2026-12-17T04:52:02.2013420+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-86.vkuserphoto.ru/impg/c845218/v845218259/1879a5/tRNGaEjtmAw.jpg?[query-redacted]
-[2026-12-17T04:52:02.2014326+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-14.vkuserphoto.ru/impg/c850336/v850336736/bbc0b/kpriMX7Kq-0.jpg?[query-redacted]
-[2026-12-17T04:52:02.2014871+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-16.vkuserphoto.ru/impg/ya4JpYozfrvTiGPBAJMRPNTLl7Lbf7zlC4IV5w/K_VV-IXGMfA.jpg?[query-redacted]
-[2026-12-17T04:52:02.2015370+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-16.vkuserphoto.ru/impg/vRpF76JcFOGQNtBjrjnI49Z5fzeT5txKzGHOIg/0y_s0xMFpzw.jpg?[query-redacted]
-[2026-12-17T04:52:02.2015870+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-87.vkuserphoto.ru/impg/c855336/v855336879/22e637/rMbOvnUKIEY.jpg?[query-redacted]
-[2026-12-17T04:52:02.2017732+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-83.vkuserphoto.ru/impg/VXrZdR1-DgIQV52sR7afPDg9DBdedPXuN6Sh5A/nNJpK2vpA_0.jpg?[query-redacted]
-[2026-12-17T04:52:02.2018449+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-23.vkuserphoto.ru/impg/CQAz6LLBa1dICIuRitUpKWP-CmIAop2i_VtbTw/-Y437mCNKcQ.jpg?[query-redacted]
-[2026-12-17T04:52:04.8664239+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:04.8664473+03:00] TRACK_CAPTURE payloadLength=129
-[2026-12-17T04:52:05.2014659+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getIdsBySource?[query-redacted]
-[2026-12-17T04:52:05.4703651+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
-[2026-12-17T04:52:05.5347796+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:05.6165354+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-45.vkuserphoto.ru/impg/c852132/v852132792/46461/EjZYP5DVjW0.jpg?[query-redacted]
-[2026-12-17T04:52:05.6376767+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
-[2026-12-17T04:52:05.6377482+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:05.6377949+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:05.6455378+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:05.6455747+03:00] VK_DIRECT_RESOLVE_FAILED id=-2001432428_45432428 reason=VK reload_audio failed: response did not contain selected track
-[2026-12-17T04:52:05.7000464+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:05.7096271+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:06.1382069+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:14.6713064+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_modals_MusicTrackList.3c0ce60d7f1f0243.js?[query-redacted]
-[2026-12-17T04:52:14.6938078+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/css/audio_modals_MusicTrackList.d3550f75.css
-[2026-12-17T04:52:14.7262903+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st.vk.ru/dist/projects/vk-web/chunks/js/audio_modals_MusicTrackList.0f100572.js
-[2026-12-17T04:52:15.1331696+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:15.1425822+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-84.vkuserphoto.ru/impg/c849228/v849228786/ac613/hc30ngxfs_s.jpg?[query-redacted]
-[2026-12-17T04:52:15.2701709+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getById?[query-redacted]
-[2026-12-17T04:52:15.4087687+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-84.vkuserphoto.ru/impg/c848628/v848628955/2e07c/MuAa_639USQ.jpg?[query-redacted]
-[2026-12-17T04:52:15.4325321+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-84.vkuserphoto.ru/impg/c849228/v849228786/ac613/hc30ngxfs_s.jpg?[query-redacted]
-[2026-12-17T04:52:17.3102925+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:17.3103054+03:00] TRACK_CAPTURE payloadLength=164
-[2026-12-17T04:52:17.4559759+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-84.vkuserphoto.ru/impg/c849228/v849228786/ac613/hc30ngxfs_s.jpg?[query-redacted]
-[2026-12-17T04:52:17.4790761+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:17.5523693+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:17.6444224+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:17.7340928+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
-[2026-12-17T04:52:17.8573670+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
-[2026-12-17T04:52:17.8574216+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:17.8574479+03:00] VK_DIRECT_RESOLVE_FAILED id=-2001030510_34030510 reason=VK reload_audio failed: response did not contain selected track
-[2026-12-17T04:52:17.9981297+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:18.2522531+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:18.3061342+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:19.8696395+03:00] STREAM_CAPTURE_TIMEOUT id=-2001030510_34030510
-[2026-12-17T04:52:23.0638331+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:23.1781481+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:24.5166758+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:28.3277627+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:28.3277740+03:00] TRACK_CAPTURE payloadLength=108
-[2026-12-17T04:52:28.4552692+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getIdsBySource?[query-redacted]
-[2026-12-17T04:52:28.8126163+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:28.8912971+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
-[2026-12-17T04:52:28.8917699+03:00] VK_AUDIO_RESPONSE_MATCH status=200 id=682647316_456239507 bodyLength=175859
-[2026-12-17T04:52:28.8918562+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:28.8929514+03:00] STREAM_URL_CAPTURED host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:28.8938082+03:00] LIBVLC_START host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:29.0063088+03:00] LIBVLC_PARSE_BEGIN
-[2026-12-17T04:52:29.0086326+03:00] LIBVLC_PLAY_CALL
-[2026-12-17T04:52:29.0098936+03:00] LIBVLC_PLAY_RETURNED_TRUE
-[2026-12-17T04:52:29.0101934+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:29.0103863+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:29.0104975+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:29.0116098+03:00] LIBVLC_EVENT Opening
-[2026-12-17T04:52:29.0967775+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
-[2026-12-17T04:52:29.0968324+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:29.0968588+03:00] VK_DIRECT_RESOLVE_FAILED id=682647316_456239507 reason=VK reload_audio failed: response did not contain selected track
-[2026-12-17T04:52:29.2973548+03:00] LIBVLC_EVENT Playing
-[2026-12-17T04:52:29.2975279+03:00] LIBVLC_PARSE_RESULT Done
-[2026-12-17T04:52:29.3006982+03:00] STREAM_FORMAT MPEG Audio layer 3 · 44.1 kHz · Stereo · 320 kbps · Done
-[2026-12-17T04:52:29.3720419+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:29.3769968+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:29.5007068+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/U26u_YtNSdtwZqfBrmMyUuU4uWoN8bhR_9UcyA/aSQRS1hJefs.jpg?[query-redacted]
-[2026-12-17T04:52:29.6081684+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:29.7126802+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:29.9632128+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:29.9731526+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:29.9738213+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:33.0363643+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.0767393+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.1295902+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.1696018+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.6228356+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.6376526+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.6672240+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.6776805+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.7162837+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.7440405+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:33.7828520+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:34.7562266+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:34.7832541+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:34.7974535+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:34.8281956+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:34.8413063+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:34.8536662+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:34.8834826+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:35.8198903+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:35.8199006+03:00] TRACK_CAPTURE payloadLength=115
-[2026-12-17T04:52:36.3185926+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:36.4139982+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
-[2026-12-17T04:52:36.4140998+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:36.4899107+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:36.4997576+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:36.4997740+03:00] VK_DIRECT_RESOLVE_FAILED id=-2001128045_62128045 reason=VK reload_audio failed: response did not contain selected track
-[2026-12-17T04:52:36.4998643+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
-[2026-12-17T04:52:36.5129867+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:36.5980629+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-37.vkuserphoto.ru/impg/c855420/v855420405/1ec108/PFdz68XDa7Y.jpg?[query-redacted]
-[2026-12-17T04:52:36.7332218+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:36.7559775+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:37.7827116+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:37.8225515+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:37.8976095+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:37.9018348+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:37.9307218+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:38.3852611+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:38.4125328+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-53.vkuserphoto.ru/impg/Iem7osvEcSmIDHbcpiXy_KsgEDwBQqy_coOjkw/KbE4ay2TtPs.jpg?[query-redacted]
-[2026-12-17T04:52:38.6349836+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-23.vkuserphoto.ru/impg/s-iz4VLCGlBeliLV272Rvb4UcUYKkLrVuhuDVw/V99s9X4eziA.jpg?[query-redacted]
-[2026-12-17T04:52:38.6947298+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-12.vkuserphoto.ru/impg/c855228/v855228611/21b515/0ubcu_H34zM.jpg?[query-redacted]
-[2026-12-17T04:52:38.6948483+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-7.vkuserphoto.ru/impg/c846217/v846217829/1481a7/LUjir34Jscg.jpg?[query-redacted]
-[2026-12-17T04:52:38.6973989+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-12.vkuserphoto.ru/impg/c854524/v854524262/b308c/BhXGMPrTKRQ.jpg?[query-redacted]
-[2026-12-17T04:52:38.6976064+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-12.vkuserphoto.ru/impg/b0UE96ZOxk603zXAu3jk2G-lPxDu9eWWEZ9-_Q/b01vjG2ztuI.jpg?[query-redacted]
-[2026-12-17T04:52:38.7087740+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-13.vkuserphoto.ru/impg/c850032/v850032425/b8e1c/hsZlwFZeKnU.jpg?[query-redacted]
-[2026-12-17T04:52:38.7090522+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-13.vkuserphoto.ru/impg/c850220/v850220996/894fa/xOfzmIE7pVk.jpg?[query-redacted]
-[2026-12-17T04:52:38.7414777+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-87.vkuserphoto.ru/impg/Etkld553F46OYj8JaL2ZCjWqvZsnTO6NdrSBCQ/OyEJRq_DM2Q.jpg?[query-redacted]
-[2026-12-17T04:52:38.7542017+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-8.vkuserphoto.ru/impg/tJmFpKhl8MQp-l4ePKAGxP9uLE4-SMnfdKy-1g/0GQOUBZM_2k.jpg?[query-redacted]
-[2026-12-17T04:52:38.7581634+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-9.vkuserphoto.ru/impg/c850124/v850124621/acc54/q3WdKXRnIIE.jpg?[query-redacted]
-[2026-12-17T04:52:38.7763004+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun7-16.vkuserphoto.ru/impg/R7nyJkp1oZUUlzdtP-WVOZUR4tE9E0ua8hFwbQ/ei8MGgIFk4w.jpg?[query-redacted]
-[2026-12-17T04:52:45.3143742+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:45.3143852+03:00] TRACK_CAPTURE payloadLength=125
-[2026-12-17T04:52:45.6786986+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:45.7883162+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:45.7888931+03:00] VK_AUDIO_RESPONSE_MATCH status=200 id=682647316_456239320 bodyLength=131247
-[2026-12-17T04:52:45.7890494+03:00] STREAM_URL_CAPTURED host=cs9-12v4.vkuseraudio.ru
-[2026-12-17T04:52:45.7890582+03:00] LIBVLC_START host=cs9-12v4.vkuseraudio.ru
-[2026-12-17T04:52:45.8018782+03:00] LIBVLC_EVENT Stopped
-[2026-12-17T04:52:45.8030981+03:00] LIBVLC_PARSE_BEGIN
-[2026-12-17T04:52:45.8031578+03:00] LIBVLC_PLAY_CALL
-[2026-12-17T04:52:45.8033712+03:00] LIBVLC_PLAY_RETURNED_TRUE
-[2026-12-17T04:52:45.8037806+03:00] LIBVLC_EVENT Opening
-[2026-12-17T04:52:45.8303766+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
-[2026-12-17T04:52:45.8681311+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:45.8857992+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:45.9332958+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
-[2026-12-17T04:52:45.9334021+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:45.9334245+03:00] VK_DIRECT_RESOLVE_FAILED id=682647316_456239320 reason=VK reload_audio failed: response did not contain selected track
-[2026-12-17T04:52:45.9419968+03:00] LIBVLC_PARSE_RESULT Done
-[2026-12-17T04:52:45.9424181+03:00] STREAM_FORMAT MPEG Audio layer 3 · 44.1 kHz · Stereo · 320 kbps · Done
-[2026-12-17T04:52:45.9644398+03:00] LIBVLC_EVENT Playing
-[2026-12-17T04:52:46.1551059+03:00] NATIVE_AUDIO_BLOCKED context=Media host=cs9-12v4.vkuseraudio.ru
-[2026-12-17T04:52:46.3116378+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:46.3427425+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:46.3581851+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:46.6125041+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-85.vkuserphoto.ru/impg/c850336/v850336736/bbc0b/kpriMX7Kq-0.jpg?[query-redacted]
-[2026-12-17T04:52:46.6490522+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:46.6802960+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:46.6892589+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:46.8279432+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:46.8528877+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:46.8626500+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:46.8751500+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:46.8970127+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:46.9612304+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:47.1092296+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-61.vkuserphoto.ru/impg/c850032/v850032425/b8e1c/hsZlwFZeKnU.jpg?[query-redacted]
-[2026-12-17T04:52:47.1453898+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:50.1310881+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:50.1310995+03:00] TRACK_CAPTURE payloadLength=137
-[2026-12-17T04:52:50.5474938+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
-[2026-12-17T04:52:50.6425591+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
-[2026-12-17T04:52:50.6426255+03:00] WEB_MESSAGE received
-[2026-12-17T04:52:50.6426404+03:00] VK_DIRECT_RESOLVE_FAILED id=-2001358260_72358260 reason=VK reload_audio failed: response did not contain selected track
-[2026-12-17T04:52:50.6894230+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:50.8071111+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
-[2026-12-17T04:52:50.8104483+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:50.8221385+03:00] STREAM_CAPTURE_TIMEOUT id=-2001358260_72358260
-[2026-12-17T04:52:50.8463828+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:50.8592912+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:50.8737830+03:00] NATIVE_AUDIO_BLOCKED context=Media host=psv4.vkuseraudio.ru
-[2026-12-17T04:52:51.1507838+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.1509631+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-39.vkuserphoto.ru/impg/c858528/v858528720/1f5f86/JKAyV9LQMFw.jpg?[query-redacted]
-[2026-12-17T04:52:51.1518712+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.1824224+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.1907853+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.1921793+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.4417896+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.7141768+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.7245774+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:51.7882551+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:52:58.3075034+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
-[2026-12-17T04:53:02.6260682+03:00] LIBVLC_EVENT Paused
-[2026-12-17T04:53:03.4502124+03:00] ========== SAVE REQUESTED ==========
+[2026-12-17T04:59:17.4109984+03:00] VK_TEST_TAB_OPEN
+[2026-12-17T04:59:17.4613892+03:00] VK_TEST_INITIALIZED source=about:blank
+[2026-12-17T04:59:17.4616828+03:00] ENVIRONMENT appBase=E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\ os=Microsoft Windows NT 10.0.19045.0 process64Bit=True framework=.NET 8.0.34 webView2=159.0.4402.55
+[2026-12-17T04:59:17.4640621+03:00] NAVIGATION_START uri=https://vk.com/audio userInitiated=True
+[2026-12-17T04:59:17.5058938+03:00] NAVIGATION_START uri=https://vk.ru/audio userInitiated=True
+[2026-12-17T04:59:17.5083178+03:00] VK_AUDIO_RESPONSE status=301 uri=https://vk.com/audio
+[2026-12-17T04:59:17.7470916+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/audio
+[2026-12-17T04:59:17.7571113+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:18.1106817+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/css/audio_legacy_entry.0cffb097.css
+[2026-12-17T04:59:18.2210343+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/css/audio_layer_entry.a7d5e7f9.css
+[2026-12-17T04:59:18.2267653+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_legacy_entry.b53c5ec6.js
+[2026-12-17T04:59:18.2269501+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_legacy_entry.cf3d98cba25ff922.js?[query-redacted]
+[2026-12-17T04:59:18.2270675+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:18.2278264+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_EVA_AudioEffects.7a9c2fc95c1c8bd4.js?[query-redacted]
+[2026-12-17T04:59:18.2280098+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_EVA_AudioEffects.5e35850b.js
+[2026-12-17T04:59:18.2288206+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_EVA_AudioPlayer.7f49632f.js
+[2026-12-17T04:59:18.2291216+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_EVA_AudioPlayer.9f1fdc5d417a18dd.js?[query-redacted]
+[2026-12-17T04:59:18.2302511+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_layer_entry.7ac4ade724a1a195.js?[query-redacted]
+[2026-12-17T04:59:18.2303686+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_layer_entry.9439c22e.js
+[2026-12-17T04:59:18.2584426+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/css/audio_pages.bcefed69.css
+[2026-12-17T04:59:18.2585478+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/css/audio_config_legacy.2c5b8834.css
+[2026-12-17T04:59:18.2591152+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/css/audioplayer-async-chunk.d1e0783b.css
+[2026-12-17T04:59:18.2955914+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_config_legacy.49d0727040b3fb66.js?[query-redacted]
+[2026-12-17T04:59:18.2959294+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_pages.b1cdb9f8.js
+[2026-12-17T04:59:18.2960294+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_config_audioAdvertisingBannerViewModelProvider.ec6e7e43.js
+[2026-12-17T04:59:18.2961869+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_config_overrides.03f8741c9871974e.js?[query-redacted]
+[2026-12-17T04:59:18.2963662+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_config_legacy.a113b6dc.js
+[2026-12-17T04:59:18.2965854+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audio_pages.6550ca7ef5d3c576.js?[query-redacted]
+[2026-12-17T04:59:18.2975850+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_config_overrides.2e933921.js
+[2026-12-17T04:59:18.3014679+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audioplayer-async-chunk.3980db4b.js
+[2026-12-17T04:59:18.3018325+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/vk-web/audioplayer-async-chunk.6307199ded350c72.js?[query-redacted]
+[2026-12-17T04:59:18.3020106+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_postingPlayer.30577b8c.js
+[2026-12-17T04:59:18.3020998+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_onMediaAttachmentPlayer.725573cf.js
+[2026-12-17T04:59:18.7096387+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audio_EVA_AudioPlayer.7c62c299.js
+[2026-12-17T04:59:18.7097727+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/web/audio_EVA_AudioPlayer.9f1fdc5d417a18dd.js?[query-redacted]
+[2026-12-17T04:59:18.7753648+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audioplayer-lib.6e3d1a24.css
+[2026-12-17T04:59:18.8244018+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audioplayer-lib.13b1a7c2.js
+[2026-12-17T04:59:18.8490680+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/web/audio_config_legacy.ad28415f6639e508.js?[query-redacted]
+[2026-12-17T04:59:18.8495423+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audio_config_audioAdvertisingBannerViewModelProvider.5082434f.js
+[2026-12-17T04:59:18.8498131+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audio_config_legacy.8cacc62b.js
+[2026-12-17T04:59:18.8519551+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audio_config_overrides.1a2915bc.js
+[2026-12-17T04:59:18.8520828+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/js/langs/web/audio_config_overrides.b2465c79072d0487.js?[query-redacted]
+[2026-12-17T04:59:18.8521637+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audio_onMediaAttachmentPlayer.146fa029.js
+[2026-12-17T04:59:18.8525132+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/web/chunks/audio_postingPlayer.a594590e.js
+[2026-12-17T04:59:18.9312951+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:18.9457444+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:18.9944132+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
+[2026-12-17T04:59:18.9945705+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
+[2026-12-17T04:59:18.9946166+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
+[2026-12-17T04:59:19.0194533+03:00] NAVIGATION_COMPLETED success=True status=200 source=https://vk.ru/audio
+[2026-12-17T04:59:19.0584852+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/audio_messenger_player.f054c257.js
+[2026-12-17T04:59:19.0686841+03:00] NATIVE_AUDIO_BLOCKED context=Media host=vk.ru
+[2026-12-17T04:59:19.5839611+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:19.6323692+03:00] VK_AUDIO_RESPONSE status=200 uri=https://st7-22.vk.ru/dist/projects/vk-web/chunks/js/browserCoreAudioPlayer_legacy.bdf0d264.js
+[2026-12-17T04:59:19.8496143+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:19.8504651+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:20.1732432+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:20.9139402+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-46.vkuserphoto.ru/impg/k9bWACGL6g8Lx-a0eV5zJyiGTSBk8p8Uf_fEgg/cVMABgEcoYQ.jpg?[query-redacted]
+[2026-12-17T04:59:20.9140809+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-26.vkuserphoto.ru/impg/Lnn2vgt4MAv31wavmajv_gA0G-OM4OqFFnFwAg/-3CJJD_VnCQ.jpg?[query-redacted]
+[2026-12-17T04:59:20.9142732+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/v4zvc2GLne6BFVVzY_jrJlidWAmqj3UZ-jLq1g/BUIAKKeDzF8.jpg?[query-redacted]
+[2026-12-17T04:59:20.9145623+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-21.vkuserphoto.ru/impg/FE4rg5Ov-quqLgzw4CPEaC5Js41OZWSVM9T5yQ/ekSKT_A2vko.jpg?[query-redacted]
+[2026-12-17T04:59:20.9146591+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-48.vkuserphoto.ru/impg/nbmFYP0zWsZ1J6bDJ373OFAPMpdcCjh7F_sxOg/Sak82K-sSVE.jpg?[query-redacted]
+[2026-12-17T04:59:20.9147145+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-55.vkuserphoto.ru/impg/pLzz8Xq40hIa3Z8IHNlMlHSCKLyiVx2dGBqeZw/koPhxzcCgg0.jpg?[query-redacted]
+[2026-12-17T04:59:20.9147704+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-57.vkuserphoto.ru/impg/GLVDhlvQAG-QiBVlfNuV4iWDI8i5Lq1_ihgUXg/JZYB7shsHPY.jpg?[query-redacted]
+[2026-12-17T04:59:20.9148325+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-66.vkuserphoto.ru/impg/ywFTBBTGPLMHBE0aRNTGBqXPwMXZszMXP5cCmA/6VAXQDmEMhk.jpg?[query-redacted]
+[2026-12-17T04:59:20.9152075+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-50.vkuserphoto.ru/impg/dp5AERkSOqMHCtCrTspYqm63tI-ZS9y5H75VPg/mR956gmTLEI.jpg?[query-redacted]
+[2026-12-17T04:59:20.9153807+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-70.vkuserphoto.ru/impg/B2NimZx-X6Iv3O2viS-Odmc2J66-HqdYryIK2g/cREsMUVXnaE.jpg?[query-redacted]
+[2026-12-17T04:59:20.9158365+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/U26u_YtNSdtwZqfBrmMyUuU4uWoN8bhR_9UcyA/aSQRS1hJefs.jpg?[query-redacted]
+[2026-12-17T04:59:20.9160242+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/XW2XGG3X0sd0adJPZx_aoIzgMqXBJdOJpNyamg/VfbwZrqkM1I.jpg?[query-redacted]
+[2026-12-17T04:59:20.9161443+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-67.vkuserphoto.ru/impg/c849136/v849136637/150796/mnt22oNLEUk.jpg?[query-redacted]
+[2026-12-17T04:59:20.9162896+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-66.vkuserphoto.ru/impg/c844418/v844418432/14e8ec/Bght0aZfCjg.jpg?[query-redacted]
+[2026-12-17T04:59:20.9165266+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-62.vkuserphoto.ru/impg/35jIVIY2VMwIbCOjRCNfKpfjNIEc5B6tchDUsg/E-3hiaPO3xk.jpg?[query-redacted]
+[2026-12-17T04:59:20.9166706+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-50.vkuserphoto.ru/impg/5_xwM6gODEUtrNUGlkGF4RlmHu8O6xLQzlXFbw/0w5_ivYfGMg.jpg?[query-redacted]
+[2026-12-17T04:59:20.9168661+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-9.vkuserphoto.ru/impg/c844723/v844723190/13c3cb/9kfB0mP6aiY.jpg?[query-redacted]
+[2026-12-17T04:59:20.9170348+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-19.vkuserphoto.ru/impg/Iem7osvEcSmIDHbcpiXy_KsgEDwBQqy_coOjkw/KbE4ay2TtPs.jpg?[query-redacted]
+[2026-12-17T04:59:20.9172245+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-81.vkuserphoto.ru/impg/c847019/v847019989/1599ea/GHgVvXa4MTk.jpg?[query-redacted]
+[2026-12-17T04:59:20.9173785+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-57.vkuserphoto.ru/impg/Ki1Nlt5-05-n9DoCZwYLttCElFTMvHWRjHgWbw/8gTvhHm5_8I.jpg?[query-redacted]
+[2026-12-17T04:59:20.9175730+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-81.vkuserphoto.ru/impg/3aRezklhDwTY4yLCKK94M7Sw5FaVmgyYycYjyw/7j1MpIX8eC0.jpg?[query-redacted]
+[2026-12-17T04:59:20.9177714+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-7.vkuserphoto.ru/impg/aSP3N4ADp3gJIKwWF_oEtxBKQsBxcBaKx-Pbrg/Yh414JVxKTc.jpg?[query-redacted]
+[2026-12-17T04:59:20.9179491+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-22.vkuserphoto.ru/impg/c852236/v852236194/59691/DzORcTsES3E.jpg?[query-redacted]
+[2026-12-17T04:59:20.9180296+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-84.vkuserphoto.ru/impg/c854016/v854016471/25a72d/7oboiQ8Li1s.jpg?[query-redacted]
+[2026-12-17T04:59:20.9182882+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-7.vkuserphoto.ru/impg/g82h35EtnNNtC8s2WaO5JLi62IivW6VeXRtvlQ/Lj18w45VLtw.jpg?[query-redacted]
+[2026-12-17T04:59:20.9183922+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-63.vkuserphoto.ru/impg/mOC-gty6WTnoktOpB85dtqb8NKxGh_9mpmFfsA/lsXw4QqWNko.jpg?[query-redacted]
+[2026-12-17T04:59:20.9189444+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-84.vkuserphoto.ru/impg/ujJBfGMTQWVDAmUDqVuUOW1mtRecqGs2BYlxIA/SvuIZvxc850.jpg?[query-redacted]
+[2026-12-17T04:59:20.9191535+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-61.vkuserphoto.ru/impg/-vOPwxXR6-17k4XJXZUPDl9wFJRn0cumUP8D4Q/Z4P0Plx4w_0.jpg?[query-redacted]
+[2026-12-17T04:59:20.9194123+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-89.vkuserphoto.ru/impg/kKBC0HXWikhGUMrK_G7HjVZ4ge9fO82HU99MKg/sCZMcMPDQ3A.jpg?[query-redacted]
+[2026-12-17T04:59:20.9195954+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-47.vkuserphoto.ru/impg/oEFB9v7eSRC4S2Q3U4nANiserdnD1JiCw8h1Qw/OxgrvNlvZvY.jpg?[query-redacted]
+[2026-12-17T04:59:20.9197226+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-45.vkuserphoto.ru/impg/qEWhmaAfmbDf5RzWiponjQjezfc9LyLftiLDbA/UsAIuRYOHQ0.jpg?[query-redacted]
+[2026-12-17T04:59:20.9198444+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-82.vkuserphoto.ru/impg/73Yk7ion6PDBTSuylPh0umEHCF7YGOZ6UGPDYA/-L3k5KO0_1w.jpg?[query-redacted]
+[2026-12-17T04:59:20.9199978+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-4.vkuserphoto.ru/impg/MSn8zhYKQIwRPsXSJh2eMWqmiqeGOky2HrVBFg/VSGJsWkBuVQ.jpg?[query-redacted]
+[2026-12-17T04:59:20.9205850+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-52.vkuserphoto.ru/impg/aEVZ3PjY16oua6afB-I0xi2uHm4h14_wjp2auw/juspLQy6Zqc.jpg?[query-redacted]
+[2026-12-17T04:59:20.9219650+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-61.vkuserphoto.ru/impg/c850520/v850520218/45cf8/sa8Pa6resRE.jpg?[query-redacted]
+[2026-12-17T04:59:20.9228138+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-27.vkuserphoto.ru/impg/c856028/v856028635/3886/EDN3QlXZnls.jpg?[query-redacted]
+[2026-12-17T04:59:20.9230373+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-30.vkuserphoto.ru/impg/jmQFxe6q3iPpiyYH6P29xAL5nopLeMEigaBXrQ/8YeTvWfWAS8.jpg?[query-redacted]
+[2026-12-17T04:59:20.9232460+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-20.vkuserphoto.ru/impg/A1kOOFhF7kXE6dQ5vTg_li5ZQF0uqGzVLC7IoA/mcVAJjAq9YQ.jpg?[query-redacted]
+[2026-12-17T04:59:20.9234349+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-55.vkuserphoto.ru/impg/bXPYxULu2M7kuk9BJ3mK8co5Dj9lGIQksd75gA/OrMdiri0VRQ.jpg?[query-redacted]
+[2026-12-17T04:59:20.9236365+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-95.vkuserphoto.ru/impg/c856120/v856120870/12b893/GjvZnnSh-AY.jpg?[query-redacted]
+[2026-12-17T04:59:20.9238789+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-6.vkuserphoto.ru/impg/-O5oAkL838hrU22i8mOBVO9tT62Id1YfKSPO0A/AMC0zyY76NU.jpg?[query-redacted]
+[2026-12-17T04:59:20.9240104+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-83.vkuserphoto.ru/impg/c855420/v855420924/138995/XBVvrjdWgZk.jpg?[query-redacted]
+[2026-12-17T04:59:20.9242170+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-87.vkuserphoto.ru/impg/c858324/v858324515/2393c4/_RuNuvu7xf8.jpg?[query-redacted]
+[2026-12-17T04:59:20.9244280+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-51.vkuserphoto.ru/impg/JcmBdaeTSNHV0T7acBUFebWLUCyGEgvFewkToQ/5_xLsgVBG4Y.jpg?[query-redacted]
+[2026-12-17T04:59:20.9245206+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-96.vkuserphoto.ru/impg/UGRUh0uSXNfoupy5qacfvK4TKFZJVGL8c3knDw/kSGaGo2vt24.jpg?[query-redacted]
+[2026-12-17T04:59:20.9246517+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-89.vkuserphoto.ru/impg/c856128/v856128550/251bd2/mgNDvD8NF4c.jpg?[query-redacted]
+[2026-12-17T04:59:20.9247182+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-85.vkuserphoto.ru/impg/c846418/v846418973/1cbf23/vP2R531UC90.jpg?[query-redacted]
+[2026-12-17T04:59:20.9248796+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-38.vkuserphoto.ru/impg/c845324/v845324009/19441f/OOgWunx3PCk.jpg?[query-redacted]
+[2026-12-17T04:59:20.9249398+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-8.vkuserphoto.ru/impg/u1GQYzlMPXVLVA_N5hxhIT5-BDdxgeLjKPYNiQ/oG1a0hqGhj8.jpg?[query-redacted]
+[2026-12-17T04:59:20.9251178+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-85.vkuserphoto.ru/impg/c855528/v855528635/3d06/dvHO0Ir4DJw.jpg?[query-redacted]
+[2026-12-17T04:59:20.9252481+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-77.vkuserphoto.ru/impg/YMC6jRLsShH73--kBY9OfnfPCaIf4OGkXEy_Jw/O1L6UX-htao.jpg?[query-redacted]
+[2026-12-17T04:59:20.9253259+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun1-23.vkuserphoto.ru/impg/NrXVxjgymgjewpwiRArEvFLiuy89yqq1_D4hcQ/Xrs6fdW2iZk.jpg?[query-redacted]
+[2026-12-17T04:59:20.9268164+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-56.vkuserphoto.ru/impg/R_ufXas7BfSXqur8fK_eej7U3WiDIQch1Z7Cnw/92YrXaCGXmI.jpg?[query-redacted]
+[2026-12-17T04:59:20.9269640+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-71.vkuserphoto.ru/impg/c857228/v857228203/2063c0/nMwEwhotllY.jpg?[query-redacted]
+[2026-12-17T04:59:20.9271684+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-40.vkuserphoto.ru/impg/6hxKRHnjZTKR6P3NKdv-ddOHWRgVnjyZRDQdPg/koxH-yn6kMA.jpg?[query-redacted]
+[2026-12-17T04:59:20.9273958+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-40.vkuserphoto.ru/impg/c857432/v857432200/22e645/qoaI8hxONCg.jpg?[query-redacted]
+[2026-12-17T04:59:20.9276311+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-37.vkuserphoto.ru/impg/c856136/v856136846/1f7763/2IG6TlS6uWI.jpg?[query-redacted]
+[2026-12-17T04:59:20.9280534+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-47.vkuserphoto.ru/impg/cirmyJc6SWKopG9_H9fM_mKrYauWr3nJkfNAmg/ciC42uPxYOQ.jpg?[query-redacted]
+[2026-12-17T04:59:20.9282452+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-49.vkuserphoto.ru/impg/Zr6N3RneFx2_RkuI85fMKeFYqKDSA4t-suNG0g/Fz2TOaKX57U.jpg?[query-redacted]
+[2026-12-17T04:59:20.9494297+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getFullscreenBanner?[query-redacted]
+[2026-12-17T04:59:21.0247091+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getEditableGroups?[query-redacted]
+[2026-12-17T04:59:29.1215411+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:29.1215608+03:00] TRACK_CAPTURE payloadLength=116
+[2026-12-17T04:59:29.3539640+03:00] VK_AUDIO_RESPONSE status=418 uri=https://m.vk.ru/audio
+[2026-12-17T04:59:29.4179401+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
+[2026-12-17T04:59:29.4204509+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:29.4205112+03:00] VK_DIRECT_RESOLVE_FAILED id=-2001425848_45425848 reason=VK reload_audio failed: response did not contain selected track
+[2026-12-17T04:59:29.4613502+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audio.getIdsBySource?[query-redacted]
+[2026-12-17T04:59:29.8992789+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:29.9601755+03:00] VK_AUDIO_RESPONSE status=200 uri=https://sun9-9.vkuserphoto.ru/impg/c844723/v844723190/13c3cb/9kfB0mP6aiY.jpg?[query-redacted]
+[2026-12-17T04:59:29.9767486+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
+[2026-12-17T04:59:30.0887884+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:30.1485586+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:30.2919973+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:35.8170157+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:35.8170279+03:00] TRACK_CAPTURE payloadLength=118
+[2026-12-17T04:59:35.8518832+03:00] VK_AUDIO_RESPONSE status=418 uri=https://m.vk.ru/audio
+[2026-12-17T04:59:35.9441988+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
+[2026-12-17T04:59:35.9442885+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:35.9443225+03:00] VK_DIRECT_RESOLVE_FAILED id=-2001951268_3951268 reason=VK reload_audio failed: response did not contain selected track
+[2026-12-17T04:59:36.3669919+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:36.4733535+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
+[2026-12-17T04:59:36.5886606+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:36.5979243+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:36.7905342+03:00] NATIVE_AUDIO_BLOCKED context=Media host=cs9-6v4.vkuseraudio.ru
+[2026-12-17T04:59:37.0171666+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:37.0448607+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:37.3282359+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:37.3405642+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:37.3801025+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:44.1309715+03:00] STREAM_CAPTURE_TIMEOUT id=-2001951268_3951268
+[2026-12-17T04:59:47.0935271+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:47.0935374+03:00] TRACK_CAPTURE payloadLength=110
+[2026-12-17T04:59:47.1287869+03:00] VK_AUDIO_RESPONSE status=418 uri=https://m.vk.ru/audio
+[2026-12-17T04:59:47.1852912+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php
+[2026-12-17T04:59:47.1853723+03:00] WEB_MESSAGE received
+[2026-12-17T04:59:47.1854031+03:00] VK_DIRECT_RESOLVE_FAILED id=682647316_456239490 reason=VK reload_audio failed: response did not contain selected track
+[2026-12-17T04:59:47.6319371+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:47.6835817+03:00] VK_AUDIO_RESPONSE_MATCH status=200 id=682647316_456239490 bodyLength=171539
+[2026-12-17T04:59:47.6846969+03:00] STREAM_URL_CAPTURED host=psv4.vkuseraudio.ru
+[2026-12-17T04:59:47.6855532+03:00] LIBVLC_START host=psv4.vkuseraudio.ru
+[2026-12-17T04:59:47.7910474+03:00] LIBVLC_PARSE_BEGIN
+[2026-12-17T04:59:47.7933758+03:00] LIBVLC_PLAY_CALL
+[2026-12-17T04:59:47.7946848+03:00] LIBVLC_PLAY_RETURNED_TRUE
+[2026-12-17T04:59:47.7951404+03:00] VK_AUDIO_RESPONSE status=200 uri=https://web.api.vk.ru/method/audioAds.updateUserStatistic?[query-redacted]
+[2026-12-17T04:59:47.7952356+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:47.7963899+03:00] LIBVLC_EVENT Opening
+[2026-12-17T04:59:47.8439637+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:47.9636347+03:00] LIBVLC_EVENT Playing
+[2026-12-17T04:59:47.9639366+03:00] LIBVLC_PARSE_RESULT Done
+[2026-12-17T04:59:47.9682374+03:00] STREAM_FORMAT MPEG Audio layer 3 · 44.1 kHz · Stereo · 320 kbps · Done
+[2026-12-17T04:59:48.0913944+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:48.1463827+03:00] VK_AUDIO_RESPONSE status=200 uri=https://vk.ru/al_audio.php?[query-redacted]
+[2026-12-17T04:59:53.0568141+03:00] LIBVLC_EVENT Paused
+[2026-12-17T04:59:54.8012386+03:00] ========== SAVE REQUESTED ==========
