@@ -94,7 +94,10 @@ public partial class MainWindow : Window
             for (int suffix = 2; File.Exists(filePath); suffix++)
                 filePath = Path.Combine(directory, baseName + " (" + suffix.ToString(CultureInfo.InvariantCulture) + ").mp3");
 
-            using var response = await Http.GetAsync(_vkCurrentStreamUrl, HttpCompletionOption.ResponseHeadersRead);
+            using var request = new HttpRequestMessage(HttpMethod.Get, _vkCurrentStreamUrl);
+            request.Headers.Referrer = new Uri("https://vk.com/");
+            request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             response.EnsureSuccessStatusCode();
             await using var source = await response.Content.ReadAsStreamAsync();
             await using var destination = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
