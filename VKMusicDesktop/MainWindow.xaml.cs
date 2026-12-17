@@ -51,6 +51,8 @@ public partial class MainWindow : Window
     private double _vkPlayerPositionSeconds;
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
+    private VkMusicLibraryService? _vkMusicLibrary;
+    private VkMusicWorkspace? _vkMusicWorkspace;
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
@@ -1691,6 +1693,17 @@ public partial class MainWindow : Window
             await ConfigureBrowserAsync(VkTestBrowser, MusicUrl, IsAllowedVkNavigation,
                 VkDarkThemeScript + Environment.NewLine + VkTestCaptureScript, blockVkAds: true);
             _vkTestInitialized = true;
+            _vkMusicLibrary = new VkMusicLibraryService(VkTestBrowser.CoreWebView2);
+            _vkMusicWorkspace = new VkMusicWorkspace(
+                _vkMusicLibrary,
+                PlayLibraryTrackAsync,
+                () => VkTestPlayPause_Click(this, new RoutedEventArgs()),
+                () => VkTestStop_Click(this, new RoutedEventArgs()),
+                () => VkTestDownload_Click(this, new RoutedEventArgs()),
+                ApplyVkPlayerSeek,
+                ApplyVkPlayerVolume);
+            ContentHost.Children.Add(_vkMusicWorkspace);
+            Panel.SetZIndex(_vkMusicWorkspace, 10);
             SetActiveSection(0);
             VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
                 ? "ASIO · ожидание запуска"
@@ -1727,11 +1740,18 @@ public partial class MainWindow : Window
         YouTubeBrowser.IsHitTestVisible = section == 2;
         Panel.SetZIndex(YouTubeBrowser, section == 2 ? 1 : 0);
 
-        VkTestBrowser.Visibility = section == 0 ? Visibility.Visible : Visibility.Hidden;
-        VkTestBrowser.IsHitTestVisible = section == 0;
-        Panel.SetZIndex(VkTestBrowser, section == 0 ? 2 : 0);
+        // VK WebView is now a hidden authenticated data/stream provider. The visible
+        // music surface is the app-owned WPF workspace layered over ContentHost.
+        VkTestBrowser.Visibility = Visibility.Hidden;
+        VkTestBrowser.IsHitTestVisible = false;
+        Panel.SetZIndex(VkTestBrowser, 0);
         VkTestControls.Visibility = Visibility.Collapsed;
-        VkPlayerPanel.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
+        VkPlayerPanel.Visibility = Visibility.Collapsed;
+        if (_vkMusicWorkspace is not null)
+        {
+            _vkMusicWorkspace.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(_vkMusicWorkspace, section == 0 ? 10 : 0);
+        }
         PageTitle.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
         StatusText.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
 
@@ -2370,6 +2390,46 @@ public partial class MainWindow : Window
         }
     }
 
+
+    private async Task PlayLibraryTrackAsync(VkMusicTrack track)
+    {
+        if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
+            throw new InvalidOperationException("VK music session is not ready.");
+
+        _vkCurrentUserId = await _vkMusicLibrary.GetUserIdAsync();
+        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+        string streamUrl = resolved.StreamUrl;
+        if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+            streamUrl = VkAudioUrlDecoder.Decode(streamUrl, _vkCurrentUserId);
+        if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out var streamUri) ||
+            (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
+
+        long generation = Math.Max(_vkPendingTrackGeneration, _vkCurrentPlaybackGeneration) + 1;
+        _vkPendingTrackGeneration = generation;
+        _vkPendingTrackId = resolved.OwnerId + "_" + resolved.Id;
+        _vkPendingTrackCompletion?.TrySetCanceled();
+        await StartVkTestPlaybackAsync(streamUrl, generation);
+        if (generation != _vkPendingTrackGeneration) return;
+
+        _vkCurrentStreamUrl = streamUrl;
+        _vkCurrentTrackId = _vkPendingTrackId;
+        _vkCurrentTrackTitle = resolved.Title;
+        _vkCurrentTrackArtist = resolved.Artist;
+        _vkCurrentTrackDurationSeconds = resolved.Duration;
+        _vkPlaybackStopped = false;
+        _vkTestPaused = false;
+        _vkPlayerPositionSeconds = 0;
+        _vkPlaybackClock.Restart();
+        _vkPlayerTimer?.Start();
+        VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(resolved.Artist)
+            ? resolved.Title : resolved.Artist + " — " + resolved.Title;
+        VkTestDownloadButton.Content = "Скачать";
+        UpdateVkPlayerUi();
+        _vkMusicWorkspace?.SetStatus("Воспроизведение через " +
+            (_vkTestPlayerOutputMode == "asio" ? "ASIO" : "Windows audio"));
+    }
+
     private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
@@ -2434,6 +2494,13 @@ public partial class MainWindow : Window
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
+        _vkMusicWorkspace?.SetPlaybackState(
+            _vkCurrentTrackTitle,
+            _vkCurrentTrackArtist,
+            _vkPlaybackStopped || _vkTestPaused || !hasTrack,
+            position,
+            duration,
+            _vkPlaybackVolume);
     }
 
     private void SetVkPlaybackPaused(bool paused)
