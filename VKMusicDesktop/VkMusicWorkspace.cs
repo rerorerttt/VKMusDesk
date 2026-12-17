@@ -207,49 +207,7 @@ internal sealed class VkMusicWorkspace : UserControl
             IsMoveToPointEnabled = true, Height = 26, VerticalAlignment = VerticalAlignment.Center
         };
         seek = seekControl;
-        bool pointerSeeking = false;
-        seekControl.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            if (seekControl.Template.FindName("PART_Track", seekControl) is not Track track || track.Thumb?.IsMouseOver == true) return;
-            double thumbWidth = track.Thumb?.ActualWidth ?? 0;
-            double available = Math.Max(1, track.ActualWidth - thumbWidth);
-            double x = e.GetPosition(track).X;
-            double thumbLeft = Math.Clamp(x - thumbWidth / 2, 0, available);
-            seekControl.Value = seekControl.Minimum +
-                (thumbLeft / available) * (seekControl.Maximum - seekControl.Minimum);
-            pointerSeeking = seekControl.CaptureMouse();
-            e.Handled = true;
-        };
-        seekControl.PreviewMouseMove += (_, e) =>
-        {
-            if (!pointerSeeking || Mouse.LeftButton != MouseButtonState.Pressed ||
-                seekControl.Template.FindName("PART_Track", seekControl) is not Track track) return;
-            double thumbWidth = track.Thumb?.ActualWidth ?? 0;
-            double available = Math.Max(1, track.ActualWidth - thumbWidth);
-            double x = e.GetPosition(track).X;
-            double thumbLeft = Math.Clamp(x - thumbWidth / 2, 0, available);
-            seekControl.Value = seekControl.Minimum +
-                (thumbLeft / available) * (seekControl.Maximum - seekControl.Minimum);
-        };
-        seekControl.PreviewMouseLeftButtonUp += (_, e) =>
-        {
-            if (pointerSeeking)
-            {
-                if (seekControl.Template.FindName("PART_Track", seekControl) is Track track)
-                {
-                    double thumbWidth = track.Thumb?.ActualWidth ?? 0;
-                    double available = Math.Max(1, track.ActualWidth - thumbWidth);
-                    double x = e.GetPosition(track).X;
-                    double thumbLeft = Math.Clamp(x - thumbWidth / 2, 0, available);
-                    seekControl.Value = seekControl.Minimum +
-                        (thumbLeft / available) * (seekControl.Maximum - seekControl.Minimum);
-                }
-                pointerSeeking = false;
-                seekControl.ReleaseMouseCapture();
-                e.Handled = true;
-            }
-            _seek(seekControl.Value);
-        };
+        seekControl.PreviewMouseLeftButtonUp += (_, _) => _seek(seekControl.Value);
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 1);
         Grid.SetColumn(seekControl, 1);
@@ -273,8 +231,8 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(350) });
 
         var my = MakeNavButton("Моя музыка");
         my.Click += async (_, _) => await LoadMyMusicAsync();
@@ -291,10 +249,10 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         Grid.SetColumn(back, 2); grid.Children.Add(back);
 
-        var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 0, 0, 0) };
+        var searchPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(8, 0, 0, 0) };
         scope = new ComboBox
         {
-            Width = 104, Height = 34, Margin = new Thickness(0, 0, 6, 0),
+            Width = 92, Height = 34, Margin = new Thickness(0, 0, 6, 0),
             ItemsSource = new[] { "Треки", "Плейлисты" },
             SelectedIndex = 0, IsEditable = false,
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
@@ -313,13 +271,13 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         DockPanel.SetDock(scope, Dock.Left);
         searchPanel.Children.Add(scope);
-        var searchButton = MakeButton("Поиск", 82, true);
+        var searchButton = MakeButton("Поиск", 76, true);
         searchButton.Click += async (_, _) => await SearchAsync();
         DockPanel.SetDock(searchButton, Dock.Right);
         searchPanel.Children.Add(searchButton);
         search = new TextBox
         {
-            Height = 36, MinWidth = 140, Padding = new Thickness(10, 5, 10, 5),
+            Height = 36, MinWidth = 100, Padding = new Thickness(10, 5, 10, 5),
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
             BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1),
             CaretBrush = Brush("#F5F5F5"), SelectionBrush = Brush("#A1A1A1"),
@@ -348,7 +306,7 @@ internal sealed class VkMusicWorkspace : UserControl
         for (int i = 0; i < _trackPlayButtons.Count; i++)
         {
             bool active = i < _trackIds.Count && _trackIds[i] == _currentTrackId && !string.IsNullOrEmpty(_currentTrackId);
-            _trackPlayButtons[i].Content = active && stopped ? "■" : "▶";
+            _trackPlayButtons[i].Content = active && !stopped && !paused ? "■" : "▶";
             _trackPlayButtons[i].Foreground = active ? Brush("#FFFFFF") : Brush("#A1A1A1");
             if (i < _trackRowVisuals.Count)
                 _trackRowVisuals[i].Background = active ? Brush("#292929") : Brush("#141414");
@@ -374,6 +332,12 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     public event Action<double, double>? ScrollMetricsChanged;
+
+    public void PlayNextAfterEnd()
+    {
+        if (_queueIndex >= 0 && _queueIndex + 1 < _queue.Count)
+            _ = PlayAtAsync(_queueIndex + 1);
+    }
 
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
