@@ -15,3 +15,7 @@ A dark theme is injected into both VK documents using VK UI theme variables and 
 ## Build
 
 Pushes to main trigger the Windows workflow. It restores, builds and publishes a self-contained x64 executable.
+
+## Developer documentation
+
+- [VK direct audio stream capture guide](docs/VK_AUDIO_STREAM_CAPTURE_GUIDE.md) — VK Test architecture, direct stream resolution, native-player blocking, audio/ASIO routing, known regressions, validation limits and research references.
