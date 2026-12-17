@@ -384,9 +384,10 @@
                     </Grid>
                 </Grid>
             </Border>
-            <ScrollBar x:Name="GlobalScrollBar" Style="{StaticResource UnifiedScrollBarStyle}" Orientation="Vertical" Width="14"
+            <ScrollBar x:Name="GlobalScrollBar" Style="{StaticResource UnifiedScrollBarStyle}" Orientation="Vertical" Width="18"
                        Minimum="0" Maximum="0" ViewportSize="1"
                        SmallChange="48" LargeChange="600" Visibility="Collapsed"
+                       PreviewMouseLeftButtonDown="GlobalScrollBar_PreviewMouseLeftButtonDown"
                        ValueChanged="GlobalScrollBar_ValueChanged"/>
         </Canvas>
 
