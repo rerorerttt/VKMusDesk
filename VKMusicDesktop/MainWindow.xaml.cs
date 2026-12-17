@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
@@ -772,6 +773,19 @@ public partial class MainWindow : Window
       background: #0b0c10 !important;
       color: #e8e9ef !important;
       color-scheme: dark !important;
+    }
+    /* VK search fields must keep a light foreground on their dark input surface. */
+    input, textarea, [contenteditable="true"], [role="textbox"] {
+      background-color: #20232d !important;
+      color: #f4f4f5 !important;
+      -webkit-text-fill-color: #f4f4f5 !important;
+      caret-color: #f4f4f5 !important;
+      border-color: #454a5a !important;
+    }
+    input::placeholder, textarea::placeholder {
+      color: #9295a3 !important;
+      -webkit-text-fill-color: #9295a3 !important;
+      opacity: 1 !important;
     }
     /* Shift the complete VK document left; keep its original width and scale. */
     /* Keep VK catalog/search/list content, but remove its playback surface and transport controls. */
@@ -2478,6 +2492,18 @@ public partial class MainWindow : Window
     private void VkPlayerVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!_updatingVkPlayerUi) ApplyVkPlayerVolume(e.NewValue);
+    }
+
+    private void VkPlayerSeek_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Slider slider || e.OriginalSource is Thumb ||
+            string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) || _vkPlaybackStopped)
+            return;
+        double width = slider.ActualWidth;
+        if (width <= 0) return;
+        // A click directly on the seek track moves the thumb immediately;
+        // the normal mouse-up handler commits the seek for both click and drag.
+        slider.Value = Math.Clamp(e.GetPosition(slider).X / width, 0, 1);
     }
 
     private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
