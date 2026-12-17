@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     private string _vkCurrentTrackTitle = "";
     private string _vkCurrentTrackArtist = "";
     private double _vkCurrentTrackDurationSeconds;
+    private double _vkPlaybackVolume = 1.0;
     private bool _vkPlaybackStopped;
     private bool _vkDownloadInProgress;
     private DnsSettings _dnsSettings = new();
@@ -1524,6 +1525,22 @@ public partial class MainWindow : Window
                 return;
             }
 
+            const string volumePrefix = "VKMD_TEST_VOLUME:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(volumePrefix, StringComparison.Ordinal))
+            {
+                if (double.TryParse(message[volumePrefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out double volume))
+                    Dispatcher.BeginInvoke(new Action(() => ApplyVkNativeVolume(volume)));
+                return;
+            }
+
+            const string seekPrefix = "VKMD_TEST_SEEK:";
+            if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(seekPrefix, StringComparison.Ordinal))
+            {
+                if (double.TryParse(message[seekPrefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out double position))
+                    Dispatcher.BeginInvoke(new Action(() => ApplyVkNativeSeek(position)));
+                return;
+            }
+
             const string controlPrefix = "VKMD_TEST_CONTROL:";
             if (ReferenceEquals(browser, VkTestBrowser) && message.StartsWith(controlPrefix, StringComparison.Ordinal))
             {
@@ -2045,6 +2062,9 @@ remove duplicate test nav references    }
 
             generation = root.TryGetProperty("generation", out var generationElement)
                 ? generationElement.GetInt64() : _vkPendingTrackGeneration;
+            double durationSeconds = root.TryGetProperty("duration", out var durationElement) &&
+                double.TryParse(durationElement.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDuration)
+                ? Math.Max(0, parsedDuration) : 0;
             if (generation != _vkPendingTrackGeneration) return;
             _vkPendingTrackId = ids;
             _vkPendingTrackTitle = StripVkHtml(root.TryGetProperty("title", out var titleElement) ? titleElement.GetString() : null);
@@ -2086,6 +2106,8 @@ remove duplicate test nav references    }
                 _vkCurrentTrackId = ids;
                 _vkCurrentTrackTitle = title;
                 _vkCurrentTrackArtist = artist;
+                _vkCurrentTrackDurationSeconds = durationSeconds;
+                _vkPlaybackStopped = false;
                 VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
                 VkTestDownloadButton.Content = "Скачать";
                 VkTestDownloadButton.IsEnabled = !_vkDownloadInProgress;
