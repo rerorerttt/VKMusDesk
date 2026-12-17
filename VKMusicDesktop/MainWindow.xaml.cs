@@ -2507,6 +2507,7 @@ public partial class MainWindow : Window
             position,
             duration,
             _vkPlaybackVolume);
+        _vkMusicWorkspace?.SetDownloadEnabled(hasTrack && !_vkDownloadInProgress);
     }
 
     private void SetVkPlaybackPaused(bool paused)
