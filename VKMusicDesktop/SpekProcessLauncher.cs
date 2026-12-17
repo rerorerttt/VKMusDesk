@@ -103,8 +103,8 @@ internal static class SpekProcessLauncher
                 }
 
                 _spekProcess = process;
-                AttachExitCleanup(process);
                 AddTemporaryFile(audioPath);
+                AttachExitCleanup(process);
 
                 try
                 {
