@@ -182,8 +182,8 @@ public partial class MainWindow : Window
   if (window.__vkmdTestCaptureInstalled || !window.chrome?.webview) return;
   window.__vkmdTestCaptureInstalled = true;
 
-  // Let VK's player resolve the track normally. Native media delivery is blocked
-  // at WebView2's network layer, while the returned direct URL is handed to LibVLC.
+  // VK remains the silent transport/queue clock. WebView2 is muted at the
+  // CoreWebView2 level; the app-owned direct MP3 player is the only audible output.
 
   const reportEvent = (kind, event, row = null) => {
     const target = event?.target instanceof Element ? event.target : null;
