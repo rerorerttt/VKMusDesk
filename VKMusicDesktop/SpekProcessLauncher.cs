@@ -155,6 +155,8 @@ internal static class SpekProcessLauncher
                     AttachExitCleanup(candidate);
                     return candidate;
                 }
+
+                candidate.Dispose();
             }
             catch
             {
@@ -167,6 +169,7 @@ internal static class SpekProcessLauncher
 
     private static void AttachExitCleanup(Process process)
     {
+        process.EnableRaisingEvents = true;
         process.Exited += (_, _) =>
         {
             lock (TemporaryFiles)
