@@ -1738,18 +1738,15 @@ public partial class MainWindow : Window
             _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_activeSection != 0 || _vkMusicWorkspace is null) return;
-                double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
-                if (_vkWorkspaceGlobalScrollOffset > vuHeight || offset > 0)
-                    _vkWorkspaceGlobalScrollOffset = vuHeight + Math.Clamp(offset, 0, maximum);
+                _vkWorkspaceGlobalScrollOffset = Math.Clamp(offset, 0, maximum);
                 _updatingGlobalScrollBar = true;
                 try
                 {
                     GlobalScrollBar.Minimum = 0;
-                    GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + maximum;
-                    GlobalScrollBar.ViewportSize = Math.Max(1, RootLayoutGrid.RowDefinitions[1].ActualHeight + PageViewport.ActualHeight);
-                    GlobalScrollBar.Value = Math.Clamp(_vkWorkspaceGlobalScrollOffset, 0, GlobalScrollBar.Maximum);
-                    GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1
-                        ? Visibility.Visible : Visibility.Collapsed;
+                    GlobalScrollBar.Maximum = maximum;
+                    GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+                    GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset;
+                    GlobalScrollBar.Visibility = maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
                 }
                 finally { _updatingGlobalScrollBar = false; }
             };
@@ -1822,8 +1819,8 @@ public partial class MainWindow : Window
             GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
             double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
             GlobalScrollBar.Minimum = 0;
-            GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
-            GlobalScrollBar.ViewportSize = Math.Max(1, RootLayoutGrid.RowDefinitions[1].ActualHeight + PageViewport.ActualHeight);
+            GlobalScrollBar.Maximum = _vkMusicWorkspace.ScrollableHeight
+            GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight)
             GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplyVkWorkspaceGlobalScroll(_vkWorkspaceGlobalScrollOffset);
             _updatingGlobalScrollBar = true;
@@ -3026,12 +3023,8 @@ public partial class MainWindow : Window
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
         double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
-        double vuOffset = _activeSection == 0 ? Math.Min(_vkWorkspaceGlobalScrollOffset, height) : 0;
-        RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
-            ? new GridLength(Math.Max(0, height - vuOffset))
-            : GridLength.Auto;
-        VuMeterHost.RenderTransform = VuMeterHost.IsVisible
-            ? new TranslateTransform(0, -vuOffset) : Transform.Identity;
+        RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible ? new GridLength(height) : GridLength.Auto;
+        VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
         VuMeterFrame.Width = Math.Min(availableWidth, height * _vuMeterAspectRatio);
         VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
@@ -3055,23 +3048,15 @@ public partial class MainWindow : Window
         if (e.Delta == 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             return;
 
-        // The app-owned VK page is one continuous surface: scroll the VU out first,
-        // then continue through the music list instead of scrolling only its inner panel.
         if (_activeSection == 0 && _vkMusicWorkspace is not null &&
             (PageViewport.IsMouseOver || VuMeterHost.IsMouseOver || GlobalScrollBar.IsMouseOver))
         {
             e.Handled = true;
             double delta = -(double)e.Delta / 120.0 * 96.0;
-            double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
-            double maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
-            ApplyVkWorkspaceGlobalScroll(Math.Clamp(_vkWorkspaceGlobalScrollOffset + delta, 0, maximum));
-            _updatingGlobalScrollBar = true;
-            try { GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset; }
-            finally { _updatingGlobalScrollBar = false; }
+            _vkMusicWorkspace.ScrollByWheel(delta);
             return;
         }
 
-        // Other browser sections retain their unified WebView2 scrolling behavior.
         if (!VuMeterHost.IsVisible || !VuMeterHost.IsMouseOver || ActiveBrowser.CoreWebView2 is null)
             return;
         e.Handled = true;
@@ -3096,22 +3081,8 @@ public partial class MainWindow : Window
     private void ApplyVkWorkspaceGlobalScroll(double value)
     {
         if (_activeSection != 0 || _vkMusicWorkspace is null) return;
-        double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
-        double maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
-        _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, maximum);
-        double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
-
-        // Restore the original unified layout: the VU moves out and its row gives
-        // exactly the same amount of space to the page below it.
-        VuMeterHost.RenderTransform = VuMeterHost.IsVisible
-            ? new TranslateTransform(0, -vuOffset) : Transform.Identity;
-        RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
-            ? new GridLength(Math.Max(0, vuHeight - vuOffset))
-            : GridLength.Auto;
-        PageViewport.RenderTransform = Transform.Identity;
-
-        _vkMusicWorkspace.ScrollToVerticalOffset(
-            Math.Max(0, _vkWorkspaceGlobalScrollOffset - vuHeight));
+        _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, _vkMusicWorkspace.ScrollableHeight);
+        _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
     }
 
     private void GlobalScrollBar_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -3173,37 +3144,13 @@ public partial class MainWindow : Window
         object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
         if (VuMeterHost.Visibility != Visibility.Visible) return;
-
-        // Keep the VU and the VK workspace as one docked page while resizing.
-        // Preserve the current VU offset and the list's own scroll position.
-        double oldHeight = VuMeterHost.ActualHeight;
-        double oldVuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, oldHeight);
-        double pageOffset = Math.Max(0, _vkWorkspaceGlobalScrollOffset - oldHeight);
-        double newHeight = ClampVuMeterHeight(oldHeight + e.VerticalChange);
-        double newWidth = newHeight * _vuMeterAspectRatio;
-
+        double newHeight = ClampVuMeterHeight(VuMeterHost.ActualHeight + e.VerticalChange);
         VuMeterHost.Height = newHeight;
         RootLayoutGrid.RowDefinitions[1].Height = new GridLength(newHeight);
-        VuMeterFrame.Width = Math.Min(Math.Max(1, PageViewport.ActualWidth - 24), newWidth);
-        VuMeterImage.Width = Math.Max(1, newWidth - 16);
+        VuMeterFrame.Width = Math.Min(Math.Max(1, PageViewport.ActualWidth - 24), newHeight * _vuMeterAspectRatio);
+        VuMeterImage.Width = Math.Max(1, VuMeterFrame.Width - 16);
         VuMeterImage.Height = Math.Max(1, newHeight - 16);
         _vuResizePreviewHeight = newHeight;
-
-        if (_activeSection == 0 && _vkMusicWorkspace is not null)
-        {
-            pageOffset = Math.Clamp(pageOffset, 0, _vkMusicWorkspace.ScrollableHeight);
-            double newVuOffset = Math.Min(oldVuOffset, newHeight);
-            _vkWorkspaceGlobalScrollOffset = newVuOffset + pageOffset;
-            ApplyVkWorkspaceGlobalScroll(_vkWorkspaceGlobalScrollOffset);
-            _updatingGlobalScrollBar = true;
-            try
-            {
-                GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, newHeight) + _vkMusicWorkspace.ScrollableHeight;
-                GlobalScrollBar.ViewportSize = Math.Max(1, RootLayoutGrid.RowDefinitions[1].ActualHeight + PageViewport.ActualHeight);
-                GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset;
-            }
-            finally { _updatingGlobalScrollBar = false; }
-        }
     }
 
     private void VuMeterResizeGrip_DragCompleted(
