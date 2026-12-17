@@ -1,4 +1,5 @@
 #include <cmath>
+#include <new>
 #include <stdexcept>
 
 #define __STDC_CONSTANT_MACROS
