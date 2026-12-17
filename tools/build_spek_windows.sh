@@ -12,6 +12,7 @@ git -C "$BUILD_DIR" checkout --detach "$UPSTREAM_COMMIT"
 cp "$ROOT/SpekSource/spek-window.cc" "$BUILD_DIR/src/spek-window.cc"
 cp "$ROOT/SpekSource/spek-window.h" "$BUILD_DIR/src/spek-window.h"
 cp "$ROOT/SpekSource/spek.cc" "$BUILD_DIR/src/spek.cc"
+cp "$ROOT/SpekSource/spek-fft.cc" "$BUILD_DIR/src/spek-fft.cc"
 
 cd "$BUILD_DIR"
 ./autogen.sh --disable-nls
