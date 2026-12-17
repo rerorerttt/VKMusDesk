@@ -205,9 +205,9 @@ internal sealed class VkMusicLibraryService
             if (seen.Add(key))
             {
                 double duration = TryNumber(node, "duration");
-                string cover = FirstString(node, "album", "thumb", "photo_300", "photo_270", "cover");
+                string cover = FindCoverUrl(node);
                 if (node.TryGetProperty("album", out JsonElement album) && album.ValueKind == JsonValueKind.Object)
-                    cover = FirstString(album, "thumb", "photo_300", "photo_270", "photo");
+                    cover = FindCoverUrl(album);
                 tracks.Add(new VkMusicTrack(id, owner, title, artist, duration, cover,
                     FirstString(node, "access_key", "accessKey"), FirstString(node, "url")));
             }
@@ -242,9 +242,7 @@ internal sealed class VkMusicLibraryService
             string key = owner + "_" + id;
             if (seen.Add(key))
             {
-                string cover = FirstString(node, "photo_300", "photo_270", "photo_600", "cover", "thumb");
-                if (node.TryGetProperty("photo", out JsonElement photo) && photo.ValueKind == JsonValueKind.Object)
-                    cover = FirstString(photo, "photo_300", "photo_270", "photo_600", "url");
+                string cover = FindCoverUrl(node);
                 result.Add(new VkMusicPlaylist(id, owner, title,
                     FirstString(node, "description"), cover,
                     (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
@@ -290,6 +288,37 @@ internal sealed class VkMusicLibraryService
             }
         }
         return null;
+    }
+
+    private static string FindCoverUrl(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return "";
+        foreach (string name in new[] { "photo_600", "photo_300", "photo_270", "photo_135", "url", "cover_url" })
+        {
+            if (element.TryGetProperty(name, out JsonElement value) &&
+                value.ValueKind == JsonValueKind.String &&
+                Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+                return uri.ToString();
+        }
+        foreach (string name in new[] { "photo", "thumb", "cover", "album" })
+        {
+            if (!element.TryGetProperty(name, out JsonElement nested)) continue;
+            if (nested.ValueKind == JsonValueKind.Object)
+            {
+                string found = FindCoverUrl(nested);
+                if (!string.IsNullOrEmpty(found)) return found;
+            }
+            else if (nested.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in nested.EnumerateArray())
+                {
+                    string found = FindCoverUrl(item);
+                    if (!string.IsNullOrEmpty(found)) return found;
+                }
+            }
+        }
+        return "";
     }
 
     private static bool TryString(JsonElement element, string name, out string value)
