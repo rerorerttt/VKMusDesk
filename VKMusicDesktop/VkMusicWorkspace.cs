@@ -205,7 +205,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(controls, 2);
         grid.Children.Add(controls);
 
-        var volumePanel = new StackPanel { Width = 122, Margin = new Thickness(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var volumePanel = new StackPanel { Width = 122, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var volumeLabel = new TextBlock { Text = "ГРОМКОСТЬ", FontSize = 9, Foreground = Brush("#A1A1A1") };
         volumePanel.Children.Add(volumeLabel);
         var volumeControl = new Slider
@@ -269,22 +269,36 @@ internal sealed class VkMusicWorkspace : UserControl
             SetSliderValueFromPointer(seekControl, e);
             e.Handled = true;
         };
-        var seekPreview = new ToolTip { Placement = PlacementMode.Mouse, StaysOpen = true };
+        var seekPreview = new ToolTip
+        {
+            Placement = PlacementMode.RelativePoint,
+            PlacementTarget = seekControl,
+            StaysOpen = true
+        };
         seekControl.ToolTip = seekPreview;
         seekControl.PreviewMouseMove += (_, e) =>
         {
+            if (_currentDuration <= 0 ||
+                seekControl.Template.FindName("PART_Track", seekControl) is not Track track ||
+                track.ActualWidth <= 0)
+                return;
+
             if (_seekDragging && e.LeftButton == MouseButtonState.Pressed)
             {
                 SetSliderValueFromPointer(seekControl, e);
                 e.Handled = true;
             }
-            else if (_currentDuration > 0 && seekControl.Template.FindName("PART_Track", seekControl) is Track track && track.ActualWidth > 0)
-            {
-                double thumb = track.Thumb?.ActualWidth ?? 0;
-                double ratio = Math.Clamp((e.GetPosition(track).X - thumb / 2) / Math.Max(1, track.ActualWidth - thumb), 0, 1);
-                seekPreview.Content = FormatTime(_currentDuration * ratio);
-                if (!seekPreview.IsOpen) seekPreview.IsOpen = true;
-            }
+
+            double thumb = track.Thumb?.ActualWidth ?? 0;
+            double ratio = Math.Clamp((e.GetPosition(track).X - thumb / 2) /
+                Math.Max(1, track.ActualWidth - thumb), 0, 1);
+            seekPreview.PlacementTarget = seekControl;
+            seekPreview.Placement = PlacementMode.RelativePoint;
+            seekPreview.PlacementRectangle = new Rect(e.GetPosition(seekControl), new Size(0, 0));
+            seekPreview.HorizontalOffset = 0;
+            seekPreview.VerticalOffset = -24;
+            seekPreview.Content = FormatTime(_currentDuration * ratio);
+            if (!seekPreview.IsOpen) seekPreview.IsOpen = true;
         };
         seekControl.MouseLeave += (_, _) => seekPreview.IsOpen = false;
         seekControl.PreviewMouseLeftButtonUp += (_, e) =>
