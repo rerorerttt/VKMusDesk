@@ -1745,7 +1745,7 @@ public partial class MainWindow : Window
                 try
                 {
                     GlobalScrollBar.Minimum = 0;
-                    GlobalScrollBar.Maximum = vuHeight + maximum;
+                    GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + maximum;
                     GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
                     GlobalScrollBar.Value = Math.Clamp(_vkWorkspaceGlobalScrollOffset, 0, GlobalScrollBar.Maximum);
                     GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1
@@ -1820,7 +1820,7 @@ public partial class MainWindow : Window
         {
             double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
             GlobalScrollBar.Minimum = 0;
-            GlobalScrollBar.Maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
+            GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
             GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
             GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplyVkWorkspaceGlobalScroll(_vkWorkspaceGlobalScrollOffset);
@@ -3052,7 +3052,8 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             double delta = -(double)e.Delta / 120.0 * 96.0;
-            double maximum = (VuMeterHost.IsVisible ? VuMeterHost.Height : 0) + _vkMusicWorkspace.ScrollableHeight;
+            double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
+            double maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
             ApplyVkWorkspaceGlobalScroll(Math.Clamp(_vkWorkspaceGlobalScrollOffset + delta, 0, maximum));
             _updatingGlobalScrollBar = true;
             try { GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset; }
@@ -3086,7 +3087,7 @@ public partial class MainWindow : Window
     {
         if (_activeSection != 0 || _vkMusicWorkspace is null) return;
         double vuHeight = VuMeterHost.IsVisible ? VuMeterHost.Height : 0;
-        double maximum = vuHeight + _vkMusicWorkspace.ScrollableHeight;
+        double maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight) + _vkMusicWorkspace.ScrollableHeight;
         _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, maximum);
         double vuOffset = Math.Min(_vkWorkspaceGlobalScrollOffset, vuHeight);
 
@@ -3187,7 +3188,7 @@ public partial class MainWindow : Window
             _updatingGlobalScrollBar = true;
             try
             {
-                GlobalScrollBar.Maximum = newHeight + _vkMusicWorkspace.ScrollableHeight;
+                GlobalScrollBar.Maximum = Math.Min(_vkWorkspaceGlobalScrollOffset, newHeight) + _vkMusicWorkspace.ScrollableHeight;
                 GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
                 GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset;
             }
