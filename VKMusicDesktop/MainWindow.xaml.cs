@@ -184,12 +184,12 @@ public partial class MainWindow : Window
         _vkSeekPreviewToolTip ??= new ToolTip
         {
             PlacementTarget = VkPlayerSeekSlider,
-            Placement = PlacementMode.Relative,
+            Placement = PlacementMode.MousePoint,
             StaysOpen = true,
         };
         _vkSeekPreviewToolTip.PlacementTarget = VkPlayerSeekSlider;
-        _vkSeekPreviewToolTip.HorizontalOffset = e.GetPosition(VkPlayerSeekSlider).X;
-        _vkSeekPreviewToolTip.VerticalOffset = -24;
+        _vkSeekPreviewToolTip.HorizontalOffset = 12;
+        _vkSeekPreviewToolTip.VerticalOffset = -28;
         _vkSeekPreviewToolTip.Content = text;
         VkPlayerSeekSlider.ToolTip = _vkSeekPreviewToolTip;
         if (!_vkSeekPreviewToolTip.IsOpen) _vkSeekPreviewToolTip.IsOpen = true;
@@ -652,22 +652,46 @@ public partial class MainWindow : Window
 
   window.__vkmdScrollBy = delta => changeGlobalScroll(Number(delta) || 0);
 
+  const isAttachmentMiniScroll = (path, delta) => {
+    const attachmentSelector =
+      '[class*="attachment" i],[data-testid*="attachment" i],[aria-label*="attachment" i]';
+    return path.some(node => {
+      if (!(node instanceof Element)) return false;
+      const attachment = node.closest(attachmentSelector);
+      if (!attachment) return false;
+      let current = node;
+      while (current && current !== attachment.parentElement) {
+        const style = getComputedStyle(current);
+        const overflowY = style.overflowY;
+        const scrollable = (overflowY === 'auto' || overflowY === 'scroll') &&
+                           current.scrollHeight > current.clientHeight + 1;
+        if (scrollable) {
+          const canMove = delta < 0
+            ? current.scrollTop > 0
+            : current.scrollTop + current.clientHeight < current.scrollHeight - 1;
+          if (canMove) return true;
+        }
+        if (current === attachment) break;
+        current = current.parentElement;
+      }
+      return false;
+    });
+  };
+
   window.addEventListener('wheel', event => {
     if (!event.deltaY || event.ctrlKey) return;
-    const wheelPath = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
-    if (wheelPath.some(node => node instanceof Element &&
-        node.matches('input,textarea,select,[contenteditable="true"]'))) return;
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
     const scale = event.deltaMode === 1 ? 16 :
                   event.deltaMode === 2 ? window.innerHeight : 1;
     const delta = event.deltaY * scale;
+    if (isAttachmentMiniScroll(path, delta)) return;
     event.preventDefault();
     if (!isTopFrame) {
-      // A frame must scroll the same outer page as the rest of the window.
       window.top.postMessage({ __vkmdUnifiedWheelDelta: delta }, '*');
       return;
     }
     changeGlobalScroll(delta);
-  }, { passive: false });
+  }, { passive: false, capture: true });
 
   window.addEventListener('message', event => {
     if (!isTopFrame || !event.data ||
@@ -1229,6 +1253,39 @@ public partial class MainWindow : Window
 })();
 """;
 
+    private static readonly string MessagesUnifiedPageScript = """
+(() => {
+  if (window.__vkmdMessagesSinglePage) return;
+  window.__vkmdMessagesSinglePage = true;
+  const install = () => {
+    if (!document.documentElement || document.getElementById('__vkmd_messages_single_page')) return;
+    const style = document.createElement('style');
+    style.id = '__vkmd_messages_single_page';
+    style.textContent = `
+      html, body {
+        height: auto !important;
+        min-height: 100% !important;
+        max-height: none !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+      }
+      #page_wrap, #page_layout, #page_body, #content, #page_content,
+      #app, #root, .vkui__root, .vkuiAppRoot, .im-page,
+      .im-page--dialogs-wrapper, .im-page--history-wrapper,
+      .im-page--history, .im-page--chat-body, .im-page--chat-content {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow-y: visible !important;
+      }
+    `;
+    document.documentElement.appendChild(style);
+  };
+  install();
+  new MutationObserver(install).observe(document, { childList: true, subtree: true });
+})();
+""";
+
     private static readonly string YouTubeDarkThemeScript = """
 (() => {
   if (window.__vkmdYouTubeDark) return;
@@ -1611,6 +1668,8 @@ public partial class MainWindow : Window
         };
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(documentScript);
+        if (ReferenceEquals(browser, MessagesBrowser))
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(MessagesUnifiedPageScript);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(VuMeterScrollScript);
         core.WebMessageReceived += (_, args) =>
         {
@@ -3284,10 +3343,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_activeSection == 4 || !VuMeterHost.IsVisible ||
-            (!PageViewport.IsMouseOver && !VuMeterHost.IsMouseOver && !GlobalScrollBar.IsMouseOver) ||
-            ActiveBrowser.CoreWebView2 is null)
+        if (_activeSection == 4 || ActiveBrowser.CoreWebView2 is null)
             return;
+
+        // WebView handles its own wheel so only attachment mini-scrolls remain native.
+        // WPF forwards wheels only from its own VU and browser-toolbar surfaces.
+        bool overWpfPageChrome = VuMeterHost.IsMouseOver || GlobalScrollBar.IsMouseOver ||
+                                 (_activeSection == 3 && InternetToolbar.IsMouseOver);
+        if (!overWpfPageChrome || (PageViewport.IsMouseOver && !InternetToolbar.IsMouseOver))
+            return;
+
         e.Handled = true;
         double browserDelta = -(double)e.Delta / 120.0 * 96.0;
         string value = browserDelta.ToString(CultureInfo.InvariantCulture);
