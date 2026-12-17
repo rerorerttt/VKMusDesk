@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private sealed class DnsSettings { public string Mode { get; set; } = "custom"; public string Provider { get; set; } = DefaultDnsProvider; }
     private sealed class AudioOutputSettings { public string Mode { get; set; } = "standard"; public string AsioDriver { get; set; } = ""; }
     private AudioOutputSettings _audioOutputSettings = new();
+    private bool _loadingAudioOutputSettingsUi;
     private const string AudioOutputSettingsPath = "audio-output-settings.json";
     private sealed record VkApiAudioTrack(string Url, string Title, string Artist);
     private string _vkPendingTrackId = "";
@@ -1729,9 +1730,17 @@ public partial class MainWindow : Window
         DnsModeCombo.SelectionChanged -= DnsModeCombo_SelectionChanged;
         SelectDnsSettingsInUi();
         DnsModeCombo.SelectionChanged += DnsModeCombo_SelectionChanged;
-        LoadAudioOutputSettings();
-        RefreshAsioDrivers();
-        SelectAudioOutputSettingsInUi();
+        _loadingAudioOutputSettingsUi = true;
+        try
+        {
+            LoadAudioOutputSettings();
+            RefreshAsioDrivers();
+            SelectAudioOutputSettingsInUi();
+        }
+        finally
+        {
+            _loadingAudioOutputSettingsUi = false;
+        }
         SetActiveSection(4);
     }
 
@@ -1755,8 +1764,12 @@ public partial class MainWindow : Window
         string mode = _audioOutputSettings.Mode == "asio" ? "asio" : "standard";
         foreach (ComboBoxItem item in AudioOutputModeCombo.Items)
             if (Equals(item.Tag?.ToString(), mode)) { AudioOutputModeCombo.SelectedItem = item; break; }
-        AsioDriverCombo.SelectedItem = AsioDriverCombo.Items
-            .OfType<string>().FirstOrDefault(name => string.Equals(name, _audioOutputSettings.AsioDriver, StringComparison.Ordinal));
+        string? savedDriver = AsioDriverCombo.Items.OfType<string>()
+            .FirstOrDefault(name => string.Equals(name, _audioOutputSettings.AsioDriver, StringComparison.OrdinalIgnoreCase));
+        if (savedDriver is not null)
+            AsioDriverCombo.SelectedItem = savedDriver;
+        else if (AsioDriverCombo.SelectedItem is null && AsioDriverCombo.Items.Count > 0)
+            AsioDriverCombo.SelectedIndex = 0;
         AsioDriverCombo.IsEnabled = mode == "asio";
         AsioDriverStatus.Text = AsioDriverCombo.Items.Count == 0
             ? "ASIO-драйверы не обнаружены. Установи драйвер аудиоинтерфейса и нажми «Обновить список»."
@@ -1766,7 +1779,49 @@ public partial class MainWindow : Window
     private void AudioOutputModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (AudioOutputModeCombo.SelectedItem is not ComboBoxItem item) return;
-        AsioDriverCombo.IsEnabled = item.Tag?.ToString() == "asio";
+        bool asioSelected = item.Tag?.ToString() == "asio";
+        AsioDriverCombo.IsEnabled = asioSelected;
+        if (!_loadingAudioOutputSettingsUi)
+            SaveAudioOutputSettingsFromUi(showStatus: true);
+    }
+
+    private void AsioDriverCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loadingAudioOutputSettingsUi)
+            SaveAudioOutputSettingsFromUi(showStatus: true);
+    }
+
+    private bool SaveAudioOutputSettingsFromUi(bool showStatus)
+    {
+        string mode = (AudioOutputModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "asio"
+            ? "asio" : "standard";
+        string driver = AsioDriverCombo.SelectedItem as string ?? "";
+        if (mode == "asio" && string.IsNullOrWhiteSpace(driver))
+        {
+            if (showStatus)
+                AudioSettingsStatus.Text = "ASIO выбран, но устройство не выбрано. Выбери Audient или другой ASIO-драйвер.";
+            return false;
+        }
+
+        try
+        {
+            _audioOutputSettings = new AudioOutputSettings { Mode = mode, AsioDriver = driver };
+            Directory.CreateDirectory(Path.GetDirectoryName(AudioOutputSettingsFile)!);
+            File.WriteAllText(AudioOutputSettingsFile, JsonSerializer.Serialize(_audioOutputSettings));
+            VkTestLog($"AUDIO_SETTINGS_SAVED mode={mode} driver={driver} path={AudioOutputSettingsFile}");
+            if (showStatus)
+                AudioSettingsStatus.Text = mode == "asio"
+                    ? $"ASIO сохранён и выбран: {driver}. Следующий трек будет направлен напрямую в этот драйвер."
+                    : "Сохранён стандартный аудиовыход Windows.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            VkTestLog("AUDIO_SETTINGS_SAVE_FAILED " + ex);
+            if (showStatus)
+                AudioSettingsStatus.Text = "Не удалось сохранить аудиовыход: " + ex.Message;
+            return false;
+        }
     }
 
     private void RefreshAsioDrivers_Click(object sender, RoutedEventArgs e) => RefreshAsioDrivers();
@@ -1796,22 +1851,8 @@ public partial class MainWindow : Window
 
     private void SaveAudioSettings_Click(object sender, RoutedEventArgs e)
     {
-        string mode = (AudioOutputModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "asio"
-            ? "asio" : "standard";
-        string driver = AsioDriverCombo.SelectedItem as string ?? "";
-        if (mode == "asio" && string.IsNullOrWhiteSpace(driver))
-        {
-            AudioSettingsStatus.Text = "Выбери один из обнаруженных ASIO-драйверов.";
-            return;
-        }
-
-        _audioOutputSettings = new AudioOutputSettings { Mode = mode, AsioDriver = driver };
-        Directory.CreateDirectory(Path.GetDirectoryName(AudioOutputSettingsFile)!);
-        File.WriteAllText(AudioOutputSettingsFile, JsonSerializer.Serialize(_audioOutputSettings));
-        VkTestLog($"AUDIO_SETTINGS_SAVED mode={mode} driver={driver} path={AudioOutputSettingsFile}");
-        AudioSettingsStatus.Text = mode == "asio"
-            ? $"Сохранено: ASIO — {driver}. Фактический вывод будет подтверждён при воспроизведении."
-            : "Сохранено: стандартный аудиовыход Windows.";
+        if (SaveAudioOutputSettingsFromUi(showStatus: true))
+            AudioSettingsStatus.Text += " Настройка сохранена.";
     }
 
     private void DnsModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
