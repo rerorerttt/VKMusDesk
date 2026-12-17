@@ -1,6 +1,5 @@
-using System.IO;
-using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -18,11 +17,12 @@ internal static class SpekProcessLauncher
         Timeout = TimeSpan.FromMinutes(10)
     };
 
-    private static readonly ConcurrentDictionary<int, Process> RunningProcesses = new();
+    private static readonly SemaphoreSlim LaunchGate = new(1, 1);
+    private static readonly List<string> TemporaryFiles = new();
+    private static Process? _spekProcess;
 
     private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
-    private const long WsPopup = 0x80000000L;
     private const long WsCaption = 0x00C00000L;
     private const long WsThickFrame = 0x00040000L;
     private const long WsMinimizeBox = 0x00020000L;
@@ -35,7 +35,19 @@ internal static class SpekProcessLauncher
     private const uint SwpFrameChanged = 0x0020;
     private const uint SwpShowWindow = 0x0040;
     private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
     private const uint SpiGetWorkArea = 0x0030;
+    private const uint WmCommand = 0x0111;
+    private const uint WmSetIcon = 0x0080;
+    private const uint WmSize = 0x0005;
+    private const uint WmSetText = 0x000C;
+    private const int WmSysOpen = 5000;
+    private const int IdOk = 1;
+    private const int EditControlId = 0x0480;
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaCaptionColor = 35;
+    private const int DwmwaBorderColor = 34;
+    private const int SwHide = 0;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
@@ -62,10 +74,22 @@ internal static class SpekProcessLauncher
     private static extern bool SystemParametersInfo(uint action, uint param, out Rect data, uint winIni);
     [DllImport("user32.dll")]
     private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SetWindowText(IntPtr hwnd, string text);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SetDlgItemText(IntPtr dialog, int item, string text);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
 
     private static IntPtr GetLong(IntPtr hwnd, int index) =>
         IntPtr.Size == 8 ? GetWindowLongPtr64(hwnd, index) : new IntPtr(GetWindowLong32(hwnd, index));
@@ -113,36 +137,55 @@ internal static class SpekProcessLauncher
                 await destination.FlushAsync().ConfigureAwait(false);
             }
 
-            var startInfo = new ProcessStartInfo
+            await LaunchGate.WaitAsync().ConfigureAwait(false);
+            try
             {
-                FileName = executablePath,
-                WorkingDirectory = spekDirectory,
-                UseShellExecute = false
-            };
-            startInfo.ArgumentList.Add(audioPath);
+                if (_spekProcess is not null && !_spekProcess.HasExited)
+                {
+                    await OpenInExistingWindowAsync(_spekProcess, audioPath).ConfigureAwait(false);
+                    TemporaryFiles.Add(audioPath);
+                    return;
+                }
 
-            var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-            if (!process.Start())
-            {
-                process.Dispose();
-                throw new InvalidOperationException("Windows не смог запустить Spek.");
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = executablePath,
+                    WorkingDirectory = spekDirectory,
+                    UseShellExecute = false
+                };
+                startInfo.ArgumentList.Add(audioPath);
+
+                var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+                if (!process.Start())
+                {
+                    process.Dispose();
+                    throw new InvalidOperationException("Windows не смог запустить Spek.");
+                }
+
+                _spekProcess = process;
+                TemporaryFiles.Add(audioPath);
+                process.Exited += (_, _) =>
+                {
+                    lock (TemporaryFiles)
+                    {
+                        foreach (string file in TemporaryFiles)
+                            try { File.Delete(file); } catch { }
+                        TemporaryFiles.Clear();
+                    }
+                    if (ReferenceEquals(_spekProcess, process)) _spekProcess = null;
+                    process.Dispose();
+                };
+
+                await PrepareSpectrumWindowAsync(process).ConfigureAwait(false);
             }
-
-            int processId = process.Id;
-            process.Exited += (_, _) =>
+            finally
             {
-                RunningProcesses.TryRemove(processId, out _);
-                try { File.Delete(audioPath); } catch { }
-                process.Dispose();
-            };
-            RunningProcesses[processId] = process;
-            process.EnableRaisingEvents = true;
-
-            await PrepareSpectrumWindowAsync(process).ConfigureAwait(false);
+                LaunchGate.Release();
+            }
         }
         catch
         {
-            try { if (File.Exists(audioPath)) File.Delete(audioPath); } catch { }
+            try { if (File.Exists(audioPath) && !TemporaryFiles.Contains(audioPath)) File.Delete(audioPath); } catch { }
             throw;
         }
     }
@@ -156,6 +199,55 @@ internal static class SpekProcessLauncher
         return string.IsNullOrWhiteSpace(result) ? "VK Music Track" : result;
     }
 
+    private static async Task<IntPtr> WaitForMainWindowAsync(Process process)
+    {
+        for (int attempt = 0; attempt < 60; attempt++)
+        {
+            if (process.HasExited) break;
+            process.Refresh();
+            if (process.MainWindowHandle != IntPtr.Zero) return process.MainWindowHandle;
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+        throw new InvalidOperationException("Не удалось получить окно уже запущенного Spek.");
+    }
+
+    private static async Task OpenInExistingWindowAsync(Process process, string audioPath)
+    {
+        IntPtr hwnd = await WaitForMainWindowAsync(process).ConfigureAwait(false);
+        SetForegroundWindow(hwnd);
+        SendMessage(hwnd, WmCommand, new IntPtr(WmSysOpen), IntPtr.Zero);
+
+        IntPtr dialog = IntPtr.Zero;
+        for (int attempt = 0; attempt < 60 && dialog == IntPtr.Zero; attempt++)
+        {
+            EnumWindows((candidate, _) =>
+            {
+                GetWindowThreadProcessId(candidate, out uint ownerPid);
+                if (ownerPid != (uint)process.Id) return true;
+                var className = new StringBuilder(64);
+                GetClassName(candidate, className, className.Capacity);
+                if (className.ToString() == "#32770")
+                {
+                    dialog = candidate;
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+            if (dialog == IntPtr.Zero) await Task.Delay(100).ConfigureAwait(false);
+        }
+
+        if (dialog == IntPtr.Zero)
+            throw new InvalidOperationException("Spek не открыл диалог загрузки следующего трека.");
+
+        if (!SetDlgItemText(dialog, EditControlId, audioPath))
+            throw new InvalidOperationException("Не удалось передать путь к следующему треку в Spek.");
+
+        SendMessage(dialog, WmCommand, new IntPtr(IdOk), IntPtr.Zero);
+        await Task.Delay(250).ConfigureAwait(false);
+        SetWindowText(hwnd, string.Empty);
+        SetForegroundWindow(hwnd);
+    }
+
     private static async Task PrepareSpectrumWindowAsync(Process process)
     {
         await Task.Run(() =>
@@ -163,48 +255,50 @@ internal static class SpekProcessLauncher
             try { process.WaitForInputIdle(7000); } catch { }
         }).ConfigureAwait(false);
 
-        for (int attempt = 0; attempt < 50; attempt++)
+        IntPtr hwnd = await WaitForMainWindowAsync(process).ConfigureAwait(false);
+
+        // Keep only the native close button. The title bar is forced dark and its
+        // icon/title/minimize/maximize controls are removed.
+        SetMenu(hwnd, IntPtr.Zero);
+        DrawMenuBar(hwnd);
+        HideNativeToolbar(hwnd);
+
+        long style = GetLong(hwnd, GwlStyle).ToInt64();
+        style |= WsCaption | WsSysMenu;
+        style &= ~(WsThickFrame | WsMinimizeBox | WsMaximizeBox);
+        SetLong(hwnd, GwlStyle, new IntPtr(style));
+
+        long exStyle = GetLong(hwnd, GwlExStyle).ToInt64();
+        exStyle &= ~(WsExDlgModalFrame | WsExWindowEdge | WsExClientEdge | WsExStaticEdge);
+        SetLong(hwnd, GwlExStyle, new IntPtr(exStyle));
+
+        SendMessage(hwnd, WmSetIcon, IntPtr.Zero, IntPtr.Zero);
+        SendMessage(hwnd, WmSetIcon, new IntPtr(1), IntPtr.Zero);
+        SetWindowText(hwnd, string.Empty);
+
+        int black = 0x000000;
+        int dark = 1;
+        DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
+        DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref black, sizeof(int));
+        DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref black, sizeof(int));
+
+        if (SystemParametersInfo(SpiGetWorkArea, 0, out Rect area, 0))
         {
-            if (process.HasExited) return;
-            process.Refresh();
-            IntPtr hwnd = process.MainWindowHandle;
-            if (hwnd != IntPtr.Zero)
-            {
-                // Spek keeps its original spectrogram renderer. Only the native
-                // frame/menu chrome is removed; no analysis or drawing code changes.
-                SetMenu(hwnd, IntPtr.Zero);
-                DrawMenuBar(hwnd);
-                HideNativeToolbar(hwnd);
-
-                long style = GetLong(hwnd, GwlStyle).ToInt64();
-                style &= ~(WsCaption | WsThickFrame | WsMinimizeBox | WsMaximizeBox | WsSysMenu);
-                style |= WsPopup;
-                SetLong(hwnd, GwlStyle, new IntPtr(style));
-
-                long exStyle = GetLong(hwnd, GwlExStyle).ToInt64();
-                exStyle &= ~(WsExDlgModalFrame | WsExWindowEdge | WsExClientEdge | WsExStaticEdge);
-                SetLong(hwnd, GwlExStyle, new IntPtr(exStyle));
-
-                if (SystemParametersInfo(SpiGetWorkArea, 0, out Rect area, 0))
-                {
-                    int width = Math.Min(1200, area.Right - area.Left - 40);
-                    int height = Math.Min(760, area.Bottom - area.Top - 40);
-                    int x = area.Left + ((area.Right - area.Left) - width) / 2;
-                    int y = area.Top + ((area.Bottom - area.Top) - height) / 2;
-                    SetWindowPos(hwnd, IntPtr.Zero, x, y, width, height,
-                        SwpFrameChanged | SwpShowWindow | SwpNoZOrder);
-                }
-                else
-                {
-                    SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1200, 760,
-                        SwpFrameChanged | SwpShowWindow | SwpNoZOrder);
-                }
-
-                SetForegroundWindow(hwnd);
-                return;
-            }
-            await Task.Delay(150).ConfigureAwait(false);
+            int width = Math.Min(1200, area.Right - area.Left - 40);
+            int height = Math.Min(760, area.Bottom - area.Top - 40);
+            int x = area.Left + ((area.Right - area.Left) - width) / 2;
+            int y = area.Top + ((area.Bottom - area.Top) - height) / 2;
+            SetWindowPos(hwnd, IntPtr.Zero, x, y, width, height,
+                SwpFrameChanged | SwpShowWindow | SwpNoZOrder);
         }
+        else
+        {
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1200, 760,
+                SwpFrameChanged | SwpShowWindow | SwpNoZOrder);
+        }
+
+        SetWindowText(hwnd, string.Empty);
+        SetForegroundWindow(hwnd);
     }
 
     private static void HideNativeToolbar(IntPtr parent)
@@ -216,7 +310,11 @@ internal static class SpekProcessLauncher
             string name = className.ToString();
             if (name.Equals("ToolbarWindow32", StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("wxToolBar", StringComparison.OrdinalIgnoreCase))
-                ShowWindow(hwnd, 0);
+            {
+                ShowWindow(hwnd, SwHide);
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+            }
             return true;
         }, IntPtr.Zero);
     }
