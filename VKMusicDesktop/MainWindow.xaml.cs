@@ -1621,7 +1621,7 @@ public partial class MainWindow : Window
             var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             _vkTestResolveTcs = completion;
             string idsJson = JsonSerializer.Serialize(ids);
-            string fetchScript = "(async()=>{try{const r=await fetch(location.origin+'/audio',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams({act:'reload_audio',ids:" + idsJson + "})});const t=await r.text();window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(t));}catch(e){window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(JSON.stringify({error:String(e)})));}})();";
+            string fetchScript = "(async()=>{try{const r=await fetch('https://m.vk.ru/audio',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams({act:'reload_audio',ids:" + idsJson + "}),redirect:'error'});const t=await r.text();window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(JSON.stringify({status:r.status,contentType:r.headers.get('content-type')||'',body:t})));}catch(e){window.chrome.webview.postMessage('VKMD_TEST_RESOLVE:'+encodeURIComponent(JSON.stringify({error:String(e)})));}})();";
             await VkTestBrowser.CoreWebView2.ExecuteScriptAsync(fetchScript);
             VkTestLog("VK_AUDIO_REQUEST_SENT ids=" + ids);
             string responseText = await completion.Task.WaitAsync(TimeSpan.FromSeconds(25));
