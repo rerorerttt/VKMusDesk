@@ -1646,52 +1646,10 @@ public partial class MainWindow : Window
 
         if (ReferenceEquals(browser, VkTestBrowser))
         {
-            // Mute the complete WebView audio graph. LibVLC runs outside WebView2
-            // and remains audible; this prevents the embedded VK player from
-            // producing a second copy even when it uses cached/WebAudio media.
+            // Keep VK's own player running silently as the authoritative transport clock.
+            // Its progress, queue and native controls remain functional; only the audible
+            // output comes from the app-owned direct MP3 -> LibVLC/ASIO pipeline.
             core.IsMuted = true;
-            core.AddWebResourceRequestedFilter("*://vk.com/*", CoreWebView2WebResourceContext.All);
-            core.AddWebResourceRequestedFilter("*://*.vk.com/*", CoreWebView2WebResourceContext.All);
-            core.AddWebResourceRequestedFilter("*://vk.ru/*", CoreWebView2WebResourceContext.All);
-            core.AddWebResourceRequestedFilter("*://*.vk.ru/*", CoreWebView2WebResourceContext.All);
-            core.AddWebResourceRequestedFilter("*://vk.com/audio*", CoreWebView2WebResourceContext.All);
-            core.AddWebResourceRequestedFilter("*://*.vk.com/audio*", CoreWebView2WebResourceContext.All);
-            core.AddWebResourceRequestedFilter("*://*/*", CoreWebView2WebResourceContext.Media);
-            core.AddWebResourceRequestedFilter("*://*/*", CoreWebView2WebResourceContext.Fetch);
-            core.AddWebResourceRequestedFilter("*://*/*", CoreWebView2WebResourceContext.XmlHttpRequest);
-            foreach (string pattern in new[]
-            {
-                "*://vkuseraudio.net/*", "*://*.vkuseraudio.net/*",
-                "*://vkuseraudio.com/*", "*://*.vkuseraudio.com/*",
-                "*://vkuseraudio.ru/*", "*://*.vkuseraudio.ru/*",
-                "*://vkuseraudio.org/*", "*://*.vkuseraudio.org/*",
-                "*://useraudio.net/*", "*://*.useraudio.net/*",
-                "*://useraudio.com/*", "*://*.useraudio.com/*",
-                "*://useraudio.ru/*", "*://*.useraudio.ru/*",
-                "*://useraudio.org/*", "*://*.useraudio.org/*"
-            })
-                core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All);
-
-            // Never let VK's embedded player emit audio in the test tab. The app-owned
-            // LibVLC player requests the resolved CDN URL outside this WebView.
-            core.WebResourceRequested += (_, args) =>
-            {
-                if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var mediaUri)) return;
-                // Filter every VK/useraudio CDN hostname registered above, not just
-                // the two legacy suffixes. The app-owned LibVLC request is outside WebView2.
-                string mediaTarget = mediaUri.AbsolutePath + mediaUri.Query;
-                bool audioResource = args.ResourceContext == CoreWebView2WebResourceContext.Media ||
-                    mediaUri.Host.Contains("useraudio", StringComparison.OrdinalIgnoreCase) ||
-                    mediaTarget.Contains(".mp3", StringComparison.OrdinalIgnoreCase) ||
-                    mediaTarget.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
-                if (audioResource)
-                {
-                    if (AppLog.IsEnabled)
-                        VkTestLog($"NATIVE_AUDIO_BLOCKED context={args.ResourceContext} host={mediaUri.Host} path={mediaUri.AbsolutePath}");
-                    args.Response = _environment.CreateWebResourceResponse(
-                        null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
-                }
-            };
             core.WebResourceResponseReceived += (_, args) =>
             {
                 string requestUri = args.Request.Uri;
