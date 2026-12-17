@@ -49,6 +49,7 @@ public partial class MainWindow : Window
 
     private readonly StringBuilder _vkTestLog = new();
     private readonly object _vkTestLogLock = new();
+    private int _vkNativeAudioBlockedCount;
     private static readonly string VkTestLogPath = Path.Combine(AppContext.BaseDirectory, "VK_TEST_diagnostics.log");
 
     private void VkTestLog(string message)
@@ -62,12 +63,55 @@ public partial class MainWindow : Window
         lock (_vkTestLogLock) _vkTestLog.AppendLine($"[{DateTimeOffset.Now:O}] {safe}");
     }
 
+    private void AppendVkAsioDiagnosticsSnapshot()
+    {
+        VkTestLog("========== ASIO DIAGNOSTIC SNAPSHOT BEGIN ==========");
+        try
+        {
+            string uiMode = (AudioOutputModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "(no-selection)";
+            string uiDriver = AsioDriverCombo.SelectedItem as string ?? "(no-selection)";
+            VkTestLog($"AUDIO_UI_SELECTION mode={uiMode} driver={uiDriver}");
+            VkTestLog($"AUDIO_SETTINGS_MEMORY mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
+            VkTestLog($"AUDIO_SETTINGS_FILE path={AudioOutputSettingsFile} exists={File.Exists(AudioOutputSettingsFile)}");
+            if (File.Exists(AudioOutputSettingsFile))
+                VkTestLog("AUDIO_SETTINGS_FILE_CONTENT " + File.ReadAllText(AudioOutputSettingsFile).Replace(Environment.NewLine, " "));
+
+            string playerPlaying = _vkTestMediaPlayer is null ? "n/a" : _vkTestMediaPlayer.IsPlaying.ToString();
+            string playerHash = _vkTestMediaPlayer is null ? "n/a" :
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer).ToString(CultureInfo.InvariantCulture);
+            VkTestLog($"PLAYER_RUNTIME exists={_vkTestMediaPlayer is not null} mode={_vkTestPlayerOutputMode} asioDriver={_vkTestPlayerAsioDriver} playing={playerPlaying} playerHash={playerHash}");
+            VkTestLog($"LIBVLC_RUNTIME exists={_vkTestLibVlc is not null} assemblyVersion={typeof(LibVLC).Assembly.GetName().Version} mediaExists={_vkTestMedia is not null}");
+            VkTestLog($"WEBVIEW_RUNTIME initialized={VkTestBrowser.CoreWebView2 is not null} source={VkTestBrowser.Source} nativeAudioBlockedCount={_vkNativeAudioBlockedCount}");
+            VkTestLog("ASIO_INSTALLED_DRIVERS " + string.Join(" || ", AsioOut.GetDriverNames()));
+
+            try
+            {
+                var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+                var endpoint = enumerator.GetDefaultAudioEndpoint(
+                    NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
+                VkTestLog($"WINDOWS_DEFAULT_RENDER name={endpoint.FriendlyName} state={endpoint.State} mixFormat={endpoint.AudioClient.MixFormat}");
+            }
+            catch (Exception endpointError)
+            {
+                VkTestLog("WINDOWS_DEFAULT_RENDER_QUERY_FAILED " + endpointError);
+            }
+
+            VkTestLog(_vkTestAsioOutput?.GetDiagnosticsSnapshot() ?? "ASIO_RUNTIME no VkAsioAudioOutput instance");
+        }
+        catch (Exception snapshotError)
+        {
+            VkTestLog("ASIO_DIAGNOSTIC_SNAPSHOT_ERROR " + snapshotError);
+        }
+        VkTestLog("========== ASIO DIAGNOSTIC SNAPSHOT END ==========");
+    }
+
     private void VkTestSaveLog_Click(object sender, RoutedEventArgs e)
     {
         string savedPath = VkTestLogPath;
         try
         {
             VkTestLog("========== SAVE REQUESTED ==========");
+            AppendVkAsioDiagnosticsSnapshot();
             string content;
             lock (_vkTestLogLock) content = _vkTestLog.ToString();
 
@@ -1522,7 +1566,8 @@ public partial class MainWindow : Window
                     mediaTarget.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
                 if (audioResource)
                 {
-                    VkTestLog($"NATIVE_AUDIO_BLOCKED context={args.ResourceContext} host={mediaUri.Host}");
+                    int blockedCount = System.Threading.Interlocked.Increment(ref _vkNativeAudioBlockedCount);
+                    VkTestLog($"NATIVE_AUDIO_BLOCKED count={blockedCount} context={args.ResourceContext} host={mediaUri.Host} path={mediaUri.AbsolutePath}");
                     args.Response = _environment.CreateWebResourceResponse(
                         null, 204, "VK Test blocks native audio playback", "Content-Length: 0");
                 }
@@ -1763,6 +1808,7 @@ public partial class MainWindow : Window
         _audioOutputSettings = new AudioOutputSettings { Mode = mode, AsioDriver = driver };
         Directory.CreateDirectory(Path.GetDirectoryName(AudioOutputSettingsFile)!);
         File.WriteAllText(AudioOutputSettingsFile, JsonSerializer.Serialize(_audioOutputSettings));
+        VkTestLog($"AUDIO_SETTINGS_SAVED mode={mode} driver={driver} path={AudioOutputSettingsFile}");
         AudioSettingsStatus.Text = mode == "asio"
             ? $"Сохранено: ASIO — {driver}. Фактический вывод будет подтверждён при воспроизведении."
             : "Сохранено: стандартный аудиовыход Windows.";
@@ -2016,8 +2062,9 @@ public partial class MainWindow : Window
              string.Equals(_vkTestPlayerAsioDriver, _audioOutputSettings.AsioDriver, StringComparison.Ordinal))))
             return;
 
-        try { _vkTestMediaPlayer?.Stop(); } catch { }
-        try { _vkTestMediaPlayer?.Dispose(); } catch { }
+        VkTestLog($"PLAYER_RECREATE requestedMode={mode} requestedDriver={_audioOutputSettings.AsioDriver} oldMode={_vkTestPlayerOutputMode} oldDriver={_vkTestPlayerAsioDriver} oldPlayerExists={_vkTestMediaPlayer is not null}");
+        try { _vkTestMediaPlayer?.Stop(); } catch (Exception stopError) { VkTestLog("OLD_PLAYER_STOP_FAILED " + stopError); }
+        try { _vkTestMediaPlayer?.Dispose(); } catch (Exception disposeError) { VkTestLog("OLD_PLAYER_DISPOSE_FAILED " + disposeError); }
         _vkTestMediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_vkTestLibVlc!);
         _vkTestPlayerOutputMode = mode;
         _vkTestPlayerAsioDriver = mode == "asio" ? _audioOutputSettings.AsioDriver : "";
@@ -2042,17 +2089,18 @@ public partial class MainWindow : Window
                 }));
             };
             _vkTestAsioOutput.Attach(_vkTestMediaPlayer);
+            VkTestLog($"AUDIO_CALLBACKS_ATTACHED playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} driver={_audioOutputSettings.AsioDriver} callbackOutputOverridesLibVlcAout=true");
             VkTestLog("AUDIO_OUTPUT mode=ASIO driver=" + _audioOutputSettings.AsioDriver);
         }
         else
         {
-            VkTestLog("AUDIO_OUTPUT mode=STANDARD");
+            VkTestLog($"AUDIO_OUTPUT mode=STANDARD playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)}");
         }
 
-        _vkTestMediaPlayer.Opening += (_, _) => VkTestLog("LIBVLC_EVENT Opening");
+        _vkTestMediaPlayer.Opening += (_, _) => VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode={_vkTestPlayerOutputMode}");
         _vkTestMediaPlayer.Playing += (_, _) =>
         {
-            VkTestLog("LIBVLC_EVENT Playing");
+            VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode={_vkTestPlayerOutputMode} asioSnapshot={_vkTestAsioOutput?.GetDiagnosticsSnapshot() ?? "none"}");
             if (_vkTestPlayerOutputMode == "asio")
                 VkTestLog("ASIO_PLAYBACK_STARTED_WAITING_FOR_CALLBACK_CONFIRMATION");
         };
@@ -2075,18 +2123,21 @@ public partial class MainWindow : Window
         VkTestLog("LIBVLC_START host=" + safeHost);
         StopVkTestPlayback();
         LoadAudioOutputSettings();
+        VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
         Core.Initialize();
         _vkTestLibVlc ??= new LibVLC();
         EnsureVkTestMediaPlayer();
+        VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} driver={_vkTestPlayerAsioDriver} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
 
         _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
         _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
         _vkTestMedia.AddOption(":network-caching=800");
         _ = InspectVkTestMediaAsync(_vkTestMedia);
-        VkTestLog("LIBVLC_PLAY_CALL");
+        VkTestLog($"MEDIA_OPTIONS referrer=https://vk.com/ networkCachingMs=800 sourceHost={safeHost}");
+        VkTestLog($"LIBVLC_PLAY_CALL playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)} mode={_vkTestPlayerOutputMode}");
         if (!_vkTestMediaPlayer.Play(_vkTestMedia))
             throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
-        VkTestLog("LIBVLC_PLAY_RETURNED_TRUE");
+        VkTestLog($"LIBVLC_PLAY_RETURNED_TRUE playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode={_vkTestPlayerOutputMode}");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
