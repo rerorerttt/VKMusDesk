@@ -186,7 +186,7 @@ internal sealed class TrackSpectrogramWindow : Window
                     int bin = Math.Clamp((int)Math.Round(frequency * FftSize / decoder.OutputFormat.SampleRate), 1, FftSize / 2 - 1);
                     double magnitude = Math.Sqrt(real[bin] * real[bin] + imag[bin] * imag[bin]) / (FftSize * 0.25);
                     double db = 20.0 * Math.Log10(Math.Max(1e-7, magnitude));
-                    byte level = (byte)Math.Clamp((db + 90.0) * (255.0 / 78.0), 0, 255);
+                    byte level = (byte)Math.Clamp((db + 90.0) * (255.0 / 90.0), 0, 255);
                     int offset = y * ImageWidth + x;
                     if (level > intensity[offset]) intensity[offset] = level;
                 }
