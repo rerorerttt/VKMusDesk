@@ -1764,7 +1764,7 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(Path.GetDirectoryName(AudioOutputSettingsFile)!);
         File.WriteAllText(AudioOutputSettingsFile, JsonSerializer.Serialize(_audioOutputSettings));
         AudioSettingsStatus.Text = mode == "asio"
-            ? $"Сохранено: ASIO — {driver}. Следующий трек будет выведен через этот драйвер."
+            ? $"Сохранено: ASIO — {driver}. Фактический вывод будет подтверждён при воспроизведении."
             : "Сохранено: стандартный аудиовыход Windows.";
     }
 
@@ -2027,6 +2027,20 @@ public partial class MainWindow : Window
         if (mode == "asio")
         {
             _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
+            _vkTestAsioOutput.StatusChanged += message =>
+            {
+                VkTestLog(message);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (message.StartsWith("ASIO_SETUP_OK", StringComparison.Ordinal))
+                        StatusText.Text = $"ASIO: драйвер открыт ({_audioOutputSettings.AsioDriver}), ожидание PCM.";
+                    else if (message.StartsWith("ASIO_PCM_RECEIVED", StringComparison.Ordinal))
+                        StatusText.Text = $"ASIO активен: PCM поступает в {_audioOutputSettings.AsioDriver}.";
+                    else if (message.StartsWith("ASIO_SETUP_FAILED", StringComparison.Ordinal) ||
+                             message.StartsWith("ASIO_PCM_FAILED", StringComparison.Ordinal))
+                        StatusText.Text = "ASIO не запущен: " + message;
+                }));
+            };
             _vkTestAsioOutput.Attach(_vkTestMediaPlayer);
             VkTestLog("AUDIO_OUTPUT mode=ASIO driver=" + _audioOutputSettings.AsioDriver);
         }
@@ -2040,7 +2054,7 @@ public partial class MainWindow : Window
         {
             VkTestLog("LIBVLC_EVENT Playing");
             if (_vkTestPlayerOutputMode == "asio")
-                VkTestLog("ASIO_OUTPUT_ACTIVE driver=" + _audioOutputSettings.AsioDriver);
+                VkTestLog("ASIO_PLAYBACK_STARTED_WAITING_FOR_CALLBACK_CONFIRMATION");
         };
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
