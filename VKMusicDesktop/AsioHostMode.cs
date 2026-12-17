@@ -27,7 +27,7 @@ internal static class AsioHostMode
                 DiscardOnBufferOverflow = true,
                 ReadFully = true
             };
-            using var asio = new AsioOut(driverName);
+            long receivedFrames = 0;\n            long receivedBytes = 0;\n            using var asio = new AsioOut(driverName);
             asio.PlaybackStopped += (_, e) =>
                 AppLog.Write("ASIO_HOST_PLAYBACK_STOPPED", e.Exception?.ToString() ?? "No exception supplied.");
             if (!asio.IsSampleRateSupported(rate))
@@ -50,7 +50,7 @@ internal static class AsioHostMode
                     throw new InvalidDataException("Invalid PCM packet length: " + length);
                 byte[] pcm = reader.ReadBytes(length);
                 if (pcm.Length != length) break;
-                buffer.AddSamples(pcm, 0, pcm.Length);
+                buffer.AddSamples(pcm, 0, pcm.Length);\n                receivedFrames += pcm.Length / (channels * sizeof(float));\n                receivedBytes += pcm.Length;\n                if (receivedFrames == pcm.Length / (channels * sizeof(float)))\n                    AppLog.Write("ASIO_HOST_PCM_FIRST", $"bytes={receivedBytes} frames={receivedFrames} bufferedBytes={buffer.BufferedBytes}");\n                else if (receivedFrames % (rate * 10L) < pcm.Length / (channels * sizeof(float)))\n                    AppLog.Write("ASIO_HOST_PCM_PROGRESS", $"frames={receivedFrames} bytes={receivedBytes} bufferedBytes={buffer.BufferedBytes}");
             }
             AppLog.Write("ASIO_HOST_STOP", "Pipe closed normally.");
             return 0;
