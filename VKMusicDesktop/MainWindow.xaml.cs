@@ -474,6 +474,17 @@ public partial class MainWindow : Window
         setTimeout(captureCurrentPlayerTrack, 280);
       return;
     }
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    const nonPlaybackAction = path.some(node => {
+      if (!(node instanceof Element)) return false;
+      const cls = typeof node.className === 'string' ? node.className : '';
+      const label = [cls, node.getAttribute('aria-label') || '', node.getAttribute('title') || '',
+        node.getAttribute('data-testid') || ''].join(' ').toLowerCase();
+      return /more|menu|options|download|queue|playlist|like|share|remove|добавить|удалить|поделиться|меню|ещё/.test(label);
+    });
+    if (nonPlaybackAction) return;
+    const clickedLink = path.find(node => node instanceof HTMLAnchorElement);
+    if (clickedLink && !/^\\/audio-/.test(new URL(clickedLink.href, location.origin).pathname)) return;
     const now = Date.now();
     if (row === lastRow && now - lastAt < 700) return;
     lastRow = row; lastAt = now;
