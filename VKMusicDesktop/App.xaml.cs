@@ -175,7 +175,7 @@ internal static class PerformanceLog
         catch { }
     }
 
-    public static void WriteSample(int appProcessId, int[] webViewProcessIds, double uiDelayMs, string uiState)
+    public static void WriteSample(int appProcessId, int[] webViewProcessIds, double uiDelayMs, JsonElement uiState)
     {
         if (!IsEnabled) return;
 
