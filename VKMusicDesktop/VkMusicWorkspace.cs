@@ -20,6 +20,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
+    private readonly Func<VkMusicTrack, Task> _downloadTrack;
+    private readonly Func<VkMusicPlaylist, IReadOnlyList<VkMusicTrack>, Task> _downloadPlaylist;
     private readonly Action<double> _seek;
     private readonly Action<double> _volume;
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
@@ -93,6 +95,8 @@ internal sealed class VkMusicWorkspace : UserControl
         Action playPause,
         Action stop,
         Action download,
+        Func<VkMusicTrack, Task> downloadTrack,
+        Func<VkMusicPlaylist, IReadOnlyList<VkMusicTrack>, Task> downloadPlaylist,
         Action<double> seek,
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null)
@@ -102,6 +106,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _playPause = playPause;
         _stop = stop;
         _download = download;
+        _downloadTrack = downloadTrack;
+        _downloadPlaylist = downloadPlaylist;
         _seek = seek;
         _volume = volume;
         _showSpectrogram = showSpectrogram;
@@ -873,6 +879,7 @@ internal sealed class VkMusicWorkspace : UserControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
 
         var playButton = new Button
         {
@@ -918,6 +925,16 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         Grid.SetColumn(durationText, 4);
         row.Children.Add(durationText);
+
+        var downloadButton = MakeCompactDownloadButton();
+        downloadButton.ToolTip = "Скачать";
+        downloadButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            await RunTrackDownloadAsync(track, downloadButton);
+        };
+        Grid.SetColumn(downloadButton, 5);
+        row.Children.Add(downloadButton);
 
         bool saved = IsTrackSaved(track);
         var saveButton = new Button
@@ -970,6 +987,8 @@ internal sealed class VkMusicWorkspace : UserControl
             saveButton.IsHitTestVisible = true;
             spectrumButton.Opacity = 1;
             spectrumButton.IsHitTestVisible = true;
+            downloadButton.Opacity = 1;
+            downloadButton.IsHitTestVisible = true;
         };
         row.MouseLeave += (_, _) =>
         {
@@ -978,9 +997,13 @@ internal sealed class VkMusicWorkspace : UserControl
             saveButton.IsHitTestVisible = false;
             spectrumButton.Opacity = 0;
             spectrumButton.IsHitTestVisible = false;
+            downloadButton.Opacity = 0;
+            downloadButton.IsHitTestVisible = false;
         };
         spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
         spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
+        downloadButton.MouseEnter += (_, _) => downloadButton.Foreground = Brush("#FFFFFF");
+        downloadButton.MouseLeave += (_, _) => downloadButton.Foreground = Brush("#A1A1A1");
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
         saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
         row.MouseLeftButtonUp += async (_, e) =>
@@ -994,6 +1017,45 @@ internal sealed class VkMusicWorkspace : UserControl
         _trackPlayButtons.Add(playButton);
         _trackRowVisuals.Add(row);
         rows.Children.Add(row);
+    }
+
+    private static Button MakeCompactDownloadButton()
+    {
+        var button = new Button
+        {
+            Content = "↓", Width = 28, Height = 28, Padding = new Thickness(0),
+            FontSize = 18, FontWeight = FontWeights.Normal, Foreground = Brush("#A1A1A1"),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
+            ToolTip = "Скачать"
+        };
+        return button;
+    }
+
+    private static void SetDownloadGlyph(Button button, string glyph, string tooltip)
+    {
+        button.Content = glyph;
+        button.ToolTip = tooltip;
+    }
+
+    private async Task RunTrackDownloadAsync(VkMusicTrack track, Button button)
+    {
+        if (!button.IsEnabled) return;
+        button.IsEnabled = false;
+        SetDownloadGlyph(button, "…", "Скачивание…");
+        try
+        {
+            await _downloadTrack(track);
+            SetDownloadGlyph(button, "✓", "Скачано");
+        }
+        catch (Exception ex)
+        {
+            SetDownloadGlyph(button, "↓", "Ошибка: " + ex.Message);
+            SetStatus("Ошибка скачивания: " + ex.Message);
+        }
+        finally { button.IsEnabled = true; }
     }
 
     private void AddOpenedPlaylistHeader(VkMusicPlaylist playlist)
@@ -1039,11 +1101,28 @@ internal sealed class VkMusicWorkspace : UserControl
                 Text = playlist.Description, Foreground = Brush("#A1A1A1"), FontSize = 12,
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0)
             });
-        details.Children.Add(new TextBlock
+        var playlistActions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+        playlistActions.Children.Add(new TextBlock
         {
             Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1A1"),
-            FontSize = 11, Margin = new Thickness(0, 8, 0, 0)
+            FontSize = 11, VerticalAlignment = VerticalAlignment.Center
         });
+        var playlistDownload = MakeCompactDownloadButton();
+        playlistDownload.Margin = new Thickness(12, 0, 0, 0);
+        playlistDownload.Opacity = 1;
+        playlistDownload.IsHitTestVisible = true;
+        playlistDownload.ToolTip = "Скачать плейлист";
+        playlistDownload.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            playlistDownload.IsEnabled = false;
+            SetDownloadGlyph(playlistDownload, "…", "Скачивание плейлиста…");
+            try { await _downloadPlaylist(playlist, _queue.ToArray()); SetDownloadGlyph(playlistDownload, "✓", "Скачано"); }
+            catch (Exception ex) { SetDownloadGlyph(playlistDownload, "↓", "Ошибка: " + ex.Message); SetStatus("Ошибка скачивания плейлиста: " + ex.Message); }
+            finally { playlistDownload.IsEnabled = true; }
+        };
+        playlistActions.Children.Add(playlistDownload);
+        details.Children.Add(playlistActions);
         Grid.SetColumn(details, 1);
         header.Children.Add(details);
         _content.Children.Add(header);
