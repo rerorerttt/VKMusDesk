@@ -1072,7 +1072,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Focusable = true
         };
         var layout = new Grid { Margin = new Thickness(24, 0, 24, 20), ClipToBounds = true };
-        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(112) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         _coverPreviewTopHitArea = new Border
@@ -1157,7 +1157,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _coverPreviewTimer.Stop();
             if (!_coverPreviewFullScreen || _coverPreviewOverlay?.Visibility != Visibility.Visible) return;
             Point pointer = Mouse.GetPosition(_coverPreviewOverlay);
-            if (pointer.Y <= 100) return;
+            if (pointer.Y <= 112) return;
             HideCoverPlayerControls();
         };
     }
@@ -1168,7 +1168,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Point pointer = e.GetPosition(_coverPreviewOverlay);
         if (pointer.Y <= 100 && _playerPanel.Opacity < 1)
             RevealCoverPlayerControls();
-        else if (pointer.Y > 100 && _playerPanel.Opacity >= 1)
+        else if (pointer.Y > 112 && _playerPanel.Opacity >= 1)
             ScheduleCoverPlayerControlsHide();
     }
 
