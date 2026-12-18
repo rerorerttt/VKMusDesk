@@ -898,6 +898,11 @@ public partial class MainWindow : Window
     {
         if (_youtubeFullscreen && e.Key == Key.Escape)
         {
+            if (_vkMusicWorkspace?.HandleCoverPreviewEscape() == true)
+            {
+                e.Handled = true;
+                return;
+            }
             if (YouTubeBrowser.CoreWebView2?.ContainsFullScreenElement != true)
                 ExitYouTubeFullscreen();
         }
@@ -2244,6 +2249,11 @@ public partial class MainWindow : Window
                 ApplyVkPlayerSeek,
                 ApplyVkPlayerVolume,
                 ShowTrackSpectrogramAsync);
+            _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
+            {
+                if (enabled) SetYouTubeFullscreen(true);
+                else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
+            };
             _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_activeSection != 0 || _vkMusicWorkspace is null) return;
