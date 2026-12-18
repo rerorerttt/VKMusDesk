@@ -30,6 +30,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private Border? _coverPreviewDim;
     private Border? _coverPreviewTopHitArea;
     private Border? _coverPreviewFrame;
+    private RowDefinition? _coverPreviewHeaderRow;
     private DispatcherTimer? _coverPreviewTimer;
     private bool _coverPreviewFullScreen;
     private double _coverPreviewPreviousScrollOffset;
@@ -131,14 +132,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         _rootGrid = new Grid { Background = Brush("#090909"), ClipToBounds = true };
         _rootGrid.Children.Add(_scrollViewer);
-        _rootGrid.SizeChanged += (_, _) =>
-        {
-            if (_coverPreviewFullScreen && _coverPreviewImage is not null)
-            {
-                _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 80);
-                _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - 150);
-            }
-        };
+        _rootGrid.SizeChanged += (_, _) => UpdateCoverPreviewLayout();
         BuildCoverPreviewOverlay(_rootGrid);
         Content = _rootGrid;
         _scrollViewer.ScrollChanged += (_, _) =>
@@ -146,7 +140,11 @@ internal sealed class VkMusicWorkspace : UserControl
             ScrollMetricsChanged?.Invoke(_scrollViewer.VerticalOffset, _scrollViewer.ScrollableHeight);
             RequestMoreLibraryItems();
         };
-        _pageContent.SizeChanged += (_, _) => QueueScrollMetricsUpdate();
+        _pageContent.SizeChanged += (_, _) =>
+        {
+            QueueScrollMetricsUpdate();
+            UpdateCoverPreviewHeaderHeight();
+        };
         _scrollViewer.SizeChanged += (_, _) => QueueScrollMetricsUpdate();
         Loaded += async (_, _) => await LoadMyMusicAsync();
     }
@@ -1072,7 +1070,8 @@ internal sealed class VkMusicWorkspace : UserControl
             Focusable = true
         };
         var layout = new Grid { Margin = new Thickness(24, 0, 24, 20), ClipToBounds = true };
-        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(112) });
+        _coverPreviewHeaderRow = new RowDefinition { Height = new GridLength(112) };
+        layout.RowDefinitions.Add(_coverPreviewHeaderRow);
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         _coverPreviewTopHitArea = new Border
@@ -1162,7 +1161,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _coverPreviewTimer.Stop();
             if (!_coverPreviewFullScreen || _coverPreviewOverlay?.Visibility != Visibility.Visible) return;
             Point pointer = Mouse.GetPosition(_coverPreviewOverlay);
-            if (pointer.Y <= 112) return;
+            if (pointer.Y <= GetCoverHeaderHeight()) return;
             HideCoverPlayerControls();
         };
     }
@@ -1171,9 +1170,9 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         if (!_coverPreviewFullScreen || _coverPreviewOverlay is null) return;
         Point pointer = e.GetPosition(_coverPreviewOverlay);
-        if (pointer.Y <= 100 && _playerPanel.Opacity < 1)
+        if (pointer.Y <= GetCoverHeaderHeight() && _playerPanel.Opacity < 1)
             RevealCoverPlayerControls();
-        else if (pointer.Y > 112 && _playerPanel.Opacity >= 1)
+        else if (pointer.Y > GetCoverHeaderHeight() && _playerPanel.Opacity >= 1)
             ScheduleCoverPlayerControlsHide();
     }
 
@@ -1202,14 +1201,39 @@ internal sealed class VkMusicWorkspace : UserControl
             _coverPreviewTopHitArea.IsHitTestVisible = true;
     }
 
+    private double GetCoverHeaderHeight()
+    {
+        double playerHeight = Math.Max(110, _playerPanel.ActualHeight);
+        var vuHost = _pageContent.Children.OfType<Border>()
+            .FirstOrDefault(child => string.Equals(child.Name, "VuMeterHost", StringComparison.Ordinal));
+        double vuHeight = vuHost is not null && vuHost.Visibility == Visibility.Visible
+            ? Math.Max(vuHost.ActualHeight, double.IsFinite(vuHost.Height) ? vuHost.Height : 0)
+            : 0;
+        return playerHeight + vuHeight;
+    }
+
+    private void UpdateCoverPreviewHeaderHeight()
+    {
+        if (_coverPreviewHeaderRow is null) return;
+        _coverPreviewHeaderRow.Height = new GridLength(GetCoverHeaderHeight());
+    }
+
+    private void UpdateCoverPreviewLayout()
+    {
+        if (!_coverPreviewFullScreen || _coverPreviewImage is null) return;
+        UpdateCoverPreviewHeaderHeight();
+        _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 80);
+        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - GetCoverHeaderHeight() - 40);
+    }
+
     private void EnterCoverFullScreen()
     {
         if (_coverPreviewImage is null || _coverPreviewFrame is null || _coverPreviewOverlay is null) return;
         _coverPreviewFullScreen = true;
         _coverPreviewImage.MaxWidth = double.PositiveInfinity;
         _coverPreviewImage.MaxHeight = double.PositiveInfinity;
-        _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 80);
-        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - 150);
+        UpdateCoverPreviewHeaderHeight();
+        UpdateCoverPreviewLayout();
         _coverPreviewFrame.Background = Brushes.Transparent;
         _coverPreviewFrame.BorderThickness = new Thickness(0);
         _coverPreviewFrame.CornerRadius = new CornerRadius(0);
