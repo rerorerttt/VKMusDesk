@@ -256,9 +256,10 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(volumePanel, 3);
         grid.Children.Add(volumePanel);
 
+        // Keep the legacy control/API alive for MainWindow compatibility,
+        // but downloads are now initiated from the track and playlist rows.
         _downloadButton = MakeButton("↓ Скачать", 82, true);
-        _downloadButton.Height = 34;
-        _downloadButton.Margin = new Thickness(12, 0, 3, 0);
+        _downloadButton.Visibility = Visibility.Collapsed;
         _downloadButton.Click += (_, _) => _download();
         Grid.SetColumn(_downloadButton, 4);
         grid.Children.Add(_downloadButton);
@@ -876,10 +877,8 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
 
         var playButton = new Button
         {
@@ -923,18 +922,22 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#A1A1A1"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 16, 0)
         };
-        Grid.SetColumn(durationText, 4);
+        Grid.SetColumn(durationText, 3);
         row.Children.Add(durationText);
 
-        var downloadButton = MakeCompactDownloadButton();
-        downloadButton.ToolTip = "Скачать";
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        var downloadButton = MakeDownloadActionButton();
         downloadButton.Click += async (_, e) =>
         {
             e.Handled = true;
             await RunTrackDownloadAsync(track, downloadButton);
         };
-        Grid.SetColumn(downloadButton, 5);
-        row.Children.Add(downloadButton);
+        actions.Children.Add(downloadButton);
 
         bool saved = IsTrackSaved(track);
         var saveButton = new Button
@@ -953,9 +956,6 @@ internal sealed class VkMusicWorkspace : UserControl
             e.Handled = true;
             await ToggleTrackSavedAsync(track, saveButton);
         };
-        Grid.SetColumn(saveButton, 3);
-        row.Children.Add(saveButton);
-
         var spectrumButton = new Button
         {
             Content = "∿", Width = 28, Height = 28, Padding = new Thickness(0),
@@ -977,8 +977,12 @@ internal sealed class VkMusicWorkspace : UserControl
                 finally { spectrumButton.IsEnabled = true; }
             }
         };
-        Grid.SetColumn(spectrumButton, 2);
-        row.Children.Add(spectrumButton);
+        spectrumButton.Margin = new Thickness(4, 0, 4, 0);
+        saveButton.Margin = new Thickness(4, 0, 4, 0);
+        actions.Children.Add(spectrumButton);
+        actions.Children.Add(saveButton);
+        Grid.SetColumn(actions, 2);
+        row.Children.Add(actions);
 
         row.MouseEnter += (_, _) =>
         {
@@ -1019,19 +1023,36 @@ internal sealed class VkMusicWorkspace : UserControl
         rows.Children.Add(row);
     }
 
-    private static Button MakeCompactDownloadButton()
+    private static Button MakeDownloadActionButton()
     {
-        var button = new Button
+        var content = new StackPanel
         {
-            Content = "↓", Width = 28, Height = 28, Padding = new Thickness(0),
-            FontSize = 18, FontWeight = FontWeights.Normal, Foreground = Brush("#A1A1A1"),
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        content.Children.Add(new TextBlock
+        {
+            Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
+            Foreground = Brush("#A1A1A1"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0)
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
+            Foreground = Brush("#A1A1A1"),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return new Button
+        {
+            Content = content, Width = 76, Height = 28, Padding = new Thickness(0),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
             ToolTip = "Скачать"
         };
-        return button;
     }
 
     private static void SetDownloadGlyph(Button button, string glyph, string tooltip)
@@ -1110,8 +1131,8 @@ internal sealed class VkMusicWorkspace : UserControl
             Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1A1"),
             FontSize = 11, VerticalAlignment = VerticalAlignment.Center
         });
-        var playlistDownload = MakeCompactDownloadButton();
-        playlistDownload.Margin = new Thickness(12, 0, 0, 0);
+        var playlistDownload = MakeDownloadActionButton();
+        playlistDownload.Margin = new Thickness(10, 0, 0, 0);
         playlistDownload.Opacity = 1;
         playlistDownload.IsHitTestVisible = true;
         playlistDownload.ToolTip = "Скачать плейлист";
