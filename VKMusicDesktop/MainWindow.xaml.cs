@@ -11,6 +11,7 @@ using Microsoft.Win32;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Input;
@@ -970,6 +971,7 @@ public partial class MainWindow : Window
 """;
 
     private bool _youtubeFullscreen;
+    private Window? _fullscreenTransitionShield;
     private WindowState _preFullscreenWindowState;
     private WindowStyle _preFullscreenWindowStyle;
     private ResizeMode _preFullscreenResizeMode;
@@ -1141,10 +1143,45 @@ public partial class MainWindow : Window
         }
         else
         {
+            // Keep the last fullscreen frame above the desktop while WPF restores
+            // the normal window frame and its child layout.
+            Window? transitionShield = null;
+            try
+            {
+                if (ActualWidth > 0 && ActualHeight > 0)
+                {
+                    var snapshot = new RenderTargetBitmap(
+                        Math.Max(1, (int)Math.Ceiling(ActualWidth)),
+                        Math.Max(1, (int)Math.Ceiling(ActualHeight)),
+                        96, 96, PixelFormats.Pbgra32);
+                    snapshot.Render(this);
+                    transitionShield = new Window
+                    {
+                        WindowStyle = WindowStyle.None,
+                        ResizeMode = ResizeMode.NoResize,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                        Topmost = true,
+                        Background = Brushes.Black,
+                        Left = Left,
+                        Top = Top,
+                        Width = ActualWidth,
+                        Height = ActualHeight,
+                        Content = new Image { Source = snapshot, Stretch = Stretch.Fill, SnapsToDevicePixels = true }
+                    };
+                    transitionShield.Show();
+                    var shieldHandle = new WindowInteropHelper(transitionShield).Handle;
+                    _ = SetWindowPos(shieldHandle, HwndTopmost, 0, 0, 0, 0,
+                        SwpNoOwnerZOrder | SwpNoActivate | 0x0001 | 0x0002);
+                    _fullscreenTransitionShield = transitionShield;
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteDiagnostic("Fullscreen transition shield creation failed: " + ex);
+            }
+
             _youtubeFullscreen = false;
-            // Keep the HWND topmost and suppress intermediate WPF/DWM paints.
-            // Restore the native frame and final bounds in one SetWindowPos pass,
-            // so the desktop behind the fullscreen window is never exposed.
             int disableTransitions = 1;
             _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
                 ref disableTransitions, sizeof(int));
@@ -1179,10 +1216,10 @@ public partial class MainWindow : Window
             WindowState = _preFullscreenWindowState;
             PageViewport.InvalidateMeasure();
             PageViewport.UpdateLayout();
-            // Paint the restored application window only after all child layout
-            // is ready, then restore its original z-order without activating it.
+            UpdateLayout();
             _ = RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero,
                 RdwInvalidate | RdwAllChildren | RdwUpdateNow);
+
             if (!_preFullscreenTopmost)
                 _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0,
                     SwpNoOwnerZOrder | SwpNoActivate | 0x0001 | 0x0002);
@@ -1190,6 +1227,12 @@ public partial class MainWindow : Window
             disableTransitions = 0;
             _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
                 ref disableTransitions, sizeof(int));
+
+            if (transitionShield is not null)
+            {
+                transitionShield.Close();
+                _fullscreenTransitionShield = null;
+            }
         }
     }
 
