@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.IO;
 using System.Windows;
+using Microsoft.Win32;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -174,6 +175,152 @@ public partial class MainWindow : Window
             try { PerformanceLog.WriteSample(appProcessId, webViewProcessIds, uiDelayMs, uiState); }
             finally { Interlocked.Exchange(ref _performanceSampleInProgress, 0); }
         });
+    }
+
+    private async Task DownloadLibraryTrackAsync(VkMusicTrack track)
+    {
+        if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
+            throw new InvalidOperationException("Сессия VK ещё не готова.");
+
+        string safeName = SanitizeDownloadName(string.Join(" - ",
+            new[] { track.Artist, track.Title }.Where(value => !string.IsNullOrWhiteSpace(value))));
+        if (string.IsNullOrWhiteSpace(safeName)) safeName = "VK audio";
+        var dialog = new SaveFileDialog
+        {
+            Title = "Скачать аудиозапись",
+            FileName = safeName + ".mp3",
+            DefaultExt = ".mp3",
+            AddExtension = true,
+            OverwritePrompt = true,
+            Filter = "Аудиофайл MP3 (*.mp3)|*.mp3|Все файлы (*.*)|*.*"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+        string streamUrl = resolved.StreamUrl;
+        if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+        {
+            long userId = await _vkMusicLibrary.GetUserIdAsync();
+            streamUrl = VkAudioUrlDecoder.Decode(streamUrl, userId);
+        }
+        if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out Uri? uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("VK не вернул прямую ссылку на аудиопоток.");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Referrer = new Uri("https://vk.com/");
+        request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        string temporary = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
+        {
+            await using var source = await response.Content.ReadAsStreamAsync();
+            await using (var destination = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await source.CopyToAsync(destination);
+                await destination.FlushAsync();
+            }
+            File.Move(temporary, dialog.FileName, true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        StatusText.Text = "Скачано: " + dialog.FileName;
+        _vkMusicWorkspace?.SetStatus("Скачано: " + Path.GetFileName(dialog.FileName));
+    }
+
+    private async Task DownloadLibraryPlaylistAsync(VkMusicPlaylist playlist, IReadOnlyList<VkMusicTrack> visibleTracks)
+    {
+        if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
+            throw new InvalidOperationException("Сессия VK ещё не готова.");
+
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Выберите место для сохранения плейлиста",
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        var tracks = new List<VkMusicTrack>();
+        const int pageSize = 200;
+        for (int offset = 0; ; offset += pageSize)
+        {
+            IReadOnlyList<VkMusicTrack> page = await _vkMusicLibrary.GetPlaylistTracksAsync(playlist, offset, pageSize);
+            if (page.Count == 0) break;
+            tracks.AddRange(page);
+            if (page.Count < pageSize || (playlist.TrackCount > 0 && tracks.Count >= playlist.TrackCount)) break;
+        }
+        if (tracks.Count == 0) tracks.AddRange(visibleTracks);
+        if (tracks.Count == 0) throw new InvalidOperationException("В плейлисте нет треков для скачивания.");
+
+        string artist = SanitizeDownloadName(tracks.Select(track => track.Artist).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "VK");
+        string title = SanitizeDownloadName(playlist.Title);
+        string folderName = string.IsNullOrWhiteSpace(title) ? artist : artist + " - " + title;
+        string directory = Path.Combine(dialog.FolderName, folderName);
+        Directory.CreateDirectory(directory);
+
+        for (int index = 0; index < tracks.Count; index++)
+        {
+            VkMusicTrack track = tracks[index];
+            VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+            string streamUrl = resolved.StreamUrl;
+            if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+            {
+                long userId = await _vkMusicLibrary.GetUserIdAsync();
+                streamUrl = VkAudioUrlDecoder.Decode(streamUrl, userId);
+            }
+            if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out Uri? uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                throw new InvalidOperationException("Не удалось получить ссылку на трек: " + track.Title);
+
+            string trackName = SanitizeDownloadName(string.Join(" - ",
+                new[] { track.Artist, track.Title }.Where(value => !string.IsNullOrWhiteSpace(value))));
+            if (string.IsNullOrWhiteSpace(trackName)) trackName = "VK audio";
+            string filePath = Path.Combine(directory,
+                (index + 1).ToString("D2", CultureInfo.InvariantCulture) + " - " + trackName + ".mp3");
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Referrer = new Uri("https://vk.com/");
+            request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            string temporary = filePath + "." + Guid.NewGuid().ToString("N") + ".part";
+            try
+            {
+                await using var source = await response.Content.ReadAsStreamAsync();
+                await using (var destination = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    await source.CopyToAsync(destination);
+                    await destination.FlushAsync();
+                }
+                File.Move(temporary, filePath, true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            _vkMusicWorkspace?.SetStatus("Скачивание плейлиста: " + (index + 1) + "/" + tracks.Count);
+        }
+
+        if (Uri.TryCreate(playlist.FullCoverUrl is { Length: > 0 } full ? full : playlist.CoverUrl,
+                UriKind.Absolute, out Uri? coverUri) &&
+            (coverUri.Scheme == Uri.UriSchemeHttps || coverUri.Scheme == Uri.UriSchemeHttp))
+        {
+            try
+            {
+                using var coverResponse = await Http.GetAsync(coverUri);
+                coverResponse.EnsureSuccessStatusCode();
+                string extension = coverResponse.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() switch
+                {
+                    "image/png" => ".png",
+                    "image/webp" => ".webp",
+                    "image/jpeg" => ".jpg",
+                    _ => ".jpg"
+                };
+                await using var coverStream = await coverResponse.Content.ReadAsStreamAsync();
+                await using var coverFile = new FileStream(Path.Combine(directory, "cover" + extension),
+                    FileMode.Create, FileAccess.Write, FileShare.None);
+                await coverStream.CopyToAsync(coverFile);
+            }
+            catch (Exception ex) { VkTestLog("PLAYLIST_COVER_DOWNLOAD_FAILED " + ex.Message); }
+        }
+        StatusText.Text = "Плейлист скачан: " + directory;
+        _vkMusicWorkspace?.SetStatus("Плейлист скачан: " + folderName);
     }
 
     private async void VkTestDownload_Click(object sender, RoutedEventArgs e)
