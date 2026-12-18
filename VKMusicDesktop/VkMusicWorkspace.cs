@@ -481,7 +481,7 @@ internal sealed class VkMusicWorkspace : UserControl
             // Load both collections independently: a failure in audio.get must not
             // prevent the user's playlists from appearing (and vice versa).
             const int firstTrackPage = 40;
-            const int firstPlaylistPage = 24;
+            const int firstPlaylistPage = 20;
             Task<IReadOnlyList<VkMusicTrack>> tracksTask = _library.GetMyTracksAsync(count: firstTrackPage);
             Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = _library.GetMyPlaylistsAsync(count: firstPlaylistPage);
             try { tracks = await tracksTask; }
@@ -527,7 +527,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
-            const int firstPage = 24;
+            const int firstPage = 20;
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
@@ -614,7 +614,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             await _playlistRenderTask;
             if (generation != _renderGeneration) return;
-            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: 40);
+            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: 20);
             if (generation != _renderGeneration) return;
             if (page.Count == 0)
             {
@@ -1106,7 +1106,9 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         if (_coverPreviewOverlay is null || _coverPreviewImage is null ||
             string.IsNullOrWhiteSpace(playlist.CoverUrl)) return;
-        var image = CreateCoverImage(playlist.CoverUrl, 1200);
+        string fullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
+            ? playlist.CoverUrl : playlist.FullCoverUrl;
+        var image = CreateCoverImage(fullCoverUrl, 1200);
         _coverPreviewImage.Source = image.Source;
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
@@ -1139,7 +1141,7 @@ internal sealed class VkMusicWorkspace : UserControl
         VkMusicPlaylist[] snapshot = playlists
             .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
-        const int firstBatch = 8;
+        const int firstBatch = 5;
         int initialCount = Math.Min(firstBatch, snapshot.Length);
         for (int i = 0; i < initialCount; i++)
             AddPlaylistCard(wrap, snapshot[i]);
@@ -1155,7 +1157,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddPlaylistCard(wrap, playlists[i]);
-            if ((i - start + 1) % 3 == 0)
+            if ((i - start + 1) % 5 == 0)
                 await Dispatcher.Yield(DispatcherPriority.Background);
         }
     }
@@ -1171,14 +1173,6 @@ internal sealed class VkMusicWorkspace : UserControl
             Background = Brush("#202020"), BorderBrush = Brush("#363636"),
             BorderThickness = new Thickness(1), ClipToBounds = true, Child = image,
             Cursor = Cursors.Hand
-        };
-        cover.MouseLeftButtonUp += (_, e) =>
-        {
-            if (!string.IsNullOrWhiteSpace(playlist.CoverUrl))
-            {
-                ShowCoverPreview(playlist);
-                e.Handled = true;
-            }
         };
         card.Children.Add(cover);
         card.Children.Add(new TextBlock

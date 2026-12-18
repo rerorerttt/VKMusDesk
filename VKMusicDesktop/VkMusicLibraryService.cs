@@ -10,7 +10,8 @@ internal sealed record VkMusicTrack(
 
 internal sealed record VkMusicPlaylist(
     string Id, string OwnerId, string Title, string Description,
-    string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false);
+    string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false,
+    string FullCoverUrl = "");
 
 /// <summary>
 /// VK-specific data adapter. All VK web API calls execute in the authenticated
@@ -415,8 +416,8 @@ internal sealed class VkMusicLibraryService
             string key = owner + "_" + id;
             if (seen.Add(key))
                 result.Add(new VkMusicPlaylist(id, owner, title, FirstString(node, "description"),
-                    FindCoverUrl(node), (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
-                    FirstString(node, "access_key", "accessKey"), true));
+                    FindCoverUrl(node, thumbnail: true), (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
+                    FirstString(node, "access_key", "accessKey"), true, FindCoverUrl(node)));
         }
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
@@ -448,11 +449,12 @@ internal sealed class VkMusicLibraryService
             string key = owner + "_" + id;
             if (seen.Add(key))
             {
-                string cover = FindCoverUrl(node);
+                string cover = FindCoverUrl(node, thumbnail: true);
+                string fullCover = FindCoverUrl(node);
                 result.Add(new VkMusicPlaylist(id, owner, title,
                     FirstString(node, "description"), cover,
                     (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
-                    FirstString(node, "access_key", "accessKey"), albums));
+                    FirstString(node, "access_key", "accessKey"), albums, fullCover));
             }
         }
         foreach (JsonProperty property in node.EnumerateObject())
@@ -501,57 +503,34 @@ internal sealed class VkMusicLibraryService
         value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
         value.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
 
-    private static string FindCoverUrl(JsonElement element)
+    private static string FindCoverUrl(JsonElement element, bool thumbnail = false)
     {
         if (element.ValueKind == JsonValueKind.Array)
         {
-            string bestUrl = "";
-            long bestArea = -1;
+            string selected = SelectCoverVariant(element, thumbnail);
+            if (!string.IsNullOrWhiteSpace(selected)) return selected;
             foreach (JsonElement item in element.EnumerateArray())
             {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                string candidate = FirstString(item, "url", "src");
-                long area = (long)TryNumber(item, "width") * (long)TryNumber(item, "height");
-                if (area > bestArea && Uri.TryCreate(candidate, UriKind.Absolute, out var itemUri) &&
-                    (itemUri.Scheme == Uri.UriSchemeHttps || itemUri.Scheme == Uri.UriSchemeHttp))
-                {
-                    bestArea = area;
-                    bestUrl = candidate;
-                }
-            }
-            if (!string.IsNullOrWhiteSpace(bestUrl)) return bestUrl;
-            foreach (JsonElement item in element.EnumerateArray())
-            {
-                string found = FindCoverUrl(item);
+                string found = FindCoverUrl(item, thumbnail);
                 if (!string.IsNullOrWhiteSpace(found)) return found;
             }
             return "";
         }
         if (element.ValueKind != JsonValueKind.Object) return "";
 
-        // Prefer the largest image variant from VK's sizes collection when present.
         if (element.TryGetProperty("sizes", out JsonElement sizes) && sizes.ValueKind == JsonValueKind.Array)
         {
-            string bestUrl = "";
-            long bestArea = -1;
-            foreach (JsonElement size in sizes.EnumerateArray())
-            {
-                string candidate = FirstString(size, "url", "src");
-                long width = (long)TryNumber(size, "width");
-                long height = (long)TryNumber(size, "height");
-                long area = width * height;
-                if (area > bestArea && Uri.TryCreate(candidate, UriKind.Absolute, out var sizeUri) &&
-                    (sizeUri.Scheme == Uri.UriSchemeHttps || sizeUri.Scheme == Uri.UriSchemeHttp))
-                {
-                    bestArea = area;
-                    bestUrl = candidate;
-                }
-            }
-            if (!string.IsNullOrWhiteSpace(bestUrl)) return bestUrl;
+            string selected = SelectCoverVariant(sizes, thumbnail);
+            if (!string.IsNullOrWhiteSpace(selected)) return selected;
         }
 
-        foreach (string name in new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280",
-                     "photo_1200", "photo_807", "photo_600", "photo_300", "photo_270", "photo_135", "url", "cover_url" })
+        string[] names = thumbnail
+            ? new[] { "photo_300", "photo_270", "photo_256", "photo_135", "photo_600", "photo_807",
+                      "photo_1280", "photo_1600", "photo_1920", "photo_2560", "url", "cover_url" }
+            : new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280", "photo_1200",
+                      "photo_807", "photo_600", "photo_300", "photo_270", "photo_135", "url", "cover_url" };
+
+        foreach (string name in names)
         {
             if (element.TryGetProperty(name, out JsonElement value) &&
                 value.ValueKind == JsonValueKind.String &&
@@ -563,21 +542,50 @@ internal sealed class VkMusicLibraryService
         foreach (string name in new[] { "photo", "thumb", "cover", "album" })
         {
             if (!element.TryGetProperty(name, out JsonElement nested)) continue;
-            if (nested.ValueKind == JsonValueKind.Object)
+            if (nested.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
             {
-                string found = FindCoverUrl(nested);
+                string found = FindCoverUrl(nested, thumbnail);
                 if (!string.IsNullOrEmpty(found)) return found;
-            }
-            else if (nested.ValueKind == JsonValueKind.Array)
-            {
-                foreach (JsonElement item in nested.EnumerateArray())
-                {
-                    string found = FindCoverUrl(item);
-                    if (!string.IsNullOrEmpty(found)) return found;
-                }
             }
         }
         return "";
+    }
+
+    private static string SelectCoverVariant(JsonElement variants, bool thumbnail)
+    {
+        string largestUrl = "";
+        long largestArea = -1;
+        string smallestAdequateUrl = "";
+        long smallestAdequateArea = long.MaxValue;
+
+        foreach (JsonElement item in variants.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            string candidate = FirstString(item, "url", "src");
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                continue;
+
+            long width = (long)TryNumber(item, "width");
+            long height = (long)TryNumber(item, "height");
+            long area = width * height;
+            if (area > largestArea)
+            {
+                largestArea = area;
+                largestUrl = candidate;
+            }
+
+            // Playlist tiles are 168 device-independent pixels. Prefer the
+            // smallest VK rendition that still covers a 200x200 thumbnail.
+            if (thumbnail && width >= 200 && height >= 200 && area < smallestAdequateArea)
+            {
+                smallestAdequateArea = area;
+                smallestAdequateUrl = candidate;
+            }
+        }
+
+        if (!thumbnail) return largestUrl;
+        return !string.IsNullOrWhiteSpace(smallestAdequateUrl) ? smallestAdequateUrl : largestUrl;
     }
 
     private static bool TryString(JsonElement element, string name, out string value)
