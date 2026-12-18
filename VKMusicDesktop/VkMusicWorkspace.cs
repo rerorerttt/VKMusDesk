@@ -1006,8 +1006,8 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
         spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
-        downloadButton.MouseEnter += (_, _) => downloadButton.Foreground = Brush("#FFFFFF");
-        downloadButton.MouseLeave += (_, _) => downloadButton.Foreground = Brush("#A1A1A1");
+        downloadButton.MouseEnter += (_, _) => SetDownloadActionForeground(downloadButton, "#FFFFFF");
+        downloadButton.MouseLeave += (_, _) => SetDownloadActionForeground(downloadButton, "#A1A1A1");
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
         saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
         row.MouseLeftButtonUp += async (_, e) =>
@@ -1025,61 +1025,15 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static Button MakeDownloadActionButton()
     {
-        var content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        content.Children.Add(new TextBlock
-        {
-            Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
-            Foreground = Brush("#A1A1A1"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 0)
-        });
-        content.Children.Add(new TextBlock
-        {
-            Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
-            Foreground = Brush("#A1A1A1"),
-            VerticalAlignment = VerticalAlignment.Center
-        });
         return new Button
         {
-            Content = content, Width = 76, Height = 28, Padding = new Thickness(0),
+            Content = CreateDownloadActionContent(), Width = 76, Height = 28, Padding = new Thickness(0),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
             ToolTip = "Скачать"
         };
-    }
-
-    private static void SetDownloadGlyph(Button button, string glyph, string tooltip)
-    {
-        button.Content = glyph;
-        button.ToolTip = tooltip;
-    }
-
-    private async Task RunTrackDownloadAsync(VkMusicTrack track, Button button)
-    {
-        if (!button.IsEnabled) return;
-        button.IsEnabled = false;
-        SetDownloadGlyph(button, "…", "Скачивание…");
-        try
-        {
-            await _downloadTrack(track);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            SetStatus("Ошибка скачивания: " + ex.Message);
-        }
-        finally
-        {
-            SetDownloadGlyph(button, "↓", "Скачать");
-            button.IsEnabled = true;
-        }
     }
 
     private void AddOpenedPlaylistHeader(VkMusicPlaylist playlist)
@@ -1136,6 +1090,8 @@ internal sealed class VkMusicWorkspace : UserControl
         playlistDownload.Opacity = 1;
         playlistDownload.IsHitTestVisible = true;
         playlistDownload.ToolTip = "Скачать плейлист";
+        playlistDownload.MouseEnter += (_, _) => SetDownloadActionForeground(playlistDownload, "#FFFFFF");
+        playlistDownload.MouseLeave += (_, _) => SetDownloadActionForeground(playlistDownload, "#A1A1A1");
         playlistDownload.Click += async (_, e) =>
         {
             e.Handled = true;
