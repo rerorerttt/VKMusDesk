@@ -1025,6 +1025,37 @@ internal sealed class VkMusicWorkspace : UserControl
         rows.Children.Add(row);
     }
 
+    private static StackPanel CreateDownloadActionContent()
+    {
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        content.Children.Add(new TextBlock
+        {
+            Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
+            Foreground = Brush("#A1A1A1"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0)
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
+            Foreground = Brush("#A1A1A1"),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return content;
+    }
+
+    private static void SetDownloadActionForeground(Button button, string color)
+    {
+        if (button.Content is not StackPanel content) return;
+        foreach (var child in content.Children)
+            if (child is TextBlock text) text.Foreground = Brush(color);
+    }
+
     private static Button MakeDownloadActionButton()
     {
         return new Button
