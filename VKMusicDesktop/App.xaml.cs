@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32;
+using System.Runtime.InteropServices;
 using System.Windows;
 
 namespace VKMusicDesktop;
@@ -28,6 +30,24 @@ internal static class PerformanceLog
     private static readonly Dictionary<int, long> PreviousCpuTicks = new();
     private static int _enabled = LoadEnabled() ? 1 : 0;
     private static long _lastSampleTimestamp;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private sealed class MemoryStatusEx
+    {
+        public uint dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>();
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatusEx buffer);
 
     public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
 
@@ -61,7 +81,101 @@ internal static class PerformanceLog
         catch { }
     }
 
-    public static void WriteSample(int appProcessId, int[] webViewProcessIds, double uiDelayMs)
+    public static void WriteEvent(string eventName, object? details = null)
+    {
+        if (!IsEnabled) return;
+        WriteJsonLine(new
+        {
+            timestamp_utc = DateTimeOffset.UtcNow,
+            type = "event",
+            event_name = eventName,
+            details
+        });
+    }
+
+    public static void WriteHardwareInfo()
+    {
+        if (!IsEnabled) return;
+        string cpuName = "";
+        string[] gpuNames = Array.Empty<string>();
+        try
+        {
+            using var cpuKey = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            cpuName = cpuKey?.GetValue("ProcessorNameString") as string ?? "";
+        }
+        catch { }
+
+        try
+        {
+            using var displayKey = Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            if (displayKey is not null)
+            {
+                gpuNames = displayKey.GetSubKeyNames()
+                    .Where(name => name.Length == 4 && name.All(char.IsDigit))
+                    .Select(name =>
+                    {
+                        using var adapter = displayKey.OpenSubKey(name);
+                        return adapter?.GetValue("DriverDesc") as string
+                            ?? adapter?.GetValue("HardwareInformation.AdapterString") as string
+                            ?? "";
+                    })
+                    .Where(name => !string.IsNullOrWhiteSpace(name) &&
+                        !name.Contains("Microsoft Basic", StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(8)
+                    .ToArray();
+            }
+        }
+        catch { }
+
+        ulong totalRam = 0, availableRam = 0;
+        try
+        {
+            var memory = new MemoryStatusEx();
+            if (GlobalMemoryStatusEx(memory))
+            {
+                totalRam = memory.ullTotalPhys;
+                availableRam = memory.ullAvailPhys;
+            }
+        }
+        catch { }
+
+        WriteEvent("HARDWARE_INFO", new
+        {
+            os = RuntimeInformation.OSDescription,
+            os_architecture = RuntimeInformation.OSArchitecture.ToString(),
+            process_architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+            cpu = cpuName,
+            logical_processors = Environment.ProcessorCount,
+            ram_total_gb = Math.Round(totalRam / 1073741824d, 2),
+            ram_available_at_capture_gb = Math.Round(availableRam / 1073741824d, 2),
+            gpu_adapters = gpuNames,
+            dotnet = RuntimeInformation.FrameworkDescription,
+            app_version = typeof(App).Assembly.GetName().Version?.ToString()
+        });
+    }
+
+    private static void WriteJsonLine<T>(T entry)
+    {
+        if (!IsEnabled) return;
+        try
+        {
+            lock (Sync)
+            {
+                if (!IsEnabled) return;
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= 8 * 1024 * 1024)
+                    File.Move(LogPath, LogPath + ".1", overwrite: true);
+                string json = JsonSerializer.Serialize(entry) + Environment.NewLine;
+                using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.Write(json);
+            }
+        }
+        catch { }
+    }
+
+    public static void WriteSample(int appProcessId, int[] webViewProcessIds, double uiDelayMs, string uiState)
     {
         if (!IsEnabled) return;
 
@@ -105,6 +219,8 @@ internal static class PerformanceLog
             var sample = new
             {
                 timestamp_utc = DateTimeOffset.UtcNow,
+                type = "sample",
+                ui_state = uiState,
                 interval_seconds = Math.Round(elapsedSeconds, 3),
                 ui_dispatcher_delay_ms = Math.Round(uiDelayMs, 1),
                 app_cpu_percent = appCpuPercent,
@@ -124,17 +240,7 @@ internal static class PerformanceLog
                 gc_gen2 = GC.CollectionCount(2)
             };
 
-            if (!IsEnabled) return;
-            try
-            {
-                if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= 8 * 1024 * 1024)
-                    File.Move(LogPath, LogPath + ".1", overwrite: true);
-                string json = JsonSerializer.Serialize(sample) + Environment.NewLine;
-                using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(json);
-            }
-            catch { }
+            WriteJsonLine(sample);
 
             void SampleProcess(int processId, bool isWebView)
             {
