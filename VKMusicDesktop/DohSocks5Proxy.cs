@@ -169,10 +169,7 @@ internal sealed class DohSocks5Proxy : IDisposable
             catch (EndOfStreamException) { }
             catch (IOException) { }
             catch (SocketException) { }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("DoH SOCKS proxy: " + ex.Message);
-            }
+            catch (Exception) { }
         }
     }
 
