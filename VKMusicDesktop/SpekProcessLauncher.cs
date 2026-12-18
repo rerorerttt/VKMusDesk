@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace VKMusicDesktop;
@@ -18,25 +17,6 @@ internal static class SpekProcessLauncher
     };
 
     private static readonly SemaphoreSlim LaunchGate = new(1, 1);
-    private static readonly List<string> TemporaryFiles = new();
-    private static Process? _spekProcess;
-
-    private const uint WmCopyData = 0x004A;
-    private const long SpekCopyDataId = 0x564B4D44;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CopyDataStruct
-    {
-        public IntPtr DwData;
-        public int CbData;
-        public IntPtr LpData;
-    }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
-    private static extern IntPtr SendCopyData(IntPtr hwnd, uint message, IntPtr wParam, ref CopyDataStruct data);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hwnd);
 
     public static async Task LaunchAsync(VkMusicTrack track)
     {
@@ -67,7 +47,7 @@ internal static class SpekProcessLauncher
                 request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
-            await using (Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            await using Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
             await using (var destination = new FileStream(
                 audioPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
@@ -79,14 +59,6 @@ internal static class SpekProcessLauncher
             await LaunchGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                Process? existing = GetExistingSpekProcess(executablePath);
-                if (existing is not null)
-                {
-                    await SendTrackToExistingWindowAsync(existing, audioPath).ConfigureAwait(false);
-                    AddTemporaryFile(audioPath);
-                    return;
-                }
-
                 var startInfo = new ProcessStartInfo
                 {
                     FileName = executablePath,
@@ -102,9 +74,11 @@ internal static class SpekProcessLauncher
                     throw new InvalidOperationException("Windows не смог запустить Spek.");
                 }
 
-                _spekProcess = process;
-                AddTemporaryFile(audioPath);
-                AttachExitCleanup(process);
+                process.Exited += (_, _) =>
+                {
+                    try { File.Delete(audioPath); } catch { }
+                    process.Dispose();
+                };
 
                 try
                 {
@@ -123,79 +97,9 @@ internal static class SpekProcessLauncher
         }
         catch
         {
-            if (!IsTemporaryFile(audioPath))
-                try { if (File.Exists(audioPath)) File.Delete(audioPath); } catch { }
+            try { if (File.Exists(audioPath)) File.Delete(audioPath); } catch { }
             throw;
         }
-    }
-
-    private static Process? GetExistingSpekProcess(string executablePath)
-    {
-        if (_spekProcess is not null)
-        {
-            try
-            {
-                if (!_spekProcess.HasExited)
-                    return _spekProcess;
-            }
-            catch { }
-            _spekProcess = null;
-        }
-
-        string expectedPath = Path.GetFullPath(executablePath);
-        foreach (Process candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executablePath)))
-        {
-            try
-            {
-                string? actualPath = candidate.MainModule?.FileName;
-                if (!string.IsNullOrWhiteSpace(actualPath) &&
-                    string.Equals(Path.GetFullPath(actualPath), expectedPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    _spekProcess = candidate;
-                    AttachExitCleanup(candidate);
-                    return candidate;
-                }
-
-                candidate.Dispose();
-            }
-            catch
-            {
-                candidate.Dispose();
-            }
-        }
-
-        return null;
-    }
-
-    private static void AttachExitCleanup(Process process)
-    {
-        process.EnableRaisingEvents = true;
-        process.Exited += (_, _) =>
-        {
-            lock (TemporaryFiles)
-            {
-                foreach (string file in TemporaryFiles)
-                    try { File.Delete(file); } catch { }
-                TemporaryFiles.Clear();
-            }
-
-            if (ReferenceEquals(_spekProcess, process))
-                _spekProcess = null;
-
-            process.Dispose();
-        };
-    }
-
-    private static void AddTemporaryFile(string path)
-    {
-        lock (TemporaryFiles)
-            TemporaryFiles.Add(path);
-    }
-
-    private static bool IsTemporaryFile(string path)
-    {
-        lock (TemporaryFiles)
-            return TemporaryFiles.Contains(path);
     }
 
     private static async Task<IntPtr> WaitForMainWindowAsync(Process process)
@@ -219,36 +123,6 @@ internal static class SpekProcessLauncher
         }
 
         throw new InvalidOperationException("Не удалось получить окно Spek.");
-    }
-
-    private static async Task SendTrackToExistingWindowAsync(Process process, string audioPath)
-    {
-        IntPtr hwnd = await WaitForMainWindowAsync(process).ConfigureAwait(false);
-        byte[] payload = Encoding.UTF8.GetBytes(audioPath + "\0");
-        IntPtr payloadPointer = Marshal.AllocHGlobal(payload.Length);
-
-        try
-        {
-            Marshal.Copy(payload, 0, payloadPointer, payload.Length);
-            var copyData = new CopyDataStruct
-            {
-                DwData = new IntPtr(SpekCopyDataId),
-                CbData = payload.Length,
-                LpData = payloadPointer
-            };
-
-            SetForegroundWindow(hwnd);
-            IntPtr accepted = SendCopyData(hwnd, WmCopyData, IntPtr.Zero, ref copyData);
-            if (accepted == IntPtr.Zero)
-                throw new InvalidOperationException(
-                    "Открытый Spek не принял новый трек. Закройте старое окно Spek один раз и повторите.");
-
-            SetForegroundWindow(hwnd);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(payloadPointer);
-        }
     }
 
     private static string MakeSafeFileName(string value)
