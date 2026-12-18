@@ -1073,6 +1073,8 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         button.Content = glyph == "↓" ? CreateDownloadActionContent() : glyph;
         button.ToolTip = tooltip;
+        if (glyph == "↓" && button.IsMouseOver)
+            SetDownloadActionForeground(button, "#FFFFFF");
     }
 
     private async Task RunTrackDownloadAsync(VkMusicTrack track, Button button)
