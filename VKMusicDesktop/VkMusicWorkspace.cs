@@ -1395,15 +1395,19 @@ internal sealed class VkMusicWorkspace : UserControl
             if (_coverPreviewHeaderPanel.Children.Contains(_playerPanel)) _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
             if (_coverPreviewHeaderPanel.Children.Contains(_coverPreviewVuMeterHost)) _coverPreviewHeaderPanel.Children.Remove(_coverPreviewVuMeterHost);
         }
-        if (!_pageContent.Children.Contains(_playerPanel))
-        {
-            int index = _coverPreviewPlayerOriginalIndex >= 0 ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
-            _pageContent.Children.Insert(index, _playerPanel);
-        }
+        // Restore the VU host first, then the audio panel. Their saved child
+        // indices are relative to the original collection where VU precedes player.
         if (_coverPreviewVuMeterHost is not null && !_pageContent.Children.Contains(_coverPreviewVuMeterHost))
         {
-            int index = _coverPreviewVuOriginalIndex >= 0 ? Math.Clamp(_coverPreviewVuOriginalIndex, 0, _pageContent.Children.Count) : 0;
+            int index = _coverPreviewVuOriginalIndex >= 0
+                ? Math.Clamp(_coverPreviewVuOriginalIndex, 0, _pageContent.Children.Count) : 0;
             _pageContent.Children.Insert(index, _coverPreviewVuMeterHost);
+        }
+        if (!_pageContent.Children.Contains(_playerPanel))
+        {
+            int index = _coverPreviewPlayerOriginalIndex >= 0
+                ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
+            _pageContent.Children.Insert(index, _playerPanel);
         }
         _coverPreviewImage.Source = null;
         _scrollViewer.ScrollToVerticalOffset(_coverPreviewPreviousScrollOffset);
