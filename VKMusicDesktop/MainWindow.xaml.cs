@@ -984,7 +984,9 @@ public partial class MainWindow : Window
         else
         {
             _youtubeFullscreen = false;
-            Topmost = _preFullscreenTopmost;
+            // Keep the application above other windows until its original
+            // frame and layout are fully restored. Dropping Topmost first
+            // exposed the desktop during the transition and caused flicker.
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
             WindowState = WindowState.Normal;
@@ -1007,9 +1009,9 @@ public partial class MainWindow : Window
             Grid.SetRow(PageViewport, 2);
             Grid.SetRowSpan(PageViewport, 1);
             WindowState = _preFullscreenWindowState;
-            Window_SourceInitialized(this, EventArgs.Empty);
             PageViewport.InvalidateMeasure();
             PageViewport.UpdateLayout();
+            Topmost = _preFullscreenTopmost;
         }
     }
 
