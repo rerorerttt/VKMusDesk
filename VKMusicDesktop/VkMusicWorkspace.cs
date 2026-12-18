@@ -131,6 +131,14 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         _rootGrid = new Grid { Background = Brush("#090909"), ClipToBounds = true };
         _rootGrid.Children.Add(_scrollViewer);
+        _rootGrid.SizeChanged += (_, _) =>
+        {
+            if (_coverPreviewFullScreen && _coverPreviewImage is not null)
+            {
+                _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 80);
+                _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - 150);
+            }
+        };
         BuildCoverPreviewOverlay(_rootGrid);
         Content = _rootGrid;
         _scrollViewer.ScrollChanged += (_, _) =>
@@ -1060,7 +1068,6 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         var overlay = new Border
         {
-            Background = Brushes.Transparent,
             Visibility = Visibility.Collapsed,
             Focusable = true
         };
