@@ -194,7 +194,7 @@ public partial class MainWindow : Window
             OverwritePrompt = true,
             Filter = "Аудиофайл MP3 (*.mp3)|*.mp3|Все файлы (*.*)|*.*"
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(this) != true) throw new OperationCanceledException();
 
         VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
         string streamUrl = resolved.StreamUrl;
