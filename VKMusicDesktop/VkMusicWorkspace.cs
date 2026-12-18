@@ -933,6 +933,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var downloadButton = MakeDownloadActionButton();
+        downloadButton.Margin = new Thickness(0, 0, 4, 0);
         downloadButton.Click += async (_, e) =>
         {
             e.Handled = true;
