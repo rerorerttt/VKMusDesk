@@ -83,6 +83,9 @@ internal sealed class VkMusicWorkspace : UserControl
         private VkMusicPlaylist? _openedPlaylist;
     private Border? _coverPreviewOverlay;
     private Image? _coverPreviewImage;
+    private StackPanel? _coverPreviewHeaderPanel;
+    private Border? _coverPreviewVuMeterHost;
+    private int _coverPreviewVuOriginalIndex = -1;
 
     public VkMusicWorkspace(
         VkMusicLibraryService library,
@@ -154,6 +157,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void AttachVuMeterHost(Border host)
     {
+        _coverPreviewVuMeterHost = host;
         if (ReferenceEquals(host.Parent, _pageContent)) return;
         if (host.Parent is Panel oldParent) oldParent.Children.Remove(host);
         _pageContent.Children.Insert(0, host);
@@ -1104,9 +1108,13 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         var layout = new Grid { Margin = new Thickness(24, 0, 24, 20), ClipToBounds = true, Background = Brushes.Black };
         _coverPreviewLayout = layout;
-        _coverPreviewHeaderRow = new RowDefinition { Height = new GridLength(112) };
+        _coverPreviewHeaderRow = new RowDefinition { Height = GridLength.Auto };
         layout.RowDefinitions.Add(_coverPreviewHeaderRow);
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _coverPreviewHeaderPanel = new StackPanel { Orientation = Orientation.Vertical, Background = Brushes.Transparent };
+        Grid.SetRow(_coverPreviewHeaderPanel, 0);
+        Panel.SetZIndex(_coverPreviewHeaderPanel, 2);
+        layout.Children.Add(_coverPreviewHeaderPanel);
 
         _coverPreviewTopHitArea = new Border
         {
@@ -1237,14 +1245,15 @@ internal sealed class VkMusicWorkspace : UserControl
             _coverPreviewTopHitArea.IsHitTestVisible = true;
     }
 
-    private double GetCoverHeaderHeight() => Math.Max(110, _playerPanel.ActualHeight);
+    private double GetCoverHeaderHeight() => Math.Max(110, _playerPanel.ActualHeight) +
+        (_coverPreviewVuMeterHost?.ActualHeight ?? 0);
 
     private void UpdateCoverPreviewHeaderHeight()
     {
         if (_coverPreviewHeaderRow is null) return;
         _coverPreviewHeaderRow.Height = _coverPreviewFullScreen
             ? new GridLength(0)
-            : new GridLength(GetCoverHeaderHeight());
+            : GridLength.Auto;
     }
 
     private void UpdateCoverPreviewLayout()
@@ -1253,8 +1262,9 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateCoverPreviewHeaderHeight();
         // The artwork occupies a single centered viewport with matching
         // top and bottom breathing room; the player floats above it.
+        const double verticalBreathingRoom = 88;
         _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 48);
-        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - 48);
+        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - verticalBreathingRoom * 2);
     }
 
     private void EnterCoverFullScreen()
@@ -1266,9 +1276,13 @@ internal sealed class VkMusicWorkspace : UserControl
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Collapsed;
         _coverPreviewOverlay.Background = Brushes.Black;
-        _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
-        if (_coverPreviewPlayerOriginalIndex >= 0)
-            _pageContent.Children.Remove(_playerPanel);
+        if (_coverPreviewHeaderPanel?.Children.Contains(_playerPanel) == true)
+            _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
+        else
+        {
+            _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
+            if (_coverPreviewPlayerOriginalIndex >= 0) _pageContent.Children.Remove(_playerPanel);
+        }
         if (_coverPreviewLayout is not null)
         {
             Grid.SetRow(_playerPanel, 1);
@@ -1298,7 +1312,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _coverPreviewTimer?.Stop();
         if (_coverPreviewLayout is not null && _coverPreviewLayout.Children.Contains(_playerPanel))
             _coverPreviewLayout.Children.Remove(_playerPanel);
-        if (!_pageContent.Children.Contains(_playerPanel))
+        if (_coverPreviewHeaderPanel is not null && !_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
+            _coverPreviewHeaderPanel.Children.Add(_playerPanel);
+        else if (!_pageContent.Children.Contains(_playerPanel) && _coverPreviewHeaderPanel is null)
         {
             int insertIndex = _coverPreviewPlayerOriginalIndex >= 0
                 ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
@@ -1315,7 +1331,7 @@ internal sealed class VkMusicWorkspace : UserControl
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Visible;
         if (_coverPreviewOverlay is not null)
-            _coverPreviewOverlay.Background = Brushes.Transparent;
+            _coverPreviewOverlay.Background = Brushes.Black;
         _playerPanel.Opacity = 1;
         _playerPanel.IsHitTestVisible = true;
         if (_coverPreviewTopHitArea is not null)
@@ -1346,6 +1362,18 @@ internal sealed class VkMusicWorkspace : UserControl
             string.IsNullOrWhiteSpace(playlist.CoverUrl)) return;
         _coverPreviewPreviousScrollOffset = _scrollViewer.VerticalOffset;
         _scrollViewer.ScrollToVerticalOffset(0);
+        // Keep the normal preview's player and VU panels above the opaque cover backdrop.
+        if (_coverPreviewHeaderPanel is not null)
+        {
+            if (_coverPreviewVuMeterHost is not null && ReferenceEquals(_coverPreviewVuMeterHost.Parent, _pageContent))
+            {
+                _coverPreviewVuOriginalIndex = _pageContent.Children.IndexOf(_coverPreviewVuMeterHost);
+                _pageContent.Children.Remove(_coverPreviewVuMeterHost);
+                _coverPreviewHeaderPanel.Children.Add(_coverPreviewVuMeterHost);
+            }
+            if (ReferenceEquals(_playerPanel.Parent, _pageContent)) _pageContent.Children.Remove(_playerPanel);
+            if (!_coverPreviewHeaderPanel.Children.Contains(_playerPanel)) _coverPreviewHeaderPanel.Children.Add(_playerPanel);
+        }
         string fullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
             ? playlist.CoverUrl : playlist.FullCoverUrl;
         LoadCoverImage(_coverPreviewImage, fullCoverUrl, 1600);
@@ -1360,6 +1388,21 @@ internal sealed class VkMusicWorkspace : UserControl
         ExitCoverFullScreen();
         _coverPreviewTimer?.Stop();
         _coverPreviewOverlay.Visibility = Visibility.Collapsed;
+        if (_coverPreviewHeaderPanel is not null)
+        {
+            if (_coverPreviewHeaderPanel.Children.Contains(_playerPanel)) _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
+            if (_coverPreviewHeaderPanel.Children.Contains(_coverPreviewVuMeterHost)) _coverPreviewHeaderPanel.Children.Remove(_coverPreviewVuMeterHost);
+        }
+        if (!_pageContent.Children.Contains(_playerPanel))
+        {
+            int index = _coverPreviewPlayerOriginalIndex >= 0 ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
+            _pageContent.Children.Insert(index, _playerPanel);
+        }
+        if (_coverPreviewVuMeterHost is not null && !_pageContent.Children.Contains(_coverPreviewVuMeterHost))
+        {
+            int index = _coverPreviewVuOriginalIndex >= 0 ? Math.Clamp(_coverPreviewVuOriginalIndex, 0, _pageContent.Children.Count) : 0;
+            _pageContent.Children.Insert(index, _coverPreviewVuMeterHost);
+        }
         _coverPreviewImage.Source = null;
         _scrollViewer.ScrollToVerticalOffset(_coverPreviewPreviousScrollOffset);
     }
