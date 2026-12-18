@@ -1048,9 +1048,18 @@ internal sealed class VkMusicWorkspace : UserControl
     private static Image CreateCoverImage(string url, double size)
     {
         var image = new Image { Width = size, Height = size, Stretch = Stretch.UniformToFill };
+        LoadCoverImage(image, url, size);
+        return image;
+    }
+
+    private static void LoadCoverImage(Image image, string url, double size)
+    {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-            return image;
+        {
+            image.Source = null;
+            return;
+        }
 
         int retryCount = 0;
         void LoadBitmap(bool bypassCache)
@@ -1081,8 +1090,8 @@ internal sealed class VkMusicWorkspace : UserControl
             }
         }
 
+        image.Source = null;
         LoadBitmap(false);
-        return image;
     }
 
     private void BuildCoverPreviewOverlay(Grid root)
@@ -1327,8 +1336,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _scrollViewer.ScrollToVerticalOffset(0);
         string fullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
             ? playlist.CoverUrl : playlist.FullCoverUrl;
-        var image = CreateCoverImage(fullCoverUrl, 1600);
-        _coverPreviewImage.Source = image.Source;
+        LoadCoverImage(_coverPreviewImage, fullCoverUrl, 1600);
         ExitCoverFullScreen();
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
