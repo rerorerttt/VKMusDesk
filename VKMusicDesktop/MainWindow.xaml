@@ -321,6 +321,9 @@
                     <Button Content="Обновить" Style="{StaticResource ToolButton}" Click="Reload_Click"/>
                     <Button x:Name="VuMeterToggleButton" Content="VU meter" Style="{StaticResource ToolButton}"
                             Click="VuMeterToggle_Click"/>
+                    <Button x:Name="PerformanceLogToggleButton" Content="Логи: выкл"
+                            Style="{StaticResource ToolButton}" FontSize="11" Padding="10,6"
+                            Margin="3,5,3,0" Click="PerformanceLogToggle_Click"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -328,7 +331,7 @@
         <Border x:Name="AppHeader" Grid.Column="1" Grid.Row="0" Background="#101010" BorderBrush="#292929" BorderThickness="0,0,0,1">
             <Grid Margin="14,0">
                 <StackPanel x:Name="VkTestControls" Visibility="Collapsed">
-                    <Button x:Name="VkTestLogToggleButton" Visibility="Collapsed" Click="VkTestLogToggle_Click"/>
+
                 </StackPanel>
                 <TextBlock x:Name="PageTitle" Text="Музыка" Foreground="#F5F5F5" FontSize="18"
                            FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Left"

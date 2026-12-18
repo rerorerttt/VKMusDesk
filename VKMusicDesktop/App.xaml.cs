@@ -1,23 +1,35 @@
-using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
-using System.Windows.Threading;
 
 namespace VKMusicDesktop;
 
+// General diagnostic logging is intentionally disabled. The only optional log is
+// the low-frequency performance sampler below.
 internal static class AppLog
 {
-    private static readonly object Sync = new();
+    public static bool IsEnabled => false;
+    public static void SetEnabled(bool enabled) { }
+    public static void Write(string source, string details) { }
+    public static void ConfigureNativeCrashDumps() { }
+}
+
+internal static class PerformanceLog
+{
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusicDesktop", "diagnostics-enabled.txt");
+        "VKMusicDesktop", "performance-log-enabled.txt");
+    public static readonly string LogPath = Path.Combine(AppContext.BaseDirectory, "Performance.log");
+    private static readonly object Sync = new();
+    private static readonly Dictionary<int, long> PreviousCpuTicks = new();
     private static int _enabled = LoadEnabled() ? 1 : 0;
-    public static readonly string DirectoryPath = AppContext.BaseDirectory;
-    public static readonly string LogPath = Path.Combine(DirectoryPath, "VK_TEST_diagnostics.log");
-    public static readonly string CrashDumpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusicDesktop", "CrashDumps");
-    public static bool IsEnabled => Volatile.Read(ref _enabled) != 0;
+    private static long _lastSampleTimestamp;
+
+    public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
 
     private static bool LoadEnabled()
     {
@@ -31,10 +43,17 @@ internal static class AppLog
 
     public static void SetEnabled(bool enabled)
     {
-        Volatile.Write(ref _enabled, enabled ? 1 : 0);
+        System.Threading.Volatile.Write(ref _enabled, enabled ? 1 : 0);
+        lock (Sync)
+        {
+            PreviousCpuTicks.Clear();
+            _lastSampleTimestamp = 0;
+        }
+
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            string? directory = Path.GetDirectoryName(SettingsPath);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             string temporaryPath = SettingsPath + ".tmp";
             File.WriteAllText(temporaryPath, enabled ? "true" : "false", new UTF8Encoding(false));
             File.Move(temporaryPath, SettingsPath, overwrite: true);
@@ -42,38 +61,117 @@ internal static class AppLog
         catch { }
     }
 
-    public static void Write(string source, string details)
+    public static void WriteSample(int appProcessId, int[] webViewProcessIds, double uiDelayMs)
     {
         if (!IsEnabled) return;
-        try
+
+        lock (Sync)
         {
-            string entry = "[" + DateTimeOffset.Now.ToString("O") + "] [" + Environment.ProcessId + "] " + source + Environment.NewLine + details + Environment.NewLine;
-            lock (Sync)
+            if (!IsEnabled) return;
+
+            long now = Stopwatch.GetTimestamp();
+            double elapsedSeconds = _lastSampleTimestamp == 0
+                ? 0
+                : (now - _lastSampleTimestamp) / (double)Stopwatch.Frequency;
+            _lastSampleTimestamp = now;
+
+            long appCpuDelta = 0;
+            long webCpuDelta = 0;
+            long appWorkingSet = 0;
+            long appPrivateBytes = 0;
+            long webWorkingSet = 0;
+            long webPrivateBytes = 0;
+            int appThreads = 0;
+            int webThreads = 0;
+            int appHandles = 0;
+            int webProcesses = 0;
+            var liveIds = new HashSet<int>();
+            var currentCpu = new Dictionary<int, long>();
+
+            SampleProcess(appProcessId, false);
+            foreach (int processId in webViewProcessIds)
+                if (processId != appProcessId) SampleProcess(processId, true);
+
+            PreviousCpuTicks.Clear();
+            foreach (var pair in currentCpu) PreviousCpuTicks[pair.Key] = pair.Value;
+
+            double? appCpuPercent = elapsedSeconds > 0
+                ? Math.Round(appCpuDelta / (double)TimeSpan.TicksPerSecond / elapsedSeconds / Environment.ProcessorCount * 100, 2)
+                : null;
+            double? webCpuPercent = elapsedSeconds > 0
+                ? Math.Round(webCpuDelta / (double)TimeSpan.TicksPerSecond / elapsedSeconds / Environment.ProcessorCount * 100, 2)
+                : null;
+
+            var sample = new
             {
-                if (!IsEnabled) return;
-                Directory.CreateDirectory(DirectoryPath);
+                timestamp_utc = DateTimeOffset.UtcNow,
+                interval_seconds = Math.Round(elapsedSeconds, 3),
+                ui_dispatcher_delay_ms = Math.Round(uiDelayMs, 1),
+                app_cpu_percent = appCpuPercent,
+                app_working_set_mb = ToMb(appWorkingSet),
+                app_private_mb = ToMb(appPrivateBytes),
+                app_threads = appThreads,
+                app_handles = appHandles,
+                webview_cpu_percent = webCpuPercent,
+                webview_working_set_mb = ToMb(webWorkingSet),
+                webview_private_mb = ToMb(webPrivateBytes),
+                webview_threads = webThreads,
+                webview_processes = webProcesses,
+                gc_heap_mb = ToMb(GC.GetTotalMemory(false)),
+                gc_allocated_mb = ToMb(GC.GetTotalAllocatedBytes(false)),
+                gc_gen0 = GC.CollectionCount(0),
+                gc_gen1 = GC.CollectionCount(1),
+                gc_gen2 = GC.CollectionCount(2)
+            };
+
+            if (!IsEnabled) return;
+            try
+            {
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= 8 * 1024 * 1024)
+                    File.Move(LogPath, LogPath + ".1", overwrite: true);
+                string json = JsonSerializer.Serialize(sample) + Environment.NewLine;
                 using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(entry);
-                writer.Flush();
+                writer.Write(json);
+            }
+            catch { }
+
+            void SampleProcess(int processId, bool isWebView)
+            {
+                if (!liveIds.Add(processId)) return;
+                try
+                {
+                    using Process process = Process.GetProcessById(processId);
+                    long cpuTicks = process.TotalProcessorTime.Ticks;
+                    currentCpu[processId] = cpuTicks;
+                    if (PreviousCpuTicks.TryGetValue(processId, out long previous))
+                    {
+                        long delta = Math.Max(0, cpuTicks - previous);
+                        if (isWebView) webCpuDelta += delta;
+                        else appCpuDelta += delta;
+                    }
+
+                    if (isWebView)
+                    {
+                        webProcesses++;
+                        webWorkingSet += process.WorkingSet64;
+                        webPrivateBytes += process.PrivateMemorySize64;
+                        webThreads += process.Threads.Count;
+                    }
+                    else
+                    {
+                        appWorkingSet += process.WorkingSet64;
+                        appPrivateBytes += process.PrivateMemorySize64;
+                        appThreads += process.Threads.Count;
+                        appHandles = process.HandleCount;
+                    }
+                }
+                catch { }
             }
         }
-        catch { }
     }
 
-    public static void ConfigureNativeCrashDumps()
-    {
-        try
-        {
-            Directory.CreateDirectory(CrashDumpPath);
-            using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\VKMusicDesktop.exe");
-            key?.SetValue("DumpFolder", CrashDumpPath, RegistryValueKind.ExpandString);
-            key?.SetValue("DumpType", 1, RegistryValueKind.DWord);
-            key?.SetValue("DumpCount", 5, RegistryValueKind.DWord);
-            Write("CRASH_DUMPS_CONFIGURED", "type=mini dumpCount=5 folder=" + CrashDumpPath);
-        }
-        catch (Exception ex) { Write("CRASH_DUMPS_CONFIGURATION_FAILED", ex.ToString()); }
-    }
+    private static double ToMb(long bytes) => Math.Round(bytes / 1048576.0, 2);
 }
 
 public partial class App : Application
@@ -94,7 +192,7 @@ public partial class App : Application
         {
             AppLog.Write("FATAL_DISPATCHER_UNHANDLED_EXCEPTION", args.Exception.ToString());
             args.Handled = true;
-            try { MessageBox.Show("Произошла необработанная ошибка. Диагностика сохранена:\n" + AppLog.LogPath + "\n\n" + args.Exception.Message, "VK Music Desktop — ошибка", MessageBoxButton.OK, MessageBoxImage.Error); } catch { }
+            try { MessageBox.Show("Произошла необработанная ошибка. Диагностическое логирование отключено.\n\n" + args.Exception.Message, "VK Music Desktop — ошибка", MessageBoxButton.OK, MessageBoxImage.Error); } catch { }
             Shutdown(-1);
         };
         TaskScheduler.UnobservedTaskException += (_, args) => { AppLog.Write("UNOBSERVED_TASK_EXCEPTION", args.Exception.ToString()); args.SetObserved(); };
@@ -108,7 +206,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.Write("FATAL_MAIN_WINDOW_CREATION", ex.ToString());
-            try { MessageBox.Show("Не удалось запустить окно приложения. Лог:\n" + AppLog.LogPath + "\n\n" + ex.Message, "VK Music Desktop — ошибка запуска", MessageBoxButton.OK, MessageBoxImage.Error); } catch { }
+            try { MessageBox.Show("Не удалось запустить окно приложения. Диагностическое логирование отключено.\n\n" + ex.Message, "VK Music Desktop — ошибка запуска", MessageBoxButton.OK, MessageBoxImage.Error); } catch { }
             Shutdown(-1);
         }
     }

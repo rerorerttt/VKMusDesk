@@ -70,30 +70,56 @@ public partial class MainWindow : Window
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
     private DohSocks5Proxy? _dohSocksProxy;
-    private static readonly string DiagnosticsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusicDesktop", "webview-diagnostics.log");
+    private void VkTestLog(string message) { }
 
+    private DispatcherTimer? _performanceTimer;
+    private long _lastPerformanceTickTimestamp;
+    private int _performanceSampleInProgress;
 
-
-    private void VkTestLog(string message)
+    private void PerformanceLogToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (!AppLog.IsEnabled) return;
-        string safe = System.Text.RegularExpressions.Regex.Replace(message ?? "", @"https?://[^\s\""<>]+", m =>
+        bool enabled = !PerformanceLog.IsEnabled;
+        PerformanceLog.SetEnabled(enabled);
+        PerformanceLogToggleButton.Content = enabled ? "Логи: вкл" : "Логи: выкл";
+        if (enabled)
         {
-            if (!Uri.TryCreate(m.Value.TrimEnd(',', ';', ')', ']'), UriKind.Absolute, out var u)) return "[URL REDACTED]";
-            return u.GetLeftPart(UriPartial.Path) + (string.IsNullOrEmpty(u.Query) ? "" : "?[query-redacted]");
-        });
-        safe = System.Text.RegularExpressions.Regex.Replace(safe, @"(?i)(access_token|refresh_token|token|secret|sign|auth_key|authorization|cookie|sid)=([^&\s\""<>]+)", "$1=[REDACTED]");
-        AppLog.Write("VK_TEST", safe);
+            _lastPerformanceTickTimestamp = Stopwatch.GetTimestamp();
+            _performanceTimer?.Start();
+        }
+        else
+        {
+            _performanceTimer?.Stop();
+        }
     }
 
-    private void VkTestLogToggle_Click(object sender, RoutedEventArgs e)
+    private void PerformanceLogTimer_Tick(object? sender, EventArgs e)
     {
-        bool enabled = !AppLog.IsEnabled;
-        AppLog.SetEnabled(enabled);
-        VkTestLogToggleButton.Content = enabled ? "Лог: вкл" : "Лог: выкл";
-        if (enabled) VkTestLog("DIAGNOSTICS_ENABLED_BY_USER");
+        if (!PerformanceLog.IsEnabled) return;
+        long now = Stopwatch.GetTimestamp();
+        double actualIntervalMs = _lastPerformanceTickTimestamp == 0
+            ? 5000
+            : (now - _lastPerformanceTickTimestamp) * 1000.0 / Stopwatch.Frequency;
+        _lastPerformanceTickTimestamp = now;
+        double uiDelayMs = Math.Max(0, actualIntervalMs - 5000);
+        if (Interlocked.Exchange(ref _performanceSampleInProgress, 1) != 0) return;
+
+        int[] webViewProcessIds;
+        try
+        {
+            webViewProcessIds = _environment?.GetProcessInfos()
+                .Select(info => info.ProcessId).Distinct().ToArray() ?? Array.Empty<int>();
+        }
+        catch
+        {
+            webViewProcessIds = Array.Empty<int>();
+        }
+
+        int appProcessId = Environment.ProcessId;
+        _ = Task.Run(() =>
+        {
+            try { PerformanceLog.WriteSample(appProcessId, webViewProcessIds, uiDelayMs); }
+            finally { Interlocked.Exchange(ref _performanceSampleInProgress, 0); }
+        });
     }
 
     private async void VkTestDownload_Click(object sender, RoutedEventArgs e)
@@ -218,17 +244,7 @@ public partial class MainWindow : Window
         return name[..Math.Min(name.Length, 100)];
     }
 
-    private static void WriteDiagnostic(string message)
-    {
-        if (!AppLog.IsEnabled) return;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(DiagnosticsPath)!);
-            File.AppendAllText(DiagnosticsPath,
-                $"[{DateTimeOffset.Now:O}] {message}{Environment.NewLine}");
-        }
-        catch { /* Diagnostics must never interrupt browser operation. */ }
-    }
+    private static void WriteDiagnostic(string message) { }
     private int _activeSection;
     private bool _youtubeInitialized;
     private bool _messagesInitialized;
@@ -1810,7 +1826,17 @@ public partial class MainWindow : Window
             }
             finally { _updatingGlobalScrollBar = false; }
         };
-        VkTestLogToggleButton.Content = AppLog.IsEnabled ? "Лог: вкл" : "Лог: выкл";
+        PerformanceLogToggleButton.Content = PerformanceLog.IsEnabled ? "Логи: вкл" : "Логи: выкл";
+        _performanceTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(5)
+        };
+        _performanceTimer.Tick += PerformanceLogTimer_Tick;
+        if (PerformanceLog.IsEnabled)
+        {
+            _lastPerformanceTickTimestamp = Stopwatch.GetTimestamp();
+            _performanceTimer.Start();
+        }
         VkTestDownloadButton.IsEnabled = false;
         _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
         _vkPlayerTimer.Tick += (_, _) => UpdateVkPlayerUi();
@@ -3955,6 +3981,8 @@ public partial class MainWindow : Window
         _vuMeterTimer = null;
         _moduleIdleTimer?.Stop();
         _moduleIdleTimer = null;
+        _performanceTimer?.Stop();
+        _performanceTimer = null;
         StopVkTestPlayback();
         try { _vkTestMediaPlayer?.Dispose(); } catch { }
         _vkTestMediaPlayer = null;
