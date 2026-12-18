@@ -1048,14 +1048,17 @@ internal sealed class VkMusicWorkspace : UserControl
         try
         {
             await _downloadTrack(track);
-            SetDownloadGlyph(button, "✓", "Скачано");
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            SetDownloadGlyph(button, "↓", "Ошибка: " + ex.Message);
             SetStatus("Ошибка скачивания: " + ex.Message);
         }
-        finally { button.IsEnabled = true; }
+        finally
+        {
+            SetDownloadGlyph(button, "↓", "Скачать");
+            button.IsEnabled = true;
+        }
     }
 
     private void AddOpenedPlaylistHeader(VkMusicPlaylist playlist)
@@ -1117,9 +1120,14 @@ internal sealed class VkMusicWorkspace : UserControl
             e.Handled = true;
             playlistDownload.IsEnabled = false;
             SetDownloadGlyph(playlistDownload, "…", "Скачивание плейлиста…");
-            try { await _downloadPlaylist(playlist, _queue.ToArray()); SetDownloadGlyph(playlistDownload, "✓", "Скачано"); }
-            catch (Exception ex) { SetDownloadGlyph(playlistDownload, "↓", "Ошибка: " + ex.Message); SetStatus("Ошибка скачивания плейлиста: " + ex.Message); }
-            finally { playlistDownload.IsEnabled = true; }
+            try { await _downloadPlaylist(playlist, _queue.ToArray()); }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { SetStatus("Ошибка скачивания плейлиста: " + ex.Message); }
+            finally
+            {
+                SetDownloadGlyph(playlistDownload, "↓", "Скачать плейлист");
+                playlistDownload.IsEnabled = true;
+            }
         };
         playlistActions.Children.Add(playlistDownload);
         details.Children.Add(playlistActions);
