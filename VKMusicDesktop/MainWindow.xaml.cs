@@ -848,7 +848,13 @@ public partial class MainWindow : Window
     private const uint SwpNoOwnerZOrder = 0x0200;
     private const uint SwpFrameChanged = 0x0020;
     private const uint SwpShowWindow = 0x0040;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoRedraw = 0x0008;
+    private const uint RdwInvalidate = 0x0001;
+    private const uint RdwAllChildren = 0x0080;
+    private const uint RdwUpdateNow = 0x0100;
     private static readonly IntPtr HwndTopmost = new(-1);
+    private static readonly IntPtr HwndNotTopmost = new(-2);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
@@ -879,6 +885,10 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(
         IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RedrawWindow(IntPtr hwnd, IntPtr updateRect, IntPtr updateRegion, uint flags);
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
     {
@@ -985,20 +995,26 @@ public partial class MainWindow : Window
         else
         {
             _youtubeFullscreen = false;
-            // Suppress DWM's window transition while the borderless fullscreen
-            // HWND is converted back to its decorated, resizable frame.
+            // Keep the HWND topmost and suppress intermediate WPF/DWM paints.
+            // Restore the native frame and final bounds in one SetWindowPos pass,
+            // so the desktop behind the fullscreen window is never exposed.
             int disableTransitions = 1;
             _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
                 ref disableTransitions, sizeof(int));
-            // Keep the application above other windows until its original
-            // frame and layout are fully restored.
+            Topmost = true;
+            WindowState = WindowState.Normal;
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
-            WindowState = WindowState.Normal;
             Left = _preFullscreenBounds.Left;
             Top = _preFullscreenBounds.Top;
             Width = _preFullscreenBounds.Width;
             Height = _preFullscreenBounds.Height;
+            _ = SetWindowPos(hwnd, HwndTopmost,
+                (int)Math.Round(_preFullscreenBounds.Left),
+                (int)Math.Round(_preFullscreenBounds.Top),
+                (int)Math.Round(_preFullscreenBounds.Width),
+                (int)Math.Round(_preFullscreenBounds.Height),
+                SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow | SwpNoActivate | SwpNoRedraw);
 
             RootLayoutGrid.ColumnDefinitions[0].Width = _preFullscreenSidebarWidth;
             RootLayoutGrid.RowDefinitions[0].Height = _preFullscreenHeaderHeight;
@@ -1016,9 +1032,14 @@ public partial class MainWindow : Window
             WindowState = _preFullscreenWindowState;
             PageViewport.InvalidateMeasure();
             PageViewport.UpdateLayout();
+            // Paint the restored application window only after all child layout
+            // is ready, then restore its original z-order without activating it.
+            _ = RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero,
+                RdwInvalidate | RdwAllChildren | RdwUpdateNow);
+            if (!_preFullscreenTopmost)
+                _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0,
+                    SwpNoOwnerZOrder | SwpNoActivate | 0x0001 | 0x0002);
             Topmost = _preFullscreenTopmost;
-            // Re-enable normal DWM transitions only after the restored frame
-            // and child surfaces have completed their layout pass.
             disableTransitions = 0;
             _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
                 ref disableTransitions, sizeof(int));
