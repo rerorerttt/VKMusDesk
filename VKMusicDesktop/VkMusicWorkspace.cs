@@ -1144,7 +1144,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (e.Key == Key.Escape)
             {
-                CloseCoverPreview();
+                if (_coverPreviewFullScreen) ExitCoverFullScreen();
+                else CloseCoverPreview();
                 e.Handled = true;
             }
         };
