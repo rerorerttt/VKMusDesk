@@ -201,6 +201,7 @@ internal static class PerformanceLog
             int webProcesses = 0;
             var liveIds = new HashSet<int>();
             var currentCpu = new Dictionary<int, long>();
+            var webProcessDetails = new List<object>();
 
             SampleProcess(appProcessId, false);
             foreach (int processId in webViewProcessIds)
@@ -233,6 +234,7 @@ internal static class PerformanceLog
                 webview_private_mb = ToMb(webPrivateBytes),
                 webview_threads = webThreads,
                 webview_processes = webProcesses,
+                webview_process_details = webProcessDetails,
                 gc_heap_mb = ToMb(GC.GetTotalMemory(false)),
                 gc_allocated_mb = ToMb(GC.GetTotalAllocatedBytes(false)),
                 gc_gen0 = GC.CollectionCount(0),
@@ -259,10 +261,20 @@ internal static class PerformanceLog
 
                     if (isWebView)
                     {
+                        int threadCount = process.Threads.Count;
                         webProcesses++;
                         webWorkingSet += process.WorkingSet64;
                         webPrivateBytes += process.PrivateMemorySize64;
-                        webThreads += process.Threads.Count;
+                        webThreads += threadCount;
+                        webProcessDetails.Add(new
+                        {
+                            process_id = process.Id,
+                            process_name = process.ProcessName,
+                            working_set_mb = ToMb(process.WorkingSet64),
+                            private_mb = ToMb(process.PrivateMemorySize64),
+                            threads = threadCount,
+                            cpu_time_ms = Math.Round(process.TotalProcessorTime.TotalMilliseconds, 1)
+                        });
                     }
                     else
                     {
