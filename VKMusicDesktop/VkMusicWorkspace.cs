@@ -1038,6 +1038,33 @@ internal sealed class VkMusicWorkspace : UserControl
         };
     }
 
+    private static void SetDownloadGlyph(Button button, string glyph, string tooltip)
+    {
+        button.Content = glyph == "↓" ? CreateDownloadActionContent() : glyph;
+        button.ToolTip = tooltip;
+    }
+
+    private async Task RunTrackDownloadAsync(VkMusicTrack track, Button button)
+    {
+        if (!button.IsEnabled) return;
+        button.IsEnabled = false;
+        SetDownloadGlyph(button, "…", "Скачивание…");
+        try
+        {
+            await _downloadTrack(track);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            SetStatus("Ошибка скачивания: " + ex.Message);
+        }
+        finally
+        {
+            SetDownloadGlyph(button, "↓", "Скачать");
+            button.IsEnabled = true;
+        }
+    }
+
     private void AddOpenedPlaylistHeader(VkMusicPlaylist playlist)
     {
         var header = new Grid { Margin = new Thickness(0, 0, 0, 24) };
