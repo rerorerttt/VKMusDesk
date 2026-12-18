@@ -54,7 +54,7 @@ public partial class MainWindow : Window
     private DateTime? _youtubeInactiveSince;
     private DateTime? _internetInactiveSince;
     private string _youtubeResumeUrl = YouTubeUrl;
-    private static readonly TimeSpan ModuleIdleTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ModuleIdleTimeout = TimeSpan.FromMinutes(3);
     private double _vkPlayerPositionSeconds;
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
