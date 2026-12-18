@@ -1099,7 +1099,8 @@ internal sealed class VkMusicWorkspace : UserControl
         var overlay = new Border
         {
             Visibility = Visibility.Collapsed,
-            Focusable = true
+            Focusable = true,
+            Background = Brushes.Black
         };
         var layout = new Grid { Margin = new Thickness(24, 0, 24, 20), ClipToBounds = true, Background = Brushes.Black };
         _coverPreviewLayout = layout;
@@ -1241,15 +1242,19 @@ internal sealed class VkMusicWorkspace : UserControl
     private void UpdateCoverPreviewHeaderHeight()
     {
         if (_coverPreviewHeaderRow is null) return;
-        _coverPreviewHeaderRow.Height = new GridLength(GetCoverHeaderHeight());
+        _coverPreviewHeaderRow.Height = _coverPreviewFullScreen
+            ? new GridLength(0)
+            : new GridLength(GetCoverHeaderHeight());
     }
 
     private void UpdateCoverPreviewLayout()
     {
         if (!_coverPreviewFullScreen || _coverPreviewImage is null) return;
         UpdateCoverPreviewHeaderHeight();
-        _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 24);
-        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - GetCoverHeaderHeight() - 24);
+        // The artwork occupies a single centered viewport with matching
+        // top and bottom breathing room; the player floats above it.
+        _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 48);
+        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - 48);
     }
 
     private void EnterCoverFullScreen()
@@ -1266,7 +1271,8 @@ internal sealed class VkMusicWorkspace : UserControl
             _pageContent.Children.Remove(_playerPanel);
         if (_coverPreviewLayout is not null)
         {
-            Grid.SetRow(_playerPanel, 0);
+            Grid.SetRow(_playerPanel, 1);
+            _playerPanel.VerticalAlignment = VerticalAlignment.Top;
             Panel.SetZIndex(_playerPanel, 20);
             _coverPreviewLayout.Children.Add(_playerPanel);
         }
@@ -1299,7 +1305,13 @@ internal sealed class VkMusicWorkspace : UserControl
             _pageContent.Children.Insert(insertIndex, _playerPanel);
         }
         if (_coverPreviewLayout is not null)
+        {
             _coverPreviewLayout.Margin = new Thickness(24, 0, 24, 20);
+            if (_coverPreviewHeaderRow is not null)
+                _coverPreviewHeaderRow.Height = new GridLength(112);
+        }
+        Grid.SetRow(_playerPanel, 0);
+        _playerPanel.VerticalAlignment = VerticalAlignment.Stretch;
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Visible;
         if (_coverPreviewOverlay is not null)
