@@ -83,6 +83,8 @@ public partial class MainWindow : Window
         PerformanceLogToggleButton.Content = enabled ? "Логи: вкл" : "Логи: выкл";
         if (enabled)
         {
+            PerformanceLog.WriteHardwareInfo();
+            LogActivity("LOGGING_ENABLED");
             _lastPerformanceTickTimestamp = Stopwatch.GetTimestamp();
             _performanceTimer?.Start();
         }
@@ -90,6 +92,57 @@ public partial class MainWindow : Window
         {
             _performanceTimer?.Stop();
         }
+    }
+
+    private static string GetSafeHost(string? value)
+    {
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri) ? uri.Host : "";
+    }
+
+    private static string GetSectionName(int section) => section switch
+    {
+        0 => "Музыка",
+        1 => "Сообщения",
+        2 => "YouTube",
+        3 => "Интернет",
+        4 => "Настройки",
+        _ => "Неизвестно"
+    };
+
+    private object BuildActivitySnapshot()
+    {
+        return new
+        {
+            active_section = GetSectionName(_activeSection),
+            window_minimized = WindowState == WindowState.Minimized,
+            modules = new
+            {
+                music = new { initialized = _vkTestInitialized, active = _activeSection == 0 },
+                messages = new { initialized = _messagesInitialized, active = _activeSection == 1 },
+                youtube = new { initialized = _youtubeInitialized, active = _activeSection == 2 },
+                internet = new
+                {
+                    initialized = _internetInitialized,
+                    active = _activeSection == 3,
+                    tab_count = _internetTabs.Count,
+                    active_tab = _activeInternetTab >= 0 ? _activeInternetTab + 1 : (int?)null,
+                    tabs = _internetTabs.Select((tab, index) => new
+                    {
+                        number = index + 1,
+                        open = true,
+                        active = index == _activeInternetTab && _activeSection == 3,
+                        initialized = tab.IsInitialized,
+                        host = GetSafeHost(tab.Browser.Source?.ToString() ?? tab.LastUrl)
+                    }).ToArray()
+                },
+                settings = new { open = _activeSection == 4, active = _activeSection == 4 }
+            }
+        };
+    }
+
+    private void LogActivity(string action)
+    {
+        PerformanceLog.WriteEvent(action, BuildActivitySnapshot());
     }
 
     private void PerformanceLogTimer_Tick(object? sender, EventArgs e)
@@ -115,9 +168,10 @@ public partial class MainWindow : Window
         }
 
         int appProcessId = Environment.ProcessId;
+        string uiState = JsonSerializer.Serialize(BuildActivitySnapshot());
         _ = Task.Run(() =>
         {
-            try { PerformanceLog.WriteSample(appProcessId, webViewProcessIds, uiDelayMs); }
+            try { PerformanceLog.WriteSample(appProcessId, webViewProcessIds, uiDelayMs, uiState); }
             finally { Interlocked.Exchange(ref _performanceSampleInProgress, 0); }
         });
     }
@@ -127,6 +181,7 @@ public partial class MainWindow : Window
         if (_vkDownloadInProgress || string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
         string requestedUrl = _vkCurrentStreamUrl;
         _vkDownloadInProgress = true;
+        LogActivity("DOWNLOAD_STARTED");
         _vkMusicWorkspace?.SetDownloadEnabled(false);
         _downloadFeedbackTimer?.Stop();
         VkTestDownloadButton.IsEnabled = false;
@@ -246,6 +301,7 @@ public partial class MainWindow : Window
 
     private static void WriteDiagnostic(string message) { }
     private int _activeSection;
+    private bool _wasWindowMinimized;
     private bool _youtubeInitialized;
     private bool _messagesInitialized;
     private bool _vkTestInitialized;
@@ -1858,7 +1914,15 @@ public partial class MainWindow : Window
                 UpdateVuMeterSize(VuMeterHost.Height);
         };
         StateChanged += (_, _) =>
-            UpdateIdleModuleTracking(WindowState == WindowState.Minimized ? -1 : _activeSection);
+        {
+            bool minimized = WindowState == WindowState.Minimized;
+            UpdateIdleModuleTracking(minimized ? -1 : _activeSection);
+            if (minimized != _wasWindowMinimized)
+            {
+                _wasWindowMinimized = minimized;
+                LogActivity(minimized ? "WINDOW_MINIMIZED" : "WINDOW_RESTORED");
+            }
+        };
         Loaded += MainWindow_Loaded;
     }
 
@@ -2200,6 +2264,8 @@ public partial class MainWindow : Window
             ContentHost.Children.Add(_vkMusicWorkspace);
             Panel.SetZIndex(_vkMusicWorkspace, 10);
             SetActiveSection(0);
+            PerformanceLog.WriteHardwareInfo();
+            LogActivity("APP_SESSION_STARTED");
             VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
                 ? "ASIO · ожидание запуска"
                 : "Windows · " + GetStandardAudioOutputName();
@@ -2271,6 +2337,7 @@ public partial class MainWindow : Window
             MessagesBrowser = ReplaceBrowserControl(MessagesBrowser);
             _messagesInitialized = false;
             _messagesInactiveSince = null;
+            LogActivity("MODULE_RELEASED_MESSAGES");
             WriteDiagnostic("Idle module released: Messages");
         }
 
@@ -2289,6 +2356,7 @@ public partial class MainWindow : Window
             YouTubeBrowser = ReplaceBrowserControl(YouTubeBrowser);
             _youtubeInitialized = false;
             _youtubeInactiveSince = null;
+            LogActivity("MODULE_RELEASED_YOUTUBE");
             WriteDiagnostic("Idle module released: YouTube");
         }
 
@@ -2303,6 +2371,7 @@ public partial class MainWindow : Window
             }
             _internetInitialized = false;
             _internetInactiveSince = null;
+            LogActivity("MODULE_RELEASED_INTERNET_TABS");
             WriteDiagnostic("Idle module released: Internet");
         }
 
@@ -2319,7 +2388,10 @@ public partial class MainWindow : Window
         VuMeterHost.Clip = null;
         // Keep the VK global offset when switching tabs; the VU and workspace
         // are re-positioned from this single saved value when Music is shown again.
+        int previousSection = _activeSection;
         _activeSection = section;
+        if (previousSection != section)
+            LogActivity("SECTION_CHANGED");
         UpdateIdleModuleTracking(section);
         PageViewport.ClearValue(FrameworkElement.HeightProperty);
         if (section == 0 && _vkMusicWorkspace is not null)
@@ -2728,6 +2800,7 @@ public partial class MainWindow : Window
                 _vkPlayerPositionSeconds = 0;
                 _vkPlaybackClock.Restart();
                 _vkPlayerTimer?.Start();
+                LogActivity("PLAYBACK_STARTED");
                 UpdateVkPlayerUi();
                 VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title;
                 VkTestDownloadButton.Content = "Скачать";
@@ -3259,6 +3332,7 @@ public partial class MainWindow : Window
             _vkPlayerTimer?.Start();
         }
         _vkTestPaused = paused;
+        LogActivity(paused ? "PLAYBACK_PAUSED" : "PLAYBACK_RESUMED");
         UpdateVkPlayerUi();
     }
 
@@ -3465,6 +3539,11 @@ public partial class MainWindow : Window
         ActiveBrowser.Source = new Uri(target);
         if (_activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count)
             _internetTabs[_activeInternetTab].LastUrl = target;
+        PerformanceLog.WriteEvent("INTERNET_NAVIGATE", new
+        {
+            host = GetSafeHost(target),
+            state = BuildActivitySnapshot()
+        });
     }
 
     private async Task EnsureInternetTabsInitializedAsync()
@@ -3517,6 +3596,7 @@ public partial class MainWindow : Window
         };
         var tab = new InternetTab { Browser = browser, TabButton = tabButton, TitleText = titleText, LastUrl = initialUrl };
         _internetTabs.Add(tab);
+        LogActivity("INTERNET_TAB_OPENED");
         ContentHost.Children.Add(browser);
         InternetTabsPanel.Children.Add(tabButton);
         tabButton.Click += async (_, _) =>
@@ -3539,8 +3619,22 @@ public partial class MainWindow : Window
         }
     }
 
-    private void InternetBack_Click(object sender, RoutedEventArgs e) { if (_activeInternetTab >= 0 && ActiveBrowser.CanGoBack) ActiveBrowser.GoBack(); }
-    private void InternetForward_Click(object sender, RoutedEventArgs e) { if (_activeInternetTab >= 0 && ActiveBrowser.CanGoForward) ActiveBrowser.GoForward(); }
+    private void InternetBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeInternetTab >= 0 && ActiveBrowser.CanGoBack)
+        {
+            PerformanceLog.WriteEvent("INTERNET_BACK", BuildActivitySnapshot());
+            ActiveBrowser.GoBack();
+        }
+    }
+    private void InternetForward_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeInternetTab >= 0 && ActiveBrowser.CanGoForward)
+        {
+            PerformanceLog.WriteEvent("INTERNET_FORWARD", BuildActivitySnapshot());
+            ActiveBrowser.GoForward();
+        }
+    }
     private void InternetCloseTab_Click(object sender, RoutedEventArgs e) => CloseInternetTab(_activeInternetTab);
 
     private void CloseInternetTab(int index)
@@ -3549,6 +3643,11 @@ public partial class MainWindow : Window
         var tab = _internetTabs[index];
         var previouslyActive = _activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count
             ? _internetTabs[_activeInternetTab] : null;
+        PerformanceLog.WriteEvent("INTERNET_TAB_CLOSED", new
+        {
+            number = index + 1,
+            host = GetSafeHost(tab.Browser.Source?.ToString() ?? tab.LastUrl)
+        });
         _internetTabs.RemoveAt(index);
         InternetTabsPanel.Children.Remove(tab.TabButton);
         ContentHost.Children.Remove(tab.Browser);
@@ -3564,6 +3663,7 @@ public partial class MainWindow : Window
     {
         if (index < 0 || index >= _internetTabs.Count) return;
         _activeInternetTab = index;
+        LogActivity("INTERNET_TAB_ACTIVATED");
         SetActiveSection(3);
         InternetAddressBox.Text = _internetTabs[index].Browser.Source?.ToString() ?? "";
         ApplyVuMeterScrollPosition(3);
@@ -3609,7 +3709,11 @@ public partial class MainWindow : Window
         if (ActiveBrowser.CanGoForward) ActiveBrowser.GoForward();
     }
 
-    private void Reload_Click(object sender, RoutedEventArgs e) => ActiveBrowser.Reload();
+    private void Reload_Click(object sender, RoutedEventArgs e)
+    {
+        LogActivity("BROWSER_RELOAD");
+        ActiveBrowser.Reload();
+    }
 
     private void VuMeterToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -3976,6 +4080,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        LogActivity("APP_CLOSING");
         // Stop app-owned background work before releasing WebView2 controllers.
         _vuMeterTimer?.Stop();
         _vuMeterTimer = null;
