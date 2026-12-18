@@ -1324,7 +1324,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _coverPreviewLayout.Margin = new Thickness(24, 0, 24, 20);
             if (_coverPreviewHeaderRow is not null)
-                _coverPreviewHeaderRow.Height = new GridLength(112);
+                _coverPreviewHeaderRow.Height = GridLength.Auto;
         }
         Grid.SetRow(_playerPanel, 0);
         _playerPanel.VerticalAlignment = VerticalAlignment.Stretch;
