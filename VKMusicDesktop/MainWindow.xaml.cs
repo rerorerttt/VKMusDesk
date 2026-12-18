@@ -2279,6 +2279,8 @@ public partial class MainWindow : Window
                 () => VkTestPlayPause_Click(this, new RoutedEventArgs()),
                 () => VkTestStop_Click(this, new RoutedEventArgs()),
                 () => VkTestDownload_Click(this, new RoutedEventArgs()),
+                DownloadLibraryTrackAsync,
+                DownloadLibraryPlaylistAsync,
                 ApplyVkPlayerSeek,
                 ApplyVkPlayerVolume,
                 ShowTrackSpectrogramAsync);
