@@ -836,6 +836,7 @@ public partial class MainWindow : Window
     private Visibility _preFullscreenVuVisibility;
     private Visibility _preFullscreenScrollbarVisibility;
 
+    private const int DwmwaTransitionsForcedDisabled = 3;
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaCaptionColor = 35;
     private const int DwmwaTextColor = 36;
@@ -984,9 +985,13 @@ public partial class MainWindow : Window
         else
         {
             _youtubeFullscreen = false;
+            // Suppress DWM's window transition while the borderless fullscreen
+            // HWND is converted back to its decorated, resizable frame.
+            int disableTransitions = 1;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
+                ref disableTransitions, sizeof(int));
             // Keep the application above other windows until its original
-            // frame and layout are fully restored. Dropping Topmost first
-            // exposed the desktop during the transition and caused flicker.
+            // frame and layout are fully restored.
             WindowStyle = _preFullscreenWindowStyle;
             ResizeMode = _preFullscreenResizeMode;
             WindowState = WindowState.Normal;
@@ -1012,6 +1017,11 @@ public partial class MainWindow : Window
             PageViewport.InvalidateMeasure();
             PageViewport.UpdateLayout();
             Topmost = _preFullscreenTopmost;
+            // Re-enable normal DWM transitions only after the restored frame
+            // and child surfaces have completed their layout pass.
+            disableTransitions = 0;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
+                ref disableTransitions, sizeof(int));
         }
     }
 
