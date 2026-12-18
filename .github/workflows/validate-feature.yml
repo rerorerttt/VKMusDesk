@@ -1,16 +1,13 @@
 name: Validate feature branch
-# Re-run validation after each feature code change.
 on:
   push:
     branches: [ feature/vu-meter-fixed-stack, feature/vk-test-stream-player ]
     paths:
       - 'VKMusicDesktop/**'
-      - 'SpekSource/**'
-      - 'tools/build_spek_windows.sh'
       - 'tools/VuMeterSmokeTest/**'
       - '.github/workflows/validate-feature.yml'
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: validate-${{ github.ref }}
   cancel-in-progress: true
@@ -19,53 +16,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-      - name: Install native Spek build dependencies
-        shell: msys2 {0}
-        run: |
-          pacman -Ss wxwidgets
-          pacman -S --noconfirm --needed make autoconf automake libtool gettext-devel git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-wxwidgets3.2-msw mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gettext autoconf automake libtool gettext-devel
-      - name: Build custom Spek
-        shell: msys2 {0}
-        run: bash tools/build_spek_windows.sh
-      - name: Smoke test the actual Spek GUI process
-        shell: pwsh
-        run: |
-          $exe = Join-Path $PWD 'SpekSource/spek.exe'
-          if (-not (Test-Path $exe)) { throw "Spek executable missing: $exe" }
-          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
-          try {
-            Start-Sleep -Seconds 3
-            $process.Refresh()
-            if ($process.HasExited) {
-              throw "Spek exited during startup with code $($process.ExitCode)."
-            }
-            Write-Host "Spek stayed alive after startup. PID=$($process.Id)"
-          }
-          finally {
-            $process.Refresh()
-            if (-not $process.HasExited) {
-              Stop-Process -Id $process.Id -Force
-              Wait-Process -Id $process.Id -ErrorAction SilentlyContinue
-            }
-          }
-      - name: Commit the rebuilt Spek executable for local git pulls
-        shell: pwsh
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch origin $env:GITHUB_REF_NAME
-          git reset --mixed origin/$env:GITHUB_REF_NAME
-          git add -A 'SpekSource'
-          if (git diff --cached --quiet) {
-            Write-Host 'Custom Spek binary is already up to date.'
-          } else {
-            git commit -m 'Build custom Spek Windows executable'
-            git push origin HEAD:$env:GITHUB_REF_NAME
-          }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
