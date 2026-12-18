@@ -49,6 +49,12 @@ public partial class MainWindow : Window
     private bool _vkPlaybackStopped;
     private readonly Stopwatch _vkPlaybackClock = new();
     private DispatcherTimer? _vkPlayerTimer;
+    private DispatcherTimer? _moduleIdleTimer;
+    private DateTime? _messagesInactiveSince;
+    private DateTime? _youtubeInactiveSince;
+    private DateTime? _internetInactiveSince;
+    private string _youtubeResumeUrl = YouTubeUrl;
+    private static readonly TimeSpan ModuleIdleTimeout = TimeSpan.FromMinutes(10);
     private double _vkPlayerPositionSeconds;
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
@@ -242,9 +248,11 @@ public partial class MainWindow : Window
 
     private sealed class InternetTab
     {
-        public required Microsoft.Web.WebView2.Wpf.WebView2 Browser { get; init; }
+        public required Microsoft.Web.WebView2.Wpf.WebView2 Browser { get; set; }
         public required Button TabButton { get; init; }
         public required TextBlock TitleText { get; init; }
+        public string LastUrl { get; set; } = InternetStartUrl;
+        public bool IsInitialized { get; set; }
     }
     private double _vuMeterAspectRatio = 5.0;
     private double _vuResizeStartHeight;
@@ -1806,6 +1814,11 @@ public partial class MainWindow : Window
         VkTestDownloadButton.IsEnabled = false;
         _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
         _vkPlayerTimer.Tick += (_, _) => UpdateVkPlayerUi();
+        _moduleIdleTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(15)
+        };
+        _moduleIdleTimer.Tick += (_, _) => ReleaseIdleModules();
         _updatingVkPlayerUi = true;
         VkPlayerVolumeSlider.Value = _vkPlaybackVolume;
         _updatingVkPlayerUi = false;
@@ -1818,6 +1831,8 @@ public partial class MainWindow : Window
             if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible)
                 UpdateVuMeterSize(VuMeterHost.Height);
         };
+        StateChanged += (_, _) =>
+            UpdateIdleModuleTracking(WindowState == WindowState.Minimized ? -1 : _activeSection);
         Loaded += MainWindow_Loaded;
     }
 
@@ -2099,7 +2114,11 @@ public partial class MainWindow : Window
             LoadDnsSettings();
             LoadAudioOutputSettings();
 
-            string browserArguments = "--disable-extensions --disable-sync --no-first-run";
+            // Keep persistent VK authentication, but make Chromium's disk caches
+            // effectively zero-sized. Audio is streamed by the app-owned player.
+            string browserArguments = "--disable-extensions --disable-sync --no-first-run " +
+                "--disable-background-networking --disable-component-update " +
+                "--disk-cache-size=1 --media-cache-size=1";
             if (_dnsSettings.Mode == "custom")
             {
                 // Chromium SOCKS5 performs target-host resolution on the proxy side.
@@ -2177,6 +2196,93 @@ public partial class MainWindow : Window
         AppHeader.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
         RootLayoutGrid.RowDefinitions[0].Height = showHeader ? new GridLength(64) : new GridLength(0);
     }
+    private bool IsModuleActive(int section) =>
+        WindowState != WindowState.Minimized && _activeSection == section;
+
+    private void UpdateIdleModuleTracking(int activeSection)
+    {
+        if (WindowState == WindowState.Minimized) activeSection = -1;
+        DateTime now = DateTime.UtcNow;
+        _messagesInactiveSince = !_messagesInitialized || activeSection == 1
+            ? null : _messagesInactiveSince ?? now;
+        _youtubeInactiveSince = !_youtubeInitialized || activeSection == 2
+            ? null : _youtubeInactiveSince ?? now;
+        _internetInactiveSince = !_internetInitialized || activeSection == 3
+            ? null : _internetInactiveSince ?? now;
+
+        if (_messagesInactiveSince is not null ||
+            _youtubeInactiveSince is not null ||
+            _internetInactiveSince is not null)
+            _moduleIdleTimer?.Start();
+        else
+            _moduleIdleTimer?.Stop();
+    }
+
+    private Microsoft.Web.WebView2.Wpf.WebView2 ReplaceBrowserControl(
+        Microsoft.Web.WebView2.Wpf.WebView2 current)
+    {
+        int index = ContentHost.Children.IndexOf(current);
+        if (index >= 0) ContentHost.Children.RemoveAt(index);
+        try { current.Dispose(); }
+        catch (Exception ex) { WriteDiagnostic("Idle WebView dispose failed: " + ex.Message); }
+
+        var replacement = new Microsoft.Web.WebView2.Wpf.WebView2
+        {
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 9, 9),
+            Visibility = Visibility.Hidden,
+            IsHitTestVisible = false
+        };
+        if (index >= 0) ContentHost.Children.Insert(index, replacement);
+        return replacement;
+    }
+
+    private void ReleaseIdleModules()
+    {
+        DateTime now = DateTime.UtcNow;
+        if (!IsModuleActive(1) && _messagesInactiveSince is DateTime messagesSince &&
+            now - messagesSince >= ModuleIdleTimeout)
+        {
+            MessagesBrowser = ReplaceBrowserControl(MessagesBrowser);
+            _messagesInitialized = false;
+            _messagesInactiveSince = null;
+            WriteDiagnostic("Idle module released: Messages");
+        }
+
+        if (!IsModuleActive(2) && _youtubeInactiveSince is DateTime youtubeSince &&
+            now - youtubeSince >= ModuleIdleTimeout)
+        {
+            if (Uri.TryCreate(YouTubeBrowser.Source?.ToString(), UriKind.Absolute, out var currentUrl) &&
+                IsAllowedYouTubeNavigation(currentUrl.ToString()))
+                _youtubeResumeUrl = currentUrl.ToString();
+            try { YouTubeBrowser.CoreWebView2?.Stop(); } catch { }
+            try
+            {
+                if (_youtubeFullscreen) SetYouTubeFullscreen(false);
+            }
+            catch (Exception ex) { WriteDiagnostic("YouTube fullscreen exit failed: " + ex.Message); }
+            YouTubeBrowser = ReplaceBrowserControl(YouTubeBrowser);
+            _youtubeInitialized = false;
+            _youtubeInactiveSince = null;
+            WriteDiagnostic("Idle module released: YouTube");
+        }
+
+        if (!IsModuleActive(3) && _internetInactiveSince is DateTime internetSince &&
+            now - internetSince >= ModuleIdleTimeout)
+        {
+            foreach (var tab in _internetTabs)
+            {
+                tab.LastUrl = tab.Browser.Source?.ToString() ?? tab.LastUrl;
+                tab.Browser = ReplaceBrowserControl(tab.Browser);
+                tab.IsInitialized = false;
+            }
+            _internetInitialized = false;
+            _internetInactiveSince = null;
+            WriteDiagnostic("Idle module released: Internet");
+        }
+
+        UpdateIdleModuleTracking(_activeSection);
+    }
+
     private void SetActiveSection(int section)
     {
         VuMeterHost.RenderTransform = Transform.Identity;
@@ -2188,6 +2294,7 @@ public partial class MainWindow : Window
         // Keep the VK global offset when switching tabs; the VU and workspace
         // are re-positioned from this single saved value when Music is shown again.
         _activeSection = section;
+        UpdateIdleModuleTracking(section);
         PageViewport.ClearValue(FrameworkElement.HeightProperty);
         if (section == 0 && _vkMusicWorkspace is not null)
         {
@@ -3265,6 +3372,7 @@ public partial class MainWindow : Window
             StatusText.Text = "Загрузка сообщений…";
             await ConfigureBrowserAsync(MessagesBrowser, MessagesUrl, IsAllowedVkNavigation, VkDarkThemeScript, blockVkAds: true);
             _messagesInitialized = true;
+            UpdateIdleModuleTracking(_activeSection);
         }
         catch (Exception ex)
         {
@@ -3276,21 +3384,26 @@ public partial class MainWindow : Window
     private async void Internet_Click(object sender, RoutedEventArgs e)
     {
         SetActiveSection(3);
-        if (_internetInitialized)
+        if (_internetTabs.Count > 0)
         {
-            if (_activeInternetTab < 0 && _internetTabs.Count == 0)
-                await CreateInternetTabAsync(InternetStartUrl);
+            _internetInitialized = true;
+            await EnsureInternetTabsInitializedAsync();
+            if (_activeInternetTab >= 0) ActivateInternetTab(_activeInternetTab);
+            UpdateIdleModuleTracking(_activeSection);
             return;
         }
 
         _internetInitialized = true;
         await CreateInternetTabAsync(InternetStartUrl);
+        UpdateIdleModuleTracking(_activeSection);
     }
 
     private async void InternetNewTab_Click(object sender, RoutedEventArgs e)
     {
-        if (!_internetInitialized) _internetInitialized = true;
+        _internetInitialized = true;
+        await EnsureInternetTabsInitializedAsync();
         await CreateInternetTabAsync(InternetStartUrl);
+        UpdateIdleModuleTracking(_activeSection);
     }
 
     private void InternetGo_Click(object sender, RoutedEventArgs e) => NavigateInternetAddress();
@@ -3324,6 +3437,33 @@ public partial class MainWindow : Window
         }
 
         ActiveBrowser.Source = new Uri(target);
+        if (_activeInternetTab >= 0 && _activeInternetTab < _internetTabs.Count)
+            _internetTabs[_activeInternetTab].LastUrl = target;
+    }
+
+    private async Task EnsureInternetTabsInitializedAsync()
+    {
+        foreach (var tab in _internetTabs)
+            await InitializeInternetTabAsync(tab);
+    }
+
+    private async Task InitializeInternetTabAsync(InternetTab tab)
+    {
+        if (tab.IsInitialized) return;
+        await ConfigureBrowserAsync(tab.Browser, tab.LastUrl, IsAllowedInternetNavigation, "(() => {})();");
+        var browser = tab.Browser;
+        browser.CoreWebView2.DocumentTitleChanged += (_, _) => Dispatcher.Invoke(() =>
+        {
+            string title = browser.CoreWebView2.DocumentTitle;
+            tab.TitleText.Text = string.IsNullOrWhiteSpace(title) ? "Новая вкладка" : title;
+        });
+        browser.SourceChanged += (_, _) => Dispatcher.Invoke(() =>
+        {
+            tab.LastUrl = browser.Source?.ToString() ?? tab.LastUrl;
+            if (_activeSection == 3 && _internetTabs.IndexOf(tab) == _activeInternetTab)
+                InternetAddressBox.Text = tab.LastUrl;
+        });
+        tab.IsInitialized = true;
     }
 
     private async Task CreateInternetTabAsync(string initialUrl)
@@ -3349,27 +3489,21 @@ public partial class MainWindow : Window
             Background = Brushes.Transparent, Foreground = new SolidColorBrush(Color.FromRgb(168, 168, 168)),
             BorderThickness = new Thickness(0), FontSize = 12, Cursor = Cursors.Hand
         };
-        var tab = new InternetTab { Browser = browser, TabButton = tabButton, TitleText = titleText };
+        var tab = new InternetTab { Browser = browser, TabButton = tabButton, TitleText = titleText, LastUrl = initialUrl };
         _internetTabs.Add(tab);
         ContentHost.Children.Add(browser);
         InternetTabsPanel.Children.Add(tabButton);
-        tabButton.Click += (_, _) => ActivateInternetTab(_internetTabs.IndexOf(tab));
+        tabButton.Click += async (_, _) =>
+        {
+            await InitializeInternetTabAsync(tab);
+            ActivateInternetTab(_internetTabs.IndexOf(tab));
+        };
         closeButton.Click += (_, args) => { args.Handled = true; CloseInternetTab(_internetTabs.IndexOf(tab)); };
         ActivateInternetTab(_internetTabs.IndexOf(tab));
 
         try
         {
-            await ConfigureBrowserAsync(browser, initialUrl, IsAllowedInternetNavigation, "(() => {})();");
-            browser.CoreWebView2.DocumentTitleChanged += (_, _) => Dispatcher.Invoke(() =>
-            {
-                string title = browser.CoreWebView2.DocumentTitle;
-                titleText.Text = string.IsNullOrWhiteSpace(title) ? "Новая вкладка" : title;
-            });
-            browser.SourceChanged += (_, _) => Dispatcher.Invoke(() =>
-            {
-                if (_activeSection == 3 && _internetTabs.IndexOf(tab) == _activeInternetTab)
-                    InternetAddressBox.Text = browser.Source?.ToString() ?? "";
-            });
+            await InitializeInternetTabAsync(tab);
         }
         catch (Exception ex)
         {
@@ -3416,8 +3550,9 @@ public partial class MainWindow : Window
         try
         {
             StatusText.Text = "Загрузка YouTube…";
-            await ConfigureBrowserAsync(YouTubeBrowser, YouTubeUrl, IsAllowedYouTubeNavigation, YouTubeDarkThemeScript);
+            await ConfigureBrowserAsync(YouTubeBrowser, _youtubeResumeUrl, IsAllowedYouTubeNavigation, YouTubeDarkThemeScript);
             _youtubeInitialized = true;
+            UpdateIdleModuleTracking(_activeSection);
         }
         catch (Exception ex)
         {
@@ -3513,7 +3648,7 @@ public partial class MainWindow : Window
             VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(48, 48, 48));
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
-                Interval = TimeSpan.FromMilliseconds(16)
+                Interval = TimeSpan.FromMilliseconds(33)
             };
             _vuMeterTimer.Tick -= VuMeterTimer_Tick;
             _vuMeterTimer.Tick += VuMeterTimer_Tick;
@@ -3818,6 +3953,8 @@ public partial class MainWindow : Window
         // Stop app-owned background work before releasing WebView2 controllers.
         _vuMeterTimer?.Stop();
         _vuMeterTimer = null;
+        _moduleIdleTimer?.Stop();
+        _moduleIdleTimer = null;
         StopVkTestPlayback();
         try { _vkTestMediaPlayer?.Dispose(); } catch { }
         _vkTestMediaPlayer = null;

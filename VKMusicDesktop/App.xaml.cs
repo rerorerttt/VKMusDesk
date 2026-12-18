@@ -14,44 +14,19 @@ internal static class AppLog
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "diagnostics-enabled.txt");
     private static int _enabled = LoadEnabled() ? 1 : 0;
-    private static long _settingsTimestamp = GetSettingsTimestamp();
     public static readonly string DirectoryPath = AppContext.BaseDirectory;
     public static readonly string LogPath = Path.Combine(DirectoryPath, "VK_TEST_diagnostics.log");
     public static readonly string CrashDumpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusicDesktop", "CrashDumps");
-    public static bool IsEnabled
-    {
-        get
-        {
-            long timestamp = GetSettingsTimestamp();
-            if (timestamp != Interlocked.Read(ref _settingsTimestamp))
-            {
-                lock (Sync)
-                {
-                    if (timestamp != Interlocked.Read(ref _settingsTimestamp))
-                    {
-                        Volatile.Write(ref _enabled, LoadEnabled() ? 1 : 0);
-                        Interlocked.Exchange(ref _settingsTimestamp, GetSettingsTimestamp());
-                    }
-                }
-            }
-            return Volatile.Read(ref _enabled) != 0;
-        }
-    }
-
-    private static long GetSettingsTimestamp()
-    {
-        try { return File.GetLastWriteTimeUtc(SettingsPath).Ticks; }
-        catch { return 0; }
-    }
+    public static bool IsEnabled => Volatile.Read(ref _enabled) != 0;
 
     private static bool LoadEnabled()
     {
         try
         {
-            return !File.Exists(SettingsPath) ||
-                !bool.TryParse(File.ReadAllText(SettingsPath).Trim(), out bool enabled) || enabled;
+            return File.Exists(SettingsPath) &&
+                bool.TryParse(File.ReadAllText(SettingsPath).Trim(), out bool enabled) && enabled;
         }
-        catch { return true; }
+        catch { return false; }
     }
 
     public static void SetEnabled(bool enabled)
@@ -65,10 +40,6 @@ internal static class AppLog
             File.Move(temporaryPath, SettingsPath, overwrite: true);
         }
         catch { }
-        finally
-        {
-            Interlocked.Exchange(ref _settingsTimestamp, GetSettingsTimestamp());
-        }
     }
 
     public static void Write(string source, string details)
@@ -85,7 +56,6 @@ internal static class AppLog
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false));
                 writer.Write(entry);
                 writer.Flush();
-                stream.Flush(true);
             }
         }
         catch { }
