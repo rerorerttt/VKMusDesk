@@ -1362,6 +1362,8 @@ internal sealed class VkMusicWorkspace : UserControl
             string.IsNullOrWhiteSpace(playlist.CoverUrl)) return;
         _coverPreviewPreviousScrollOffset = _scrollViewer.VerticalOffset;
         _scrollViewer.ScrollToVerticalOffset(0);
+        // Preserve the exact original ordering when the normal preview closes.
+        _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
         // Keep the normal preview's player and VU panels above the opaque cover backdrop.
         if (_coverPreviewHeaderPanel is not null)
         {
