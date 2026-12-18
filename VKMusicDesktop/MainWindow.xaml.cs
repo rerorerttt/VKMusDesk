@@ -168,7 +168,7 @@ public partial class MainWindow : Window
         }
 
         int appProcessId = Environment.ProcessId;
-        string uiState = JsonSerializer.Serialize(BuildActivitySnapshot());
+        JsonElement uiState = JsonSerializer.SerializeToElement(BuildActivitySnapshot());
         _ = Task.Run(() =>
         {
             try { PerformanceLog.WriteSample(appProcessId, webViewProcessIds, uiDelayMs, uiState); }
