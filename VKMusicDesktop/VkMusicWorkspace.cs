@@ -1177,8 +1177,8 @@ internal sealed class VkMusicWorkspace : UserControl
             _ = CompleteTrackSaveWorkerAsync(track, identity, completion);
         }
 
-        // Every click awaits the same worker. The last click cannot return while
-        // an earlier VK request is still running or while its final state is pending.
+        // Clicks only overwrite the desired final state. The worker coalesces
+        // rapid changes and never queues one VK operation per click.
         await completion.Task;
         return IsTrackSaved(track);
     }
@@ -1191,6 +1191,10 @@ internal sealed class VkMusicWorkspace : UserControl
             int consecutiveFailures = 0;
             while (true)
             {
+                // Coalesce a burst of clicks before touching VK. The value is not
+                // a queue: 100 rapid changes collapse to the one current bool.
+                await Task.Delay(250);
+
                 try
                 {
                     await ReconcileTrackSaveStateAsync(track, identity);
@@ -1199,14 +1203,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 catch (Exception ex)
                 {
                     consecutiveFailures++;
-                    // Never abandon the newest user command. A timeout, temporary VK
-                    // error, or slow response must not complete the shared task while
-                    // the desired state still differs from VK's confirmed state.
-                    if (consecutiveFailures == 1 || consecutiveFailures % 5 == 0)
-                        SetStatus("Ожидаю синхронизации последнего знака с VK (попытка " +
-                            consecutiveFailures.ToString(CultureInfo.InvariantCulture) + "): " + ex.Message);
+                    if (consecutiveFailures >= 5)
+                    {
+                        SetStatus("Не удалось применить последнее состояние трека в VK: " + ex.Message);
+                        completion.TrySetException(ex);
+                        return;
+                    }
 
-                    int delaySeconds = Math.Min(1 << Math.Min(consecutiveFailures - 1, 3), 8);
+                    int delaySeconds = Math.Min(1 << (consecutiveFailures - 1), 8);
                     await Task.Delay(TimeSpan.FromSeconds(delaySeconds));
                     continue;
                 }
@@ -1215,16 +1219,16 @@ internal sealed class VkMusicWorkspace : UserControl
                 bool desired = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
                     ? pending
                     : actual;
-                if (desired == actual) break;
 
-                // A click may have replaced the target while the previous VK request
-                // was completing. Keep the same worker and send only the newest state.
-                _trackSaveInFlight.Add(identity);
+                // If the user changed the sign while a VK request was in flight,
+                // immediately reconcile only the newest sign. All intermediate
+                // desired values have already been overwritten and are discarded.
+                if (desired == actual)
+                {
+                    completion.TrySetResult(true);
+                    return;
+                }
             }
-
-            // The task completes only after VK operations have caught up with the
-            // latest desired state. Failed attempts never count as completion.
-            completion.TrySetResult(true);
         }
         catch (Exception ex)
         {
@@ -1236,97 +1240,45 @@ internal sealed class VkMusicWorkspace : UserControl
             if (_trackSaveCompletions.TryGetValue(identity, out TaskCompletionSource<bool>? current) &&
                 ReferenceEquals(current, completion))
                 _trackSaveCompletions.Remove(identity);
-            // The worker never refreshes button visuals. Only a user click may
-            // change the visible glyph; background reconciliation is state-only.
         }
     }
 
     private async Task ReconcileTrackSaveStateAsync(VkMusicTrack track, string identity)
     {
-        // Only one worker may mutate a given source track. UI clicks merely replace
-        // the desired final state; the worker always reconciles to the latest value.
-        bool? acknowledgedState = null;
-        string? acknowledgedSavedId = null;
-        try
+        bool apiSaved;
+        VkMusicTrack? apiSavedCopy = null;
+
+        IReadOnlyList<VkMusicTrack> libraryTracks = await _library.GetAllMyTracksAsync();
+        apiSaved = FindSavedTrack(track, libraryTracks, out apiSavedCopy);
+        SetTrackConfirmedState(track, identity, apiSaved, apiSavedCopy?.Id);
+
+        // Read the target only after the library read. Any number of clicks that
+        // happened during that read have collapsed into this one latest value.
+        bool desired = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
+            ? pending
+            : apiSaved;
+        if (desired == apiSaved) return;
+
+        if (desired)
         {
-            while (true)
-            {
-                bool apiSaved;
-                VkMusicTrack? apiSavedCopy = null;
-
-                // Read the full VK library once to establish the starting state.
-                // After an acknowledged add/delete, the returned VK result is the
-                // authoritative state for this worker; do not rescan up to 100,000
-                // tracks between rapid clicks.
-                if (acknowledgedState.HasValue)
-                {
-                    apiSaved = acknowledgedState.Value;
-                }
-                else
-                {
-                    IReadOnlyList<VkMusicTrack> libraryTracks = await _library.GetAllMyTracksAsync();
-                    apiSaved = FindSavedTrack(track, libraryTracks, out apiSavedCopy);
-                }
-
-                bool actual = acknowledgedState ?? apiSaved;
-                VkMusicTrack? savedCopy = apiSavedCopy;
-
-                SetTrackConfirmedState(track, identity, actual,
-                    savedCopy?.Id ?? (acknowledgedState == true ? acknowledgedSavedId : null));
-
-                bool desired = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
-                    ? pending
-                    : actual;
-                if (desired == actual)
-                    break;
-
-                if (desired)
-                {
-                    string newSavedId = await _library.AddTrackToMyMusicAsync(track);
-                    acknowledgedSavedId = newSavedId;
-                    acknowledgedState = true;
-                    SetTrackConfirmedState(track, identity, true, newSavedId);
-                }
-                else
-                {
-                    string savedId = savedCopy?.Id ??
-                        acknowledgedSavedId ??
-                        (_savedTrackIds.TryGetValue(identity, out string? linkedId) ? linkedId : "");
-                    if (string.IsNullOrWhiteSpace(savedId))
-                        throw new InvalidOperationException("Не найден ID сохранённой копии трека; удаление отменено, чтобы не удалить чужую запись.");
-
-                    await _library.RemoveTrackFromMyMusicAsync(savedId);
-                    acknowledgedSavedId = null;
-                    acknowledgedState = false;
-                    SetTrackConfirmedState(track, identity, false, null);
-                }
-
-                // Persist after the VK operation is acknowledged. A file-write
-                // failure must not roll the visible state back or issue a duplicate API call.
-                try { await SaveTrackLinksAsync(); }
-                catch (Exception ex)
-                {
-                    SetStatus("VK изменил трек, но локальная связь ID не сохранена: " + ex.Message);
-                }
-
-                // Loop: a click received during the VK request may have changed
-                // the final target. The worker follows that target without touching UI.
-            }
+            string newSavedId = await _library.AddTrackToMyMusicAsync(track);
+            SetTrackConfirmedState(track, identity, true, newSavedId);
         }
+        else
+        {
+            string savedId = apiSavedCopy?.Id ??
+                (_savedTrackIds.TryGetValue(identity, out string? linkedId) ? linkedId : "");
+            if (string.IsNullOrWhiteSpace(savedId))
+                throw new InvalidOperationException("Не найден ID сохранённой копии трека; удаление отменено, чтобы не удалить чужую запись.");
+
+            await _library.RemoveTrackFromMyMusicAsync(savedId);
+            SetTrackConfirmedState(track, identity, false, null);
+        }
+
+        try { await SaveTrackLinksAsync(); }
         catch (Exception ex)
         {
-            // Update only the confirmed VK state. The desired state belongs to the
-            // user and must survive failed reads/writes; the worker will retry it.
-            if (acknowledgedState.HasValue)
-                SetTrackConfirmedState(track, identity, acknowledgedState.Value, acknowledgedSavedId);
-            SetStatus("VK пока не синхронизировал трек; последнее нажатие сохранено: " + ex.Message);
-            throw;
-        }
-        finally
-        {
-            _trackSaveInFlight.Remove(identity);
-            // Deliberately no UI refresh here: verification must never repaint,
-            // revert, or otherwise interfere with the glyph selected by the user.
+            SetStatus("VK изменил трек, но локальная связь ID не сохранена: " + ex.Message);
         }
     }
 
