@@ -719,6 +719,14 @@ internal sealed class VkMusicWorkspace : UserControl
                     return new VkMusicTrack(audioId, ownerId, _nowPlaying.Text, _artist.Text, _currentDuration);
             }
         }
+
+        // Playback can start from recommendations/search before MainWindow has
+        // supplied a parseable stream ID. The selected playback item is already
+        // authoritative; do not disable its save button just because the stream
+        // ID is temporarily empty or uses an unexpected format.
+        if (_currentPlaybackTrack is { } selectedPlaybackTrack)
+            return selectedPlaybackTrack;
+
         return _queueIndex >= 0 && _queueIndex < _queue.Count ? _queue[_queueIndex] : null;
     }
 
