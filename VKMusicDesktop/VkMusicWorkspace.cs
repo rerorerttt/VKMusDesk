@@ -1253,8 +1253,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _coverPreviewDim = new Border { Background = Brush("#E6000000") };
         _coverPreviewDim.MouseDown += (_, e) =>
         {
-            if (ReferenceEquals(e.OriginalSource, _coverPreviewDim))
-                CloseCoverPreview();
+            if (!ReferenceEquals(e.OriginalSource, _coverPreviewDim)) return;
+            if (_coverPreviewFullScreen) ExitCoverFullScreen();
+            else CloseCoverPreview();
+            e.Handled = true;
         };
         Grid.SetRow(_coverPreviewDim, 1);
         layout.Children.Add(_coverPreviewDim);
