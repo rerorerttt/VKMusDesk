@@ -675,9 +675,6 @@ internal sealed class VkMusicLibraryService
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
-        // Match against the complete personal collection returned by VK.
-        // Omitting filters is intentional: "owned" excludes followed playlists,
-        // while the undocumented "all" value can suppress playlist results.
         await EnsureUserAsync();
         const int pageSize = 200;
         int pageLimit = Math.Clamp(maximumPages, 1, 100);
@@ -685,20 +682,28 @@ internal sealed class VkMusicLibraryService
         var results = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        for (int page = 0; page < pageLimit; page++)
+        // VK exposes separate collection filters. Read all three explicitly:
+        // owned playlists, followed (saved) playlists, and albums.
+        // Do not use filters="all": it previously returned an incomplete
+        // playlist set in the user's session.
+        foreach (string filter in new[] { "owned", "followed", "albums" })
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken);
-
-            foreach (VkMusicPlaylist item in batch)
+            for (int page = 0; page < pageLimit; page++)
             {
-                string key = item.OwnerId + "_" + item.Id;
-                if (MatchesSearchText(item.Title + " " + item.Artist, needle) && seen.Add(key))
-                    results.Add(item);
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
+                    offset: page * pageSize, count: pageSize,
+                    cancellationToken: cancellationToken, filters: filter);
 
-            if (batch.Count < pageSize) break;
+                foreach (VkMusicPlaylist item in batch)
+                {
+                    string key = item.OwnerId + "_" + item.Id;
+                    if (MatchesSearchText(item.Title + " " + item.Artist, needle) && seen.Add(key))
+                        results.Add(item);
+                }
+
+                if (batch.Count < pageSize) break;
+            }
         }
 
         return results;
