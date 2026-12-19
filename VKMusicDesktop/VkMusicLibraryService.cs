@@ -6,7 +6,9 @@ namespace VKMusicDesktop;
 
 internal sealed record VkMusicTrack(
     string Id, string OwnerId, string Title, string Artist, double Duration,
-    string CoverUrl = "", string AccessKey = "", string StreamUrl = "");
+    string CoverUrl = "", string AccessKey = "", string StreamUrl = "",
+    string ContextId = "", string ContextOwnerId = "", string ContextTitle = "",
+    string ContextAccessKey = "", bool ContextIsAlbum = true);
 
 internal sealed record VkMusicPlaylist(
     string Id, string OwnerId, string Title, string Description,
@@ -398,14 +400,33 @@ internal sealed class VkMusicLibraryService
                 string cover = FindCoverUrl(node);
                 if (node.TryGetProperty("album", out JsonElement album) && album.ValueKind == JsonValueKind.Object)
                     cover = FindCoverUrl(album);
+                var context = FindTrackContext(node);
                 tracks.Add(new VkMusicTrack(objectId, objectOwner, objectTitle, objectArtist, duration, cover,
-                    FirstString(node, "access_key", "accessKey"), FirstString(node, "url")));
+                    FirstString(node, "access_key", "accessKey"), FirstString(node, "url"),
+                    context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum));
             }
             return;
         }
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                 CollectTracks(property.Value, tracks, seen);
+    }
+
+    private static (string Id, string OwnerId, string Title, string AccessKey, bool IsAlbum)
+        FindTrackContext(JsonElement track)
+    {
+        foreach (string propertyName in new[] { "album", "playlist" })
+        {
+            if (!track.TryGetProperty(propertyName, out JsonElement context) ||
+                context.ValueKind != JsonValueKind.Object ||
+                !TryString(context, "id", out string id) ||
+                !TryString(context, "owner_id", out string ownerId))
+                continue;
+            return (id, ownerId, FirstString(context, "title"),
+                FirstString(context, "access_key", "accessKey"),
+                propertyName == "album");
+        }
+        return ("", "", "", "", true);
     }
 
     // audio.getAlbums uses a legacy response shape where "id" is the owner
