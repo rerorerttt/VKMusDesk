@@ -616,6 +616,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _queue = new List<VkMusicTrack>();
         _queueIndex = -1;
         SetStatus("Подбираем похожие треки…");
+        // Let WPF paint the loading state before starting the first VK request.
+        await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
             IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(sourceTrack, 0, 100);
