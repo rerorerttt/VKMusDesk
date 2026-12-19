@@ -1143,27 +1143,24 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void LinkCurrentPlaybackSaveIdentity(VkMusicTrack track, string identity)
     {
-        // The player can expose a playback object with a different VK ID from the
-        // queue/row object for the same recording. Link only the active playback
-        // object, and only when its normalized track fingerprint matches.
-        VkMusicTrack? playbackTrack = GetCurrentQueueTrack();
-        if (playbackTrack is null ||
-            TrackFingerprint(playbackTrack) != TrackFingerprint(track))
-            return;
+        // All visible representations of the same recording must resolve to the
+        // one click-owned desired state, even when VK exposes different copy IDs.
+        string fingerprint = TrackFingerprint(track);
 
-        string playbackIdentity = TrackIdentity(playbackTrack);
-        if (playbackIdentity != identity &&
-            !_savedCopySourceIdentities.ContainsKey(playbackIdentity))
-            _playbackTrackSourceIdentities[playbackIdentity] = identity;
-
-        if (_currentPlaybackTrack is { } currentPlayback &&
-            TrackFingerprint(currentPlayback) == TrackFingerprint(track))
+        void Link(VkMusicTrack candidate)
         {
-            string currentPlaybackIdentity = TrackIdentity(currentPlayback);
-            if (currentPlaybackIdentity != identity &&
-                !_savedCopySourceIdentities.ContainsKey(currentPlaybackIdentity))
-                _playbackTrackSourceIdentities[currentPlaybackIdentity] = identity;
+            if (TrackFingerprint(candidate) != fingerprint) return;
+            string candidateIdentity = TrackIdentity(candidate);
+            if (candidateIdentity != identity &&
+                !_savedCopySourceIdentities.ContainsKey(candidateIdentity))
+                _playbackTrackSourceIdentities[candidateIdentity] = identity;
         }
+
+        if (GetCurrentQueueTrack() is { } queueTrack) Link(queueTrack);
+        if (_currentPlaybackTrack is { } playbackTrack) Link(playbackTrack);
+
+        foreach (VkMusicTrack visibleTrack in _trackSaveButtonTracks.Values.ToArray())
+            Link(visibleTrack);
     }
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
