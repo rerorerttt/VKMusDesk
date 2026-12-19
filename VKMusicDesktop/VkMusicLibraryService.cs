@@ -380,7 +380,7 @@ internal sealed class VkMusicLibraryService
         }, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 50, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 100, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
         using JsonDocument result = await CallApiAsync("audio.searchPlaylists", new
@@ -392,7 +392,7 @@ internal sealed class VkMusicLibraryService
         return ParsePlaylists(result.RootElement, false);
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(string query, int count = 50, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(string query, int count = 100, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
         using JsonDocument result = await CallApiAsync("audio.searchAlbums", new
