@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj": {}
+    "E:\\Work\\Programms\\VKMusDesc\\24\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj": {}
   },
   "projects": {
-    "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj": {
+    "E:\\Work\\Programms\\VKMusDesc\\24\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj",
+        "projectUniqueName": "E:\\Work\\Programms\\VKMusDesc\\24\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj",
         "projectName": "VKMusicDesktop",
-        "projectPath": "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj",
+        "projectPath": "E:\\Work\\Programms\\VKMusDesc\\24\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj",
         "packagesPath": "C:\\Users\\Anton\\.nuget\\packages\\",
-        "outputPath": "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\obj\\",
+        "outputPath": "E:\\Work\\Programms\\VKMusDesc\\24\\VKMusDesk\\VKMusicDesktop\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\Anton\\AppData\\Roaming\\NuGet\\NuGet.Config"
@@ -47,6 +47,12 @@
               "target": "Package",
               "version": "[3.10.2, )"
             },
+            "Microsoft.NET.ILLink.Tasks": {
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[8.0.34, )",
+              "autoReferenced": true
+            },
             "Microsoft.Web.WebView2": {
               "target": "Package",
               "version": "[1.0.4402.50, )"
@@ -81,8 +87,20 @@
           "warn": true,
           "downloadDependencies": [
             {
+              "name": "Microsoft.AspNetCore.App.Runtime.win-x64",
+              "version": "[8.0.34, 8.0.34]"
+            },
+            {
+              "name": "Microsoft.NETCore.App.Runtime.win-x64",
+              "version": "[8.0.34, 8.0.34]"
+            },
+            {
               "name": "Microsoft.Windows.SDK.NET.Ref",
               "version": "[10.0.17763.56, 10.0.17763.56]"
+            },
+            {
+              "name": "Microsoft.WindowsDesktop.App.Runtime.win-x64",
+              "version": "[8.0.34, 8.0.34]"
             }
           ],
           "frameworkReferences": {
@@ -97,6 +115,11 @@
             }
           },
           "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\8.0.428/PortableRuntimeIdentifierGraph.json"
+        }
+      },
+      "runtimes": {
+        "win-x64": {
+          "#import": []
         }
       }
     }
