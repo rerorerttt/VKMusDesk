@@ -971,9 +971,8 @@ public partial class MainWindow : Window
 """;
 
     private bool _youtubeFullscreen;
-    private WindowState _preFullscreenWindowState;
     private bool _preFullscreenTopmost;
-    private Rect _preFullscreenBounds;
+    private NativeRect _preFullscreenNativeBounds;
     private GridLength _preFullscreenSidebarWidth;
     private GridLength _preFullscreenHeaderHeight;
     private GridLength _preFullscreenVuRowHeight;
@@ -1026,6 +1025,10 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(
         IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1093,13 +1096,12 @@ public partial class MainWindow : Window
 
         if (enabled)
         {
-            // Save the actual restored window bounds. A minimized state is never
-            // restored after fullscreen: the app returns to these same dimensions.
-            _preFullscreenWindowState = WindowState;
+            // Save the real native rectangle in physical pixels. It represents
+            // the exact visible window geometry, including a maximized window.
             _preFullscreenTopmost = Topmost;
-            _preFullscreenBounds = RestoreBounds;
-            if (_preFullscreenBounds.Width <= 0 || _preFullscreenBounds.Height <= 0)
-                _preFullscreenBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
+            if (!GetWindowRect(hwnd, out _preFullscreenNativeBounds))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                    "Не удалось сохранить исходный размер окна.");
             _preFullscreenSidebarWidth = RootLayoutGrid.ColumnDefinitions[0].Width;
             _preFullscreenHeaderHeight = RootLayoutGrid.RowDefinitions[0].Height;
             _preFullscreenVuRowHeight = RootLayoutGrid.RowDefinitions[1].Height;
@@ -1154,36 +1156,25 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Restore the original native frame and exact window dimensions on
-            // the same HWND. RestoreBounds is expressed in WPF device-independent
-            // units, while SetWindowPos expects physical pixels.
+            // Keep WPF WindowState untouched. Restore the original native style,
+            // physical bounds and z-order in one SetWindowPos operation; this
+            // avoids showing intermediate Normal/Maximized window sizes.
             WriteWindowStyle(hwnd, _preFullscreenNativeStyle);
             _youtubeFullscreen = false;
-
-            // Force a normal state before applying the saved bounds. Otherwise
-            // WPF can immediately re-apply maximized bounds over SetWindowPos.
-            WindowState = WindowState.Normal;
             RestoreFullscreenLayout();
 
-            var dpi = VisualTreeHelper.GetDpi(this);
-            int restoreX = (int)Math.Round(_preFullscreenBounds.Left * dpi.DpiScaleX);
-            int restoreY = (int)Math.Round(_preFullscreenBounds.Top * dpi.DpiScaleY);
-            int restoreWidth = (int)Math.Round(_preFullscreenBounds.Width * dpi.DpiScaleX);
-            int restoreHeight = (int)Math.Round(_preFullscreenBounds.Height * dpi.DpiScaleY);
-            if (restoreWidth > 0 && restoreHeight > 0)
-            {
-                _ = SetWindowPos(hwnd, HwndTopmost, restoreX, restoreY,
+            int restoreWidth = _preFullscreenNativeBounds.Right - _preFullscreenNativeBounds.Left;
+            int restoreHeight = _preFullscreenNativeBounds.Bottom - _preFullscreenNativeBounds.Top;
+            IntPtr insertAfter = _preFullscreenTopmost ? HwndTopmost : HwndNotTopmost;
+            if (restoreWidth > 0 && restoreHeight > 0 &&
+                !SetWindowPos(hwnd, insertAfter,
+                    _preFullscreenNativeBounds.Left, _preFullscreenNativeBounds.Top,
                     restoreWidth, restoreHeight,
-                    SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow | SwpNoActivate);
+                    SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow | SwpNoActivate))
+            {
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                    "Не удалось восстановить исходный размер окна.");
             }
-
-            if (_preFullscreenWindowState == WindowState.Maximized)
-                WindowState = WindowState.Maximized;
-
-            if (!_preFullscreenTopmost)
-                _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0,
-                    SwpNoOwnerZOrder | SwpNoActivate | SwpNoSize | SwpNoMove);
-            Topmost = _preFullscreenTopmost;
         }
     }
 
