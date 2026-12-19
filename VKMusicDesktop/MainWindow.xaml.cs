@@ -3437,7 +3437,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            VkPlayerSaveTrackButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentTrackId);
+            VkPlayerSaveTrackButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentTrackId) && (_vkMusicWorkspace?.HasCurrentTrack ?? false);
         }
     }
 
@@ -3516,7 +3516,7 @@ public partial class MainWindow : Window
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
             VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
-            VkPlayerSaveTrackButton.IsEnabled = hasTrack;
+            VkPlayerSaveTrackButton.IsEnabled = hasTrack && (_vkMusicWorkspace?.HasCurrentTrack ?? false);
             bool saved = _vkMusicWorkspace?.IsCurrentTrackSaved ?? false;
             VkPlayerSaveTrackButton.Content = saved ? "×" : "+";
             VkPlayerSaveTrackButton.Foreground = new System.Windows.Media.SolidColorBrush(
