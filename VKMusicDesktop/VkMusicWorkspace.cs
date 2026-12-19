@@ -1228,8 +1228,10 @@ internal sealed class VkMusicWorkspace : UserControl
             SetStatus("Собираем все страницы подборки и удаляем повторы…");
             var tracks = new List<VkMusicTrack>(_similarQueue.Count);
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
             string seedIdentity = _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id;
             seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(_similarSeedTrack));
+            seenTrackIdentities.Add(seedIdentity);
 
             void AddUniqueTracks(IEnumerable<VkMusicTrack> candidates)
             {
@@ -1237,9 +1239,12 @@ internal sealed class VkMusicWorkspace : UserControl
                 {
                     if (tracks.Count >= 600) break;
                     string identity = track.OwnerId + "_" + track.Id;
-                    if (identity == seedIdentity) continue;
+                    if (identity == seedIdentity || seenTrackIdentities.Contains(identity)) continue;
                     if (seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(track)))
+                    {
+                        seenTrackIdentities.Add(identity);
                         tracks.Add(track);
+                    }
                 }
             }
 
