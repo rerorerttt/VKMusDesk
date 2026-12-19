@@ -746,7 +746,7 @@ internal sealed class VkMusicWorkspace : UserControl
         try
         {
             IReadOnlyList<VkMusicPlaylist> albums =
-                await _library.GetAlbumsByArtistAsync(artist.Id, artist.Name);
+                await _library.GetAlbumsByArtistAsync(artist.Id, artist.Name, artist.Context);
             if (generation == _renderGeneration)
                 ShowPlaylists(albums, true, "Альбомы · " + artist.Name);
         }
