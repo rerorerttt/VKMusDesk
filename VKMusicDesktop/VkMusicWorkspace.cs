@@ -1056,8 +1056,11 @@ internal sealed class VkMusicWorkspace : UserControl
         else if (button.Content is StackPanel content)
         {
             foreach (var child in content.Children)
+            {
                 if (child is Path path) path.Stroke = Brush(color);
+                else if (child is Border { Child: Path icon }) icon.Stroke = Brush(color);
                 else if (child is TextBlock text) text.Foreground = Brush(color);
+            }
         }
     }
 
