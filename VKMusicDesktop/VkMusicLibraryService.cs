@@ -304,28 +304,29 @@ internal sealed class VkMusicLibraryService
             "Проверка наличия трека остановлена: библиотека VK превысила безопасный предел чтения.");
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(
+        int offset = 0, int count = 100, CancellationToken cancellationToken = default, string filters = "all")
     {
         await EnsureUserAsync();
-        // Current VK Music API returns the user's playlists and albums together.
-        // "filters" is optional; the only current documented filter is "owned".
-        var parameters = new Dictionary<string, object?>
+        // VK documents a maximum page size of 100 and separate filters for
+        // all/owned/followed/albums. extended=1 keeps owner metadata in the
+        // returned playlist objects so they can be parsed without guessing IDs.
+        using JsonDocument result = await CallApiAsync("audio.getPlaylists", new
         {
-            ["owner_id"] = _userId,
-            ["count"] = Math.Clamp(count, 1, 200),
-            ["offset"] = Math.Max(0, offset)
-        };
-        if (string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase))
-            parameters["filters"] = "owned";
-
-        using JsonDocument result = await CallApiAsync("audio.getPlaylists", parameters, cancellationToken);
-        return ParsePlaylists(UnwrapResponse(result.RootElement), false);
+            owner_id = _userId,
+            count = Math.Clamp(count, 1, 100),
+            offset = Math.Max(0, offset),
+            extended = 1,
+            filters = string.IsNullOrWhiteSpace(filters) ? "all" : filters
+        }, cancellationToken);
+        return ParsePlaylists(UnwrapResponse(result.RootElement), 
+            string.Equals(filters, "albums", StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(
+        int offset = 0, int count = 100, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(offset, count, cancellationToken);
-        return all.Where(item => item.IsAlbum).ToArray();
+        return await GetMyPlaylistsAsync(offset, count, cancellationToken, "albums");
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -547,13 +548,13 @@ internal sealed class VkMusicLibraryService
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(
-        string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "")
+        string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "all")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
         string needle = query.Trim();
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        const int pageSize = 200;
+        const int pageSize = 100;
         for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -574,24 +575,28 @@ internal sealed class VkMusicLibraryService
         string query, int maximumPages = 50, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
-        // VK's current audio.getPlaylists is the single source for both personal
-        // playlists and albums. Do not issue the unsupported legacy filters=albums
-        // request or search the two collections independently.
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        const int pageSize = 200;
-        for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
+
+        // VK separates ordinary playlists and albums behind distinct documented
+        // filters. Search both collections, then merge by the real owner/id pair.
+        foreach (string filter in new[] { "all", "albums" })
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken);
-            foreach (VkMusicPlaylist item in batch)
+            const int pageSize = 100;
+            for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
             {
-                string key = item.OwnerId + "_" + item.Id;
-                if (MatchesSearchText(item.Title + " " + item.Artist, query) && seen.Add(key))
-                    matches.Add(item);
+                cancellationToken.ThrowIfCancellationRequested();
+                IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
+                    offset: page * pageSize, count: pageSize,
+                    cancellationToken: cancellationToken, filters: filter);
+                foreach (VkMusicPlaylist item in batch)
+                {
+                    string key = item.OwnerId + "_" + item.Id;
+                    if (MatchesSearchText(item.Title + " " + item.Artist, query) && seen.Add(key))
+                        matches.Add(item);
+                }
+                if (batch.Count < pageSize) break;
             }
-            if (batch.Count < pageSize) break;
         }
         return matches;
     }
@@ -721,11 +726,13 @@ internal sealed class VkMusicLibraryService
 
             try
             {
+                // audio.addToPlaylist accepts a comma-separated "audios" list.
+                // Each item is a reference owner_id_audio_id[_access_key], not a file.
                 using JsonDocument _ = await CallApiAsync("audio.addToPlaylist", new
                 {
                     owner_id = _userId,
                     playlist_id = playlistId,
-                    audio_ids = audioIds
+                    audios = audioIds
                 }, cancellationToken, TimeSpan.FromSeconds(45));
                 lastWriteError = null;
             }
