@@ -767,6 +767,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _similarQueue.Clear();
         _similarQueueIndex = -1;
         _queueIndex = -1;
+        _similarSelectionSaved = false;
+        _savingSimilarSelection = false;
+        UpdateSimilarSaveButton();
         SetStatus("Подбираем похожие треки…");
         // Let WPF paint the loading state before starting the first VK request.
         await Dispatcher.Yield(DispatcherPriority.Background);
@@ -788,12 +791,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 return;
             }
 
+            UpdateSimilarSaveButton();
             SetStatus("Похожие треки · " + _similarQueue.Count + " найдено");
             await PlaySimilarAtAsync(0);
         }
         catch (Exception ex)
         {
             _isSimilarMode = false;
+            UpdateSimilarSaveButton();
             SetStatus("Не удалось подобрать похожие треки: " + ex.Message);
         }
     }
@@ -802,6 +807,7 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         _isSimilarMode = false;
         _similarSeedTrack = null;
+        UpdateSimilarSaveButton();
         _queue = _visibleQueue;
         await PlayAtAsync(index);
     }
