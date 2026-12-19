@@ -72,7 +72,13 @@ internal static class ThemePalette
                 brush = new SolidColorBrush(color);
                 SharedBrushes[role] = brush;
             }
-            else if (brush.Color != color) brush.Color = color;
+            else if (brush.IsFrozen || brush.Color != color)
+            {
+                // WPF may freeze a shared Freezable after it is attached to a resource/property.
+                // Never mutate a frozen brush; replace the cached instance instead.
+                brush = new SolidColorBrush(color);
+                SharedBrushes[role] = brush;
+            }
             return brush;
         }
     }
@@ -295,8 +301,12 @@ internal static class ThemePalette
     private static void UpdateSharedBrushes()
     {
         lock (Sync)
-            foreach (var pair in SharedBrushes)
-                pair.Value.Color = GetColor(pair.Key);
+        {
+            // Shared brushes can become frozen once WPF uses them in the visual tree.
+            // Replace instances rather than assigning to SolidColorBrush.Color.
+            foreach (var role in SharedBrushes.Keys.ToArray())
+                SharedBrushes[role] = new SolidColorBrush(GetColor(role));
+        }
     }
 
     private static void UpdateApplicationResources()
