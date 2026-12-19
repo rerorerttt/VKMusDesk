@@ -14,7 +14,7 @@ internal sealed record VkMusicTrack(
 internal sealed record VkMusicPlaylist(
     string Id, string OwnerId, string Title, string Description,
     string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false,
-    string FullCoverUrl = "");
+    string FullCoverUrl = "", string Artist = "");
 
 /// <summary>
 /// VK-specific data adapter. All VK web API calls execute in the authenticated
@@ -254,6 +254,30 @@ internal sealed class VkMusicLibraryService
         return default;
     }
 
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchMyTracksAsync(
+        string query, int count = 1000, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
+        const int pageSize = 200;
+        int targetCount = Math.Clamp(count, 1, 1000);
+        var matches = new List<VkMusicTrack>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int offset = 0; offset < 10000 && matches.Count < targetCount; offset += pageSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<VkMusicTrack> page = await GetMyTracksAsync(offset, pageSize, cancellationToken);
+            foreach (VkMusicTrack track in page)
+            {
+                if (MatchesSearchText(track.Title + " " + track.Artist, query) &&
+                    seen.Add(track.OwnerId + "_" + track.Id))
+                    matches.Add(track);
+                if (matches.Count >= targetCount) break;
+            }
+            if (page.Count < pageSize) break;
+        }
+        return matches;
+    }
+
     public async Task<IReadOnlyList<VkMusicTrack>> GetAllMyTracksAsync(CancellationToken cancellationToken = default)
     {
         const int pageSize = 200;
@@ -416,7 +440,7 @@ internal sealed class VkMusicLibraryService
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(
-        string query, int count = 1000, CancellationToken cancellationToken = default)
+        string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
         const int pageSize = 100;
@@ -437,7 +461,9 @@ internal sealed class VkMusicLibraryService
             IReadOnlyList<VkMusicPlaylist> page = ParsePlaylists(result.RootElement, true);
             foreach (VkMusicPlaylist album in page)
             {
-                if (!MatchesSearchText(album.Title, normalizedQuery))
+                if (!string.IsNullOrWhiteSpace(artistQuery)
+                    ? !MatchesSearchText(album.Artist, artistQuery)
+                    : !MatchesSearchText(album.Title + " " + album.Artist, normalizedQuery))
                     continue;
                 if (seen.Add(album.OwnerId + "_" + album.Id))
                     albums.Add(album);
@@ -487,7 +513,7 @@ internal sealed class VkMusicLibraryService
                 continue;
             string identity = track.OwnerId + "_" + track.Id;
             if (seen.Add(identity)) uniqueTracks.Add(track);
-            if (uniqueTracks.Count == 1000) break;
+            if (uniqueTracks.Count == 50) break;
         }
         if (uniqueTracks.Count == 0)
             throw new InvalidOperationException("В подборке нет треков, которые VK может добавить в плейлист.");
@@ -504,7 +530,7 @@ internal sealed class VkMusicLibraryService
 
         try
         {
-            const int batchSize = 100;
+            const int batchSize = 50;
             for (int offset = 0; offset < uniqueTracks.Count; offset += batchSize)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -517,10 +543,29 @@ internal sealed class VkMusicLibraryService
                     owner_id = _userId,
                     playlist_id = playlistId,
                     audio_ids = audioIds
-                }, cancellationToken);
+                }, cancellationToken, TimeSpan.FromSeconds(90));
                 JsonElement addResponse = UnwrapResponse(added.RootElement);
                 if (addResponse.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
                     throw new InvalidOperationException("VK вернул пустой ответ при добавлении треков.");
+
+                using JsonDocument verification = await CallApiAsync("audio.get", new
+                {
+                    owner_id = _userId,
+                    album_id = playlistId,
+                    count = 100,
+                    offset = 0
+                }, cancellationToken, TimeSpan.FromSeconds(45));
+                var savedIds = ParseTracks(verification.RootElement)
+                    .Select(track => track.OwnerId + "_" + track.Id)
+                    .ToHashSet(StringComparer.Ordinal);
+                string[] missing = uniqueTracks
+                    .Select(track => track.OwnerId + "_" + track.Id)
+                    .Where(identity => !savedIds.Contains(identity))
+                    .ToArray();
+                if (missing.Length > 0)
+                    throw new InvalidOperationException(
+                        "VK подтвердил запрос, но проверка плейлиста обнаружила " +
+                        missing.Length + " несохранённых треков.");
             }
         }
         catch (Exception addError)
@@ -635,7 +680,8 @@ internal sealed class VkMusicLibraryService
         finally { _apiReadyGate.Release(); }
     }
 
-    private async Task<JsonDocument> CallApiAsync(string method, object parameters, CancellationToken cancellationToken)
+    private async Task<JsonDocument> CallApiAsync(string method, object parameters,
+        CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         await EnsureApiReadyAsync(cancellationToken);
@@ -658,9 +704,10 @@ internal sealed class VkMusicLibraryService
             throw new InvalidOperationException("Не удалось запустить запрос VK API.");
 
         var timer = System.Diagnostics.Stopwatch.StartNew();
+        TimeSpan requestTimeout = timeout ?? TimeSpan.FromSeconds(30);
         try
         {
-            while (timer.Elapsed < TimeSpan.FromSeconds(30))
+            while (timer.Elapsed < requestTimeout)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string stateRaw = await _web.ExecuteScriptAsync(
@@ -699,7 +746,7 @@ internal sealed class VkMusicLibraryService
                 }
                 await Task.Delay(100, cancellationToken);
             }
-            throw new TimeoutException("VK API " + method + " не ответил за 30 секунд.");
+            throw new TimeoutException("VK API " + method + " не ответил за " + (int)requestTimeout.TotalSeconds + " секунд.");
         }
         finally
         {
@@ -843,7 +890,8 @@ internal sealed class VkMusicLibraryService
             if (seen.Add(key))
                 result.Add(new VkMusicPlaylist(id, owner, title, FirstString(node, "description"),
                     FindCoverUrl(node, thumbnail: true), ReadTrackCount(node),
-                    FirstString(node, "access_key", "accessKey"), true, FindCoverUrl(node)));
+                    FirstString(node, "access_key", "accessKey"), true, FindCoverUrl(node),
+                    FirstString(node, "artist", "artist_name", "performer")));
         }
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
@@ -880,7 +928,8 @@ internal sealed class VkMusicLibraryService
                 result.Add(new VkMusicPlaylist(id, owner, title,
                     FirstString(node, "description"), cover,
                     ReadTrackCount(node),
-                    FirstString(node, "access_key", "accessKey"), albums, fullCover));
+                    FirstString(node, "access_key", "accessKey"), albums, fullCover,
+                    FirstString(node, "artist", "artist_name", "performer")));
             }
         }
         foreach (JsonProperty property in node.EnumerateObject())
