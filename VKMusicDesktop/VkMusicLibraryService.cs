@@ -179,21 +179,28 @@ internal sealed class VkMusicLibraryService
         JsonElement section = FindRecentSection(firstPage.RootElement);
         string sectionId = FirstString(section, "id", "section_id");
         string nextFrom = FirstString(section, "next_from");
+        bool fetchSectionFirstPage = tracks.Count == 0 && !string.IsNullOrWhiteSpace(sectionId);
         var cursors = new HashSet<string>(StringComparer.Ordinal);
 
         while (tracks.Count < maximumCount &&
                !string.IsNullOrWhiteSpace(sectionId) &&
-               !string.IsNullOrWhiteSpace(nextFrom) &&
-               cursors.Add(nextFrom))
+               (fetchSectionFirstPage || !string.IsNullOrWhiteSpace(nextFrom)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument nextPage = await CallApiAsync("catalog.getSection", new
+            if (!fetchSectionFirstPage && !cursors.Add(nextFrom))
+                break;
+
+            var parameters = new Dictionary<string, object>
             {
-                section_id = sectionId,
-                need_blocks = 1,
-                extended = 1,
-                start_from = nextFrom
-            }, cancellationToken);
+                ["section_id"] = sectionId,
+                ["need_blocks"] = 1,
+                ["extended"] = 1
+            };
+            if (!fetchSectionFirstPage)
+                parameters["start_from"] = nextFrom;
+
+            using JsonDocument nextPage = await CallApiAsync("catalog.getSection", parameters, cancellationToken);
+            fetchSectionFirstPage = false;
 
             int previousCount = tracks.Count;
             AddRecentTracks(nextPage.RootElement, tracks, seen, maximumCount);
