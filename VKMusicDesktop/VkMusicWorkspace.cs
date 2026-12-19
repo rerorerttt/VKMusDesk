@@ -711,7 +711,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 _myTrackIds.Remove(fingerprint);
                 _savedTrackIds.Remove(key);
                 _savedTrackIds.Remove(fingerprint);
-                button.Content = CreateTrackActionGlyph("add", "#A1A1A1");
+                button.Content = "+";
                 button.ToolTip = "Добавить в мои треки";
                 button.Foreground = Brush("#A1A1A1");
                 SetStatus("Трек удалён из моих треков");
@@ -723,7 +723,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 _myTrackIds.Add(fingerprint);
                 _savedTrackIds[key] = savedId;
                 _savedTrackIds[fingerprint] = savedId;
-                button.Content = CreateTrackActionGlyph("remove", "#F5F5F5");
+                button.Content = "×";
                 button.ToolTip = "Удалить из моих треков";
                 button.Foreground = Brush("#F5F5F5");
                 SetStatus("Трек добавлен в мои треки");
@@ -1006,12 +1006,12 @@ internal sealed class VkMusicWorkspace : UserControl
             downloadButton.Opacity = 0;
             downloadButton.IsHitTestVisible = false;
         };
-        spectrumButton.MouseEnter += (_, _) => SetTrackActionGlyphColor(spectrumButton, "#FFFFFF");
-        spectrumButton.MouseLeave += (_, _) => SetTrackActionGlyphColor(spectrumButton, "#A1A1A1");
+        spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
+        spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
         downloadButton.MouseEnter += (_, _) => SetDownloadActionForeground(downloadButton, "#FFFFFF");
         downloadButton.MouseLeave += (_, _) => SetDownloadActionForeground(downloadButton, "#A1A1A1");
-        saveButton.MouseEnter += (_, _) => SetTrackActionGlyphColor(saveButton, "#FFFFFF");
-        saveButton.MouseLeave += (_, _) => SetTrackActionGlyphColor(saveButton, IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
+        saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
+        saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
         row.MouseLeftButtonUp += async (_, e) =>
         {
             if (e.Handled || playButton.IsMouseOver) return;
