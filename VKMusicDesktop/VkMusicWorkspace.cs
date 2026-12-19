@@ -17,6 +17,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly VkMusicLibraryService _library;
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
+    private readonly Func<VkMusicTrack, int, int, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
@@ -52,6 +53,13 @@ internal sealed class VkMusicWorkspace : UserControl
     private TextBlock _durationLabel = null!;
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
+    private List<VkMusicTrack> _visibleQueue = new();
+    private bool _isSimilarMode;
+    private VkMusicTrack? _similarSeedTrack;
+    private int _similarOffset;
+    private bool _similarHasMorePages;
+    private bool _loadingSimilarPage;
+    private readonly HashSet<string> _similarSeenTrackIds = new(StringComparer.Ordinal);
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
@@ -99,7 +107,8 @@ internal sealed class VkMusicWorkspace : UserControl
         Func<VkMusicPlaylist, IReadOnlyList<VkMusicTrack>, Task> downloadPlaylist,
         Action<double> seek,
         Action<double> volume,
-        Func<VkMusicTrack, Task>? showSpectrogram = null)
+        Func<VkMusicTrack, Task>? showSpectrogram = null,
+        Func<VkMusicTrack, int, int, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null)
     {
         _library = library;
         _playTrack = playTrack;
@@ -111,6 +120,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _seek = seek;
         _volume = volume;
         _showSpectrogram = showSpectrogram;
+        _getSimilarTracks = getSimilarTracks;
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
@@ -476,8 +486,118 @@ internal sealed class VkMusicWorkspace : UserControl
     public void PlayNextAfterEnd()
     {
         if (_queue.Count == 0) return;
+        if (_isSimilarMode)
+        {
+            _ = AdvanceSimilarQueueAfterEndAsync();
+            return;
+        }
         int nextIndex = _queueIndex < 0 ? 0 : (_queueIndex + 1) % _queue.Count;
         _ = PlayAtAsync(nextIndex);
+    }
+
+    private async Task AdvanceSimilarQueueAfterEndAsync()
+    {
+        if (_loadingSimilarPage) return;
+        int nextIndex = _queueIndex + 1;
+        if (nextIndex < _queue.Count)
+        {
+            await PlayAtAsync(nextIndex);
+            return;
+        }
+
+        if (!_similarHasMorePages || _similarSeedTrack is null || _getSimilarTracks is null)
+        {
+            _isSimilarMode = false;
+            SetStatus("Подходящие рекомендации закончились");
+            _stop();
+            return;
+        }
+
+        _loadingSimilarPage = true;
+        try
+        {
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
+                _similarOffset += page.Count;
+                foreach (VkMusicTrack track in page)
+                {
+                    string key = track.OwnerId + "_" + track.Id;
+                    if (key == _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id) continue;
+                    if (_similarSeenTrackIds.Add(key)) _queue.Add(track);
+                }
+                _similarHasMorePages = page.Count >= 100;
+                if (_queue.Count > nextIndex)
+                {
+                    await PlayAtAsync(nextIndex);
+                    return;
+                }
+                if (!_similarHasMorePages) break;
+            }
+
+            _isSimilarMode = false;
+            SetStatus("Новых рекомендаций больше нет");
+            _stop();
+        }
+        catch (Exception ex)
+        {
+            _isSimilarMode = false;
+            SetStatus("Не удалось получить следующие рекомендации: " + ex.Message);
+            _stop();
+        }
+        finally { _loadingSimilarPage = false; }
+    }
+
+    private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
+    {
+        if (_getSimilarTracks is null)
+        {
+            SetStatus("Подбор похожих треков недоступен");
+            return;
+        }
+
+        _isSimilarMode = true;
+        _similarSeedTrack = sourceTrack;
+        _similarOffset = 0;
+        _similarHasMorePages = false;
+        _similarSeenTrackIds.Clear();
+        _queue.Clear();
+        _queueIndex = -1;
+        SetStatus("Подбираем похожие треки…");
+        try
+        {
+            IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(sourceTrack, 0, 100);
+            _similarOffset = page.Count;
+            foreach (VkMusicTrack track in page)
+            {
+                string key = track.OwnerId + "_" + track.Id;
+                if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
+                if (_similarSeenTrackIds.Add(key)) _queue.Add(track);
+            }
+            _similarHasMorePages = page.Count >= 100;
+            if (_queue.Count == 0)
+            {
+                _isSimilarMode = false;
+                SetStatus("VK не вернул похожие треки для этой композиции");
+                return;
+            }
+
+            SetStatus("Похожие треки · " + _queue.Count + " найдено");
+            await PlayAtAsync(0);
+        }
+        catch (Exception ex)
+        {
+            _isSimilarMode = false;
+            SetStatus("Не удалось подобрать похожие треки: " + ex.Message);
+        }
+    }
+
+    private async Task PlayVisibleAtAsync(int index)
+    {
+        _isSimilarMode = false;
+        _similarSeedTrack = null;
+        _queue = _visibleQueue;
+        await PlayAtAsync(index);
     }
 
     public void SetStatus(string message) => _status.Text = message;
@@ -813,6 +933,9 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         int generation = ++_renderGeneration;
         _queue = tracks.ToList();
+        _visibleQueue = _queue;
+        _isSimilarMode = false;
+        _similarSeedTrack = null;
         _queueIndex = -1;
         _trackRowVisuals.Clear();
         _trackPlayButtons.Clear();
@@ -895,7 +1018,7 @@ internal sealed class VkMusicWorkspace : UserControl
             if (_currentTrackId == trackId && !_currentTrackStopped)
                 _playPause();
             else
-                await PlayAtAsync(index);
+                await PlayVisibleAtAsync(index);
         };
         Grid.SetColumn(playButton, 0);
         row.Children.Add(playButton);
@@ -938,6 +1061,28 @@ internal sealed class VkMusicWorkspace : UserControl
             await RunTrackDownloadAsync(track, downloadButton);
         };
         actions.Children.Add(downloadButton);
+
+        var similarButton = new Button
+        {
+            Content = CreateCenteredActionGlyph("≈", 19, FontWeights.Normal),
+            Width = 28, Height = 28, Padding = new Thickness(0),
+            Foreground = Brush("#A1A1A1"),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
+            ToolTip = "Подобрать похожие треки",
+            IsEnabled = _getSimilarTracks is not null
+        };
+        similarButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            similarButton.IsEnabled = false;
+            try { await StartSimilarTracksAsync(track); }
+            finally { similarButton.IsEnabled = _getSimilarTracks is not null; }
+        };
+        similarButton.Margin = new Thickness(1, 0, 1, 0);
+        actions.Children.Add(similarButton);
 
         bool saved = IsTrackSaved(track);
         var saveButton = new Button
@@ -991,6 +1136,8 @@ internal sealed class VkMusicWorkspace : UserControl
             saveButton.IsHitTestVisible = true;
             spectrumButton.Opacity = 1;
             spectrumButton.IsHitTestVisible = true;
+            similarButton.Opacity = 1;
+            similarButton.IsHitTestVisible = true;
             downloadButton.Opacity = 1;
             downloadButton.IsHitTestVisible = true;
         };
@@ -1001,6 +1148,8 @@ internal sealed class VkMusicWorkspace : UserControl
             saveButton.IsHitTestVisible = false;
             spectrumButton.Opacity = 0;
             spectrumButton.IsHitTestVisible = false;
+            similarButton.Opacity = 0;
+            similarButton.IsHitTestVisible = false;
             downloadButton.Opacity = 0;
             downloadButton.IsHitTestVisible = false;
         };
@@ -1008,12 +1157,14 @@ internal sealed class VkMusicWorkspace : UserControl
         downloadButton.MouseLeave += (_, _) => SetDownloadActionForeground(downloadButton, "#A1A1A1");
         spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
         spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
+        similarButton.MouseEnter += (_, _) => similarButton.Foreground = Brush("#FFFFFF");
+        similarButton.MouseLeave += (_, _) => similarButton.Foreground = Brush("#A1A1A1");
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
         saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
         row.MouseLeftButtonUp += async (_, e) =>
         {
             if (e.Handled || playButton.IsMouseOver) return;
-            await PlayAtAsync(index);
+            await PlayVisibleAtAsync(index);
             e.Handled = true;
         };
 
