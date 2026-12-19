@@ -765,9 +765,18 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void RegisterSavedTrackCopy(VkMusicTrack track)
     {
-        _myTrackIds.Add(SavedStateIdentity(track));
+        string identity = SavedStateIdentity(track);
+        string fingerprint = TrackFingerprint(track);
+        _myTrackIds.Add(identity);
         _myTrackIds.Add(track.Id);
-        _myTrackIds.Add(TrackFingerprint(track));
+        _myTrackIds.Add(fingerprint);
+
+        // When the item predates our local link file, its VK-owned copy ID is
+        // still the ID audio.delete must receive. Preserve any exact saved-copy
+        // mapping already loaded from disk.
+        _savedTrackIds.TryAdd(identity, track.Id);
+        _savedTrackIds.TryAdd(track.Id, track.Id);
+        _savedTrackIds.TryAdd(fingerprint, track.Id);
     }
 
     private void UnregisterSavedTrackCopy(VkMusicTrack track, string savedId)
@@ -1202,7 +1211,7 @@ internal sealed class VkMusicWorkspace : UserControl
             item.Content = item.Content is TextBlock
                 ? CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light)
                 : saved ? "×" : "+";
-            item.Foreground = Brush(item.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#F5F5F5");
+            item.Foreground = Brush(item.IsMouseOver ? "#FFFFFF" : item.Content is TextBlock && !saved ? "#A1A1A1" : "#F5F5F5");
             item.ToolTip = saved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты";
             item.IsEnabled = !busy;
         }
