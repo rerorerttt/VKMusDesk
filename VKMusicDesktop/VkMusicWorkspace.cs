@@ -624,7 +624,7 @@ internal sealed class VkMusicWorkspace : UserControl
             SearchCategory.MyPlaylists, SearchCategory.MyTracks, SearchCategory.AllTracks,
             SearchCategory.AllPlaylists, SearchCategory.Albums
         };
-        await Task.WhenAll(categories.Select(async category =>
+        Task[] previewTasks = categories.Select(async category =>
         {
             try
             {
@@ -666,12 +666,10 @@ internal sealed class VkMusicWorkspace : UserControl
                         FontSize = 10, Foreground = Brush("#A08080"), TextTrimming = TextTrimming.CharacterEllipsis });
                 }
             }
-        }));
+        }).Cast<Task>().Append(LoadArtistSuggestionsAsync(query, generation, token)).ToArray();
+        await Task.WhenAll(previewTasks);
         if (generation == _searchPreviewGeneration && !token.IsCancellationRequested)
-        {
-            await LoadArtistSuggestionsAsync(query, generation, token);
             SetStatus("Нажмите на название раздела, чтобы открыть его полностью");
-        }
     }
 
     private async Task LoadArtistSuggestionsAsync(string query, int generation, CancellationToken cancellationToken)
@@ -895,23 +893,23 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             case SearchCategory.MyPlaylists:
                 return (Array.Empty<VkMusicTrack>(),
-                    (await _library.SearchMyPlaylistsAndAlbumsAsync(query, maximumPages: 50,
-                        cancellationToken: cancellationToken)).Take(6).ToArray());
+                    await _library.SearchMyPlaylistsAndAlbumsPreviewAsync(query, count: 6,
+                        cancellationToken: cancellationToken));
             case SearchCategory.MyTracks:
-                return ((await _library.SearchMyTracksAsync(query, count: 6,
-                    cancellationToken: cancellationToken)).Take(6).ToArray(), Array.Empty<VkMusicPlaylist>());
+                return (await _library.SearchMyTracksPreviewAsync(query, count: 6,
+                    cancellationToken: cancellationToken), Array.Empty<VkMusicPlaylist>());
             case SearchCategory.AllTracks:
-                return ((await _library.SearchTracksAsync(query, count: 6,
-                    cancellationToken: cancellationToken)).Take(6).ToArray(), Array.Empty<VkMusicPlaylist>());
+                return (await _library.SearchTracksPreviewAsync(query, count: 6,
+                    cancellationToken: cancellationToken), Array.Empty<VkMusicPlaylist>());
             case SearchCategory.AllPlaylists:
                 return (Array.Empty<VkMusicTrack>(),
-                    (await _library.SearchPlaylistsAsync(query, count: 30,
+                    (await _library.SearchPlaylistsAsync(query, count: 6,
                         cancellationToken: cancellationToken)).Take(6).ToArray());
             case SearchCategory.Albums:
                 IReadOnlyList<VkMusicPlaylist> albumPreview = _selectedSearchArtist is null
-                    ? await _library.SearchAlbumsAsync(query, count: 30, cancellationToken: cancellationToken)
+                    ? await _library.SearchAlbumsAsync(query, count: 6, cancellationToken: cancellationToken)
                     : await _library.GetAlbumsByArtistAsync(_selectedSearchArtist.Id, _selectedSearchArtist.Name,
-                        _selectedSearchArtist.Context, count: 30, cancellationToken: cancellationToken);
+                        _selectedSearchArtist.Context, count: 6, cancellationToken: cancellationToken);
                 return (Array.Empty<VkMusicTrack>(), albumPreview.Take(6).ToArray());
             default:
                 return (Array.Empty<VkMusicTrack>(), Array.Empty<VkMusicPlaylist>());
