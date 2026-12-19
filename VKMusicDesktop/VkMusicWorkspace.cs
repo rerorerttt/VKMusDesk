@@ -752,6 +752,11 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
     {
+        if (_savingSimilarSelection)
+        {
+            SetStatus("Дождитесь завершения сохранения текущей подборки.");
+            return;
+        }
         _isHistoryView = false;
         if (_getSimilarTracks is null)
         {
