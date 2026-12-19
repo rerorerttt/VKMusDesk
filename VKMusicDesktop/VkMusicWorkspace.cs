@@ -535,12 +535,13 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void PlayNextAfterEnd()
     {
-        if (_queue.Count == 0) return;
         if (_isSimilarMode)
         {
+            if (_similarQueue.Count == 0) return;
             _ = AdvanceSimilarQueueAfterEndAsync();
             return;
         }
+        if (_queue.Count == 0) return;
         int nextIndex = _queueIndex < 0 ? 0 : (_queueIndex + 1) % _queue.Count;
         _ = PlayAtAsync(nextIndex);
     }
@@ -624,7 +625,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 string key = track.OwnerId + "_" + track.Id;
                 if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
-                if (_similarSeenTrackIds.Add(key)) _queue.Add(track);
+                if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
             }
             _similarHasMorePages = page.Count >= 100;
             if (_similarQueue.Count == 0)
