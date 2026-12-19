@@ -74,6 +74,12 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly HashSet<string> _loadedPlaylistKeys = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loadedTrackKeys = new(StringComparer.Ordinal);
     private bool _isMyMusicView;
+    private bool _isHistoryView;
+    private const int PlaybackHistoryLimit = 1000;
+    private static readonly string PlaybackHistoryPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusDesk", "playback-history.json");
+    private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
     private bool _isMyPlaylistsView;
     private bool _hasMoreTrackPages;
     private bool _hasMorePlaylistPages;
@@ -632,6 +638,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
     {
+        _isHistoryView = false;
         if (_getSimilarTracks is null)
         {
             SetStatus("Подбор похожих треков недоступен");
@@ -1047,22 +1054,58 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
+        _isHistoryView = true;
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
-        await RunLoadAsync(async () =>
+        await RunLoadAsync(() =>
         {
-            IReadOnlyList<VkMusicTrack> tracks = await _library.GetRecentTracksAsync(1000);
+            IReadOnlyList<VkMusicTrack> tracks = ReadPlaybackHistory();
             ShowTracks(tracks, "История");
-            _content.Children.Insert(1, new TextBlock
+            SetStatus(tracks.Count + " прослушанных треков");
+            return Task.CompletedTask;
+        }, "Загрузка истории прослушиваний…");
+
+    }
+
+    private IReadOnlyList<VkMusicTrack> ReadPlaybackHistory()
+    {
+        try
+        {
+            if (!File.Exists(PlaybackHistoryPath)) return Array.Empty<VkMusicTrack>();
+            string json = File.ReadAllText(PlaybackHistoryPath);
+            List<PlaybackHistoryEntry>? entries = JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(json);
+            return entries?.OrderByDescending(entry => entry.PlayedAt)
+                .Take(PlaybackHistoryLimit).Select(entry => entry.Track).ToArray()
+                ?? Array.Empty<VkMusicTrack>();
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось прочитать историю: " + ex.Message);
+            return Array.Empty<VkMusicTrack>();
+        }
+    }
+
+    private void RecordPlaybackHistory(VkMusicTrack track)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PlaybackHistoryPath)!);
+            List<PlaybackHistoryEntry> entries = new();
+            if (File.Exists(PlaybackHistoryPath))
             {
-                Text = "Загружены последние прослушанные треки из VK. VK не передаёт надёжное время каждого прослушивания, поэтому здесь могут быть записи не только за сегодня.",
-                Foreground = Brush("#A1A1A1"), FontSize = 11,
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -8, 0, 16)
-            });
-            SetStatus(tracks.Count + " недавних треков из VK");
-        }, "Восстановление истории из VK…");
+                try { entries = JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(File.ReadAllText(PlaybackHistoryPath)) ?? new(); }
+                catch { entries = new(); }
+            }
+            entries.Insert(0, new PlaybackHistoryEntry(track with { StreamUrl = "" }, DateTime.Now));
+            if (entries.Count > PlaybackHistoryLimit)
+                entries.RemoveRange(PlaybackHistoryLimit, entries.Count - PlaybackHistoryLimit);
+            string temporary = PlaybackHistoryPath + ".tmp";
+            File.WriteAllText(temporary, JsonSerializer.Serialize(entries));
+            File.Move(temporary, PlaybackHistoryPath, true);
+        }
+        catch (Exception ex) { SetStatus("Не удалось сохранить историю: " + ex.Message); }
     }
 
     private async Task LoadPlaylistsAsync()
@@ -1570,6 +1613,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task SearchAsync()
     {
+        _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
         _hasMoreTrackPages = false;
@@ -1599,6 +1643,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
     {
+        _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
         _hasMoreTrackPages = false;
@@ -2648,6 +2693,7 @@ internal sealed class VkMusicWorkspace : UserControl
             SetStatus("Подготовка потока…");
             await _playTrack(_similarQueue[index]);
             RegisterPlaybackTrackIdentity(_similarQueue[index]);
+            RecordPlaybackHistory(_similarQueue[index]);
             RefreshTrackSaveButtons(_similarQueue[index]);
             SetStatus("Воспроизведение похожих треков");
         }
@@ -2668,6 +2714,7 @@ internal sealed class VkMusicWorkspace : UserControl
             SetStatus("Подготовка потока…");
             await _playTrack(_queue[index]);
             RegisterPlaybackTrackIdentity(_queue[index]);
+            if (!_isHistoryView) RecordPlaybackHistory(_queue[index]);
             RefreshTrackSaveButtons(_queue[index]);
             SetStatus("Воспроизведение");
         }
