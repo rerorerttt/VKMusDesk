@@ -701,17 +701,17 @@ internal sealed class VkMusicLibraryService
             "if (!response.ok) throw new Error('HTTP ' + response.status); " +
             "const html = await response.text(); const doc = new DOMParser().parseFromString(html, 'text/html'); " +
             "let cards = Array.from(doc.querySelectorAll('.audioPlaylistsPage__item')); " +
-            "if (!cards.length) { cards = Array.from(doc.querySelectorAll('a[href*="audio_playlist"]')).map(link => " +
-            "link.closest('[class*="audioPlaylistsPage"], [class*="playlist"], [class*="Playlist"]') || link.parentElement).filter(Boolean); } " +
+            "if (!cards.length) { cards = Array.from(doc.querySelectorAll('a[href*=\"audio_playlist\"]')).map(link => " +
+            "link.closest('[class*=\"audioPlaylistsPage\"], [class*=\"playlist\"], [class*=\"Playlist\"]') || link.parentElement).filter(Boolean); } " +
             "const items = cards.map(item => { " +
-            "const link = item.matches('a[href]') ? item : item.querySelector('.audioPlaylistsPage__itemLink, a[href*="audio_playlist"], a[href]'); " +
+            "const link = item.matches('a[href]') ? item : item.querySelector('.audioPlaylistsPage__itemLink, a[href*=\"audio_playlist\"], a[href]'); " +
             "const href = link?.getAttribute('href') || ''; " +
             "const match = href.match(/(?:audio_playlist|playlist|audio)[^0-9-]*(-?\\d+)[_-](\\d+)/i) || href.match(/(-?\\d+)[_-](\\d+)/); " +
             "const owner = item.getAttribute('data-owner-id') || item.dataset.ownerId || (match ? match[1] : ''); " +
             "const id = item.getAttribute('data-playlist-id') || item.getAttribute('data-id') || (match ? match[2] : ''); " +
-            "const titleNode = item.querySelector('.audioPlaylistsPage__title, [class*="__title"], [class*="title"]'); " +
+            "const titleNode = item.querySelector('.audioPlaylistsPage__title, [class*=\"__title\"], [class*=\"title\"]'); " +
             "const title = (titleNode?.textContent || link?.getAttribute('title') || link?.textContent || '').trim(); " +
-            "const artist = (item.querySelector('.audioPlaylistsPage__author, [class*="__author"]')?.textContent || '').trim(); " +
+            "const artist = (item.querySelector('.audioPlaylistsPage__author, [class*=\"__author\"]')?.textContent || '').trim(); " +
             "const image = item.querySelector('img'); const cover = image?.src || image?.getAttribute('data-src') || ''; " +
             "const access = href.match(/[?&](?:access_hash|accessKey)=([^&]+)/i); " +
             "return { id, owner, title, artist, cover, access: access ? decodeURIComponent(access[1]) : '', " +
