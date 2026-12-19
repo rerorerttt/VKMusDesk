@@ -681,8 +681,11 @@ internal sealed class VkMusicLibraryService
                 continue;
 
             string identity = track.OwnerId + "_" + track.Id;
-            string recording = NormalizeRecordingIdentity(track.Artist) + "|" +
-                NormalizeRecordingIdentity(track.Title);
+            string normalizedArtist = NormalizeRecordingIdentity(track.Artist);
+            string normalizedTitle = NormalizeRecordingIdentity(track.Title);
+            string recording = normalizedArtist.Length > 0 && normalizedTitle.Length > 0
+                ? normalizedArtist + "|" + normalizedTitle
+                : identity;
             if (!seen.Add(identity) || !seenRecordings.Add(recording))
                 continue;
 
