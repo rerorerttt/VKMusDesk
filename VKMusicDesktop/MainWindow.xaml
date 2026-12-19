@@ -365,7 +365,8 @@
                 </Border>
                 <StackPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="14,0,12,0">
                     <TextBlock x:Name="VkTestNowPlaying" Text="Выберите трек в VK" FontSize="14"
-                               FontWeight="SemiBold" Foreground="#F5F5F5" TextTrimming="CharacterEllipsis"/>
+                               FontWeight="SemiBold" Foreground="#F5F5F5" TextTrimming="CharacterEllipsis" Cursor="Hand" MouseLeftButtonUp="VkTestNowPlaying_Click"
+                                ToolTip="Открыть альбом или плейлист трека в VK"/>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
                         <TextBlock x:Name="VkTestFormatInfo" Text="MP3 · ожидание трека" FontSize="10"
                                    Foreground="#A1A1A1" TextTrimming="CharacterEllipsis"/>
@@ -376,6 +377,11 @@
                 </StackPanel>
                 <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal"
                             HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button x:Name="VkPlayerSaveTrackButton" Content="+" Width="30" Height="36"
+                            Margin="1,2,3,2" Background="Transparent" Foreground="#A1A1A1"
+                            BorderThickness="0" FontSize="22" FontWeight="Light"
+                            ToolTip="Добавить трек в мои треки" IsEnabled="False"
+                            Click="VkPlayerSaveTrack_Click"/>
                     <Button x:Name="VkPlayerPreviousButton" Content="|◀" Width="38" Height="36"
                             Margin="2" Background="#242424" Foreground="#F5F5F5" BorderThickness="0"
                             FontSize="15" ToolTip="Предыдущий трек" Click="VkPlayerPrevious_Click"/>
