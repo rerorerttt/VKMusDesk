@@ -428,7 +428,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
     }
 
-    private Border BuildNavigation(out TextBox search, out Button back, out ComboBox scope)
+    private Border BuildNavigation(out TextBox search, out Button back)
     {
         var grid = new Grid { Margin = new Thickness(18, 9, 18, 9) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -457,40 +457,26 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(back, 3); grid.Children.Add(back);
 
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
-        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
-        scope = new ComboBox
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) };
+
+        var searchIcon = new Grid { Width = 36, Height = 36, IsHitTestVisible = false };
+        searchIcon.Children.Add(new Ellipse
         {
-            Width = 104, Height = 36, Margin = new Thickness(0),
-            ItemsSource = new[] { "Треки", "Плейлисты" },
-            SelectedIndex = 0, IsEditable = false,
-            Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
-            BorderBrush = Brush("#343434"), VerticalContentAlignment = VerticalAlignment.Center,
-            Template = CreateDarkComboBoxTemplate(),
-            ItemContainerStyle = new Style(typeof(ComboBoxItem))
-            {
-                Setters =
-                {
-                    new Setter(Control.BackgroundProperty, Brush("#202020")),
-                    new Setter(Control.ForegroundProperty, Brush("#F5F5F5")),
-                    new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)),
-                    new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch)
-                }
-            }
-        };
-        scope.Width = 104;
-        Grid.SetColumn(scope, 0);
-        searchPanel.Children.Add(scope);
-        var searchButton = MakeButton("Поиск", 112, true);
-        searchButton.Width = 112;
-        searchButton.MinWidth = 112;
-        searchButton.Margin = new Thickness(0);
-        searchButton.HorizontalContentAlignment = HorizontalAlignment.Center;
-        // Use the same shared seven-pixel button corners as the other player controls.
-        searchButton.Click += async (_, _) => await SearchAsync();
-        Grid.SetColumn(searchButton, 2);
-        searchPanel.Children.Add(searchButton);
+            Width = 16, Height = 16, Stroke = Brush("#A1A1A1"), StrokeThickness = 2,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(4, 4, 0, 0)
+        });
+        searchIcon.Children.Add(new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 16,16 L 25,25"),
+            Stroke = Brush("#A1A1A1"), StrokeThickness = 2.2,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+        });
+        Grid.SetColumn(searchIcon, 0);
+        searchPanel.Children.Add(searchIcon);
+
         search = new TextBox
         {
             Height = 36, MinWidth = 120, Padding = new Thickness(10, 5, 10, 5),
@@ -504,9 +490,24 @@ internal sealed class VkMusicWorkspace : UserControl
         search.Text = "";
         search.ToolTip = "Поиск музыки VK";
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
+        search.TextChanged += (_, _) =>
+        {
+            string query = search.Text.Trim();
+            if (query.Length > 0) ShowSearchCategories(query);
+        };
         search.MinWidth = 0;
         Grid.SetColumn(search, 1);
         searchPanel.Children.Add(search);
+
+        var searchButton = MakeButton("Поиск", 112, true);
+        searchButton.Width = 112;
+        searchButton.MinWidth = 112;
+        searchButton.Margin = new Thickness(0);
+        searchButton.HorizontalContentAlignment = HorizontalAlignment.Center;
+        searchButton.Click += async (_, _) => await SearchAsync();
+        Grid.SetColumn(searchButton, 2);
+        searchPanel.Children.Add(searchButton);
+
         Grid.SetRow(searchPanel, 1);
         Grid.SetColumnSpan(searchPanel, 4);
         grid.Children.Add(searchPanel);
