@@ -1336,7 +1336,9 @@ internal sealed class VkMusicWorkspace : UserControl
         saveButton.MouseLeave += (_, _) => RefreshTrackSaveButton(track, saveButton);
         row.MouseLeftButtonUp += async (_, e) =>
         {
-            if (e.Handled || playButton.IsMouseOver || saveButton.IsMouseOver) return;
+            if (e.Handled || playButton.IsMouseOver || saveButton.IsMouseOver ||
+                IsVisualChildOf(e.OriginalSource as DependencyObject, saveButton))
+                return;
             await PlayVisibleAtAsync(index);
             e.Handled = true;
         };
@@ -1345,6 +1347,18 @@ internal sealed class VkMusicWorkspace : UserControl
         _trackPlayButtons.Add(playButton);
         _trackRowVisuals.Add(row);
         rows.Children.Add(row);
+    }
+
+    private static bool IsVisualChildOf(DependencyObject? element, DependencyObject ancestor)
+    {
+        while (element is not null)
+        {
+            if (ReferenceEquals(element, ancestor)) return true;
+            element = element is Visual || element is Visual3D
+                ? VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        }
+        return false;
     }
 
     private static TextBlock CreateCenteredActionGlyph(string glyph, double fontSize, FontWeight fontWeight)
