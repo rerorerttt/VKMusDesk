@@ -1898,7 +1898,12 @@ internal sealed class VkMusicWorkspace : UserControl
             await _playTrack(_queue[index]);
             SetStatus("Воспроизведение");
         }
-        catch (Exception ex) { SetStatus("Не удалось воспроизвести: " + ex.Message); }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось воспроизвести: " + ex.Message);
+            if (_isSimilarMode)
+                await AdvanceSimilarQueueAfterEndAsync();
+        }
     }
 
     private async void PlayRelative(int direction)
