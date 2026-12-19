@@ -506,7 +506,14 @@ internal sealed class VkMusicWorkspace : UserControl
         search.TextChanged += (_, _) =>
         {
             string query = search.Text.Trim();
-            if (query.Length > 0) ShowSearchCategories(query);
+            if (query.Length > 0)
+                ShowSearchCategories(query);
+            else
+            {
+                ++_renderGeneration;
+                _content.Children.Clear();
+                SetStatus("Введите поисковый запрос.");
+            }
         };
         search.MinWidth = 0;
         Grid.SetColumn(search, 1);
@@ -597,27 +604,55 @@ internal sealed class VkMusicWorkspace : UserControl
             SearchCategory.Albums => "Поиск альбомов VK…",
             _ => "Поиск…"
         };
-        await RunLoadAsync(async () =>
+        int generation = ++_renderGeneration;
+        _content.Children.Clear();
+        SetStatus(loading);
+        try
         {
             switch (category)
             {
                 case SearchCategory.MyPlaylists:
-                    ShowPlaylists(await _library.SearchMyPlaylistsAsync(query), false, "Мои плейлисты: " + query);
+                {
+                    var items = await _library.SearchMyPlaylistsAsync(query);
+                    if (generation != _renderGeneration) return;
+                    ShowPlaylists(items, false, "Мои плейлисты: " + query);
                     break;
+                }
                 case SearchCategory.MyTracks:
-                    ShowTracks(await _library.SearchTracksAsync(query, searchOwn: true), "Мои треки: " + query);
+                {
+                    var tracks = await _library.SearchTracksAsync(query, searchOwn: true);
+                    if (generation != _renderGeneration) return;
+                    ShowTracks(tracks, "Мои треки: " + query);
                     break;
+                }
                 case SearchCategory.AllTracks:
-                    ShowTracks(await _library.SearchTracksAsync(query), "Все треки: " + query);
+                {
+                    var tracks = await _library.SearchTracksAsync(query);
+                    if (generation != _renderGeneration) return;
+                    ShowTracks(tracks, "Все треки: " + query);
                     break;
+                }
                 case SearchCategory.AllPlaylists:
-                    ShowPlaylists(await _library.SearchPlaylistsAsync(query), false, "Все плейлисты: " + query);
+                {
+                    var items = await _library.SearchPlaylistsAsync(query);
+                    if (generation != _renderGeneration) return;
+                    ShowPlaylists(items, false, "Все плейлисты: " + query);
                     break;
+                }
                 case SearchCategory.Albums:
-                    ShowPlaylists(await _library.SearchAlbumsAsync(query), true, "Альбомы: " + query);
+                {
+                    var items = await _library.SearchAlbumsAsync(query);
+                    if (generation != _renderGeneration) return;
+                    ShowPlaylists(items, true, "Альбомы: " + query);
                     break;
+                }
             }
-        }, loading);
+        }
+        catch (Exception ex)
+        {
+            if (generation == _renderGeneration)
+                SetStatus("VK: " + ex.Message);
+        }
     }
 
     public void SetPlaybackState(string trackId, string title, string artist, bool stopped, bool paused,
