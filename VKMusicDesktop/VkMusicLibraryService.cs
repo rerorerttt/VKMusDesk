@@ -942,18 +942,83 @@ internal sealed class VkMusicLibraryService
     private async Task<HashSet<string>> GetPlaylistTrackIdentitiesAsync(
         long playlistId, CancellationToken cancellationToken)
     {
-        using JsonDocument result = await CallApiAsync("audio.get", new
-        {
-            owner_id = _userId,
-            album_id = playlistId,
-            count = 100,
-            offset = 0,
-            extended = 1
-        }, cancellationToken, TimeSpan.FromSeconds(30));
+        const int pageSize = 100;
+        var identities = new HashSet<string>(StringComparer.Ordinal);
+        string? previousPageSignature = null;
 
-        return ParseTracks(UnwrapResponse(result.RootElement))
-            .Select(track => track.OwnerId + "_" + track.Id)
-            .ToHashSet(StringComparer.Ordinal);
+        for (int offset = 0; ; offset += pageSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using JsonDocument result = await CallApiAsync("audio.get", new
+            {
+                owner_id = _userId,
+                album_id = playlistId,
+                count = pageSize,
+                offset,
+                extended = 1
+            }, cancellationToken, TimeSpan.FromSeconds(30));
+
+            JsonElement response = UnwrapResponse(result.RootElement);
+            IReadOnlyList<VkMusicTrack> batch = ParseTracks(response);
+            int rawCount = CountTrackRecords(response);
+            if (rawCount == 0) break;
+
+            string pageSignature = string.Join(",",
+                batch.Select(track => track.OwnerId + "_" + track.Id)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(identity => identity, StringComparer.Ordinal));
+            if (pageSignature.Length > 0 &&
+                string.Equals(pageSignature, previousPageSignature, StringComparison.Ordinal))
+                break;
+            previousPageSignature = pageSignature;
+
+            foreach (VkMusicTrack track in batch)
+                identities.Add(track.OwnerId + "_" + track.Id);
+
+            if (rawCount < pageSize) break;
+            if (offset > int.MaxValue - pageSize)
+                throw new InvalidOperationException("Слишком большой плейлист VK: достигнут предел пагинации.");
+        }
+
+        return identities;
+    }
+
+    private static int CountTrackRecords(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            if (node.GetArrayLength() >= 6)
+            {
+                JsonElement[] fields = node.EnumerateArray().ToArray();
+                if (long.TryParse(fields[0].ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+                    long.TryParse(fields[1].ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+                    !string.IsNullOrWhiteSpace(fields[3].ToString()) &&
+                    !string.IsNullOrWhiteSpace(fields[4].ToString()))
+                    return 1;
+            }
+
+            int count = 0;
+            foreach (JsonElement child in node.EnumerateArray())
+                count += CountTrackRecords(child);
+            return count;
+        }
+
+        if (node.ValueKind != JsonValueKind.Object) return 0;
+
+        if (TryString(node, "id", out string id) &&
+            TryString(node, "owner_id", out string owner) &&
+            TryString(node, "title", out string title) &&
+            TryString(node, "artist", out string artist) &&
+            long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+            long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+            (node.TryGetProperty("duration", out _) || node.TryGetProperty("url", out _)))
+            return 1;
+
+        int total = 0;
+        foreach (JsonProperty property in node.EnumerateObject())
+            if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                total += CountTrackRecords(property.Value);
+        return total;
     }
 
     private static bool IsTransientNetworkFailure(Exception error)
