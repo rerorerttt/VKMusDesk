@@ -925,7 +925,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task SearchCategoryAsync(SearchCategory category, string query)
     {
         SaveCatalogPageForBack();
-    {
         query = query.Trim();
         if (query.Length == 0) return;
         _searchPreviewTimer?.Stop();
@@ -1574,7 +1573,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task LoadMyMusicAsync()
     {
         _catalogBackStack.Clear();
-    {
         _isHistoryView = false;
         _isMyMusicView = true;
         _isMyPlaylistsView = false;
