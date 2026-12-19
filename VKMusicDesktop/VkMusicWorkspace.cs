@@ -1086,7 +1086,6 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (saved)
             {
-                // Update the shared state immediately; restore it only if VK rejects deletion.
                 _myTrackIds.Remove(identity);
                 _savedTrackIds.Remove(identity);
                 RefreshTrackSaveButtons(track);
@@ -1102,14 +1101,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
 
                 UnregisterSavedTrackCopy(track, savedId);
+                string? syncWarning = null;
                 try { await SaveTrackLinksAsync(); }
-                catch (Exception ex) { SetStatus("Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message); }
-                if (string.IsNullOrWhiteSpace(_status.Text) || !_status.Text.StartsWith("Трек удалён в VK", StringComparison.Ordinal))
-                    SetStatus("Трек удалён из моих треков");
+                catch (Exception ex) { syncWarning = "Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message; }
+                SetStatus(syncWarning ?? "Трек удалён из моих треков");
             }
             else
             {
-                // The plus changes to × at once, while duplicate clicks are locked.
+                long userId = await _library.GetUserIdAsync();
                 _myTrackIds.Add(identity);
                 RefreshTrackSaveButtons(track);
                 string newSavedId;
@@ -1124,12 +1123,11 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
 
                 _savedTrackIds[identity] = newSavedId;
-                long userId = await _library.GetUserIdAsync();
                 _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = identity;
+                string? syncWarning = null;
                 try { await SaveTrackLinksAsync(); }
-                catch (Exception ex) { SetStatus("Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message); }
-                if (string.IsNullOrWhiteSpace(_status.Text) || !_status.Text.StartsWith("Трек добавлен в VK", StringComparison.Ordinal))
-                    SetStatus("Трек добавлен в мои треки");
+                catch (Exception ex) { syncWarning = "Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message; }
+                SetStatus(syncWarning ?? "Трек добавлен в мои треки");
             }
             return IsTrackSaved(track);
         }
