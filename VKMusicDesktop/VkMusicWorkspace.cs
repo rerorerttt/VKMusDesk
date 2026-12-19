@@ -721,8 +721,7 @@ internal sealed class VkMusicWorkspace : UserControl
             foreach (Button button in buttons.ToArray())
                 RefreshTrackSaveButton(track, button);
         }
-        if (string.Equals(TrackIdentity(GetCurrentQueueTrack() ?? track), identity, StringComparison.Ordinal))
-            UpdateCurrentTrackSaveButton();
+        UpdateCurrentTrackSaveButton();
     }
 
     private void UpdateCurrentTrackSaveButton()
