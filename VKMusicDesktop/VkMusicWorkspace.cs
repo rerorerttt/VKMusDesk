@@ -45,6 +45,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly TextBlock _artist = new();
     private Button _playPauseButton = null!;
     private Button _saveCurrentTrackButton = null!;
+    private bool _saveCurrentTrackButtonHovered;
     private Slider _seekSlider = null!;
     private Slider _volumeSlider = null!;
     private TextBox _searchBox = null!;
@@ -243,7 +244,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveCurrentTrackButton = new Button
         {
             Content = CreateCenteredActionGlyph("+", 21, FontWeights.Light),
-            Width = 28, Height = 30, Padding = new Thickness(0),
+            Width = 28, Height = 28, Padding = new Thickness(0),
             Foreground = Brush("#A1A1A1"), Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -252,9 +253,16 @@ internal sealed class VkMusicWorkspace : UserControl
             ToolTip = "Добавить трек в мои треки",
             Margin = new Thickness(0, 0, 3, 0)
         };
-        _saveCurrentTrackButton.MouseEnter += (_, _) => _saveCurrentTrackButton.Foreground = Brush("#FFFFFF");
+        _saveCurrentTrackButton.MouseEnter += (_, _) =>
+        {
+            _saveCurrentTrackButtonHovered = true;
+            _saveCurrentTrackButton.Foreground = Brush("#FFFFFF");
+        };
         _saveCurrentTrackButton.MouseLeave += (_, _) =>
+        {
+            _saveCurrentTrackButtonHovered = false;
             _saveCurrentTrackButton.Foreground = Brush(IsCurrentTrackSaved ? "#F5F5F5" : "#A1A1A1");
+        };
         _saveCurrentTrackButton.Click += async (_, e) =>
         {
             e.Handled = true;
@@ -679,7 +687,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveCurrentTrackButton.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         _saveCurrentTrackButton.Foreground = Brush(saved ? "#F5F5F5" : "#A1A1A1");
         _saveCurrentTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-        _saveCurrentTrackButton.IsEnabled = hasTrack && !string.IsNullOrWhiteSpace(_currentTrackId);
+        _saveCurrentTrackButton.IsEnabled = hasTrack;
+        _saveCurrentTrackButton.Foreground = Brush(_saveCurrentTrackButtonHovered
+            ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
     }
 
     private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
