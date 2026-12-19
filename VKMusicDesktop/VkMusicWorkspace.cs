@@ -789,11 +789,11 @@ internal sealed class VkMusicWorkspace : UserControl
                     cancellationToken: cancellationToken)).Take(6).ToArray(), Array.Empty<VkMusicPlaylist>());
             case SearchCategory.AllPlaylists:
                 return (Array.Empty<VkMusicTrack>(),
-                    (await _library.SearchPlaylistsAsync(query, count: 6,
+                    (await _library.SearchPlaylistsAsync(query, count: 30,
                         cancellationToken: cancellationToken)).Take(6).ToArray());
             case SearchCategory.Albums:
                 return (Array.Empty<VkMusicTrack>(),
-                    (await _library.SearchAlbumsAsync(query, count: 6,
+                    (await _library.SearchAlbumsAsync(query, count: 30,
                         cancellationToken: cancellationToken)).Take(6).ToArray());
             default:
                 return (Array.Empty<VkMusicTrack>(), Array.Empty<VkMusicPlaylist>());
@@ -3098,9 +3098,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist, bool compact = false)
     {
-        double cardWidth = compact ? 108 : 184;
-        double coverSize = compact ? 92 : 168;
-        var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 8 : 18, compact ? 4 : 24) };
+        double cardWidth = compact ? 82 : 184;
+        double coverSize = compact ? 72 : 168;
+        var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
         var image = CreateCoverImage(playlist.CoverUrl, coverSize);
         if (image.Source is null) image.Visibility = Visibility.Collapsed;
         var cover = new Border
