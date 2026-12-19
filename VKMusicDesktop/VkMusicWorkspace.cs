@@ -964,6 +964,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _myTrackIds.Clear();
             await LoadSavedTrackLinksAsync();
+            RefreshAllTrackSaveButtons();
             IReadOnlyList<VkMusicTrack> tracks = Array.Empty<VkMusicTrack>();
             IReadOnlyList<VkMusicPlaylist> playlists = Array.Empty<VkMusicPlaylist>();
             string? tracksError = null;
@@ -991,9 +992,12 @@ internal sealed class VkMusicWorkspace : UserControl
             catch (Exception ex) { playlistsError = ex.Message; }
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             _loadedPlaylistKeys.Clear();
-            _myPlaylistKeys.Clear();
-            foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
-            RefreshAllPlaylistSaveButtons();
+            if (playlistsError is null)
+            {
+                _myPlaylistKeys.Clear();
+                foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+                RefreshAllPlaylistSaveButtons();
+            }
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
             _playlistPageOffset = playlists.Count;
             _hasMorePlaylistPages = playlists.Count > 0;
