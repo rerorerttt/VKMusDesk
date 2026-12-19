@@ -548,7 +548,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(CreateSearchCategoryButton("Все треки", SearchCategory.AllTracks, query));
         _content.Children.Add(CreateSearchCategoryButton("Все плейлисты", SearchCategory.AllPlaylists, query));
         _content.Children.Add(CreateSearchCategoryButton("Альбомы", SearchCategory.Albums, query));
-        _content.Children.Add(CreateAlbumArtistSearchControl());
+        _content.Children.Add(CreateAlbumArtistSearchControl(query));
         SetStatus("Ищем совпадения…");
         _ = LoadSearchPreviewsAsync(query, generation);
     }
@@ -707,20 +707,24 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private UIElement CreateAlbumArtistSearchControl()
+    private UIElement CreateAlbumArtistSearchControl(string initialArtist)
     {
         var panel = new Grid { Margin = new Thickness(12, -3, 12, 12) };
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var label = new TextBlock
+        {
+            Text = "Музыкальная группа", FontSize = 10, Foreground = Brush("#A1A1A1"),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
+        };
         var artist = new TextBox
         {
-            Height = 30, MinWidth = 100, Padding = new Thickness(8, 4, 8, 4),
+            Text = initialArtist, Height = 30, MinWidth = 100, Padding = new Thickness(8, 4, 8, 4),
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"), BorderBrush = Brush("#343434"),
             CaretBrush = Brush("#F5F5F5"), FontSize = 11, VerticalContentAlignment = VerticalAlignment.Center,
             ToolTip = "Название музыкальной группы или исполнителя"
         };
-        artist.Text = "Музыкальная группа";
-        artist.GotKeyboardFocus += (_, _) => { if (artist.Text == "Музыкальная группа") artist.Clear(); };
         var find = MakeButton("Найти альбомы", 118, true);
         find.Height = 30;
         find.Click += async (_, _) =>
@@ -737,8 +741,10 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             catch (Exception ex) { if (generation == _renderGeneration) SetStatus("VK: " + ex.Message); }
         };
-        Grid.SetColumn(find, 1);
-        panel.Children.Add(artist); panel.Children.Add(find);
+        Grid.SetColumn(label, 0);
+        Grid.SetColumn(artist, 1);
+        Grid.SetColumn(find, 2);
+        panel.Children.Add(label); panel.Children.Add(artist); panel.Children.Add(find);
         return panel;
     }
 
