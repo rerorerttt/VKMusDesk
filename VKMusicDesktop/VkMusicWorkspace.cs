@@ -1050,7 +1050,12 @@ internal sealed class VkMusicWorkspace : UserControl
             VisualTreeHelper.GetDpi(text).PixelsPerDip);
     }
 
-    private static void CenterGlyphInk(TextBlock text, double boxWidth, double boxHeight, double? targetCenterX = null)
+    private static void CenterGlyphInk(
+        TextBlock text,
+        double boxWidth,
+        double boxHeight,
+        double? targetCenterX = null,
+        string? verticalCenterText = null)
     {
         void Apply()
         {
@@ -1058,16 +1063,18 @@ internal sealed class VkMusicWorkspace : UserControl
             var geometry = measured.BuildGeometry(new Point(0, 0));
             if (geometry.Bounds.IsEmpty) return;
 
-            // Use the exact outline bounds of the rendered glyph, not its
-            // pixel-mass centroid. The midpoint of the visible outline bounds
-            // is the deterministic geometric center used for both axes.
+            // Horizontal alignment uses the complete visible word. Vertical
+            // alignment can use a selected part of it, such as lowercase letters.
             var inkBounds = geometry.Bounds;
-            // BuildGeometry is already expressed from the formatted text's
-            // top-left origin. Do not add a second baseline correction here:
-            // that shifts the visible word away from the button's true center.
+            var verticalBounds = verticalCenterText is null
+                ? inkBounds
+                : MeasureActionGlyph(text, verticalCenterText)
+                    .BuildGeometry(new Point(0, 0)).Bounds;
+            if (verticalBounds.IsEmpty) return;
+
             var textLeft = (boxWidth - measured.Width) / 2;
             var visibleCenterX = textLeft + inkBounds.Left + inkBounds.Width / 2;
-            var visibleCenterY = inkBounds.Top + inkBounds.Height / 2;
+            var visibleCenterY = verticalBounds.Top + verticalBounds.Height / 2;
             text.RenderTransform = new TranslateTransform(
                 (targetCenterX ?? boxWidth / 2) - visibleCenterX,
                 boxHeight / 2 - visibleCenterY);
@@ -1097,9 +1104,9 @@ internal sealed class VkMusicWorkspace : UserControl
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.NoWrap
         };
-        // Use exactly the same fixed-size glyph-centering path as the
-        // standalone symbols in the other action buttons.
-        CenterGlyphInk(label, 76, 28);
+        // Center the word horizontally as a whole, but measure vertical
+        // position from its lowercase letters, excluding the initial capital.
+        CenterGlyphInk(label, 76, 28, verticalCenterText: "качать");
         CenterGlyphInk(arrow, 28, 28);
         content.Children.Add(arrow);
         content.Children.Add(label);
