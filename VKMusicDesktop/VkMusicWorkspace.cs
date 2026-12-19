@@ -76,10 +76,15 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _isMyMusicView;
     private bool _isHistoryView;
     private const int PlaybackHistoryLimit = 1000;
+    private static readonly string PlaybackHistoryDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusDesk");
     private static readonly string PlaybackHistoryPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusDesk", "playback-history.json");
+        PlaybackHistoryDirectory, "playback-history.jsonl");
+    private static readonly string LegacyPlaybackHistoryPath = Path.Combine(
+        PlaybackHistoryDirectory, "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
+    private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
+    private bool _playbackHistoryLoaded;
     private bool _isMyPlaylistsView;
     private bool _hasMoreTrackPages;
     private bool _hasMorePlaylistPages;
@@ -1072,19 +1077,48 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private IReadOnlyList<VkMusicTrack> ReadPlaybackHistory()
     {
+        EnsurePlaybackHistoryLoaded();
+        return _playbackHistoryEntries.Select(entry => entry.Track).ToArray();
+    }
+
+    private void EnsurePlaybackHistoryLoaded()
+    {
+        if (_playbackHistoryLoaded) return;
+        _playbackHistoryLoaded = true;
         try
         {
-            if (!File.Exists(PlaybackHistoryPath)) return Array.Empty<VkMusicTrack>();
-            string json = File.ReadAllText(PlaybackHistoryPath);
-            List<PlaybackHistoryEntry>? entries = JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(json);
-            return entries?.OrderByDescending(entry => entry.PlayedAt)
-                .Take(PlaybackHistoryLimit).Select(entry => entry.Track).ToArray()
-                ?? Array.Empty<VkMusicTrack>();
+            if (File.Exists(PlaybackHistoryPath))
+            {
+                foreach (string line in File.ReadLines(PlaybackHistoryPath))
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    try
+                    {
+                        PlaybackHistoryEntry? entry = JsonSerializer.Deserialize<PlaybackHistoryEntry>(line);
+                        if (entry is not null) _playbackHistoryEntries.Add(entry);
+                    }
+                    catch { /* Ignore a partially written final journal line. */ }
+                }
+                _playbackHistoryEntries.Reverse();
+            }
+            else if (File.Exists(LegacyPlaybackHistoryPath))
+            {
+                List<PlaybackHistoryEntry>? legacy =
+                    JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(File.ReadAllText(LegacyPlaybackHistoryPath));
+                if (legacy is not null) _playbackHistoryEntries.AddRange(legacy);
+            }
+
+            if (_playbackHistoryEntries.Count > PlaybackHistoryLimit)
+                _playbackHistoryEntries.RemoveRange(PlaybackHistoryLimit,
+                    _playbackHistoryEntries.Count - PlaybackHistoryLimit);
+
+            // One-time migration from the earlier JSON snapshot format.
+            if (!File.Exists(PlaybackHistoryPath) && _playbackHistoryEntries.Count > 0)
+                RewritePlaybackHistoryJournal();
         }
         catch (Exception ex)
         {
             SetStatus("Не удалось прочитать историю: " + ex.Message);
-            return Array.Empty<VkMusicTrack>();
         }
     }
 
@@ -1092,21 +1126,43 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(PlaybackHistoryPath)!);
-            List<PlaybackHistoryEntry> entries = new();
-            if (File.Exists(PlaybackHistoryPath))
+            EnsurePlaybackHistoryLoaded();
+            var entry = new PlaybackHistoryEntry(track with { StreamUrl = "" }, DateTime.Now);
+            Directory.CreateDirectory(PlaybackHistoryDirectory);
+            string line = JsonSerializer.Serialize(entry) + Environment.NewLine;
+
+            // Append only the new play event. No full-file rewrite during normal playback.
+            using (var stream = new FileStream(PlaybackHistoryPath, FileMode.Append, FileAccess.Write, FileShare.Read))
+            using (var writer = new StreamWriter(stream))
             {
-                try { entries = JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(File.ReadAllText(PlaybackHistoryPath)) ?? new(); }
-                catch { entries = new(); }
+                writer.Write(line);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
             }
-            entries.Insert(0, new PlaybackHistoryEntry(track with { StreamUrl = "" }, DateTime.Now));
-            if (entries.Count > PlaybackHistoryLimit)
-                entries.RemoveRange(PlaybackHistoryLimit, entries.Count - PlaybackHistoryLimit);
-            string temporary = PlaybackHistoryPath + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(entries));
-            File.Move(temporary, PlaybackHistoryPath, true);
+
+            _playbackHistoryEntries.Insert(0, entry);
+            if (_playbackHistoryEntries.Count > PlaybackHistoryLimit)
+            {
+                _playbackHistoryEntries.RemoveAt(_playbackHistoryEntries.Count - 1);
+                RewritePlaybackHistoryJournal();
+            }
         }
         catch (Exception ex) { SetStatus("Не удалось сохранить историю: " + ex.Message); }
+    }
+
+    private void RewritePlaybackHistoryJournal()
+    {
+        Directory.CreateDirectory(PlaybackHistoryDirectory);
+        string temporary = PlaybackHistoryPath + ".tmp";
+        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(stream))
+        {
+            foreach (PlaybackHistoryEntry entry in _playbackHistoryEntries.AsEnumerable().Reverse())
+                writer.WriteLine(JsonSerializer.Serialize(entry));
+            writer.Flush();
+            stream.Flush(flushToDisk: true);
+        }
+        File.Move(temporary, PlaybackHistoryPath, true);
     }
 
     private async Task LoadPlaylistsAsync()
