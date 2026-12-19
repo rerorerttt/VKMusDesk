@@ -603,6 +603,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private VkMusicTrack? GetCurrentQueueTrack() =>
         _queueIndex >= 0 && _queueIndex < _queue.Count ? _queue[_queueIndex] : null;
 
+    public bool HasCurrentTrack => GetCurrentQueueTrack() is not null;
+
     public bool IsCurrentTrackSaved => GetCurrentQueueTrack() is { } track && IsTrackSaved(track);
 
     public string? GetCurrentTrackContextUrl()
