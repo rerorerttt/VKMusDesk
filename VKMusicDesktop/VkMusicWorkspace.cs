@@ -795,7 +795,7 @@ internal sealed class VkMusicWorkspace : UserControl
             foreach (var link in links)
             {
                 if (string.IsNullOrWhiteSpace(link.Key) || string.IsNullOrWhiteSpace(link.Value)) continue;
-                string savedCopyIdentity = link.Value.Contains('_', StringComparison.Ordinal)
+                string savedCopyIdentity = link.Value.Contains('_')
                     ? link.Value
                     : userId.ToString(CultureInfo.InvariantCulture) + "_" + link.Value;
                 _savedTrackIds[link.Key] = savedCopyIdentity;
