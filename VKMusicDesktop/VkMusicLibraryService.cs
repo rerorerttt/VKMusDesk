@@ -1085,7 +1085,7 @@ internal sealed class VkMusicLibraryService
         string name = FirstString(node, "name", "title", "artist");
         if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name) &&
             seen.Add(id))
-            artists.Add(new VkMusicArtist(id, name, FindCoverUrl(node)));
+            artists.Add(new VkMusicArtist(id, name, FindCoverUrl(node), FirstString(node, "context")));
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                 CollectArtists(property.Value, artists, seen);
