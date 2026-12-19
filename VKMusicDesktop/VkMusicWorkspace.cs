@@ -269,7 +269,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, IsEnabled = false, Opacity = 1,
-            ClickMode = ClickMode.Release,
+            ClickMode = ClickMode.Press,
             ToolTip = "Добавить трек в мои треки",
             Margin = new Thickness(0, 0, 3, 0)
         };
@@ -1672,7 +1672,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = true, Focusable = false,
-            ClickMode = ClickMode.Release,
+            ClickMode = ClickMode.Press,
             ToolTip = saved ? "Удалить из моих треков" : "Добавить в мои треки"
         };
         RegisterTrackSaveButton(track, saveButton);
