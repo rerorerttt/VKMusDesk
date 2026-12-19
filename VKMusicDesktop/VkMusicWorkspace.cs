@@ -942,7 +942,15 @@ internal sealed class VkMusicWorkspace : UserControl
             catch (Exception ex) { playlistsError = ex.Message; }
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             _loadedPlaylistKeys.Clear();
-            foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            if (playlistsError is null)
+            {
+                // Replace the cached membership only after a successful VK read.
+                // This prevents stale crosses from surviving a page refresh after
+                // a playlist/album was removed from the user's library.
+                _myPlaylistKeys.Clear();
+                foreach (var playlist in playlists)
+                    _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            }
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
             _playlistPageOffset = playlists.Count;
             _hasMorePlaylistPages = playlists.Count > 0;
