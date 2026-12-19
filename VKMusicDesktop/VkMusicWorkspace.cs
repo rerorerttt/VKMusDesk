@@ -44,6 +44,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly TextBlock _nowPlaying = new();
     private readonly TextBlock _artist = new();
     private Button _playPauseButton = null!;
+    private Button _saveCurrentTrackButton = null!;
     private Slider _seekSlider = null!;
     private Slider _volumeSlider = null!;
     private TextBox _searchBox = null!;
@@ -217,6 +218,21 @@ internal sealed class VkMusicWorkspace : UserControl
         _nowPlaying.FontWeight = FontWeights.SemiBold;
         _nowPlaying.Foreground = Brush("#F5F5F5");
         _nowPlaying.TextTrimming = TextTrimming.CharacterEllipsis;
+        _nowPlaying.Cursor = Cursors.Arrow;
+        _nowPlaying.MouseLeftButtonUp += (_, e) =>
+        {
+            string? url = GetCurrentTrackContextUrl();
+            if (string.IsNullOrWhiteSpace(url)) return;
+            e.Handled = true;
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex) { SetStatus("Не удалось открыть альбом или плейлист: " + ex.Message); }
+        };
         _artist.Text = "VK Музыка";
         _artist.FontSize = 11;
         _artist.Foreground = Brush("#A1A1A1");
@@ -231,6 +247,28 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.Children.Add(labels);
 
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        _saveCurrentTrackButton = new Button
+        {
+            Content = CreateCenteredActionGlyph("+", 21, FontWeights.Light),
+            Width = 28, Height = 30, Padding = new Thickness(0),
+            Foreground = Brush("#A1A1A1"), Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand, IsEnabled = false,
+            ToolTip = "Добавить трек в мои треки",
+            Margin = new Thickness(0, 0, 3, 0)
+        };
+        _saveCurrentTrackButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            if (!_saveCurrentTrackButton.IsEnabled) return;
+            _saveCurrentTrackButton.IsEnabled = false;
+            try { await ToggleCurrentTrackSavedAsync(); }
+            catch (Exception ex) { SetStatus("Не удалось изменить сохранение трека: " + ex.Message); }
+            finally { UpdateCurrentTrackSaveButton(); }
+        };
+        controls.Children.Add(_saveCurrentTrackButton);
         var previous = MakeArrowButton(previous: true);
         previous.ClickMode = ClickMode.Press;
         previous.Click += (_, _) => PlayRelative(-1);
@@ -447,6 +485,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _currentTrackPaused = paused;
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
         _artist.Text = string.IsNullOrWhiteSpace(artist) ? "VK Музыка" : artist;
+        UpdateCurrentTrackSaveButton();
+        _nowPlaying.Cursor = !string.IsNullOrWhiteSpace(GetCurrentTrackContextUrl()) ? Cursors.Hand : Cursors.Arrow;
+        _nowPlaying.ToolTip = !string.IsNullOrWhiteSpace(GetCurrentTrackContextUrl())
+            ? "Открыть альбом или плейлист трека в VK" : null;
         if (playbackVisualChanged)
         {
             _playPauseButton.Content = stopped || paused ? CreatePlayGlyph() : CreatePauseGlyph();
@@ -607,6 +649,17 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public bool IsCurrentTrackSaved => GetCurrentQueueTrack() is { } track && IsTrackSaved(track);
 
+    private void UpdateCurrentTrackSaveButton()
+    {
+        if (_saveCurrentTrackButton is null) return;
+        bool hasTrack = GetCurrentQueueTrack() is not null;
+        bool saved = IsCurrentTrackSaved;
+        _saveCurrentTrackButton.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
+        _saveCurrentTrackButton.Foreground = Brush(saved ? "#F5F5F5" : "#A1A1A1");
+        _saveCurrentTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
+        _saveCurrentTrackButton.IsEnabled = hasTrack;
+    }
+
     public string? GetCurrentTrackContextUrl()
     {
         VkMusicTrack? track = GetCurrentQueueTrack();
@@ -644,7 +697,9 @@ internal sealed class VkMusicWorkspace : UserControl
             _savedTrackIds[fingerprint] = savedId;
             SetStatus("Трек добавлен в мои треки");
         }
-        return IsTrackSaved(track);
+        bool savedNow = IsTrackSaved(track);
+        UpdateCurrentTrackSaveButton();
+        return savedNow;
     }
 
     public void SetStatus(string message) => _status.Text = message;
