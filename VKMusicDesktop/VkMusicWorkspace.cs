@@ -285,34 +285,13 @@ internal sealed class VkMusicWorkspace : UserControl
             VkMusicTrack? track = GetPlayerSaveTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
-        // Observe the press at the routed-event level, including events already
-        // marked handled by an ancestor/template. The ordinary Click remains the
-        // keyboard-accessibility fallback and is suppressed for the same mouse press.
-        bool savePressHandled = false;
-        _saveCurrentTrackButton.AddHandler(
-            UIElement.PreviewMouseLeftButtonDownEvent,
-            new MouseButtonEventHandler((_, _) =>
-            {
-                savePressHandled = true;
-                if (GetPlayerSaveTrack() is { } track)
-                    StartTrackSaveToggle(track);
-            }),
-            true);
+        // Use the same ButtonBase.Click path as the other player controls.
+        // ClickMode.Press makes the visual state respond on mouse-down.
         _saveCurrentTrackButton.Click += (_, _) =>
         {
-            if (savePressHandled)
-            {
-                savePressHandled = false;
-                return;
-            }
-
             if (GetPlayerSaveTrack() is { } track)
                 StartTrackSaveToggle(track);
         };
-        _saveCurrentTrackButton.AddHandler(
-            UIElement.PreviewMouseLeftButtonUpEvent,
-            new MouseButtonEventHandler((_, _) => savePressHandled = false),
-            true);
         controls.Children.Add(_saveCurrentTrackButton);
         var previous = MakeArrowButton(previous: true);
         previous.ClickMode = ClickMode.Press;
@@ -865,10 +844,32 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButton(VkMusicTrack track, Button button)
     {
         bool saved = IsTrackSaved(track);
-        button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
-        button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
-        button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-        button.IsEnabled = true;
+        string glyph = saved ? "×" : "+";
+
+        // SetPlaybackState runs every 50 ms. Keep the existing glyph element and
+        // change its text in place; replacing Button.Content on every tick
+        // detaches the hit-tested child during mouse input and can cancel a press.
+        if (button.Content is TextBlock glyphText)
+        {
+            if (!string.Equals(glyphText.Text, glyph, StringComparison.Ordinal))
+                glyphText.Text = glyph;
+        }
+        else
+        {
+            button.Content = CreateCenteredActionGlyph(glyph, 21, FontWeights.Light);
+        }
+
+        Color foreground = button.IsMouseOver
+            ? Color.FromRgb(255, 255, 255)
+            : saved ? Color.FromRgb(245, 245, 245) : Color.FromRgb(161, 161, 161);
+        if (button.Foreground is not SolidColorBrush currentBrush || currentBrush.Color != foreground)
+            button.Foreground = new SolidColorBrush(foreground);
+
+        string toolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
+        if (!Equals(button.ToolTip, toolTip))
+            button.ToolTip = toolTip;
+        if (!button.IsEnabled)
+            button.IsEnabled = true;
     }
 
     private void RefreshTrackSaveButtons(VkMusicTrack track)
@@ -891,8 +892,17 @@ internal sealed class VkMusicWorkspace : UserControl
         if (track is null)
         {
             _saveCurrentTrackButton.IsEnabled = false;
-            _saveCurrentTrackButton.Content = CreateCenteredActionGlyph("+", 21, FontWeights.Light);
-            _saveCurrentTrackButton.ToolTip = "Добавить трек в мои треки";
+            if (_saveCurrentTrackButton.Content is TextBlock glyphText)
+            {
+                if (glyphText.Text != "+") glyphText.Text = "+";
+            }
+            else
+            {
+                _saveCurrentTrackButton.Content = CreateCenteredActionGlyph("+", 21, FontWeights.Light);
+            }
+            const string toolTip = "Добавить трек в мои треки";
+            if (!Equals(_saveCurrentTrackButton.ToolTip, toolTip))
+                _saveCurrentTrackButton.ToolTip = toolTip;
             return;
         }
 
