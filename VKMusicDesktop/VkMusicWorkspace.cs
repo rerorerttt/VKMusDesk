@@ -248,10 +248,13 @@ internal sealed class VkMusicWorkspace : UserControl
             BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Cursor = Cursors.Hand, IsEnabled = false,
+            Cursor = Cursors.Hand, IsEnabled = false, Opacity = 1,
             ToolTip = "Добавить трек в мои треки",
             Margin = new Thickness(0, 0, 3, 0)
         };
+        _saveCurrentTrackButton.MouseEnter += (_, _) => _saveCurrentTrackButton.Foreground = Brush("#FFFFFF");
+        _saveCurrentTrackButton.MouseLeave += (_, _) =>
+            _saveCurrentTrackButton.Foreground = Brush(IsCurrentTrackSaved ? "#F5F5F5" : "#A1A1A1");
         _saveCurrentTrackButton.Click += async (_, e) =>
         {
             e.Handled = true;
@@ -636,8 +639,33 @@ internal sealed class VkMusicWorkspace : UserControl
         await PlayAtAsync(index);
     }
 
-    private VkMusicTrack? GetCurrentQueueTrack() =>
-        _queueIndex >= 0 && _queueIndex < _queue.Count ? _queue[_queueIndex] : null;
+    private VkMusicTrack? GetCurrentQueueTrack()
+    {
+        if (_queueIndex >= 0 && _queueIndex < _queue.Count)
+        {
+            VkMusicTrack indexed = _queue[_queueIndex];
+            if (string.IsNullOrWhiteSpace(_currentTrackId) ||
+                string.Equals(indexed.OwnerId + "_" + indexed.Id, _currentTrackId, StringComparison.Ordinal))
+                return indexed;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_currentTrackId))
+        {
+            VkMusicTrack? matching = _queue.FirstOrDefault(track =>
+                string.Equals(track.OwnerId + "_" + track.Id, _currentTrackId, StringComparison.Ordinal));
+            if (matching is not null) return matching;
+
+            int separator = _currentTrackId.LastIndexOf('_');
+            if (separator > 0 && separator < _currentTrackId.Length - 1)
+            {
+                string ownerId = _currentTrackId[..separator];
+                string audioId = _currentTrackId[(separator + 1)..];
+                if (long.TryParse(ownerId, out _) && long.TryParse(audioId, out _))
+                    return new VkMusicTrack(audioId, ownerId, _nowPlaying.Text, _artist.Text, _currentDuration);
+            }
+        }
+        return _queueIndex >= 0 && _queueIndex < _queue.Count ? _queue[_queueIndex] : null;
+    }
 
     public bool HasCurrentTrack => GetCurrentQueueTrack() is not null;
 
@@ -651,7 +679,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveCurrentTrackButton.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         _saveCurrentTrackButton.Foreground = Brush(saved ? "#F5F5F5" : "#A1A1A1");
         _saveCurrentTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-        _saveCurrentTrackButton.IsEnabled = hasTrack;
+        _saveCurrentTrackButton.IsEnabled = hasTrack && !string.IsNullOrWhiteSpace(_currentTrackId);
     }
 
     private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
@@ -977,7 +1005,8 @@ internal sealed class VkMusicWorkspace : UserControl
             await _library.TogglePlaylistInMyMusicAsync(playlist, saved);
             if (saved) _myPlaylistKeys.Remove(key);
             else _myPlaylistKeys.Add(key);
-            button.Content = saved ? "+" : "×";
+            button.Content = CreateCenteredActionGlyph(saved ? "+" : "×", 21, FontWeights.Light);
+            button.Foreground = Brush(saved ? "#A1A1A1" : "#F5F5F5");
             button.ToolTip = saved ? "Добавить в мои плейлисты" : "Удалить из моих плейлистов";
             SetStatus(saved ? "Плейлист удалён из моих плейлистов" : "Плейлист добавлен в мои плейлисты");
         }
@@ -1028,6 +1057,11 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             var tracks = (await _library.GetPlaylistTracksAsync(playlist)).ToList();
+            if (tracks.Count > 0)
+            {
+                playlist = playlist with { TrackCount = tracks.Count };
+                _openedPlaylist = playlist;
+            }
             ShowTracks(tracks, playlist.Title);
         }, "Загрузка плейлиста…");
     }
@@ -1453,11 +1487,44 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#A1A1A1"), FontSize = 10, FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 0, 0, 8)
         });
-        details.Children.Add(new TextBlock
+        var titleLine = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var playlistTitle = new TextBlock
         {
             Text = playlist.Title, Foreground = Brush("#F5F5F5"), FontSize = 24,
-            FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
-        });
+            FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        titleLine.Children.Add(playlistTitle);
+        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
+        var savePlaylistButton = new Button
+        {
+            Content = CreateCenteredActionGlyph(playlistSaved ? "×" : "+", 21, FontWeights.Light),
+            Width = 28, Height = 28, Padding = new Thickness(0),
+            Margin = new Thickness(9, 0, 0, 0),
+            Foreground = Brush(playlistSaved ? "#F5F5F5" : "#A1A1A1"),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand,
+            ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
+        };
+        savePlaylistButton.MouseEnter += (_, _) => savePlaylistButton.Foreground = Brush("#FFFFFF");
+        savePlaylistButton.MouseLeave += (_, _) =>
+            savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id) ? "#F5F5F5" : "#A1A1A1");
+        savePlaylistButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            await TogglePlaylistSavedAsync(playlist, savePlaylistButton);
+            bool savedNow = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
+            savePlaylistButton.Content = CreateCenteredActionGlyph(savedNow ? "×" : "+", 21, FontWeights.Light);
+            savePlaylistButton.Foreground = Brush(savedNow ? "#F5F5F5" : "#A1A1A1");
+        };
+        titleLine.Children.Add(savePlaylistButton);
+        details.Children.Add(titleLine);
         if (!string.IsNullOrWhiteSpace(playlist.Description))
             details.Children.Add(new TextBlock
             {
