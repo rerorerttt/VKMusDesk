@@ -719,21 +719,13 @@ internal sealed class VkMusicLibraryService
             {
                 string key = item.OwnerId + "_" + item.Id;
                 if (seen.Add(key))
-                    results.Add(item with { IsAlbum = item.IsAlbum || IsAlbumEntryInSearchResult(page.RootElement, item) });
+                    results.Add(item);
             }
 
             if (batch.Count < pageSize) break;
         }
 
         return results;
-    }
-
-    private static bool IsAlbumEntryInSearchResult(JsonElement root, VkMusicPlaylist playlist)
-    {
-        // ParsePlaylists already recognizes explicit album/release type metadata.
-        // Keep this hook deliberately conservative: the VK response's type marker
-        // is the only source used to distinguish album cards from user playlists.
-        return false;
     }
 
     public async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(
