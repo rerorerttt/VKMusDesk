@@ -723,10 +723,10 @@ internal sealed class VkMusicLibraryService
             if (playlists.Count < pageSize) break;
         }
 
-        // Reuse the personal-album path already used by the library UI. It reads
-        // albums through audio.getPlaylists(filters=albums), with the established
-        // fallback to the user's full playlist feed. Do not call audio.getAlbums
-        // here: that separate method fails in the current authenticated WebView.
+        // Reuse this service's existing personal-album helper. It tries
+        // audio.getPlaylists(filters=albums), then falls back to the user's
+        // playlist feed. Do not call audio.getAlbums here: that direct call
+        // fails in the current authenticated WebView.
         for (int page = 0; page < pageLimit; page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
