@@ -1030,7 +1030,8 @@ internal sealed class VkMusicWorkspace : UserControl
         TextAlignment = TextAlignment.Center,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
-        TextWrapping = TextWrapping.NoWrap
+        TextWrapping = TextWrapping.NoWrap,
+        RenderTransform = new TranslateTransform(0, -1)
     };
 
     private static Grid CreateDownloadActionContent()
@@ -1042,7 +1043,8 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#A1A1A1"), Width = 28, Height = 28,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center
+            TextAlignment = TextAlignment.Center,
+            RenderTransform = new TranslateTransform(5, -1)
         });
         content.Children.Add(new TextBlock
         {
