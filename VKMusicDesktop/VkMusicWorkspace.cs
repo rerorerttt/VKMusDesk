@@ -1184,63 +1184,40 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task LoadMyMusicAsync()
     {
         _isHistoryView = false;
-        // Library navigation must never wait for background save retries. The VK
-        // snapshot can load independently; pending per-track intent remains owned
-        // by the save worker and is reflected by the row/player glyphs.
         _isMyMusicView = true;
         _isMyPlaylistsView = false;
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
+        _playlistWrapHost = null;
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
             _myTrackIds.Clear();
             _trackSaveSnapshotChecked.Clear();
-            await LoadSavedTrackLinksAsync();
-            IReadOnlyList<VkMusicTrack> tracks = Array.Empty<VkMusicTrack>();
-            IReadOnlyList<VkMusicPlaylist> playlists = Array.Empty<VkMusicPlaylist>();
-            string? tracksError = null;
-            string? playlistsError = null;
-
-            // Load both collections independently: a failure in audio.get must not
-            // prevent the user's playlists from appearing (and vice versa).
-            const int firstTrackPage = 40;
-            const int firstPlaylistPage = 20;
-            Task<IReadOnlyList<VkMusicTrack>> tracksTask = _library.GetMyTracksAsync(count: firstTrackPage);
-            Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = _library.GetMyPlaylistsAsync(count: firstPlaylistPage);
-            try { tracks = await tracksTask; }
-            catch (Exception ex) { tracksError = ex.Message; }
-            if (tracksError is null)
-            {
-                foreach (var track in tracks)
-                    RegisterSavedTrackCopy(track);
-                ShowTracks(tracks, "Сохранённые треки");
-                _trackPageOffset = tracks.Count;
-                _hasMoreTrackPages = tracks.Count > 0;
-                await Task.Yield();
-            }
-            try { playlists = await playlistsTask; }
-            catch (Exception ex) { playlistsError = ex.Message; }
-            if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             _loadedPlaylistKeys.Clear();
-            if (playlistsError is null)
+            await LoadSavedTrackLinksAsync();
+
+            IReadOnlyList<VkMusicTrack> tracks;
+            try
             {
-                // Replace the cached membership only after a successful VK read.
-                // This prevents stale crosses from surviving a page refresh after
-                // a playlist/album was removed from the user's library.
-                _myPlaylistKeys.Clear();
-                foreach (var playlist in playlists)
-                    _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+                tracks = await _library.GetMyTracksAsync(count: 40);
             }
-            ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
-            _playlistPageOffset = playlists.Count;
-            _hasMorePlaylistPages = playlists.Count > 0;
-            if (tracksError is null && playlistsError is null)
-                SetStatus(tracks.Count + " треков · " + playlists.Count + " плейлистов");
-            else
-                SetStatus("Треки: " + (tracksError ?? tracks.Count + " загружено") +
-                    " · Плейлисты: " + (playlistsError ?? playlists.Count + " загружено"));
+            catch (Exception ex)
+            {
+                ShowTracks(Array.Empty<VkMusicTrack>(), "Мои треки");
+                SetStatus("Не удалось загрузить мои треки: " + ex.Message);
+                return;
+            }
+
+            foreach (VkMusicTrack track in tracks)
+                RegisterSavedTrackCopy(track);
+            ShowTracks(tracks, "Мои треки");
+            _trackPageOffset = tracks.Count;
+            _hasMoreTrackPages = tracks.Count > 0;
+            if (_currentPlaybackTrack is { } currentTrack)
+                RefreshTrackSaveButtons(currentTrack);
+            SetStatus(tracks.Count + " треков загружено");
         }, "Загрузка моей музыки…");
     }
 
@@ -1381,7 +1358,7 @@ internal sealed class VkMusicWorkspace : UserControl
         if (remaining > threshold) return;
         if (_isMyMusicView && _hasMoreTrackPages && !_loadingTrackPage)
             _ = LoadNextTrackPageAsync();
-        if ((_isMyMusicView || _isMyPlaylistsView) && _hasMorePlaylistPages && !_loadingPlaylistPage)
+        if (_isMyPlaylistsView && _hasMorePlaylistPages && !_loadingPlaylistPage)
             _ = LoadNextPlaylistPageAsync();
     }
 
@@ -1441,7 +1418,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadNextPlaylistPageAsync()
     {
-        if ((!_isMyMusicView && !_isMyPlaylistsView) ||
+        if (!_isMyPlaylistsView ||
             !_hasMorePlaylistPages || _loadingPlaylistPage || _playlistWrapHost is null) return;
         _loadingPlaylistPage = true;
         int generation = _renderGeneration;
@@ -1859,32 +1836,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task SearchAsync()
     {
-        _isHistoryView = false;
-        _isMyMusicView = false;
-        _isMyPlaylistsView = false;
-        _hasMoreTrackPages = false;
-        _hasMorePlaylistPages = false;
-        string query = _searchBox.Text.Trim();
-        if (query.Length == 0) { SetStatus("Введите поисковый запрос."); return; }
-        _openedPlaylist = null;
-        _backButton.Visibility = Visibility.Collapsed;
-        switch (_searchScope.SelectedIndex)
-        {
-            case 1:
-                await RunLoadAsync(async () =>
-                {
-                    var items = await _library.SearchPlaylistsAsync(query);
-                    ShowPlaylists(items, false, "Плейлисты: " + query);
-                }, "Поиск плейлистов VK…");
-                break;
-            default:
-                await RunLoadAsync(async () =>
-                {
-                    var tracks = await _library.SearchTracksAsync(query);
-                    ShowTracks(tracks, "Результаты поиска: " + query);
-                }, "Поиск треков VK…");
-                break;
-        }
+        await SearchCategoryAsync(SearchCategory.AllTracks, _searchBox.Text);
     }
 
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
