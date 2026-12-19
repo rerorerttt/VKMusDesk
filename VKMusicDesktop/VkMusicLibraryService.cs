@@ -794,10 +794,16 @@ internal sealed class VkMusicLibraryService
         if (title.Length == 0)
             return "id:" + track.OwnerId + "_" + track.Id;
 
-        // The user's rule is title-based: artist metadata variations must not
-        // allow the same titled recording to be inserted repeatedly. Distinct
-        // titles such as "(Black mix)" remain separate versions.
-        return title;
+        string artist = NormalizePart(track.Artist);
+        if (title.Length == 0)
+            return "id:" + track.OwnerId + "_" + track.Id;
+
+        // A song is unique by its normalized artist + title. Different artists
+        // with the same title remain separate; title variants (e.g. remixes)
+        // also remain separate. VK IDs are checked independently by callers.
+        return artist.Length == 0
+            ? "title:" + title
+            : artist + "\u001f" + title;
     }
 
     public async Task CreatePlaylistWithTracksAsync(
