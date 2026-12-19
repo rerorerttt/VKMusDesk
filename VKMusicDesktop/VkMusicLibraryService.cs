@@ -1421,7 +1421,7 @@ internal sealed class VkMusicLibraryService
             long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
         {
             string key = owner + "_" + id;
-            if (!deduplicate || seen.Add(key))
+            if (seen.Add(key))
                 result.Add(new VkMusicPlaylist(id, owner, title, FirstString(node, "description"),
                     FindCoverUrl(node, thumbnail: true), ReadTrackCount(node),
                     FirstString(node, "access_key", "accessKey"), true, FindCoverUrl(node),
@@ -1511,7 +1511,7 @@ internal sealed class VkMusicLibraryService
             long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
         {
             string key = owner + "_" + id;
-            if (!deduplicate || seen.Add(key))
+            if (seen.Add(key))
             {
                 string cover = FindCoverUrl(node, thumbnail: true);
                 string fullCover = FindCoverUrl(node);
