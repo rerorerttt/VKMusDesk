@@ -91,6 +91,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TaskCompletionSource<bool>> _trackSaveCompletions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _trackSaveDesiredStates = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _trackSaveSnapshotChecked = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _playlistSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _playlistSaveDesiredStates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _playlistSaveInFlight = new(StringComparer.Ordinal);
@@ -794,8 +795,11 @@ internal sealed class VkMusicWorkspace : UserControl
             foreach (var link in links)
             {
                 if (string.IsNullOrWhiteSpace(link.Key) || string.IsNullOrWhiteSpace(link.Value)) continue;
-                _savedTrackIds[link.Key] = link.Value;
-                _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + link.Value] = link.Key;
+                string savedCopyIdentity = link.Value.Contains('_', StringComparison.Ordinal)
+                    ? link.Value
+                    : userId.ToString(CultureInfo.InvariantCulture) + "_" + link.Value;
+                _savedTrackIds[link.Key] = savedCopyIdentity;
+                _savedCopySourceIdentities[savedCopyIdentity] = link.Key;
             }
         }
         catch
@@ -1144,54 +1148,26 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool IsTrackActuallySaved(string identity) =>
         _myTrackIds.Contains(identity);
 
-    private string ResolveTrackSaveStateIdentity(VkMusicTrack track)
-    {
-        string fingerprint = TrackFingerprint(track);
-
-        // A visible library row is the durable source identity. The player may
-        // expose a stream ID or a VK saved-copy ID, so never persist that as the
-        // source key when the same recording has a real library-row identity.
-        foreach (VkMusicTrack visibleTrack in _trackSaveButtonTracks.Values)
-        {
-            if (TrackFingerprint(visibleTrack) != fingerprint) continue;
-            return SavedStateIdentity(visibleTrack);
-        }
-
-        if (_currentPlaybackTrack is { } playbackTrack &&
-            TrackFingerprint(playbackTrack) == fingerprint)
-            return SavedStateIdentity(playbackTrack);
-
-        return SavedStateIdentity(track);
-    }
+    // Save state is keyed only by VK identities. Titles, artists and durations
+    // are not identifiers: two different VK tracks may have identical metadata.
+    private string ResolveTrackSaveStateIdentity(VkMusicTrack track) => SavedStateIdentity(track);
 
     private void LinkCurrentPlaybackSaveIdentity(VkMusicTrack track, string identity)
     {
-        // All representations of the same recording, including the player stream
-        // ID, point to the durable source identity selected above.
-        string fingerprint = TrackFingerprint(track);
-
-        void Link(VkMusicTrack candidate)
-        {
-            if (TrackFingerprint(candidate) != fingerprint) return;
-            string candidateIdentity = TrackIdentity(candidate);
-            if (candidateIdentity != identity &&
-                !_savedCopySourceIdentities.ContainsKey(candidateIdentity))
-                _playbackTrackSourceIdentities[candidateIdentity] = identity;
-        }
-
-        Link(track);
-        if (GetCurrentQueueTrack() is { } queueTrack) Link(queueTrack);
-        if (_currentPlaybackTrack is { } playbackTrack) Link(playbackTrack);
-
-        foreach (VkMusicTrack visibleTrack in _trackSaveButtonTracks.Values.ToArray())
-            Link(visibleTrack);
+        string trackIdentity = TrackIdentity(track);
+        if (trackIdentity != identity && !_savedCopySourceIdentities.ContainsKey(trackIdentity))
+            _playbackTrackSourceIdentities[trackIdentity] = identity;
     }
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
         string identity = ResolveTrackSaveStateIdentity(track);
         LinkCurrentPlaybackSaveIdentity(track, identity);
-        _trackSaveDesiredStates[identity] = !IsTrackSaved(track);
+        bool currentIntent = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
+            ? pending
+            : IsTrackActuallySaved(identity);
+        _trackSaveDesiredStates[identity] = !currentIntent;
+        // Update every representation synchronously, before the first await or VK request.
         RefreshTrackSaveButtons(track);
 
         if (!_trackSaveCompletions.TryGetValue(identity, out TaskCompletionSource<bool>? completion))
@@ -1216,9 +1192,8 @@ internal sealed class VkMusicWorkspace : UserControl
             int consecutiveFailures = 0;
             while (true)
             {
-                // Coalesce a burst of clicks before touching VK. The value is not
-                // a queue: 100 rapid changes collapse to the one current bool.
-                await Task.Delay(250);
+                // Coalesce a burst of clicks: only the latest desired bool survives.
+                await Task.Delay(180);
 
                 try
                 {
@@ -1228,18 +1203,10 @@ internal sealed class VkMusicWorkspace : UserControl
                 catch (Exception ex)
                 {
                     consecutiveFailures++;
-                    if (consecutiveFailures >= 5)
-                    {
-                        // A failed operation must not leave an optimistic cross.
-                        // Drop the pending intent and repaint from VK-confirmed state.
-                        _trackSaveDesiredStates.Remove(identity);
-                        RefreshTrackSaveButtons(track);
-                        SetStatus("Последнее состояние трека не подтверждено VK: " + ex.Message);
-                        completion.TrySetException(ex);
-                        return;
-                    }
-
-                    int delaySeconds = Math.Min(1 << (consecutiveFailures - 1), 8);
+                    // Keep the latest glyph/intent. Never silently roll the UI back
+                    // to an older state just because VK temporarily rejected a call.
+                    SetStatus("Повторяю последнее действие с треком: " + ex.Message);
+                    int delaySeconds = Math.Min(1 << Math.Min(consecutiveFailures, 5), 30);
                     await Task.Delay(TimeSpan.FromSeconds(delaySeconds));
                     continue;
                 }
@@ -1249,9 +1216,6 @@ internal sealed class VkMusicWorkspace : UserControl
                     ? pending
                     : actual;
 
-                // If the user changed the sign while a VK request was in flight,
-                // immediately reconcile only the newest sign. All intermediate
-                // desired values have already been overwritten and are discarded.
                 if (desired == actual)
                 {
                     _trackSaveDesiredStates.Remove(identity);
@@ -1276,55 +1240,38 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task ReconcileTrackSaveStateAsync(VkMusicTrack track, string identity)
     {
-        bool apiSaved;
-        VkMusicTrack? apiSavedCopy = null;
+        // Read the complete library only once for this exact source identity.
+        // Subsequent state transitions are driven by VK's acknowledged add/delete
+        // responses, so a delayed audio.get snapshot cannot undo a newer click.
+        if (_trackSaveSnapshotChecked.Add(identity))
+        {
+            IReadOnlyList<VkMusicTrack> libraryTracks = await _library.GetAllMyTracksAsync();
+            bool found = FindSavedTrack(track, libraryTracks, out VkMusicTrack? savedCopy);
+            SetTrackConfirmedState(track, identity, found,
+                found && savedCopy is not null ? TrackIdentity(savedCopy) : null);
+        }
 
-        IReadOnlyList<VkMusicTrack> libraryTracks = await _library.GetAllMyTracksAsync();
-        apiSaved = FindSavedTrack(track, libraryTracks, out apiSavedCopy);
-        SetTrackConfirmedState(track, identity, apiSaved, apiSavedCopy?.Id);
-
-        // Read the target only after the library read. Any number of clicks that
-        // happened during that read have collapsed into this one latest value.
+        bool actual = IsTrackActuallySaved(identity);
         bool desired = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
             ? pending
-            : apiSaved;
-        if (desired == apiSaved) return;
+            : actual;
+        if (desired == actual) return;
 
         if (desired)
         {
-            await _library.AddTrackToMyMusicAsync(track);
-
-            // VK can acknowledge audio.add before audio.get exposes the new
-            // library item. Poll the authoritative library snapshot; do not
-            // treat one stale read as a failed mutation and issue audio.add again.
-            VkMusicTrack? verifiedCopy = await WaitForTrackLibraryStateAsync(
-                track, shouldBeSaved: true);
-            if (verifiedCopy is null)
-                throw new InvalidOperationException(
-                    "VK принял добавление, но не подтвердил наличие трека в audio.get.");
-
-            SetTrackConfirmedState(track, identity, true, verifiedCopy.Id);
-            _savedCopySourceIdentities[TrackIdentity(verifiedCopy)] = identity;
+            string savedCopyIdentity = await _library.AddTrackToMyMusicAsync(track);
+            SetTrackConfirmedState(track, identity, true, savedCopyIdentity);
         }
         else
         {
-            string savedId = apiSavedCopy?.Id ??
-                (_savedTrackIds.TryGetValue(identity, out string? linkedId) ? linkedId : "");
-            if (string.IsNullOrWhiteSpace(savedId))
-                throw new InvalidOperationException("Не найден ID сохранённой копии трека; удаление отменено, чтобы не удалить чужую запись.");
+            string savedCopyIdentity = _savedTrackIds.TryGetValue(identity, out string? linkedIdentity)
+                ? linkedIdentity
+                : "";
+            if (string.IsNullOrWhiteSpace(savedCopyIdentity))
+                throw new InvalidOperationException("Не найден точный ID сохранённой копии; удаление отменено.");
 
-            await _library.RemoveTrackFromMyMusicAsync(savedId);
-
-            // audio.delete can also become visible in audio.get with a delay.
-            // Verify by polling, without sending another delete while VK is
-            // still publishing the result of the acknowledged operation.
-            VkMusicTrack? remainingCopy = await WaitForTrackLibraryStateAsync(
-                track, shouldBeSaved: false);
-            if (remainingCopy is not null)
-                throw new InvalidOperationException(
-                    "VK принял удаление, но не подтвердил отсутствие трека в audio.get.");
-
-            SetTrackConfirmedState(track, identity, false, savedId);
+            await _library.RemoveTrackFromMyMusicAsync(savedCopyIdentity);
+            SetTrackConfirmedState(track, identity, false, savedCopyIdentity);
         }
 
         try { await SaveTrackLinksAsync(); }
@@ -1334,31 +1281,6 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private async Task<VkMusicTrack?> WaitForTrackLibraryStateAsync(
-        VkMusicTrack track, bool shouldBeSaved)
-    {
-        const int maximumChecks = 12;
-        const int delayMilliseconds = 750;
-        VkMusicTrack? lastSavedCopy = null;
-
-        for (int attempt = 0; attempt < maximumChecks; attempt++)
-        {
-            IReadOnlyList<VkMusicTrack> tracks = await _library.GetAllMyTracksAsync();
-            bool found = FindSavedTrack(track, tracks, out VkMusicTrack? savedCopy);
-            lastSavedCopy = savedCopy;
-
-            if (found == shouldBeSaved)
-                return shouldBeSaved ? savedCopy : null;
-
-            if (attempt + 1 < maximumChecks)
-                await Task.Delay(delayMilliseconds);
-        }
-
-        // A non-null result means deletion was acknowledged but the item is
-        // still visible. For additions, null means VK never exposed the item.
-        return shouldBeSaved ? null : lastSavedCopy;
-    }
-
     private void SetTrackConfirmedState(VkMusicTrack track, string identity, bool saved, string? savedId)
     {
         string fingerprint = TrackFingerprint(track);
@@ -1366,7 +1288,10 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _myTrackIds.Add(identity);
             if (!string.IsNullOrWhiteSpace(savedId))
+            {
                 _savedTrackIds[identity] = savedId;
+                _savedCopySourceIdentities[savedId] = identity;
+            }
         }
         else
         {
@@ -1375,7 +1300,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _savedTrackIds.Remove(fingerprint);
             if (!string.IsNullOrWhiteSpace(savedId))
             {
-                // Remove only aliases that point to this exact saved copy.
+                _savedCopySourceIdentities.Remove(savedId);
                 foreach (string key in _savedTrackIds
                     .Where(pair => pair.Value == savedId)
                     .Select(pair => pair.Key)
@@ -1385,15 +1310,11 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private static bool FindSavedTrack(
+    private bool FindSavedTrack(
         VkMusicTrack source, IReadOnlyList<VkMusicTrack> actualTracks, out VkMusicTrack? savedCopy)
     {
-        string identity = TrackIdentity(source);
-        savedCopy = actualTracks.FirstOrDefault(item => TrackIdentity(item) == identity);
-        if (savedCopy is not null) return true;
-
-        string fingerprint = TrackFingerprint(source);
-        savedCopy = actualTracks.FirstOrDefault(item => TrackFingerprint(item) == fingerprint);
+        string identity = SavedStateIdentity(source);
+        savedCopy = actualTracks.FirstOrDefault(item => SavedStateIdentity(item) == identity);
         return savedCopy is not null;
     }
 
