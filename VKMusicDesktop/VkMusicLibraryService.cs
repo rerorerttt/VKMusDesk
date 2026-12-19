@@ -122,6 +122,30 @@ internal sealed class VkMusicLibraryService
         return ParseTracks(result.RootElement);
     }
 
+    public async Task<IReadOnlyList<VkMusicTrack>> GetAllMyTracksAsync(CancellationToken cancellationToken = default)
+    {
+        const int pageSize = 200;
+        const int maximumPages = 500;
+        var tracks = new List<VkMusicTrack>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (int page = 0; page < maximumPages; page++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<VkMusicTrack> batch = await GetMyTracksAsync(
+                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken);
+            foreach (VkMusicTrack item in batch)
+                if (seen.Add(item.OwnerId + "_" + item.Id))
+                    tracks.Add(item);
+
+            if (batch.Count < pageSize)
+                return tracks;
+        }
+
+        throw new InvalidOperationException(
+            "Проверка наличия трека остановлена: библиотека VK превысила безопасный предел чтения.");
+    }
+
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 100, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
