@@ -1298,12 +1298,16 @@ internal sealed class VkMusicWorkspace : UserControl
         // Read the complete library only once for this exact source identity.
         // Subsequent state transitions are driven by VK's acknowledged add/delete
         // responses, so a delayed audio.get snapshot cannot undo a newer click.
-        if (_trackSaveSnapshotChecked.Add(identity))
+        if (!_trackSaveSnapshotChecked.Contains(identity))
         {
+            // Mark the snapshot as checked only after the complete read succeeds.
+            // A transient VK/WebView failure must not permanently poison this key
+            // and leave later delete/add operations working from an empty cache.
             IReadOnlyList<VkMusicTrack> libraryTracks = await _library.GetAllMyTracksAsync();
             bool found = FindSavedTrack(track, libraryTracks, out VkMusicTrack? savedCopy);
             SetTrackConfirmedState(track, identity, found,
                 found && savedCopy is not null ? TrackIdentity(savedCopy) : null);
+            _trackSaveSnapshotChecked.Add(identity);
         }
 
         bool actual = IsTrackActuallySaved(identity);
@@ -1314,8 +1318,38 @@ internal sealed class VkMusicWorkspace : UserControl
 
         if (desired)
         {
-            string savedCopyIdentity = await _library.AddTrackToMyMusicAsync(track);
-            SetTrackConfirmedState(track, identity, true, savedCopyIdentity);
+            // Rows in "My Music" carry the ID of VK's saved copy. Re-adding after
+            // deletion must use the original source owner/audio IDs retained by
+            // the reverse alias, not the now-deleted copy's IDs.
+            VkMusicTrack sourceTrack = track;
+            string[] sourceParts = identity.Split('_');
+            if (sourceParts.Length == 2 &&
+                long.TryParse(sourceParts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+                long.TryParse(sourceParts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+                !string.Equals(TrackIdentity(track), identity, StringComparison.Ordinal))
+            {
+                sourceTrack = track with { OwnerId = sourceParts[0], Id = sourceParts[1] };
+            }
+
+            string savedCopyIdentity;
+            try
+            {
+                savedCopyIdentity = await _library.AddTrackToMyMusicAsync(sourceTrack);
+            }
+            catch (Exception addError)
+            {
+                // VK may complete audio.add but the WebView response bridge can
+                // fail while collecting/parsing its result. Verify membership
+                // before retrying, otherwise a successful add can be duplicated.
+                IReadOnlyList<VkMusicTrack> currentTracks = await _library.GetAllMyTracksAsync();
+                if (!FindSavedTrack(sourceTrack, currentTracks, out VkMusicTrack? confirmedCopy) ||
+                    confirmedCopy is null)
+                    throw new InvalidOperationException(
+                        "VK не подтвердил добавление трека; повторю после проверки библиотеки.", addError);
+                savedCopyIdentity = TrackIdentity(confirmedCopy);
+            }
+
+            SetTrackConfirmedState(sourceTrack, identity, true, savedCopyIdentity);
         }
         else
         {
@@ -1325,7 +1359,22 @@ internal sealed class VkMusicWorkspace : UserControl
             if (string.IsNullOrWhiteSpace(savedCopyIdentity))
                 throw new InvalidOperationException("Не найден точный ID сохранённой копии; удаление отменено.");
 
-            await _library.RemoveTrackFromMyMusicAsync(savedCopyIdentity);
+            try
+            {
+                await _library.RemoveTrackFromMyMusicAsync(savedCopyIdentity);
+            }
+            catch (Exception deleteError)
+            {
+                // Do not assume failure means audio.delete did not happen. Verify
+                // the exact saved-copy ID before retrying or reporting it as saved.
+                IReadOnlyList<VkMusicTrack> currentTracks = await _library.GetAllMyTracksAsync();
+                bool stillPresent = currentTracks.Any(item =>
+                    string.Equals(TrackIdentity(item), savedCopyIdentity, StringComparison.Ordinal));
+                if (stillPresent)
+                    throw new InvalidOperationException(
+                        "VK не подтвердил удаление трека; повторю после проверки библиотеки.", deleteError);
+            }
+
             SetTrackConfirmedState(track, identity, false, savedCopyIdentity);
         }
 
@@ -1360,7 +1409,11 @@ internal sealed class VkMusicWorkspace : UserControl
             _savedTrackIds.Remove(fingerprint);
             if (!string.IsNullOrWhiteSpace(previousSavedCopyIdentity))
             {
-                _savedCopySourceIdentities.Remove(previousSavedCopyIdentity);
+                // Keep the reverse alias for the lifetime of this workspace.
+                // A row from "My Music" represents VK's saved copy, not necessarily
+                // the original source audio. After deleting that copy, the same row
+                // must still resolve to the original source ID so the next "+" can
+                // add the original track instead of trying to add the deleted copy.
                 foreach (string key in _savedTrackIds
                     .Where(pair => pair.Value == previousSavedCopyIdentity)
                     .Select(pair => pair.Key)
