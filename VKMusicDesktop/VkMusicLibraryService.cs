@@ -589,53 +589,80 @@ internal sealed class VkMusicLibraryService
         }, cancellationToken);
     }
 
+    private async Task<IReadOnlyList<T>> RunSearchRequestsAsync<T>(
+        IReadOnlyList<Func<CancellationToken, Task<T>>> requests,
+        CancellationToken cancellationToken)
+    {
+        if (requests.Count == 0) return Array.Empty<T>();
+        using var gate = new SemaphoreSlim(4, 4);
+        var tasks = requests.Select(async request =>
+        {
+            await gate.WaitAsync(cancellationToken);
+            try { return await request(cancellationToken); }
+            finally { gate.Release(); }
+        }).ToArray();
+        return await Task.WhenAll(tasks);
+    }
+
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(
         string query, int count = 1000, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
-        var results = new List<VkMusicPlaylist>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int offset = 0; offset < Math.Clamp(count, 1, 1000); offset += 100)
+        int targetCount = Math.Clamp(count, 1, 1000);
+        using JsonDocument firstPage = await CallApiAsync("audio.searchPlaylists", new
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument page = await CallApiAsync("audio.searchPlaylists", new
+            q = query.Trim(), count = Math.Min(100, targetCount), offset = 0
+        }, cancellationToken);
+        var results = ParsePlaylists(firstPage.RootElement, false).ToList();
+        if (results.Count < 100 || targetCount <= 100) return DeduplicatePlaylists(results);
+        int pageCount = (targetCount - 100 + 99) / 100;
+        var requests = Enumerable.Range(1, pageCount).Select(page => (Func<CancellationToken, Task<IReadOnlyList<VkMusicPlaylist>>>)(async token =>
+        {
+            int offset = page * 100;
+            using JsonDocument response = await CallApiAsync("audio.searchPlaylists", new
             {
-                q = query.Trim(), count = Math.Min(100, Math.Clamp(count, 1, 1000) - offset),
-                offset
-            }, cancellationToken);
-            IReadOnlyList<VkMusicPlaylist> batch = ParsePlaylists(page.RootElement, false);
-            foreach (VkMusicPlaylist playlist in batch)
-                if (seen.Add(playlist.OwnerId + "_" + playlist.Id)) results.Add(playlist);
-            if (batch.Count < 100) break;
-        }
-        return results;
+                q = query.Trim(), count = Math.Min(100, targetCount - offset), offset
+            }, token);
+            return ParsePlaylists(response.RootElement, false);
+        })).ToArray();
+        foreach (IReadOnlyList<VkMusicPlaylist> batch in await RunSearchRequestsAsync(requests, cancellationToken))
+            results.AddRange(batch);
+        return DeduplicatePlaylists(results);
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(
         string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
-        var results = new List<VkMusicPlaylist>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int offset = 0; offset < Math.Clamp(count, 1, 1000); offset += 100)
+        int targetCount = Math.Clamp(count, 1, 1000);
+        using JsonDocument firstPage = await CallApiAsync("audio.searchAlbums", new
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument page = await CallApiAsync("audio.searchAlbums", new
+            q = query.Trim(), count = Math.Min(100, targetCount), offset = 0
+        }, cancellationToken);
+        var results = ParsePlaylists(firstPage.RootElement, true).ToList();
+        if (targetCount > 100 && results.Count >= 100)
+        {
+            int pageCount = (targetCount - 100 + 99) / 100;
+            var requests = Enumerable.Range(1, pageCount).Select(page => (Func<CancellationToken, Task<IReadOnlyList<VkMusicPlaylist>>>)(async token =>
             {
-                q = query.Trim(),
-                count = Math.Min(100, Math.Clamp(count, 1, 1000) - offset),
-                offset
-            }, cancellationToken);
-            IReadOnlyList<VkMusicPlaylist> batch = ParsePlaylists(page.RootElement, true);
-            foreach (VkMusicPlaylist album in batch)
-            {
-                if (!string.IsNullOrWhiteSpace(artistQuery) &&
-                    !MatchesSearchText(album.Artist, artistQuery)) continue;
-                if (seen.Add(album.OwnerId + "_" + album.Id)) results.Add(album);
-            }
-            if (batch.Count < 100) break;
+                int offset = page * 100;
+                using JsonDocument response = await CallApiAsync("audio.searchAlbums", new
+                {
+                    q = query.Trim(), count = Math.Min(100, targetCount - offset), offset
+                }, token);
+                return ParsePlaylists(response.RootElement, true);
+            })).ToArray();
+            foreach (IReadOnlyList<VkMusicPlaylist> batch in await RunSearchRequestsAsync(requests, cancellationToken))
+                results.AddRange(batch);
         }
-        return results;
+        return DeduplicatePlaylists(results.Where(album =>
+            string.IsNullOrWhiteSpace(artistQuery) || MatchesSearchText(album.Artist, artistQuery)));
+    }
+
+    private static IReadOnlyList<VkMusicPlaylist> DeduplicatePlaylists(IEnumerable<VkMusicPlaylist> playlists)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return playlists.Where(item => seen.Add(item.OwnerId + "_" + item.Id)).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(
