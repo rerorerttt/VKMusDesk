@@ -1166,20 +1166,25 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             while (true)
             {
-                IReadOnlyList<VkMusicTrack> libraryTracks = await _library.GetAllMyTracksAsync();
-                bool apiSaved = FindSavedTrack(track, libraryTracks, out VkMusicTrack? apiSavedCopy);
+                bool apiSaved;
+                VkMusicTrack? apiSavedCopy = null;
 
-                // An acknowledged audio.add/audio.delete is stronger than a possibly
-                // lagging audio.get page. Keep that state until the next mutation.
+                // Read the full VK library once to establish the starting state.
+                // After an acknowledged add/delete, the returned VK result is the
+                // authoritative state for this worker; do not rescan up to 100,000
+                // tracks between rapid clicks.
+                if (acknowledgedState.HasValue)
+                {
+                    apiSaved = acknowledgedState.Value;
+                }
+                else
+                {
+                    IReadOnlyList<VkMusicTrack> libraryTracks = await _library.GetAllMyTracksAsync();
+                    apiSaved = FindSavedTrack(track, libraryTracks, out apiSavedCopy);
+                }
+
                 bool actual = acknowledgedState ?? apiSaved;
                 VkMusicTrack? savedCopy = apiSavedCopy;
-                if (acknowledgedState == true && savedCopy is null && !string.IsNullOrWhiteSpace(acknowledgedSavedId))
-                {
-                    long userId = await _library.GetUserIdAsync();
-                    savedCopy = libraryTracks.FirstOrDefault(item =>
-                        item.OwnerId == userId.ToString(CultureInfo.InvariantCulture) &&
-                        item.Id == acknowledgedSavedId);
-                }
 
                 SetTrackConfirmedState(track, identity, actual,
                     savedCopy?.Id ?? (acknowledgedState == true ? acknowledgedSavedId : null));
