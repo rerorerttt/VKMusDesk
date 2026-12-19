@@ -841,7 +841,7 @@ internal sealed class VkMusicWorkspace : UserControl
         foreach (var entry in _trackSaveButtons.ToArray())
         {
             if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack) ||
-                SavedStateIdentity(registeredTrack) != SavedStateIdentity(track)) continue;
+                ResolveTrackSaveStateIdentity(registeredTrack) != ResolveTrackSaveStateIdentity(track)) continue;
             foreach (Button button in entry.Value.ToArray())
                 RefreshTrackSaveButton(registeredTrack, button);
         }
@@ -1130,7 +1130,10 @@ internal sealed class VkMusicWorkspace : UserControl
     // separate and changes only after VK confirms each operation.
     private bool IsTrackSaved(VkMusicTrack track)
     {
-        string identity = SavedStateIdentity(track);
+        // Resolve every UI representation through the same canonical key used
+        // by ToggleTrackSavedAsync. The player stream ID must never read a
+        // different desired state from the matching track-row button.
+        string identity = ResolveTrackSaveStateIdentity(track);
         if (_trackSaveDesiredStates.TryGetValue(identity, out bool desired))
             return desired;
         return IsTrackActuallySaved(identity);
