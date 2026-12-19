@@ -267,26 +267,58 @@ internal sealed class VkMusicLibraryService
 
         // Use VK's own search_own switch instead of downloading the user's entire
         // library page by page and filtering it locally.
+        try
+        {
+            for (int offset = 0; offset < 10000 && matches.Count < targetCount; offset += pageSize)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using JsonDocument page = await CallApiAsync("audio.search", new
+                {
+                    q = query.Trim(),
+                    search_own = 1,
+                    auto_complete = 1,
+                    count = pageSize,
+                    offset
+                }, cancellationToken);
+                IReadOnlyList<VkMusicTrack> batch = ParseTracks(page.RootElement);
+                foreach (VkMusicTrack track in batch)
+                {
+                    if (MatchesSearchText(track.Title + " " + track.Artist, query) &&
+                        seen.Add(track.OwnerId + "_" + track.Id))
+                        matches.Add(track);
+                    if (matches.Count >= targetCount) break;
+                }
+                if (batch.Count < pageSize) break;
+            }
+            return matches;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch
+        {
+            // Compatibility fallback for VK sessions where audio.search/search_own
+            // is unavailable: preserve the old, slower library-page search.
+            return await SearchMyTracksFromLibraryAsync(query, targetCount, cancellationToken);
+        }
+    }
+
+    private async Task<IReadOnlyList<VkMusicTrack>> SearchMyTracksFromLibraryAsync(
+        string query, int targetCount, CancellationToken cancellationToken)
+    {
+        const int pageSize = 200;
+        var matches = new List<VkMusicTrack>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         for (int offset = 0; offset < 10000 && matches.Count < targetCount; offset += pageSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument page = await CallApiAsync("audio.search", new
-            {
-                q = query.Trim(),
-                search_own = 1,
-                auto_complete = 1,
-                count = pageSize,
-                offset
-            }, cancellationToken);
-            IReadOnlyList<VkMusicTrack> batch = ParseTracks(page.RootElement);
-            foreach (VkMusicTrack track in batch)
+            IReadOnlyList<VkMusicTrack> page = await GetMyTracksAsync(offset, pageSize, cancellationToken);
+            foreach (VkMusicTrack track in page)
             {
                 if (MatchesSearchText(track.Title + " " + track.Artist, query) &&
                     seen.Add(track.OwnerId + "_" + track.Id))
                     matches.Add(track);
                 if (matches.Count >= targetCount) break;
             }
-            if (batch.Count < pageSize) break;
+            if (page.Count < pageSize) break;
         }
         return matches;
     }
@@ -307,18 +339,33 @@ internal sealed class VkMusicLibraryService
         string query, int count, bool searchOwn, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
-        using JsonDocument result = await CallApiAsync("audio.search", new
+        try
         {
-            q = query.Trim(),
-            search_own = searchOwn ? 1 : 0,
-            auto_complete = 1,
-            count = Math.Clamp(count, 1, 50),
-            offset = 0
-        }, cancellationToken);
-        return ParseTracks(result.RootElement)
-            .Where(track => MatchesSearchText(track.Title + " " + track.Artist, query))
-            .Take(Math.Clamp(count, 1, 50))
-            .ToArray();
+            using JsonDocument result = await CallApiAsync("audio.search", new
+            {
+                q = query.Trim(),
+                search_own = searchOwn ? 1 : 0,
+                auto_complete = 1,
+                count = Math.Clamp(count, 1, 50),
+                offset = 0
+            }, cancellationToken);
+            return ParseTracks(result.RootElement)
+                .Where(track => MatchesSearchText(track.Title + " " + track.Artist, query))
+                .Take(Math.Clamp(count, 1, 50))
+                .ToArray();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch when (searchOwn)
+        {
+            return await SearchMyTracksFromLibraryAsync(query, Math.Clamp(count, 1, 50), cancellationToken);
+        }
+        catch
+        {
+            // Preserve the established catalog search if legacy audio.search is
+            // unavailable in this VK session.
+            return (await SearchTracksAsync(query, Math.Clamp(count, 1, 50), cancellationToken))
+                .Take(Math.Clamp(count, 1, 50)).ToArray();
+        }
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetAllMyTracksAsync(CancellationToken cancellationToken = default)
