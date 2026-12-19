@@ -730,7 +730,11 @@ internal sealed class VkMusicLibraryService
                     "if (!state?.done) return null; return JSON.stringify(state); })()");
                 if (!string.IsNullOrWhiteSpace(stateRaw) && stateRaw != "null")
                 {
-                    using JsonDocument envelope = JsonDocument.Parse(stateRaw);
+                    // WebView ExecuteScriptAsync JSON-encodes JavaScript strings.
+                    // Unwrap that string before parsing the JSON state object.
+                    string stateJson = ReadScriptValue(stateRaw);
+                    if (string.IsNullOrWhiteSpace(stateJson)) continue;
+                    using JsonDocument envelope = JsonDocument.Parse(stateJson);
                     JsonElement state = envelope.RootElement;
                     if (state.TryGetProperty("error", out JsonElement error) &&
                         !string.IsNullOrWhiteSpace(error.ToString()))
