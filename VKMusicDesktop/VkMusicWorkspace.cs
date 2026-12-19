@@ -89,6 +89,10 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _trackSaveDesiredStates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<Button>> _playlistSaveButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _playlistSaveDesiredStates = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _playlistSaveInFlight = new(StringComparer.Ordinal);
     private double _currentDuration;
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
@@ -810,11 +814,10 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButton(VkMusicTrack track, Button button)
     {
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(SavedStateIdentity(track));
         button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
         button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-        button.IsEnabled = !busy;
+        button.IsEnabled = true;
     }
 
     private void RefreshTrackSaveButtons(VkMusicTrack track)
@@ -1082,87 +1085,86 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
+    // The visible state is the latest user intent. The actual state remains
+    // separate and changes only after VK confirms each operation.
     private bool IsTrackSaved(VkMusicTrack track)
     {
         string identity = SavedStateIdentity(track);
-        return _myTrackIds.Contains(identity) || _savedTrackIds.ContainsKey(identity);
+        if (_trackSaveDesiredStates.TryGetValue(identity, out bool desired))
+            return desired;
+        return IsTrackActuallySaved(identity);
     }
+
+    private bool IsTrackActuallySaved(string identity) =>
+        _myTrackIds.Contains(identity) || _savedTrackIds.ContainsKey(identity);
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
         string identity = SavedStateIdentity(track);
-        if (!_trackSaveInFlight.Add(identity))
-            return IsTrackSaved(track);
+        bool nextDesired = !IsTrackSaved(track);
+        _trackSaveDesiredStates[identity] = nextDesired;
+        RefreshTrackSaveButtons(track);
 
-        bool saved = IsTrackSaved(track);
-        string savedId = _savedTrackIds.TryGetValue(identity, out string? existingSavedId)
-            ? existingSavedId
-            : track.Id;
+        if (_trackSaveInFlight.Add(identity))
+            await ReconcileTrackSaveStateAsync(track, identity);
 
+        return IsTrackSaved(track);
+    }
+
+    private async Task ReconcileTrackSaveStateAsync(VkMusicTrack track, string identity)
+    {
         try
         {
-            if (saved)
+            while (true)
             {
-                // Optimistically flip every matching control before waiting for VK.
-                _myTrackIds.Remove(identity);
-                _savedTrackIds.Remove(identity);
-                RefreshTrackSaveButtons(track);
-                try
+                bool desired = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
+                    ? pending
+                    : IsTrackActuallySaved(identity);
+                bool actual = IsTrackActuallySaved(identity);
+                if (desired == actual) break;
+
+                if (actual)
                 {
+                    string savedId = _savedTrackIds.TryGetValue(identity, out string? existingSavedId)
+                        ? existingSavedId
+                        : track.Id;
                     await _library.RemoveTrackFromMyMusicAsync(savedId);
+                    UnregisterSavedTrackCopy(track, savedId);
+                    string? syncWarning = null;
+                    try { await SaveTrackLinksAsync(); }
+                    catch (Exception ex) { syncWarning = "Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message; }
+                    SetStatus(syncWarning ?? "Трек удалён из моих треков");
                 }
-                catch
+                else
                 {
+                    string newSavedId = await _library.AddTrackToMyMusicAsync(track);
                     _myTrackIds.Add(identity);
-                    _savedTrackIds[identity] = savedId;
-                    throw;
+                    _savedTrackIds[identity] = newSavedId;
+                    string? syncWarning = null;
+                    try
+                    {
+                        long userId = await _library.GetUserIdAsync();
+                        _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = identity;
+                        await SaveTrackLinksAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        syncWarning = "Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message;
+                    }
+                    SetStatus(syncWarning ?? "Трек добавлен в мои треки");
                 }
 
-                UnregisterSavedTrackCopy(track, savedId);
-                string? syncWarning = null;
-                try { await SaveTrackLinksAsync(); }
-                catch (Exception ex) { syncWarning = "Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message; }
-                SetStatus(syncWarning ?? "Трек удалён из моих треков");
-            }
-            else
-            {
-                // The player button is refreshed immediately, not after GetUserIdAsync
-                // or the network request. Roll back only if VK rejects audio.add.
-                _myTrackIds.Add(identity);
+                // Re-read the latest desired state after every completed VK call.
+                // Rapid clicks only change this target; they never start overlapping API calls.
                 RefreshTrackSaveButtons(track);
-
-                string newSavedId;
-                try
-                {
-                    newSavedId = await _library.AddTrackToMyMusicAsync(track);
-                }
-                catch
-                {
-                    _myTrackIds.Remove(identity);
-                    throw;
-                }
-
-                _savedTrackIds[identity] = newSavedId;
-                string? syncWarning = null;
-                try
-                {
-                    long userId = await _library.GetUserIdAsync();
-                    _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = identity;
-                    await SaveTrackLinksAsync();
-                }
-                catch (Exception ex)
-                {
-                    syncWarning = "Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message;
-                }
-                SetStatus(syncWarning ?? "Трек добавлен в мои треки");
             }
-
-            return IsTrackSaved(track);
         }
         catch (Exception ex)
         {
+            // A failed request must not be treated as applied. Reset the intent to
+            // the last VK-confirmed state so the glyph cannot lie about library contents.
+            _trackSaveDesiredStates[identity] = IsTrackActuallySaved(identity);
             SetStatus("VK не изменил мои треки: " + ex.Message);
-            return IsTrackSaved(track);
         }
         finally
         {
@@ -1171,27 +1173,75 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
+    private void RegisterPlaylistSaveButton(VkMusicPlaylist playlist, Button button)
+    {
+        string key = playlist.OwnerId + "_" + playlist.Id;
+        if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons))
+            _playlistSaveButtons[key] = buttons = new List<Button>();
+        buttons.Add(button);
+        RefreshPlaylistSaveButtons(key);
+    }
+
+    private bool IsPlaylistSaved(string key) =>
+        _playlistSaveDesiredStates.TryGetValue(key, out bool desired)
+            ? desired
+            : _myPlaylistKeys.Contains(key);
+
+    private void RefreshPlaylistSaveButtons(string key)
+    {
+        bool saved = IsPlaylistSaved(key);
+        bool busy = _playlistSaveInFlight.Contains(key);
+        if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons)) return;
+        foreach (Button button in buttons.ToArray())
+        {
+            if (button.Content is TextBlock)
+                button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
+            else
+                button.Content = saved ? "×" : "+";
+            button.ToolTip = saved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты";
+            button.IsEnabled = true;
+            button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
+        }
+    }
+
     private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist, Button button)
     {
-        if (!button.IsEnabled) return;
-        button.IsEnabled = false;
         string key = playlist.OwnerId + "_" + playlist.Id;
-        bool saved = _myPlaylistKeys.Contains(key);
+        _playlistSaveDesiredStates[key] = !IsPlaylistSaved(key);
+        RefreshPlaylistSaveButtons(key);
+        if (_playlistSaveInFlight.Add(key))
+            await ReconcilePlaylistSaveStateAsync(playlist, key);
+    }
+
+    private async Task ReconcilePlaylistSaveStateAsync(VkMusicPlaylist playlist, string key)
+    {
         try
         {
-            await _library.TogglePlaylistInMyMusicAsync(playlist, saved);
-            if (saved) _myPlaylistKeys.Remove(key);
-            else _myPlaylistKeys.Add(key);
-            button.Content = CreateCenteredActionGlyph(saved ? "+" : "×", 21, FontWeights.Light);
-            button.Foreground = Brush(saved ? "#A1A1A1" : "#F5F5F5");
-            button.ToolTip = saved ? "Добавить в мои плейлисты" : "Удалить из моих плейлистов";
-            SetStatus(saved ? "Плейлист удалён из моих плейлистов" : "Плейлист добавлен в мои плейлисты");
+            while (true)
+            {
+                bool desired = _playlistSaveDesiredStates.TryGetValue(key, out bool pending)
+                    ? pending
+                    : _myPlaylistKeys.Contains(key);
+                bool actual = _myPlaylistKeys.Contains(key);
+                if (desired == actual) break;
+
+                await _library.TogglePlaylistInMyMusicAsync(playlist, actual);
+                if (actual) _myPlaylistKeys.Remove(key);
+                else _myPlaylistKeys.Add(key);
+                SetStatus(actual ? "Плейлист удалён из моих плейлистов" : "Плейлист добавлен в мои плейлисты");
+                RefreshPlaylistSaveButtons(key);
+            }
         }
         catch (Exception ex)
         {
+            _playlistSaveDesiredStates[key] = _myPlaylistKeys.Contains(key);
             SetStatus("VK не изменил мои плейлисты: " + ex.Message);
         }
-        finally { button.IsEnabled = true; }
+        finally
+        {
+            _playlistSaveInFlight.Remove(key);
+            RefreshPlaylistSaveButtons(key);
+        }
     }
 
     private async Task SearchAsync()
@@ -1709,6 +1759,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Cursor = Cursors.Hand,
             ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
         };
+        RegisterPlaylistSaveButton(playlist, savePlaylistButton);
         savePlaylistButton.MouseEnter += (_, _) => savePlaylistButton.Foreground = Brush("#FFFFFF");
         savePlaylistButton.MouseLeave += (_, _) =>
             savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id) ? "#F5F5F5" : "#A1A1A1");
@@ -1716,9 +1767,6 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             e.Handled = true;
             await TogglePlaylistSavedAsync(playlist, savePlaylistButton);
-            bool savedNow = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
-            savePlaylistButton.Content = CreateCenteredActionGlyph(savedNow ? "×" : "+", 21, FontWeights.Light);
-            savePlaylistButton.Foreground = Brush(savedNow ? "#F5F5F5" : "#A1A1A1");
         };
         titleLine.Children.Add(savePlaylistButton);
         details.Children.Add(titleLine);
@@ -2250,6 +2298,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
             ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
         };
+        RegisterPlaylistSaveButton(playlist, saveButton);
         saveButton.Click += async (_, e) =>
         {
             e.Handled = true;
