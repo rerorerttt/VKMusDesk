@@ -85,6 +85,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly HashSet<string> _myPlaylistKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedCopySourceIdentities = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _playbackTrackSourceIdentities = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
@@ -702,11 +703,22 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id;
 
+    private void RegisterPlaybackTrackIdentity(VkMusicTrack selectedTrack)
+    {
+        if (string.IsNullOrWhiteSpace(_currentTrackId)) return;
+        string selectedIdentity = TrackIdentity(selectedTrack);
+        if (!string.Equals(_currentTrackId, selectedIdentity, StringComparison.Ordinal))
+            _playbackTrackSourceIdentities[_currentTrackId] = selectedIdentity;
+    }
+
     private string SavedStateIdentity(VkMusicTrack track)
     {
         string identity = TrackIdentity(track);
-        return _savedCopySourceIdentities.TryGetValue(identity, out string? sourceIdentity)
-            ? sourceIdentity : identity;
+        if (_savedCopySourceIdentities.TryGetValue(identity, out string? savedSourceIdentity))
+            return savedSourceIdentity;
+        if (_playbackTrackSourceIdentities.TryGetValue(identity, out string? playbackSourceIdentity))
+            return playbackSourceIdentity;
+        return identity;
     }
 
     // Source owner/audio IDs are canonical. VK's audio.add copy is linked by the
@@ -1066,28 +1078,58 @@ internal sealed class VkMusicWorkspace : UserControl
             return IsTrackSaved(track);
 
         bool saved = IsTrackSaved(track);
+        string savedId = _savedTrackIds.TryGetValue(identity, out string? existingSavedId)
+            ? existingSavedId
+            : track.Id;
         RefreshTrackSaveButtons(track);
         try
         {
             if (saved)
             {
-                string savedId = _savedTrackIds.TryGetValue(identity, out string? id)
-                    ? id
-                    : track.Id;
-                await _library.RemoveTrackFromMyMusicAsync(savedId);
+                // Update the shared state immediately; restore it only if VK rejects deletion.
+                _myTrackIds.Remove(identity);
+                _savedTrackIds.Remove(identity);
+                RefreshTrackSaveButtons(track);
+                try
+                {
+                    await _library.RemoveTrackFromMyMusicAsync(savedId);
+                }
+                catch
+                {
+                    _myTrackIds.Add(identity);
+                    _savedTrackIds[identity] = savedId;
+                    throw;
+                }
+
                 UnregisterSavedTrackCopy(track, savedId);
-                await SaveTrackLinksAsync();
-                SetStatus("Трек удалён из моих треков");
+                try { await SaveTrackLinksAsync(); }
+                catch (Exception ex) { SetStatus("Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message); }
+                if (string.IsNullOrWhiteSpace(_status.Text) || !_status.Text.StartsWith("Трек удалён в VK", StringComparison.Ordinal))
+                    SetStatus("Трек удалён из моих треков");
             }
             else
             {
-                string savedId = await _library.AddTrackToMyMusicAsync(track);
+                // The plus changes to × at once, while duplicate clicks are locked.
                 _myTrackIds.Add(identity);
-                _savedTrackIds[identity] = savedId;
+                RefreshTrackSaveButtons(track);
+                string newSavedId;
+                try
+                {
+                    newSavedId = await _library.AddTrackToMyMusicAsync(track);
+                }
+                catch
+                {
+                    _myTrackIds.Remove(identity);
+                    throw;
+                }
+
+                _savedTrackIds[identity] = newSavedId;
                 long userId = await _library.GetUserIdAsync();
-                _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + savedId] = identity;
-                await SaveTrackLinksAsync();
-                SetStatus("Трек добавлен в мои треки");
+                _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = identity;
+                try { await SaveTrackLinksAsync(); }
+                catch (Exception ex) { SetStatus("Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message); }
+                if (string.IsNullOrWhiteSpace(_status.Text) || !_status.Text.StartsWith("Трек добавлен в VK", StringComparison.Ordinal))
+                    SetStatus("Трек добавлен в мои треки");
             }
             return IsTrackSaved(track);
         }
@@ -2205,6 +2247,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             SetStatus("Подготовка потока…");
             await _playTrack(_similarQueue[index]);
+            RegisterPlaybackTrackIdentity(_similarQueue[index]);
+            RefreshTrackSaveButtons(_similarQueue[index]);
             SetStatus("Воспроизведение похожих треков");
         }
         catch (Exception ex)
@@ -2223,6 +2267,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             SetStatus("Подготовка потока…");
             await _playTrack(_queue[index]);
+            RegisterPlaybackTrackIdentity(_queue[index]);
+            RefreshTrackSaveButtons(_queue[index]);
             SetStatus("Воспроизведение");
         }
         catch (Exception ex)
