@@ -778,7 +778,7 @@ internal sealed class VkMusicLibraryService
         using JsonDocument result = await CallApiAsync("audio.get", new
         {
             owner_id = _userId,
-            playlist_id = playlistId,
+            album_id = playlistId,
             count = 100,
             offset = 0,
             extended = 1
