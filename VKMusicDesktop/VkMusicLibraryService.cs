@@ -780,6 +780,23 @@ internal sealed class VkMusicLibraryService
         return albums;
     }
 
+    internal static string GetTrackDeduplicationKey(VkMusicTrack track)
+    {
+        static string NormalizePart(string value)
+        {
+            string normalized = (value ?? "").Normalize(NormalizationForm.FormKC).Trim();
+            return string.Join(" ", normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        string artist = NormalizePart(track.Artist);
+        string title = NormalizePart(track.Title);
+        if (artist.Length == 0 || title.Length == 0)
+            return "id:" + track.OwnerId + "_" + track.Id;
+
+        // Keep meaningful title differences such as "(Black mix)".
+        return artist + "\u001F" + title;
+    }
+
     public async Task CreatePlaylistWithTracksAsync(
         string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default)
     {
@@ -788,15 +805,15 @@ internal sealed class VkMusicLibraryService
             throw new ArgumentException("Название плейлиста не может быть пустым.", nameof(title));
 
         var uniqueTracks = new List<VkMusicTrack>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (VkMusicTrack track in tracks)
         {
             if (!long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
                 !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
                 continue;
-            if (seen.Add(track.OwnerId + "_" + track.Id))
+
+            if (seenSongs.Add(GetTrackDeduplicationKey(track)))
                 uniqueTracks.Add(track);
-            if (uniqueTracks.Count == 50) break;
         }
         if (uniqueTracks.Count == 0)
             throw new InvalidOperationException("В подборке нет треков, которые VK может добавить в плейлист.");
@@ -858,32 +875,39 @@ internal sealed class VkMusicLibraryService
             var missingTracks = uniqueTracks
                 .Where(track => missing.Contains(track.OwnerId + "_" + track.Id, StringComparer.Ordinal))
                 .ToArray();
-            string audioIds = string.Join(",", missingTracks.Select(track =>
-                track.OwnerId + "_" + track.Id +
-                (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
 
-            try
+            // Keep each VK write request small, but do not limit the playlist size.
+            // After a transient failure the full playlist is re-read before retrying,
+            // so tracks already committed by VK are never submitted again.
+            foreach (VkMusicTrack[] batch in missingTracks.Chunk(50))
             {
-                using JsonDocument _ = await CallApiAsync("audio.addToPlaylist", new
+                cancellationToken.ThrowIfCancellationRequested();
+                string audioIds = string.Join(",", batch.Select(track =>
+                    track.OwnerId + "_" + track.Id +
+                    (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
+
+                try
                 {
-                    owner_id = _userId,
-                    playlist_id = playlistId,
-                    audio_ids = audioIds
-                }, cancellationToken, TimeSpan.FromSeconds(45));
-                lastWriteError = null;
-            }
-            catch (Exception writeError)
-            {
-                lastWriteError = writeError;
-                if (!IsTransientNetworkFailure(writeError))
-                    throw new InvalidOperationException(
-                        "VK отклонил добавление треков в плейлист " + playlistId + ": " +
-                        writeError.Message, writeError);
+                    using JsonDocument _ = await CallApiAsync("audio.addToPlaylist", new
+                    {
+                        owner_id = _userId,
+                        playlist_id = playlistId,
+                        audio_ids = audioIds
+                    }, cancellationToken, TimeSpan.FromSeconds(45));
+                    lastWriteError = null;
+                }
+                catch (Exception writeError)
+                {
+                    lastWriteError = writeError;
+                    if (!IsTransientNetworkFailure(writeError))
+                        throw new InvalidOperationException(
+                            "VK отклонил добавление треков в плейлист " + playlistId + ": " +
+                            writeError.Message, writeError);
+                    break;
+                }
             }
 
-            // Always reconcile against VK's actual playlist after a write. If the
-            // network dropped after the server committed, already-added tracks are
-            // excluded from the next request, preventing duplicate insertion.
+            // Reconcile all pages, not only the first 100 tracks.
             try
             {
                 actual = await GetPlaylistTrackIdentitiesAsync(playlistId, cancellationToken);
@@ -911,7 +935,8 @@ internal sealed class VkMusicLibraryService
                 "Плейлист " + playlistId + " создан, VK подтвердил " +
                 (expected.Count - stillMissing.Length) + " из " + expected.Count +
                 " треков. Не добавлено: " + stillMissing.Length +
-                ". Плейлист сохранён, повторная попытка не создаст дубликат.");
+                ". Плейлист сохранён, повторная попытка не создаст дубликат. " +
+                (lastWriteError is null ? "" : "Последняя ошибка: " + lastWriteError.Message));
     }
 
     private async Task<HashSet<string>> GetPlaylistTrackIdentitiesAsync(
