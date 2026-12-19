@@ -1225,20 +1225,51 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateSimilarSaveButton();
         try
         {
-            SetStatus("Загружаем полный список подборки…");
-            IReadOnlyList<VkMusicTrack> fullRecommendations =
-                await _library.GetRecommendationsAsync(_similarSeedTrack, offset: 0, count: 50);
-
-            var tracks = new List<VkMusicTrack>();
+            // The first recommendation page is already loaded into _similarQueue.
+            // Re-requesting offset 0 here duplicated network work on every save.
+            var tracks = new List<VkMusicTrack>(50);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             string seedIdentity = _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id;
-            foreach (VkMusicTrack track in _similarQueue.Concat(fullRecommendations))
+
+            void AddUniqueTracks(IEnumerable<VkMusicTrack> candidates)
             {
-                string identity = track.OwnerId + "_" + track.Id;
-                if (identity == seedIdentity || !seen.Add(identity)) continue;
-                tracks.Add(track);
-                if (tracks.Count == 50) break;
+                foreach (VkMusicTrack track in candidates)
+                {
+                    string identity = track.OwnerId + "_" + track.Id;
+                    if (identity == seedIdentity || !seen.Add(identity)) continue;
+                    tracks.Add(track);
+                    if (tracks.Count == 50) break;
+                }
             }
+
+            AddUniqueTracks(_similarQueue);
+
+            // Fetch another page only if duplicate entries left fewer than 50
+            // unique tracks in the already-loaded queue.
+            while (tracks.Count < 50 && _similarHasMorePages && _getSimilarTracks is not null)
+            {
+                IReadOnlyList<VkMusicTrack> page =
+                    await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
+                _similarOffset += page.Count;
+                _similarHasMorePages = page.Count >= 100;
+
+                foreach (VkMusicTrack track in page)
+                {
+                    string identity = track.OwnerId + "_" + track.Id;
+                    if (identity == seedIdentity || !_similarSeenTrackIds.Add(identity))
+                        continue;
+
+                    _similarQueue.Add(track);
+                    if (seen.Add(identity))
+                    {
+                        tracks.Add(track);
+                        if (tracks.Count == 50) break;
+                    }
+                }
+
+                if (page.Count == 0) break;
+            }
+
             if (tracks.Count == 0)
                 throw new InvalidOperationException("VK не вернул треки для сохранения этой подборки.");
 
