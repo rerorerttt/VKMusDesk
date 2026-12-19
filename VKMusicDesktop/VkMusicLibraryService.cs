@@ -405,7 +405,7 @@ internal sealed class VkMusicLibraryService
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(
-        string query, int maximumPages = 50, CancellationToken cancellationToken = default)
+        string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "all")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
         string needle = query.Trim();
@@ -415,7 +415,7 @@ internal sealed class VkMusicLibraryService
         {
             cancellationToken.ThrowIfCancellationRequested();
             IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken);
+                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken, filters: filters);
             matches.AddRange(batch.Where(item =>
                 item.Title.Contains(needle, StringComparison.CurrentCultureIgnoreCase)));
             if (batch.Count < pageSize) break;
