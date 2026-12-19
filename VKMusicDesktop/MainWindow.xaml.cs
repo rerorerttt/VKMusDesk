@@ -2052,6 +2052,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ThemePalette.Attach(this);
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
             if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
@@ -2116,6 +2117,21 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
+    private ColorThemeWindow? _colorThemeWindow;
+
+    private void ColorTheme_Click(object sender, RoutedEventArgs e)
+    {
+        if (_colorThemeWindow is { IsVisible: true })
+        {
+            _colorThemeWindow.Activate();
+            return;
+        }
+
+        _colorThemeWindow = new ColorThemeWindow(this);
+        _colorThemeWindow.Closed += (_, _) => _colorThemeWindow = null;
+        _colorThemeWindow.Show();
+    }
+
     private async Task EnsureWebView2RuntimeAsync()
     {
         try
@@ -2167,7 +2183,7 @@ public partial class MainWindow : Window
     {
         if (_environment is null) throw new InvalidOperationException("WebView2 environment is not initialized.");
         // Set the native WebView surface before controller creation to prevent its default white flash.
-        browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 9, 9);
+        browser.DefaultBackgroundColor = ThemePalette.GetDrawingColor("MainBackground");
         await browser.EnsureCoreWebView2Async(_environment);
         var core = browser.CoreWebView2;
         if (ReferenceEquals(browser, YouTubeBrowser))
@@ -2517,7 +2533,7 @@ public partial class MainWindow : Window
 
         var replacement = new Microsoft.Web.WebView2.Wpf.WebView2
         {
-            DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 9, 9),
+            DefaultBackgroundColor = ThemePalette.GetDrawingColor("MainBackground"),
             Visibility = Visibility.Hidden,
             IsHitTestVisible = false
         };
@@ -2693,27 +2709,27 @@ public partial class MainWindow : Window
             tab.Browser.IsHitTestVisible = isActiveTab;
             Panel.SetZIndex(tab.Browser, isActiveTab ? 2 : 0);
             tab.TabButton.Background = isActiveTab
-                ? new SolidColorBrush(Color.FromRgb(41, 41, 41)) : Brushes.Transparent;
-            tab.TabButton.Foreground = isActiveTab ? Brushes.White :
-                new SolidColorBrush(Color.FromRgb(168, 168, 168));
+                ? ThemePalette.Brush("#292929") : Brushes.Transparent;
+            tab.TabButton.Foreground = isActiveTab ? ThemePalette.Brush("#FFFFFF") :
+                ThemePalette.Brush("#A8A8A8");
         }
 
-        var active = new SolidColorBrush(Color.FromRgb(48, 48, 48));
+        var active = ThemePalette.Brush("#303030");
         var inactive = Brushes.Transparent;
-        var muted = new SolidColorBrush(Color.FromRgb(168, 168, 168));
+        var muted = ThemePalette.Brush("#A8A8A8");
         if (section < 4)
         {
             ApplyVuMeterScrollPosition(section);
             ApplyVuMeterScrollState(ActiveBrowser);
         }
         MusicButton.Background = section == 0 ? active : inactive;
-        MusicButton.Foreground = section == 0 ? Brushes.White : muted;
+        MusicButton.Foreground = section == 0 ? ThemePalette.Brush("#FFFFFF") : muted;
         MessagesButton.Background = section == 1 ? active : inactive;
-        MessagesButton.Foreground = section == 1 ? Brushes.White : muted;
+        MessagesButton.Foreground = section == 1 ? ThemePalette.Brush("#FFFFFF") : muted;
         YouTubeButton.Background = section == 2 ? active : inactive;
-        YouTubeButton.Foreground = section == 2 ? Brushes.White : muted;
+        YouTubeButton.Foreground = section == 2 ? ThemePalette.Brush("#FFFFFF") : muted;
         InternetButton.Background = section == 3 ? active : inactive;
-        InternetButton.Foreground = section == 3 ? Brushes.White : muted;
+        InternetButton.Foreground = section == 3 ? ThemePalette.Brush("#FFFFFF") : muted;
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
@@ -3773,14 +3789,14 @@ public partial class MainWindow : Window
         if (_environment is null) return;
         var browser = new Microsoft.Web.WebView2.Wpf.WebView2
         {
-            DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 9, 9),
+            DefaultBackgroundColor = ThemePalette.GetDrawingColor("MainBackground"),
             Visibility = Visibility.Hidden,
             IsHitTestVisible = false
         };
         var titleText = new TextBlock { Text = "Новая вкладка", VerticalAlignment = VerticalAlignment.Center,
             MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis };
         var closeButton = new Button { Content = "×", Width = 22, Height = 22, Padding = new Thickness(0),
-            Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent, Foreground = Brushes.White,
+            Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent, Foreground = ThemePalette.Brush("#FFFFFF"),
             BorderThickness = new Thickness(0), FontSize = 16, Cursor = Cursors.Hand };
         var tabContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         tabContent.Children.Add(titleText); tabContent.Children.Add(closeButton);
@@ -3788,7 +3804,7 @@ public partial class MainWindow : Window
         {
             Content = tabContent, MinWidth = 110, MaxWidth = 220,
             Padding = new Thickness(12, 4, 8, 4), Margin = new Thickness(0, 0, 6, 0),
-            Background = Brushes.Transparent, Foreground = new SolidColorBrush(Color.FromRgb(168, 168, 168)),
+            Background = Brushes.Transparent, Foreground = ThemePalette.Brush("#A8A8A8"),
             BorderThickness = new Thickness(0), FontSize = 12, Cursor = Cursors.Hand
         };
         var tab = new InternetTab { Browser = browser, TabButton = tabButton, TitleText = titleText, LastUrl = initialUrl };
@@ -3972,7 +3988,7 @@ public partial class MainWindow : Window
             ApplyVuMeterScrollPosition(_activeSection);
             if (_activeSection > 0 && _activeSection < 4)
                 ApplyVuMeterScrollState(ActiveBrowser);
-            VuMeterToggleButton.Background = new SolidColorBrush(Color.FromRgb(48, 48, 48));
+            VuMeterToggleButton.Background = ThemePalette.Brush("#303030");
             _vuMeterTimer ??= new DispatcherTimer(DispatcherPriority.Render)
             {
                 Interval = TimeSpan.FromMilliseconds(33)

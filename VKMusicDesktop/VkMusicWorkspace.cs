@@ -1290,9 +1290,9 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Visibility = Visibility.Collapsed,
             Focusable = true,
-            Background = Brushes.Black
+            Background = Brush("#090909")
         };
-        var layout = new Grid { Margin = new Thickness(24, 0, 24, 20), ClipToBounds = true, Background = Brushes.Black };
+        var layout = new Grid { Margin = new Thickness(24, 0, 24, 20), ClipToBounds = true, Background = Brush("#090909") };
         _coverPreviewLayout = layout;
         _coverPreviewHeaderRow = new RowDefinition { Height = GridLength.Auto };
         layout.RowDefinitions.Add(_coverPreviewHeaderRow);
@@ -1492,7 +1492,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _coverPreviewLayout.Margin = new Thickness(0);
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Collapsed;
-        _coverPreviewOverlay.Background = Brushes.Black;
+        _coverPreviewOverlay.Background = Brush("#090909");
         if (_coverPreviewHeaderPanel?.Children.Contains(_playerPanel) == true)
             _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
         else
@@ -1515,7 +1515,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _coverPreviewFrame.BorderThickness = new Thickness(0);
         _coverPreviewFrame.CornerRadius = new CornerRadius(0);
         _coverPreviewFrame.Padding = new Thickness(0);
-        if (_coverPreviewDim is not null) _coverPreviewDim.Background = Brushes.Black;
+        if (_coverPreviewDim is not null) _coverPreviewDim.Background = Brush("#090909");
         CoverFullScreenChanged?.Invoke(true);
         _coverPreviewTimer?.Stop();
         _coverPreviewTimer?.Start();
@@ -1548,7 +1548,7 @@ internal sealed class VkMusicWorkspace : UserControl
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Visible;
         if (_coverPreviewOverlay is not null)
-            _coverPreviewOverlay.Background = Brushes.Black;
+            _coverPreviewOverlay.Background = Brush("#090909");
         _playerPanel.Opacity = 1;
         _playerPanel.IsHitTestVisible = true;
         if (_coverPreviewTopHitArea is not null)
@@ -1956,5 +1956,5 @@ internal sealed class VkMusicWorkspace : UserControl
         SnapsToDevicePixels = true
     };
 
-    private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
+    private static SolidColorBrush Brush(string color) => ThemePalette.Brush(color);
 }
