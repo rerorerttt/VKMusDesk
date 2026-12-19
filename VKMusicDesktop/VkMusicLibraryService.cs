@@ -70,16 +70,22 @@ internal sealed class VkMusicLibraryService
             ? savedId : track.Id;
     }
 
-    public async Task RemoveTrackFromMyMusicAsync(string audioId, CancellationToken cancellationToken = default)
+    public async Task RemoveTrackFromMyMusicAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
-        if (!long.TryParse(audioId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
+        if (!long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long audioId) ||
+            !long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ownerId))
             throw new InvalidOperationException("VK вернул некорректный ID аудиозаписи.");
-        using JsonDocument _ = await CallApiAsync("audio.delete", new
+        using JsonDocument result = await CallApiAsync("audio.delete", new
         {
-            owner_id = _userId,
-            audio_id = id
+            owner_id = ownerId,
+            audio_id = audioId
         }, cancellationToken);
+        JsonElement response = result.RootElement;
+        if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("response", out JsonElement nested))
+            response = nested;
+        if (response.ValueKind == JsonValueKind.Number && response.TryGetInt32(out int deleted) && deleted == 0)
+            throw new InvalidOperationException("VK не подтвердил удаление аудиозаписи.");
     }
 
     public async Task TogglePlaylistInMyMusicAsync(VkMusicPlaylist playlist, bool currentlySaved,
