@@ -944,8 +944,18 @@ internal sealed class VkMusicWorkspace : UserControl
         bool saved = IsTrackSaved(track);
         var saveButton = new Button
         {
-            Content = saved ? "×" : "+", Width = 28, Height = 28,
-            Padding = new Thickness(0), FontSize = 21, FontWeight = FontWeights.Light,
+            Content = new Path
+            {
+                Data = Geometry.Parse(saved
+                    ? "M 2,2 L 10,10 M 10,2 L 2,10"
+                    : "M 6,1 L 6,11 M 1,6 L 11,6"),
+                Stroke = Brush("#A1A1A1"), StrokeThickness = 1.35,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                Width = 12, Height = 12, Stretch = Stretch.Fill,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            },
+            Width = 28, Height = 28, Padding = new Thickness(0),
             Foreground = Brush(saved ? "#F5F5F5" : "#A1A1A1"),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -960,8 +970,17 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         var spectrumButton = new Button
         {
-            Content = "∿", Width = 28, Height = 28, Padding = new Thickness(0),
-            FontSize = 20, Foreground = Brush("#A1A1A1"),
+            Content = new Path
+            {
+                Data = Geometry.Parse("M 0,5 C 2,0 4,0 6,5 S 10,10 12,5 S 16,0 18,5"),
+                Stroke = Brush("#A1A1A1"), StrokeThickness = 1.45,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 18, Height = 10, Stretch = Stretch.Fill,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            },
+            Width = 28, Height = 28, Padding = new Thickness(0),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -1006,12 +1025,25 @@ internal sealed class VkMusicWorkspace : UserControl
             downloadButton.Opacity = 0;
             downloadButton.IsHitTestVisible = false;
         };
-        spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
-        spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
+        spectrumButton.MouseEnter += (_, _) =>
+        {
+            if (spectrumButton.Content is Path glyph) glyph.Stroke = Brush("#FFFFFF");
+        };
+        spectrumButton.MouseLeave += (_, _) =>
+        {
+            if (spectrumButton.Content is Path glyph) glyph.Stroke = Brush("#A1A1A1");
+        };
         downloadButton.MouseEnter += (_, _) => SetDownloadActionForeground(downloadButton, "#FFFFFF");
         downloadButton.MouseLeave += (_, _) => SetDownloadActionForeground(downloadButton, "#A1A1A1");
-        saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
-        saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
+        saveButton.MouseEnter += (_, _) =>
+        {
+            if (saveButton.Content is Path glyph) glyph.Stroke = Brush("#FFFFFF");
+        };
+        saveButton.MouseLeave += (_, _) =>
+        {
+            if (saveButton.Content is Path glyph)
+                glyph.Stroke = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
+        };
         row.MouseLeftButtonUp += async (_, e) =>
         {
             if (e.Handled || playButton.IsMouseOver) return;
@@ -1028,22 +1060,29 @@ internal sealed class VkMusicWorkspace : UserControl
     private static Grid CreateDownloadActionContent()
     {
         var content = new Grid { Width = 76, Height = 28 };
-        content.Children.Add(new TextBlock
+        var group = new StackPanel
         {
-            Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
-            Foreground = Brush("#A1A1A1"),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 0, 0)
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        group.Children.Add(new Path
+        {
+            Data = Geometry.Parse("M 4,0 L 4,8 M 1,5 L 4,8 L 7,5 M 1,11 L 7,11"),
+            Stroke = Brush("#A1A1A1"), StrokeThickness = 1.25,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 8, Height = 12, Stretch = Stretch.Fill,
+            VerticalAlignment = VerticalAlignment.Center
         });
-        content.Children.Add(new TextBlock
+        group.Children.Add(new TextBlock
         {
             Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
             Foreground = Brush("#A1A1A1"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center
+            Margin = new Thickness(4, 0, 0, 0)
         });
+        content.Children.Add(group);
         return content;
     }
 
@@ -1051,7 +1090,14 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         if (button.Content is not Grid content) return;
         foreach (var child in content.Children)
-            if (child is TextBlock text) text.Foreground = Brush(color);
+        {
+            if (child is not StackPanel group) continue;
+            foreach (var item in group.Children)
+            {
+                if (item is TextBlock text) text.Foreground = Brush(color);
+                else if (item is Path glyph) glyph.Stroke = Brush(color);
+            }
+        }
     }
 
     private static Button MakeDownloadActionButton()
