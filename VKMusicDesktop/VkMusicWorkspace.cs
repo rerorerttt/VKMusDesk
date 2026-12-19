@@ -285,16 +285,9 @@ internal sealed class VkMusicWorkspace : UserControl
             VkMusicTrack? track = GetCurrentQueueTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
-        // Handle the physical press in the preview phase. This avoids relying on
-        // Button.Click's release/capture state, which can drop rapid consecutive
-        // presses when the WebView host or parent control participates in capture.
-        _saveCurrentTrackButton.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            if (!_saveCurrentTrackButton.IsEnabled) return;
-            e.Handled = true;
-            VkMusicTrack? track = GetCurrentQueueTrack();
-            if (track is not null) StartTrackSaveToggle(track);
-        };
+        // ClickMode.Press raises exactly one Click on mouse-down. Do not also
+        // toggle in PreviewMouseLeftButtonDown: ButtonBase handles that routed
+        // event and would otherwise execute a second toggle for the same press.
         _saveCurrentTrackButton.Click += (_, e) =>
         {
             e.Handled = true;
@@ -1686,14 +1679,8 @@ internal sealed class VkMusicWorkspace : UserControl
             ToolTip = saved ? "Удалить из моих треков" : "Добавить в мои треки"
         };
         RegisterTrackSaveButton(track, saveButton);
-        // Mouse presses are consumed before ButtonBase can lose a Click
-        // during rapid press/release sequences. Keyboard activation still uses Click.
-        saveButton.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            if (!saveButton.IsEnabled) return;
-            e.Handled = true;
-            StartTrackSaveToggle(track);
-        };
+        // ClickMode.Press makes this a first-press action. Keep one event path
+        // only; a preview handler here would double-toggle the same physical press.
         saveButton.Click += (_, e) =>
         {
             e.Handled = true;
