@@ -807,7 +807,7 @@ internal sealed class VkMusicLibraryService
             // Continue with VK's authenticated API sources below.
         }
 
-        const int apiPageSize = 200;
+        const int apiPageSize = 100;
         foreach (string filter in new[] { "all", "albums" })
         {
             for (int offset = 0; offset < 10000; offset += apiPageSize)
