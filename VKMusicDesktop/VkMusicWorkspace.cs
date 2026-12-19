@@ -86,6 +86,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private Task _playlistRenderTask = Task.CompletedTask;
     private readonly TextBlock _formatInfo = new();
     private string _currentTrackId = "";
+    private VkMusicTrack? _currentPlaybackTrack;
     private bool _currentTrackStopped = true;
     private bool _currentTrackPaused;
     private int _queueIndex = -1;
@@ -267,9 +268,13 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             e.Handled = true;
             if (!_saveCurrentTrackButton.IsEnabled) return;
-            _saveCurrentTrackButton.IsEnabled = false;
-            try { await ToggleCurrentTrackSavedAsync(); }
-            catch (Exception ex) { SetStatus("Не удалось изменить сохранение трека: " + ex.Message); }
+            VkMusicTrack? track = GetCurrentQueueTrack();
+            if (track is null) return;
+            try
+            {
+                // Use exactly the same save/remove path as the +/× buttons in track rows.
+                await ToggleTrackSavedAsync(track, _saveCurrentTrackButton);
+            }
             finally { UpdateCurrentTrackSaveButton(); }
         };
         controls.Children.Add(_saveCurrentTrackButton);
@@ -662,6 +667,10 @@ internal sealed class VkMusicWorkspace : UserControl
             VkMusicTrack? matching = _queue.FirstOrDefault(track =>
                 string.Equals(track.OwnerId + "_" + track.Id, _currentTrackId, StringComparison.Ordinal));
             if (matching is not null) return matching;
+
+            if (_currentPlaybackTrack is { } playbackTrack &&
+                string.Equals(playbackTrack.OwnerId + "_" + playbackTrack.Id, _currentTrackId, StringComparison.Ordinal))
+                return playbackTrack;
 
             int separator = _currentTrackId.LastIndexOf('_');
             if (separator > 0 && separator < _currentTrackId.Length - 1)
@@ -2081,6 +2090,7 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         if (index < 0 || index >= _queue.Count) return;
         _queueIndex = index;
+        _currentPlaybackTrack = _queue[index];
         try
         {
             SetStatus("Подготовка потока…");
