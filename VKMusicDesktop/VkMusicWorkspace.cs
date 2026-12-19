@@ -931,7 +931,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var downloadButton = MakeDownloadActionButton();
-        downloadButton.Margin = new Thickness(0, 0, 1, 0);
+        downloadButton.Margin = new Thickness(1, 0, 1, 0);
         downloadButton.Click += async (_, e) =>
         {
             e.Handled = true;
@@ -1086,52 +1086,40 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static Grid CreateDownloadActionContent()
     {
-        var content = new Grid { Width = 76, Height = 28 };
-        var arrow = new TextBlock
+        var content = new Grid { Width = 28, Height = 28 };
+        content.Children.Add(new Border
         {
-            Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
-            Foreground = Brush("#A1A1A1"), Width = 28, Height = 28,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center
-        };
-        var label = new TextBlock
+            Background = Brush("#000000"),
+            CornerRadius = new CornerRadius(5)
+        });
+        content.Children.Add(new Border
         {
-            Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
-            Foreground = Brush("#A1A1A1"), Width = 76, Height = 28,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.NoWrap
-        };
-        // Center the word horizontally as a whole, but measure vertical
-        // position from its lowercase letters, excluding the initial capital.
-        CenterGlyphInk(label, 76, 28, verticalCenterText: "качать");
-        CenterGlyphInk(arrow, 28, 28);
-        content.Children.Add(arrow);
-        content.Children.Add(label);
-        content.Loaded += (_, _) =>
+            Margin = new Thickness(3),
+            Background = Brush("#FFFFFF"),
+            CornerRadius = new CornerRadius(1)
+        });
+        content.Children.Add(new System.Windows.Shapes.Path
         {
-            var labelMetrics = MeasureActionGlyph(label);
-            var labelInk = labelMetrics.BuildGeometry(new Point(0, 0)).Bounds;
-            var labelLeft = (content.ActualWidth - labelMetrics.Width) / 2 + labelInk.Left;
-            CenterGlyphInk(arrow, 28, 28, labelLeft / 2);
-        };
+            Data = Geometry.Parse("M 10,3 L 14,3 L 14,11 L 19,11 L 12,18 L 5,11 L 10,11 Z M 5,19 L 19,19 L 19,22 L 5,22 Z"),
+            Fill = Brush("#000000"),
+            Stretch = Stretch.Fill,
+            Margin = new Thickness(6),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        });
         return content;
     }
 
     private static void SetDownloadActionForeground(Button button, string color)
     {
-        if (button.Content is not Grid content) return;
-        foreach (var child in content.Children)
-            if (child is TextBlock text) text.Foreground = Brush(color);
+        // The vector icon uses fixed black-and-white geometry; hover does not alter its shape.
     }
 
     private static Button MakeDownloadActionButton()
     {
         return new Button
         {
-            Content = CreateDownloadActionContent(), Width = 76, Height = 28, Padding = new Thickness(0),
+            Content = CreateDownloadActionContent(), Width = 28, Height = 28, Padding = new Thickness(0),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -1142,10 +1130,15 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static void SetDownloadGlyph(Button button, string glyph, string tooltip)
     {
-        button.Content = glyph == "↓" ? CreateDownloadActionContent() : glyph;
+        button.Content = glyph == "↓"
+            ? CreateDownloadActionContent()
+            : new TextBlock
+            {
+                Text = glyph, FontSize = 16, Foreground = Brush("#FFFFFF"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
         button.ToolTip = tooltip;
-        if (glyph == "↓" && button.IsMouseOver)
-            SetDownloadActionForeground(button, "#FFFFFF");
     }
 
     private async Task RunTrackDownloadAsync(VkMusicTrack track, Button button)
