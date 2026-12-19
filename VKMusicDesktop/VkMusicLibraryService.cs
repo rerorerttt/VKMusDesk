@@ -47,49 +47,86 @@ internal sealed class VkMusicLibraryService
         finally { _userGate.Release(); }
     }
 
+    // Returns the exact owner_id_audio_id identity of the copy created in the user's library.
     public async Task<string> AddTrackToMyMusicAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
         if (!long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long audioId) ||
             !long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ownerId))
             throw new InvalidOperationException("VK вернул некорректный ID аудиозаписи.");
+
         using JsonDocument result = await CallApiAsync("audio.add", new
         {
             audio_id = audioId,
             owner_id = ownerId
         }, cancellationToken);
-        JsonElement value = result.RootElement;
-        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("response", out JsonElement response))
-            value = response;
-        if (value.ValueKind == JsonValueKind.Array)
+
+        JsonElement response = UnwrapResponse(result.RootElement);
+        if (response.ValueKind == JsonValueKind.Object &&
+            response.TryGetProperty("items", out JsonElement items) &&
+            items.ValueKind == JsonValueKind.Array && items.GetArrayLength() > 0)
         {
-            if (value.GetArrayLength() == 0)
-                throw new InvalidOperationException("VK вернул пустой результат сохранения аудиозаписи.");
-            value = value[0];
+            JsonElement item = items[0];
+            string savedId = FirstString(item, "new_audio_id", "id");
+            string savedOwnerId = FirstString(item, "new_owner_id");
+            if (long.TryParse(savedId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) &&
+                long.TryParse(savedOwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                return savedOwnerId + "_" + savedId;
+            throw new InvalidOperationException("VK вернул items, но не вернул корректные new_audio_id/new_owner_id.");
         }
-        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("id", out JsonElement idValue))
-            value = idValue;
-        string savedId = value.ToString();
-        if (!long.TryParse(savedId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
-            throw new InvalidOperationException("VK не вернул ID сохранённой аудиозаписи.");
-        return savedId;
+
+        // Compatibility with older VK API response shapes.
+        if (response.ValueKind == JsonValueKind.Array && response.GetArrayLength() > 0)
+            response = response[0];
+        if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("id", out JsonElement idValue))
+            response = idValue;
+        string legacyId = response.ToString();
+        if (long.TryParse(legacyId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            return _userId.ToString(CultureInfo.InvariantCulture) + "_" + legacyId;
+
+        throw new InvalidOperationException("VK не вернул ID созданной копии аудиозаписи: " + response.GetRawText());
     }
 
-    public async Task RemoveTrackFromMyMusicAsync(string audioId, CancellationToken cancellationToken = default)
+    public async Task RemoveTrackFromMyMusicAsync(string savedCopyIdentity, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
-        if (!long.TryParse(audioId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
-            throw new InvalidOperationException("VK вернул некорректный ID аудиозаписи.");
+        string[] identityParts = (savedCopyIdentity ?? "").Split('_');
+        string ownerText = identityParts.Length == 2 ? identityParts[0] : _userId.ToString(CultureInfo.InvariantCulture);
+        string audioText = identityParts.Length == 2 ? identityParts[1] : savedCopyIdentity;
+        if (!long.TryParse(ownerText, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ownerId) ||
+            !long.TryParse(audioText, NumberStyles.Integer, CultureInfo.InvariantCulture, out long audioId))
+            throw new InvalidOperationException("VK вернул некорректный ID сохранённой копии.");
+
         using JsonDocument result = await CallApiAsync("audio.delete", new
         {
-            owner_id = _userId,
-            audio_id = id
+            owner_id = ownerId,
+            audio_id = audioId
         }, cancellationToken);
-        JsonElement response = result.RootElement;
-        if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("response", out JsonElement nested))
-            response = nested;
-        if (response.ValueKind != JsonValueKind.True)
-            throw new InvalidOperationException("VK не подтвердил удаление аудиозаписи.");
+
+        JsonElement response = UnwrapResponse(result.RootElement);
+        if (response.ValueKind == JsonValueKind.True) return; // legacy API
+        if (response.ValueKind == JsonValueKind.Object &&
+            response.TryGetProperty("audio_ids", out JsonElement deletedIds) &&
+            deletedIds.ValueKind == JsonValueKind.Array)
+        {
+            string expected = ownerId.ToString(CultureInfo.InvariantCulture) + "_" +
+                audioId.ToString(CultureInfo.InvariantCulture);
+            bool confirmed = deletedIds.EnumerateArray().Any(item =>
+                string.Equals(item.ToString(), expected, StringComparison.Ordinal));
+            if (confirmed) return;
+        }
+
+        throw new InvalidOperationException("VK не подтвердил удаление копии " +
+            ownerId.ToString(CultureInfo.InvariantCulture) + "_" +
+            audioId.ToString(CultureInfo.InvariantCulture) + ": " + response.GetRawText());
+    }
+
+    private static JsonElement UnwrapResponse(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object &&
+            value.TryGetProperty("response", out JsonElement response))
+            return response;
+        return value;
     }
 
     public async Task TogglePlaylistInMyMusicAsync(VkMusicPlaylist playlist, bool currentlySaved,
