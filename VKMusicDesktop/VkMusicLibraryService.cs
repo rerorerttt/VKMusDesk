@@ -717,23 +717,24 @@ internal sealed class VkMusicLibraryService
             {
                 if (!MatchesSearchText(item.Title + " " + item.Artist, needle)) continue;
                 if (seen.Add(item.OwnerId + "_" + item.Id))
-                    results.Add(item with { IsAlbum = false });
+                    results.Add(item);
             }
 
             if (playlists.Count < pageSize) break;
         }
 
+        // Reuse the personal-album path already used by the library UI. It reads
+        // albums through audio.getPlaylists(filters=albums), with the established
+        // fallback to the user's full playlist feed. Do not call audio.getAlbums
+        // here: that separate method fails in the current authenticated WebView.
         for (int page = 0; page < pageLimit; page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument albumPage = await CallApiAsync("audio.getAlbums", new
-            {
-                owner_id = _userId,
-                count = pageSize,
-                offset = page * pageSize
-            }, cancellationToken);
+            IReadOnlyList<VkMusicPlaylist> albums = await GetMyAlbumsAsync(
+                offset: page * pageSize,
+                count: pageSize,
+                cancellationToken: cancellationToken);
 
-            IReadOnlyList<VkMusicPlaylist> albums = ParseAlbums(UnwrapResponse(albumPage.RootElement));
             foreach (VkMusicPlaylist album in albums)
             {
                 if (!MatchesSearchText(album.Title + " " + album.Artist, needle)) continue;
