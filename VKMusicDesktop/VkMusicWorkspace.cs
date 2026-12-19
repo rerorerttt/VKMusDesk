@@ -536,6 +536,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _searchPreviewCancellation?.Cancel();
         _searchPreviewTimer?.Stop();
         _searchPreviewHosts.Clear();
+        _searchArtistHost = null;
+        _trackSaveButtons.Clear();
+        _trackSaveButtonTracks.Clear();
+        _playlistSaveButtons.Clear();
         _content.Children.Clear();
         _content.Children.Add(new TextBlock
         {
@@ -724,6 +728,12 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         int generation = ++_renderGeneration;
         _searchPreviewCancellation?.Cancel();
+        _isHistoryView = false;
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _openedPlaylist = null;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
         _content.Children.Clear();
         SetStatus("Загружаем альбомы " + artist.Name + "…");
         try
@@ -763,7 +773,7 @@ internal sealed class VkMusicWorkspace : UserControl
             case SearchCategory.MyPlaylists:
                 return (Array.Empty<VkMusicTrack>(),
                     (await _library.SearchMyPlaylistsAsync(query, maximumPages: 50,
-                        cancellationToken: cancellationToken, filters: "owned")).Take(6).ToArray());
+                        cancellationToken: cancellationToken, filters: "all")).Take(6).ToArray());
             case SearchCategory.MyTracks:
                 return ((await _library.SearchMyTracksAsync(query, count: 6,
                     cancellationToken: cancellationToken)).Take(6).ToArray(), Array.Empty<VkMusicPlaylist>());
@@ -816,7 +826,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 case SearchCategory.MyPlaylists:
                 {
-                    var items = await _library.SearchMyPlaylistsAsync(query, maximumPages: 50, filters: "owned");
+                    var items = await _library.SearchMyPlaylistsAsync(query, maximumPages: 50, filters: "all");
                     if (generation != _renderGeneration) return;
                     ShowPlaylists(items, false, "Мои плейлисты: " + query);
                     break;
@@ -1093,7 +1103,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 throw new InvalidOperationException("VK не вернул треки для сохранения этой подборки.");
 
             IReadOnlyList<VkMusicPlaylist> ownedPlaylists =
-                await _library.SearchMyPlaylistsAsync("Подборка", filters: "owned");
+                await _library.SearchMyPlaylistsAsync("Подборка", filters: "all");
             int nextNumber = ownedPlaylists
                 .Select(playlist => GetSavedCollectionNumber(playlist.Title))
                 .DefaultIfEmpty(0)
