@@ -717,7 +717,9 @@ internal sealed class VkMusicWorkspace : UserControl
         string identity = SavedStateIdentity(track);
         _myTrackIds.Remove(identity);
         _savedTrackIds.Remove(identity);
-        _savedCopySourceIdentities.Remove(TrackIdentity(track));
+        foreach (string copyIdentity in _savedCopySourceIdentities
+            .Where(entry => entry.Value == identity).Select(entry => entry.Key).ToArray())
+            _savedCopySourceIdentities.Remove(copyIdentity);
     }
 
     private string SavedTrackLinksPath(long userId) => Path.Combine(
@@ -747,6 +749,8 @@ internal sealed class VkMusicWorkspace : UserControl
         catch
         {
             _savedTrackIds.Clear();
+            _savedCopySourceIdentities.Clear();
+            _myTrackIds.Clear();
         }
     }
 
@@ -773,7 +777,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButton(VkMusicTrack track, Button button)
     {
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track));
+        bool busy = _trackSaveInFlight.Contains(SavedStateIdentity(track));
         button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
         button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
