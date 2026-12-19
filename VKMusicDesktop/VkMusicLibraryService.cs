@@ -296,22 +296,29 @@ internal sealed class VkMusicLibraryService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string stateRaw = await _web.ExecuteScriptAsync(
-                    $"window.__vkmdApiCalls?.[{callIdJson}] ?? null");
-                string stateJson = ReadScriptValue(stateRaw);
-                if (!string.IsNullOrWhiteSpace(stateJson) && stateJson != "null")
+                    $"(() => {{ const state = window.__vkmdApiCalls?.[{callIdJson}]; " +
+                    "if (!state?.done) return null; " +
+                    "return { done: true, error: state.error || null, " +
+                    "valueJson: state.error ? null : JSON.stringify(state.value) }; })()");
+                if (!string.IsNullOrWhiteSpace(stateRaw) && stateRaw != "null")
                 {
-                    using JsonDocument state = JsonDocument.Parse(stateJson);
+                    // The VK payload is returned as a JSON string inside a tiny envelope.
+                    // This avoids parsing the full recommendation tree on the WebView/WPF UI thread.
+                    using JsonDocument state = JsonDocument.Parse(stateRaw);
                     JsonElement root = state.RootElement;
                     if (root.ValueKind == JsonValueKind.Object &&
                         root.TryGetProperty("done", out JsonElement done) &&
                         done.ValueKind == JsonValueKind.True)
                     {
-                        if (root.TryGetProperty("error", out JsonElement error))
-                            throw new InvalidOperationException("VK API " + method + ": " + error.ToString());
-                        if (!root.TryGetProperty("value", out JsonElement value))
+                        if (root.TryGetProperty("error", out JsonElement error) &&
+                            error.ValueKind == JsonValueKind.String &&
+                            !string.IsNullOrWhiteSpace(error.GetString()))
+                            throw new InvalidOperationException("VK API " + method + ": " + error.GetString());
+                        if (!root.TryGetProperty("valueJson", out JsonElement valueJson) ||
+                            valueJson.ValueKind != JsonValueKind.String)
                             throw new InvalidOperationException("VK API " + method + " вернул пустой ответ.");
-                        string responseJson = value.GetRawText();
-                        // JSON parsing of large VK payloads must not run on the UI thread.
+                        string responseJson = valueJson.GetString() ?? "";
+                        // Parse the full VK payload away from the UI dispatcher.
                         return await Task.Run(() =>
                         {
                             using JsonDocument parsed = JsonDocument.Parse(responseJson);
