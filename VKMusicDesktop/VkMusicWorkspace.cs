@@ -575,12 +575,19 @@ internal sealed class VkMusicWorkspace : UserControl
 
         if (category == SearchCategory.Albums)
         {
-            _searchArtistHost = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 8) };
+            var artistSection = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
+            artistSection.Children.Add(new TextBlock
+            {
+                Text = "Музыкальная группа", FontSize = 11, Foreground = Brush("#A1A1A1"),
+                Margin = new Thickness(0, 0, 0, 5)
+            });
+            _searchArtistHost = new StackPanel { Orientation = Orientation.Horizontal };
             _searchArtistHost.Children.Add(new TextBlock
             {
-                Text = "Поиск исполнителей…", FontSize = 11, Foreground = Brush("#888888")
+                Text = "Загрузка исполнителей…", FontSize = 10, Foreground = Brush("#888888")
             });
-            block.Children.Add(_searchArtistHost);
+            artistSection.Children.Add(_searchArtistHost);
+            block.Children.Add(artistSection);
         }
 
         var preview = new StackPanel();
