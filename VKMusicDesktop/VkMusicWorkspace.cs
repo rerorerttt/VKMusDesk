@@ -1025,28 +1025,23 @@ internal sealed class VkMusicWorkspace : UserControl
         rows.Children.Add(row);
     }
 
-    private static StackPanel CreateDownloadActionContent()
+    private static Grid CreateDownloadActionContent()
     {
-        var content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Width = 76,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        var content = new Grid { Width = 76, Height = 28 };
         content.Children.Add(new TextBlock
         {
             Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
             Foreground = Brush("#A1A1A1"),
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 3, 0)
+            Margin = new Thickness(4, 0, 0, 0)
         });
         content.Children.Add(new TextBlock
         {
-            Text = "Скачать", Width = 49, FontSize = 10, FontWeight = FontWeights.Medium,
+            Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
             Foreground = Brush("#A1A1A1"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center
         });
         return content;
@@ -1054,7 +1049,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static void SetDownloadActionForeground(Button button, string color)
     {
-        if (button.Content is not StackPanel content) return;
+        if (button.Content is not Grid content) return;
         foreach (var child in content.Children)
             if (child is TextBlock text) text.Foreground = Brush(color);
     }
