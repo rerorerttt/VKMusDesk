@@ -61,30 +61,35 @@ internal sealed class VkMusicLibraryService
         JsonElement value = result.RootElement;
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("response", out JsonElement response))
             value = response;
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            if (value.GetArrayLength() == 0)
+                throw new InvalidOperationException("VK вернул пустой результат сохранения аудиозаписи.");
+            value = value[0];
+        }
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("id", out JsonElement idValue))
             value = idValue;
-        if (value.ValueKind == JsonValueKind.Array && value.GetArrayLength() > 0)
-            value = value[0];
         string savedId = value.ToString();
-        return long.TryParse(savedId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
-            ? savedId : track.Id;
+        if (!long.TryParse(savedId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            throw new InvalidOperationException("VK не вернул ID сохранённой аудиозаписи.");
+        return savedId;
     }
 
-    public async Task RemoveTrackFromMyMusicAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
+    public async Task RemoveTrackFromMyMusicAsync(string audioId, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
-        if (!long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long audioId) ||
-            !long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ownerId))
+        if (!long.TryParse(audioId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
             throw new InvalidOperationException("VK вернул некорректный ID аудиозаписи.");
         using JsonDocument result = await CallApiAsync("audio.delete", new
         {
-            owner_id = ownerId,
-            audio_id = audioId
+            owner_id = _userId,
+            audio_id = id
         }, cancellationToken);
         JsonElement response = result.RootElement;
         if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("response", out JsonElement nested))
             response = nested;
-        if (response.ValueKind == JsonValueKind.Number && response.TryGetInt32(out int deleted) && deleted == 0)
+        if (response.ValueKind == JsonValueKind.False ||
+            (response.ValueKind == JsonValueKind.Number && response.TryGetInt32(out int deleted) && deleted == 0))
             throw new InvalidOperationException("VK не подтвердил удаление аудиозаписи.");
     }
 
