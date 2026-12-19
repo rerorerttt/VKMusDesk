@@ -1004,6 +1004,8 @@ internal sealed class VkMusicWorkspace : UserControl
             downloadButton.Opacity = 0;
             downloadButton.IsHitTestVisible = false;
         };
+        downloadButton.MouseEnter += (_, _) => SetDownloadActionForeground(downloadButton, "#FFFFFF");
+        downloadButton.MouseLeave += (_, _) => SetDownloadActionForeground(downloadButton, "#A1A1A1");
         spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
         spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
@@ -1085,27 +1087,28 @@ internal sealed class VkMusicWorkspace : UserControl
     private static Grid CreateDownloadActionContent()
     {
         var content = new Grid { Width = 28, Height = 28 };
-        content.Children.Add(new Border
-        {
-            Background = Brush("#000000"),
-            CornerRadius = new CornerRadius(5)
-        });
-        content.Children.Add(new Border
-        {
-            Margin = new Thickness(3),
-            Background = Brush("#FFFFFF"),
-            CornerRadius = new CornerRadius(1)
-        });
         content.Children.Add(new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse("M 10,3 L 14,3 L 14,11 L 19,11 L 12,18 L 5,11 L 10,11 Z M 5,19 L 19,19 L 19,22 L 5,22 Z"),
-            Fill = Brush("#000000"),
+            Data = Geometry.Parse("M 14,3 L 14,15 M 9,10 L 14,15 L 19,10 M 6,21 L 22,21"),
+            Stroke = Brush("#A1A1A1"),
+            StrokeThickness = 1.8,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
             Stretch = Stretch.Fill,
-            Margin = new Thickness(6),
+            Margin = new Thickness(5),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         });
         return content;
+    }
+
+    private static void SetDownloadActionForeground(Button button, string color)
+    {
+        if (button.Content is not Grid content) return;
+        foreach (var child in content.Children)
+            if (child is System.Windows.Shapes.Path path)
+                path.Stroke = Brush(color);
     }
 
     private static Button MakeDownloadActionButton()
@@ -1209,6 +1212,8 @@ internal sealed class VkMusicWorkspace : UserControl
         playlistDownload.Opacity = 1;
         playlistDownload.IsHitTestVisible = true;
         playlistDownload.ToolTip = "Скачать плейлист";
+        playlistDownload.MouseEnter += (_, _) => SetDownloadActionForeground(playlistDownload, "#FFFFFF");
+        playlistDownload.MouseLeave += (_, _) => SetDownloadActionForeground(playlistDownload, "#A1A1A1");
         playlistDownload.Click += async (_, e) =>
         {
             e.Handled = true;
