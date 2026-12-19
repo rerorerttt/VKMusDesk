@@ -89,6 +89,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<Button>> _playlistSaveButtons = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _playlistSaveInFlight = new(StringComparer.Ordinal);
     private double _currentDuration;
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
@@ -738,21 +740,47 @@ internal sealed class VkMusicWorkspace : UserControl
         return identity;
     }
 
-    // Source owner/audio IDs are canonical. VK's audio.add copy is linked by the
-    // exact ID returned by VK, never by title, artist, or duration.
-    private void RegisterSavedTrackCopy(VkMusicTrack track) =>
+    // Preserve the proven 0.002 matching semantics: the same audio ID and
+    // artist/title fingerprint resolve to one save state across all views.
+    private static string TrackFingerprint(VkMusicTrack track) =>
+        "text:" + track.Artist.Trim().ToLowerInvariant() + "|" + track.Title.Trim().ToLowerInvariant();
+
+    private bool IsTrackSaved(VkMusicTrack track)
+    {
+        string identity = SavedStateIdentity(track);
+        string fingerprint = TrackFingerprint(track);
+        return _myTrackIds.Contains(identity) ||
+            _myTrackIds.Contains(track.Id) ||
+            _myTrackIds.Contains(fingerprint) ||
+            _savedTrackIds.ContainsKey(identity) ||
+            _savedTrackIds.ContainsKey(track.Id) ||
+            _savedTrackIds.ContainsKey(fingerprint);
+    }
+
+    private string TrackSaveOperationIdentity(VkMusicTrack track)
+    {
+        string fingerprint = TrackFingerprint(track);
+        return fingerprint.Length > 5 ? fingerprint : SavedStateIdentity(track);
+    }
+
+    private void RegisterSavedTrackCopy(VkMusicTrack track)
+    {
         _myTrackIds.Add(SavedStateIdentity(track));
+        _myTrackIds.Add(track.Id);
+        _myTrackIds.Add(TrackFingerprint(track));
+    }
 
     private void UnregisterSavedTrackCopy(VkMusicTrack track, string savedId)
     {
         string identity = SavedStateIdentity(track);
+        string fingerprint = TrackFingerprint(track);
         _myTrackIds.Remove(identity);
+        _myTrackIds.Remove(track.Id);
+        _myTrackIds.Remove(fingerprint);
         _savedTrackIds.Remove(identity);
-
-        // Keep the source <-> VK-copy identity alias for this session even after
-        // removal. The currently playing object may be either the original or
-        // VK's saved copy; both must continue resolving to the same save state
-        // so every registered button can refresh to "+" after audio.delete.
+        _savedTrackIds.Remove(track.Id);
+        _savedTrackIds.Remove(fingerprint);
+        // Keep the copy-to-source alias for the current playback session.
     }
 
     private string SavedTrackLinksPath(long userId) => System.IO.Path.Combine(
@@ -810,7 +838,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButton(VkMusicTrack track, Button button)
     {
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(SavedStateIdentity(track));
+        bool busy = _trackSaveInFlight.Contains(TrackSaveOperationIdentity(track));
         button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
         button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
@@ -819,11 +847,15 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void RefreshTrackSaveButtons(VkMusicTrack track)
     {
-        string identity = TrackIdentity(track);
+        string identity = SavedStateIdentity(track);
+        string fingerprint = TrackFingerprint(track);
         foreach (var entry in _trackSaveButtons.ToArray())
         {
-            if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack) ||
-                SavedStateIdentity(registeredTrack) != SavedStateIdentity(track)) continue;
+            if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack))
+                continue;
+            if (SavedStateIdentity(registeredTrack) != identity &&
+                TrackFingerprint(registeredTrack) != fingerprint &&
+                registeredTrack.Id != track.Id) continue;
             foreach (Button button in entry.Value.ToArray())
                 RefreshTrackSaveButton(registeredTrack, button);
         }
@@ -1090,34 +1122,29 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
+        // Match the proven 0.002 interaction: change state only after VK confirms
+        // audio.add/audio.delete, then repaint every visible instance of the track.
         string identity = SavedStateIdentity(track);
-        if (!_trackSaveInFlight.Add(identity))
+        string fingerprint = TrackFingerprint(track);
+        string operationIdentity = TrackSaveOperationIdentity(track);
+        if (!_trackSaveInFlight.Add(operationIdentity))
             return IsTrackSaved(track);
 
         bool saved = IsTrackSaved(track);
         string savedId = _savedTrackIds.TryGetValue(identity, out string? existingSavedId)
             ? existingSavedId
-            : track.Id;
+            : _savedTrackIds.TryGetValue(fingerprint, out string? fingerprintSavedId)
+                ? fingerprintSavedId
+                : _savedTrackIds.TryGetValue(track.Id, out string? idSavedId)
+                    ? idSavedId
+                    : track.Id;
+        RefreshTrackSaveButtons(track);
 
         try
         {
             if (saved)
             {
-                // Optimistically flip every matching control before waiting for VK.
-                _myTrackIds.Remove(identity);
-                _savedTrackIds.Remove(identity);
-                RefreshTrackSaveButtons(track);
-                try
-                {
-                    await _library.RemoveTrackFromMyMusicAsync(savedId);
-                }
-                catch
-                {
-                    _myTrackIds.Add(identity);
-                    _savedTrackIds[identity] = savedId;
-                    throw;
-                }
-
+                await _library.RemoveTrackFromMyMusicAsync(savedId);
                 UnregisterSavedTrackCopy(track, savedId);
                 string? syncWarning = null;
                 try { await SaveTrackLinksAsync(); }
@@ -1126,23 +1153,14 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             else
             {
-                // The player button is refreshed immediately, not after GetUserIdAsync
-                // or the network request. Roll back only if VK rejects audio.add.
+                string newSavedId = await _library.AddTrackToMyMusicAsync(track);
                 _myTrackIds.Add(identity);
-                RefreshTrackSaveButtons(track);
-
-                string newSavedId;
-                try
-                {
-                    newSavedId = await _library.AddTrackToMyMusicAsync(track);
-                }
-                catch
-                {
-                    _myTrackIds.Remove(identity);
-                    throw;
-                }
-
+                _myTrackIds.Add(track.Id);
+                _myTrackIds.Add(fingerprint);
                 _savedTrackIds[identity] = newSavedId;
+                _savedTrackIds[track.Id] = newSavedId;
+                _savedTrackIds[fingerprint] = newSavedId;
+
                 string? syncWarning = null;
                 try
                 {
@@ -1166,32 +1184,56 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         finally
         {
-            _trackSaveInFlight.Remove(identity);
+            _trackSaveInFlight.Remove(operationIdentity);
             RefreshTrackSaveButtons(track);
+        }
+    }
+
+    private void RegisterPlaylistSaveButton(VkMusicPlaylist playlist, Button button)
+    {
+        string key = playlist.OwnerId + "_" + playlist.Id;
+        if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons))
+            _playlistSaveButtons[key] = buttons = new List<Button>();
+        buttons.Add(button);
+        RefreshPlaylistSaveButtons(key);
+    }
+
+    private void RefreshPlaylistSaveButtons(string key)
+    {
+        bool saved = _myPlaylistKeys.Contains(key);
+        bool busy = _playlistSaveInFlight.Contains(key);
+        if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons)) return;
+        foreach (Button item in buttons.ToArray())
+        {
+            item.Content = saved ? "×" : "+";
+            item.Foreground = Brush(item.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#F5F5F5");
+            item.ToolTip = saved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты";
+            item.IsEnabled = !busy;
         }
     }
 
     private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist, Button button)
     {
-        if (!button.IsEnabled) return;
-        button.IsEnabled = false;
         string key = playlist.OwnerId + "_" + playlist.Id;
+        if (!_playlistSaveInFlight.Add(key)) return;
         bool saved = _myPlaylistKeys.Contains(key);
+        RefreshPlaylistSaveButtons(key);
         try
         {
             await _library.TogglePlaylistInMyMusicAsync(playlist, saved);
             if (saved) _myPlaylistKeys.Remove(key);
             else _myPlaylistKeys.Add(key);
-            button.Content = CreateCenteredActionGlyph(saved ? "+" : "×", 21, FontWeights.Light);
-            button.Foreground = Brush(saved ? "#A1A1A1" : "#F5F5F5");
-            button.ToolTip = saved ? "Добавить в мои плейлисты" : "Удалить из моих плейлистов";
             SetStatus(saved ? "Плейлист удалён из моих плейлистов" : "Плейлист добавлен в мои плейлисты");
         }
         catch (Exception ex)
         {
             SetStatus("VK не изменил мои плейлисты: " + ex.Message);
         }
-        finally { button.IsEnabled = true; }
+        finally
+        {
+            _playlistSaveInFlight.Remove(key);
+            RefreshPlaylistSaveButtons(key);
+        }
     }
 
     private async Task SearchAsync()
@@ -2250,6 +2292,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
             ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
         };
+        RegisterPlaylistSaveButton(playlist, saveButton);
         saveButton.Click += async (_, e) =>
         {
             e.Handled = true;
