@@ -790,13 +790,14 @@ internal sealed class VkMusicLibraryService
             return string.Join(" ", normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         }
 
-        string artist = NormalizePart(track.Artist);
         string title = NormalizePart(track.Title);
-        if (artist.Length == 0 || title.Length == 0)
+        if (title.Length == 0)
             return "id:" + track.OwnerId + "_" + track.Id;
 
-        // Keep meaningful title differences such as "(Black mix)".
-        return artist + "\u001F" + title;
+        // The user's rule is title-based: artist metadata variations must not
+        // allow the same titled recording to be inserted repeatedly. Distinct
+        // titles such as "(Black mix)" remain separate versions.
+        return title;
     }
 
     public async Task CreatePlaylistWithTracksAsync(
@@ -808,6 +809,7 @@ internal sealed class VkMusicLibraryService
 
         var uniqueTracks = new List<VkMusicTrack>();
         var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
         foreach (VkMusicTrack track in tracks)
         {
             if (uniqueTracks.Count >= 600) break;
@@ -815,8 +817,13 @@ internal sealed class VkMusicLibraryService
                 !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
                 continue;
 
+            string identity = track.OwnerId + "_" + track.Id;
+            if (seenTrackIdentities.Contains(identity)) continue;
             if (seenSongs.Add(GetTrackDeduplicationKey(track)))
+            {
+                seenTrackIdentities.Add(identity);
                 uniqueTracks.Add(track);
+            }
         }
         if (uniqueTracks.Count == 0)
             throw new InvalidOperationException("В подборке нет треков, которые VK может добавить в плейлист.");
