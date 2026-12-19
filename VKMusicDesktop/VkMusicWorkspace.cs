@@ -55,6 +55,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private TextBlock _durationLabel = null!;
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
+    private readonly List<VkMusicTrack> _similarQueue = new();
+    private int _similarQueueIndex = -1;
     private List<VkMusicTrack> _visibleQueue = new();
     private bool _isSimilarMode;
     private VkMusicTrack? _similarSeedTrack;
@@ -546,18 +548,16 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task AdvanceSimilarQueueAfterEndAsync()
     {
         if (_loadingSimilarPage) return;
-        int nextIndex = _queueIndex + 1;
-        if (nextIndex < _queue.Count)
+        int nextIndex = _similarQueueIndex + 1;
+        if (nextIndex < _similarQueue.Count)
         {
-            await PlayAtAsync(nextIndex);
+            await PlaySimilarAtAsync(nextIndex);
             return;
         }
 
-        if (!_similarHasMorePages || _similarSeedTrack is null || _getSimilarTracks is null)
+        if (_similarSeedTrack is null || _getSimilarTracks is null)
         {
-            _isSimilarMode = false;
-            SetStatus("Подходящие рекомендации закончились");
-            _stop();
+            if (_similarQueue.Count > 0) await PlaySimilarAtAsync(0);
             return;
         }
 
@@ -572,26 +572,27 @@ internal sealed class VkMusicWorkspace : UserControl
                 {
                     string key = track.OwnerId + "_" + track.Id;
                     if (key == _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id) continue;
-                    if (_similarSeenTrackIds.Add(key)) _queue.Add(track);
+                    if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
                 }
                 _similarHasMorePages = page.Count >= 100;
-                if (_queue.Count > nextIndex)
+                if (_similarQueue.Count > nextIndex)
                 {
-                    await PlayAtAsync(nextIndex);
+                    await PlaySimilarAtAsync(nextIndex);
                     return;
                 }
                 if (!_similarHasMorePages) break;
             }
 
-            _isSimilarMode = false;
-            SetStatus("Новых рекомендаций больше нет");
-            _stop();
+            if (_similarQueue.Count > 0)
+            {
+                SetStatus("Список похожих треков повторяется");
+                await PlaySimilarAtAsync(0);
+            }
         }
         catch (Exception ex)
         {
-            _isSimilarMode = false;
-            SetStatus("Не удалось получить следующие рекомендации: " + ex.Message);
-            _stop();
+            SetStatus("Не удалось обновить рекомендации, повторяем найденные: " + ex.Message);
+            if (_similarQueue.Count > 0) await PlaySimilarAtAsync(0);
         }
         finally { _loadingSimilarPage = false; }
     }
@@ -609,7 +610,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _similarOffset = 0;
         _similarHasMorePages = false;
         _similarSeenTrackIds.Clear();
-        _queue = new List<VkMusicTrack>();
+        _similarQueue.Clear();
+        _similarQueueIndex = -1;
         _queueIndex = -1;
         SetStatus("Подбираем похожие треки…");
         // Let WPF paint the loading state before starting the first VK request.
@@ -625,15 +627,15 @@ internal sealed class VkMusicWorkspace : UserControl
                 if (_similarSeenTrackIds.Add(key)) _queue.Add(track);
             }
             _similarHasMorePages = page.Count >= 100;
-            if (_queue.Count == 0)
+            if (_similarQueue.Count == 0)
             {
                 _isSimilarMode = false;
                 SetStatus("VK не вернул похожие треки для этой композиции");
                 return;
             }
 
-            SetStatus("Похожие треки · " + _queue.Count + " найдено");
-            await PlayAtAsync(0);
+            SetStatus("Похожие треки · " + _similarQueue.Count + " найдено");
+            await PlaySimilarAtAsync(0);
         }
         catch (Exception ex)
         {
@@ -652,6 +654,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private VkMusicTrack? GetCurrentQueueTrack()
     {
+        if (_isSimilarMode && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
+            return _similarQueue[_similarQueueIndex];
+
         if (_queueIndex >= 0 && _queueIndex < _queue.Count)
         {
             VkMusicTrack indexed = _queue[_queueIndex];
@@ -988,8 +993,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (saved)
             {
-                string savedId = _savedTrackIds.TryGetValue(identity, out string? id) ? id : track.Id;
-                await _library.RemoveTrackFromMyMusicAsync(savedId);
+                await _library.RemoveTrackFromMyMusicAsync(track);
                 _myTrackIds.Remove(identity);
                 _savedTrackIds.Remove(identity);
                 SetStatus("Трек удалён из моих треков");
@@ -1101,8 +1105,7 @@ internal sealed class VkMusicWorkspace : UserControl
         int generation = ++_renderGeneration;
         _queue = tracks.ToList();
         _visibleQueue = _queue;
-        _isSimilarMode = false;
-        _similarSeedTrack = null;
+        if (!_isSimilarMode) _similarSeedTrack = null;
         _queueIndex = -1;
         _trackRowVisuals.Clear();
         _trackSaveButtons.Clear();
@@ -2089,6 +2092,24 @@ internal sealed class VkMusicWorkspace : UserControl
         wrap.Children.Add(cardHost);
     }
 
+    private async Task PlaySimilarAtAsync(int index)
+    {
+        if (index < 0 || index >= _similarQueue.Count) return;
+        _similarQueueIndex = index;
+        _currentPlaybackTrack = _similarQueue[index];
+        try
+        {
+            SetStatus("Подготовка потока…");
+            await _playTrack(_similarQueue[index]);
+            SetStatus("Воспроизведение похожих треков");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось воспроизвести: " + ex.Message);
+            await AdvanceSimilarQueueAfterEndAsync();
+        }
+    }
+
     private async Task PlayAtAsync(int index)
     {
         if (index < 0 || index >= _queue.Count) return;
@@ -2110,6 +2131,13 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async void PlayRelative(int direction)
     {
+        if (_isSimilarMode && _similarQueue.Count > 0)
+        {
+            int nextSimilar = _similarQueueIndex < 0 ? (direction > 0 ? 0 : _similarQueue.Count - 1) :
+                (_similarQueueIndex + direction + _similarQueue.Count) % _similarQueue.Count;
+            await PlaySimilarAtAsync(nextSimilar);
+            return;
+        }
         if (_queue.Count == 0) return;
         int next = _queueIndex < 0 ? (direction > 0 ? 0 : _queue.Count - 1) :
             (_queueIndex + direction + _queue.Count) % _queue.Count;
