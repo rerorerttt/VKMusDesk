@@ -505,7 +505,7 @@ internal sealed class VkMusicWorkspace : UserControl
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
         search.TextChanged += (_, _) =>
         {
-            string query = search.Text.Trim();
+            string query = _searchBox.Text.Trim();
             if (query.Length > 0)
                 ShowSearchCategories(query);
             else
