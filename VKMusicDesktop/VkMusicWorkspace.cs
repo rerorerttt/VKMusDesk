@@ -1158,6 +1158,18 @@ internal sealed class VkMusicWorkspace : UserControl
             if (saved)
             {
                 await _library.RemoveTrackFromMyMusicAsync(savedId);
+                // Remove every saved-state alias that points to the same VK copy.
+                // This prevents a second row with the same fingerprint but another
+                // source ID from keeping a stale cross after deletion.
+                string[] aliases = _savedTrackIds
+                    .Where(pair => string.Equals(pair.Value, savedId, StringComparison.Ordinal))
+                    .Select(pair => pair.Key)
+                    .ToArray();
+                foreach (string alias in aliases)
+                {
+                    _myTrackIds.Remove(alias);
+                    _savedTrackIds.Remove(alias);
+                }
                 _myTrackIds.Remove(key);
                 _myTrackIds.Remove(fingerprint);
                 _savedTrackIds.Remove(key);
