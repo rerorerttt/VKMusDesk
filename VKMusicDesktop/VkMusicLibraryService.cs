@@ -11,6 +11,8 @@ internal sealed record VkMusicTrack(
     string ContextId = "", string ContextOwnerId = "", string ContextTitle = "",
     string ContextAccessKey = "", bool ContextIsAlbum = true);
 
+internal sealed record VkMusicArtist(string Id, string Name, string PhotoUrl = "");
+
 internal sealed record VkMusicPlaylist(
     string Id, string OwnerId, string Title, string Description,
     string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false,
@@ -477,17 +479,26 @@ internal sealed class VkMusicLibraryService
         string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "owned")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        await EnsureUserAsync();
         string needle = query.Trim();
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         const int pageSize = 100;
+        // The VK web client can return an empty list for filters="owned" even
+        // when the account has playlists. Read the normal list and identify
+        // ownership by the authoritative owner_id instead of trusting that filter.
+        string requestFilters = string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase)
+            ? "all" : filters;
         for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken, filters: filters);
+                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken, filters: requestFilters);
             foreach (VkMusicPlaylist item in batch)
             {
+                if (string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(item.OwnerId, _userId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                    continue;
                 string key = item.OwnerId + "_" + item.Id;
                 if (MatchesSearchText(item.Title, needle) && seen.Add(key))
                     matches.Add(item);
@@ -495,6 +506,34 @@ internal sealed class VkMusicLibraryService
             if (batch.Count < pageSize) break;
         }
         return matches;
+    }
+
+    public async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(
+        string query, int count = 12, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicArtist>();
+        using JsonDocument result = await CallApiAsync("audio.searchArtists", new
+        {
+            q = query.Trim(),
+            count = Math.Clamp(count, 1, 50),
+            offset = 0
+        }, cancellationToken);
+        return ParseArtists(result.RootElement).Take(Math.Clamp(count, 1, 50)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
+        string artistId, string artistName, int count = 100, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(artistId)) return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument result = await CallApiAsync("audio.getAlbumsByArtist", new
+        {
+            artist_id = artistId,
+            count = Math.Clamp(count, 1, 100),
+            offset = 0
+        }, cancellationToken);
+        return ParsePlaylists(result.RootElement, true)
+            .Select(album => album with { Artist = artistName })
+            .ToArray();
     }
 
     public async Task CreatePlaylistWithTracksAsync(
@@ -542,30 +581,38 @@ internal sealed class VkMusicLibraryService
                 {
                     owner_id = _userId,
                     playlist_id = playlistId,
-                    audio_ids = audioIds
+                    audio_ids = audioIds,
+                    audios = audioIds
                 }, cancellationToken, TimeSpan.FromSeconds(90));
                 JsonElement addResponse = UnwrapResponse(added.RootElement);
                 if (addResponse.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
                     throw new InvalidOperationException("VK вернул пустой ответ при добавлении треков.");
 
-                using JsonDocument verification = await CallApiAsync("audio.get", new
+                string[] missing = Array.Empty<string>();
+                for (int verificationAttempt = 0; verificationAttempt < 5; verificationAttempt++)
                 {
-                    owner_id = _userId,
-                    album_id = playlistId,
-                    count = 100,
-                    offset = 0
-                }, cancellationToken, TimeSpan.FromSeconds(45));
-                var savedIds = ParseTracks(verification.RootElement)
-                    .Select(track => track.OwnerId + "_" + track.Id)
-                    .ToHashSet(StringComparer.Ordinal);
-                string[] missing = uniqueTracks
-                    .Select(track => track.OwnerId + "_" + track.Id)
-                    .Where(identity => !savedIds.Contains(identity))
-                    .ToArray();
+                    using JsonDocument verification = await CallApiAsync("audio.get", new
+                    {
+                        owner_id = _userId,
+                        album_id = playlistId,
+                        count = 100,
+                        offset = 0
+                    }, cancellationToken, TimeSpan.FromSeconds(45));
+                    var savedIds = ParseTracks(verification.RootElement)
+                        .Select(track => track.OwnerId + "_" + track.Id)
+                        .ToHashSet(StringComparer.Ordinal);
+                    missing = uniqueTracks
+                        .Select(track => track.OwnerId + "_" + track.Id)
+                        .Where(identity => !savedIds.Contains(identity))
+                        .ToArray();
+                    if (missing.Length == 0) break;
+                    if (verificationAttempt < 4)
+                        await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                }
                 if (missing.Length > 0)
                     throw new InvalidOperationException(
-                        "VK подтвердил запрос, но проверка плейлиста обнаружила " +
-                        missing.Length + " несохранённых треков.");
+                        "После пяти проверок VK не показал в плейлисте " +
+                        missing.Length + " из " + uniqueTracks.Count + " треков.");
             }
         }
         catch (Exception addError)
@@ -696,8 +743,11 @@ internal sealed class VkMusicLibraryService
         string startScript = $"(() => {{ window.__vkmdApiCalls ??= Object.create(null); " +
             $"(async () => {{ try {{ const value = await window.vkApi.api({methodJson}, {argsJson}); " +
             $"window.__vkmdApiCalls[{callIdJson}] = {{ done: true, value }}; }} " +
-            $"catch (error) {{ const details = {{ message: String(error?.message || error), code: error?.code ?? error?.error_code ?? null, " +
-            $"error_msg: error?.error_msg ?? null, request_params: error?.request_params ?? null }}; " +
+            $"catch (error) {{ const safe = value => {{ try {{ return JSON.stringify(value); }} catch {{ return String(value); }} }}; " +
+            $"const message = error?.message; const details = {{ message: typeof message === 'string' ? message : safe(message ?? error), " +
+            $"code: error?.code ?? error?.error_code ?? error?.data?.error_code ?? null, " +
+            $"error_msg: typeof error?.error_msg === 'string' ? error.error_msg : safe(error?.error_msg ?? null), " +
+            $"request_params: error?.request_params ?? error?.data?.request_params ?? null, raw: safe(error) }}; " +
             $"window.__vkmdApiCalls[{callIdJson}] = {{ done: true, error: JSON.stringify(details) }}; }} }})(); return true; }})()";
         string started = await _web.ExecuteScriptAsync(startScript);
         if (!string.Equals(started, "true", StringComparison.OrdinalIgnoreCase))
@@ -728,7 +778,7 @@ internal sealed class VkMusicLibraryService
                         if (root.TryGetProperty("error", out JsonElement error) &&
                             error.ValueKind == JsonValueKind.String &&
                             !string.IsNullOrWhiteSpace(error.GetString()))
-                            throw new InvalidOperationException("VK API " + method + ": " + error.GetString());
+                            throw new InvalidOperationException(FormatApiError(method, error.GetString()!));
                         if (!root.TryGetProperty("valueJson", out JsonElement valueJson) ||
                             valueJson.ValueKind != JsonValueKind.String)
                             throw new InvalidOperationException("VK API " + method + " вернул пустой ответ.");
@@ -773,6 +823,55 @@ internal sealed class VkMusicLibraryService
         return trimmed.StartsWith("{", StringComparison.Ordinal) ||
                trimmed.StartsWith("[", StringComparison.Ordinal) ||
                trimmed.StartsWith("\"", StringComparison.Ordinal);
+    }
+
+    private static string FormatApiError(string method, string errorJson)
+    {
+        try
+        {
+            using JsonDocument details = JsonDocument.Parse(errorJson);
+            JsonElement root = details.RootElement;
+            string message = FirstString(root, "message", "error_msg", "error_description");
+            string code = FirstString(root, "code", "error_code");
+            string requestParams = root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("request_params", out JsonElement parameters)
+                ? parameters.GetRawText() : "";
+            string raw = root.ValueKind == JsonValueKind.Object
+                ? FirstString(root, "raw") : "";
+            if (string.IsNullOrWhiteSpace(message)) message = raw;
+            if (string.IsNullOrWhiteSpace(message)) message = errorJson;
+            string result = "VK API " + method + ": " + message;
+            if (!string.IsNullOrWhiteSpace(code)) result += " (код " + code + ")";
+            if (!string.IsNullOrWhiteSpace(requestParams)) result += "; параметры: " + requestParams;
+            return result;
+        }
+        catch { return "VK API " + method + ": " + errorJson; }
+    }
+
+    private static IReadOnlyList<VkMusicArtist> ParseArtists(JsonElement root)
+    {
+        var result = new List<VkMusicArtist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        CollectArtists(root, result, seen);
+        return result;
+    }
+
+    private static void CollectArtists(JsonElement node, List<VkMusicArtist> artists, HashSet<string> seen)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in node.EnumerateArray()) CollectArtists(child, artists, seen);
+            return;
+        }
+        if (node.ValueKind != JsonValueKind.Object) return;
+        string id = FirstString(node, "id", "artist_id");
+        string name = FirstString(node, "name", "title", "artist");
+        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name) &&
+            seen.Add(id))
+            artists.Add(new VkMusicArtist(id, name, FindCoverUrl(node)));
+        foreach (JsonProperty property in node.EnumerateObject())
+            if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                CollectArtists(property.Value, artists, seen);
     }
 
     private static IReadOnlyList<VkMusicTrack> ParseTracks(JsonElement root)
@@ -1003,7 +1102,8 @@ internal sealed class VkMusicLibraryService
             ? new[] { "photo_300", "photo_270", "photo_256", "photo_135", "photo_600", "photo_807",
                       "photo_1280", "photo_1600", "photo_1920", "photo_2560", "url", "cover_url" }
             : new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280", "photo_1200",
-                      "photo_807", "photo_600", "photo_300", "photo_270", "photo_135", "url", "cover_url" };
+                      "photo_807", "photo_600", "photo_300", "photo_270", "photo_200", "photo_135",
+                      "photo_100", "photo_50", "url", "cover_url" };
 
         foreach (string name in names)
         {
