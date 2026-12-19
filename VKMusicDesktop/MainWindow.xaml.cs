@@ -1155,21 +1155,30 @@ public partial class MainWindow : Window
         else
         {
             // Restore the original native frame and exact window dimensions on
-            // the same HWND. Never assign WindowState=Minimized.
+            // the same HWND. RestoreBounds is expressed in WPF device-independent
+            // units, while SetWindowPos expects physical pixels.
             WriteWindowStyle(hwnd, _preFullscreenNativeStyle);
-            _ = SetWindowPos(hwnd, HwndTopmost,
-                (int)Math.Round(_preFullscreenBounds.Left),
-                (int)Math.Round(_preFullscreenBounds.Top),
-                (int)Math.Round(_preFullscreenBounds.Width),
-                (int)Math.Round(_preFullscreenBounds.Height),
-                SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow | SwpNoActivate);
             _youtubeFullscreen = false;
+
+            // Force a normal state before applying the saved bounds. Otherwise
+            // WPF can immediately re-apply maximized bounds over SetWindowPos.
+            WindowState = WindowState.Normal;
             RestoreFullscreenLayout();
+
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int restoreX = (int)Math.Round(_preFullscreenBounds.Left * dpi.DpiScaleX);
+            int restoreY = (int)Math.Round(_preFullscreenBounds.Top * dpi.DpiScaleY);
+            int restoreWidth = (int)Math.Round(_preFullscreenBounds.Width * dpi.DpiScaleX);
+            int restoreHeight = (int)Math.Round(_preFullscreenBounds.Height * dpi.DpiScaleY);
+            if (restoreWidth > 0 && restoreHeight > 0)
+            {
+                _ = SetWindowPos(hwnd, HwndTopmost, restoreX, restoreY,
+                    restoreWidth, restoreHeight,
+                    SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow | SwpNoActivate);
+            }
 
             if (_preFullscreenWindowState == WindowState.Maximized)
                 WindowState = WindowState.Maximized;
-            else
-                WindowState = WindowState.Normal;
 
             if (!_preFullscreenTopmost)
                 _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0,
