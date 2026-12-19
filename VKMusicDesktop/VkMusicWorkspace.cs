@@ -561,7 +561,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _similarOffset = 0;
         _similarHasMorePages = false;
         _similarSeenTrackIds.Clear();
-        _queue.Clear();
+        _queue = new List<VkMusicTrack>();
         _queueIndex = -1;
         SetStatus("Подбираем похожие треки…");
         try
