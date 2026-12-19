@@ -260,24 +260,65 @@ internal sealed class VkMusicLibraryService
         string query, int count = 1000, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
-        const int pageSize = 200;
         int targetCount = Math.Clamp(count, 1, 1000);
+        const int pageSize = 200;
         var matches = new List<VkMusicTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        // Use VK's own search_own switch instead of downloading the user's entire
+        // library page by page and filtering it locally.
         for (int offset = 0; offset < 10000 && matches.Count < targetCount; offset += pageSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<VkMusicTrack> page = await GetMyTracksAsync(offset, pageSize, cancellationToken);
-            foreach (VkMusicTrack track in page)
+            using JsonDocument page = await CallApiAsync("audio.search", new
+            {
+                q = query.Trim(),
+                search_own = 1,
+                auto_complete = 1,
+                count = pageSize,
+                offset
+            }, cancellationToken);
+            IReadOnlyList<VkMusicTrack> batch = ParseTracks(page.RootElement);
+            foreach (VkMusicTrack track in batch)
             {
                 if (MatchesSearchText(track.Title + " " + track.Artist, query) &&
                     seen.Add(track.OwnerId + "_" + track.Id))
                     matches.Add(track);
                 if (matches.Count >= targetCount) break;
             }
-            if (page.Count < pageSize) break;
+            if (batch.Count < pageSize) break;
         }
         return matches;
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchMyTracksPreviewAsync(
+        string query, int count = 6, CancellationToken cancellationToken = default)
+    {
+        return await SearchTracksByApiAsync(query, count, searchOwn: true, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksPreviewAsync(
+        string query, int count = 6, CancellationToken cancellationToken = default)
+    {
+        return await SearchTracksByApiAsync(query, count, searchOwn: false, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<VkMusicTrack>> SearchTracksByApiAsync(
+        string query, int count, bool searchOwn, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
+        using JsonDocument result = await CallApiAsync("audio.search", new
+        {
+            q = query.Trim(),
+            search_own = searchOwn ? 1 : 0,
+            auto_complete = 1,
+            count = Math.Clamp(count, 1, 50),
+            offset = 0
+        }, cancellationToken);
+        return ParseTracks(result.RootElement)
+            .Where(track => MatchesSearchText(track.Title + " " + track.Artist, query))
+            .Take(Math.Clamp(count, 1, 50))
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetAllMyTracksAsync(CancellationToken cancellationToken = default)
@@ -307,25 +348,24 @@ internal sealed class VkMusicLibraryService
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         await EnsureUserAsync();
-        // Current VK Music API returns the user's playlists and albums together.
-        // "filters" is optional; the only current documented filter is "owned".
         var parameters = new Dictionary<string, object?>
         {
             ["owner_id"] = _userId,
             ["count"] = Math.Clamp(count, 1, 200),
             ["offset"] = Math.Max(0, offset)
         };
-        if (string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase))
-            parameters["filters"] = "owned";
+        string normalizedFilter = (filters ?? "").Trim().ToLowerInvariant();
+        if (normalizedFilter is "all" or "owned" or "followed" or "albums")
+            parameters["filters"] = normalizedFilter;
 
         using JsonDocument result = await CallApiAsync("audio.getPlaylists", parameters, cancellationToken);
-        return ParsePlaylists(UnwrapResponse(result.RootElement), false);
+        return ParsePlaylists(UnwrapResponse(result.RootElement),
+            string.Equals(normalizedFilter, "albums", StringComparison.Ordinal));
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(offset, count, cancellationToken);
-        return all.Where(item => item.IsAlbum).ToArray();
+        return await GetMyPlaylistsAsync(offset, count, cancellationToken, filters: "albums");
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -570,28 +610,62 @@ internal sealed class VkMusicLibraryService
         return matches;
     }
 
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsPreviewAsync(
+        string query, int count = 6, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        const int pageSize = 200;
+        // VK has no server-side text parameter for audio.getPlaylists. Request the
+        // first page of each native collection concurrently, then filter locally.
+        Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = GetMyPlaylistsAsync(
+            0, pageSize, cancellationToken, filters: "owned");
+        Task<IReadOnlyList<VkMusicPlaylist>> albumsTask = GetMyAlbumsAsync(
+            0, pageSize, cancellationToken);
+        await Task.WhenAll(playlistsTask, albumsTask);
+
+        var matches = playlistsTask.Result.Concat(albumsTask.Result)
+            .Where(item => MatchesSearchText(item.Title + " " + item.Artist, query))
+            .GroupBy(item => item.OwnerId + "_" + item.Id, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .Take(Math.Clamp(count, 1, 6))
+            .ToArray();
+
+        // A blank first page is not proof that the collection has no match.
+        // Only then fall back to the exhaustive paged search.
+        if (matches.Length == 0)
+            return (await SearchMyPlaylistsAndAlbumsAsync(query, 50, cancellationToken))
+                .Take(Math.Clamp(count, 1, 6)).ToArray();
+        return matches;
+    }
+
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsAsync(
         string query, int maximumPages = 50, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
-        // VK's current audio.getPlaylists is the single source for both personal
-        // playlists and albums. Do not issue the unsupported legacy filters=albums
-        // request or search the two collections independently.
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         const int pageSize = 200;
-        for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
+        int pageLimit = Math.Clamp(maximumPages, 1, 100);
+
+        for (int page = 0; page < pageLimit; page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken);
-            foreach (VkMusicPlaylist item in batch)
+            int offset = page * pageSize;
+            Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = GetMyPlaylistsAsync(
+                offset, pageSize, cancellationToken, filters: "owned");
+            Task<IReadOnlyList<VkMusicPlaylist>> albumsTask = GetMyAlbumsAsync(
+                offset, pageSize, cancellationToken);
+            await Task.WhenAll(playlistsTask, albumsTask);
+
+            IReadOnlyList<VkMusicPlaylist> playlists = playlistsTask.Result;
+            IReadOnlyList<VkMusicPlaylist> albums = albumsTask.Result;
+            foreach (VkMusicPlaylist item in playlists.Concat(albums))
             {
                 string key = item.OwnerId + "_" + item.Id;
                 if (MatchesSearchText(item.Title + " " + item.Artist, query) && seen.Add(key))
                     matches.Add(item);
             }
-            if (batch.Count < pageSize) break;
+            if (playlists.Count < pageSize && albums.Count < pageSize) break;
         }
         return matches;
     }
