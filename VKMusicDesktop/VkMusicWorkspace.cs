@@ -1141,9 +1141,35 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool IsTrackActuallySaved(string identity) =>
         _myTrackIds.Contains(identity) || _savedTrackIds.ContainsKey(identity);
 
+    private void LinkCurrentPlaybackSaveIdentity(VkMusicTrack track, string identity)
+    {
+        // The player can expose a playback object with a different VK ID from the
+        // queue/row object for the same recording. Link only the active playback
+        // object, and only when its normalized track fingerprint matches.
+        VkMusicTrack? playbackTrack = GetCurrentQueueTrack();
+        if (playbackTrack is null ||
+            TrackFingerprint(playbackTrack) != TrackFingerprint(track))
+            return;
+
+        string playbackIdentity = TrackIdentity(playbackTrack);
+        if (playbackIdentity != identity &&
+            !_savedCopySourceIdentities.ContainsKey(playbackIdentity))
+            _playbackTrackSourceIdentities[playbackIdentity] = identity;
+
+        if (_currentPlaybackTrack is { } currentPlayback &&
+            TrackFingerprint(currentPlayback) == TrackFingerprint(track))
+        {
+            string currentPlaybackIdentity = TrackIdentity(currentPlayback);
+            if (currentPlaybackIdentity != identity &&
+                !_savedCopySourceIdentities.ContainsKey(currentPlaybackIdentity))
+                _playbackTrackSourceIdentities[currentPlaybackIdentity] = identity;
+        }
+    }
+
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
         string identity = SavedStateIdentity(track);
+        LinkCurrentPlaybackSaveIdentity(track, identity);
         _trackSaveDesiredStates[identity] = !IsTrackSaved(track);
         RefreshTrackSaveButtons(track);
 
