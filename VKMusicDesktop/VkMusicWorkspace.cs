@@ -1292,15 +1292,16 @@ internal sealed class VkMusicWorkspace : UserControl
 
         if (desired)
         {
-            await _library.AddTrackToMyMusicAsync(track);
+            string addedId = await _library.AddTrackToMyMusicAsync(track);
 
-            // audio.add returning an ID is not proof that the item is visible
-            // in the user's library. Confirm the actual post-operation snapshot.
-            IReadOnlyList<VkMusicTrack> verifiedTracks = await _library.GetAllMyTracksAsync();
-            if (!FindSavedTrack(track, verifiedTracks, out VkMusicTrack? verifiedCopy) ||
-                verifiedCopy is null)
+            // VK can acknowledge audio.add before audio.get exposes the new
+            // library item. Poll the authoritative library snapshot; do not
+            // treat one stale read as a failed mutation and issue audio.add again.
+            VkMusicTrack? verifiedCopy = await WaitForTrackLibraryStateAsync(
+                track, shouldBeSaved: true, operationId: addedId);
+            if (verifiedCopy is null)
                 throw new InvalidOperationException(
-                    "VK ответил на добавление, но трек отсутствует в audio.get. Крест не подтверждён.");
+                    "VK принял добавление, но не подтвердил наличие трека в audio.get.");
 
             SetTrackConfirmedState(track, identity, true, verifiedCopy.Id);
             _savedCopySourceIdentities[TrackIdentity(verifiedCopy)] = identity;
@@ -1314,11 +1315,14 @@ internal sealed class VkMusicWorkspace : UserControl
 
             await _library.RemoveTrackFromMyMusicAsync(savedId);
 
-            // Do not trust audio.delete's acknowledgement alone either.
-            IReadOnlyList<VkMusicTrack> verifiedTracks = await _library.GetAllMyTracksAsync();
-            if (FindSavedTrack(track, verifiedTracks, out VkMusicTrack? remainingCopy))
+            // audio.delete can also become visible in audio.get with a delay.
+            // Verify by polling, without sending another delete while VK is
+            // still publishing the result of the acknowledged operation.
+            VkMusicTrack? remainingCopy = await WaitForTrackLibraryStateAsync(
+                track, shouldBeSaved: false, operationId: savedId);
+            if (remainingCopy is not null)
                 throw new InvalidOperationException(
-                    "VK ответил на удаление, но трек всё ещё присутствует в audio.get.");
+                    "VK принял удаление, но не подтвердил отсутствие трека в audio.get.");
 
             SetTrackConfirmedState(track, identity, false, savedId);
         }
@@ -1328,6 +1332,30 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             SetStatus("VK изменил трек, но локальная связь ID не сохранена: " + ex.Message);
         }
+    }
+
+    private async Task<VkMusicTrack?> WaitForTrackLibraryStateAsync(
+        VkMusicTrack track, bool shouldBeSaved, string operationId)
+    {
+        const int maximumChecks = 30;
+        const int delayMilliseconds = 500;
+
+        for (int attempt = 0; attempt < maximumChecks; attempt++)
+        {
+            IReadOnlyList<VkMusicTrack> tracks = await _library.GetAllMyTracksAsync();
+            bool found = FindSavedTrack(track, tracks, out VkMusicTrack? savedCopy);
+            if (found == shouldBeSaved)
+                return shouldBeSaved ? savedCopy : null;
+
+            if (attempt + 1 < maximumChecks)
+                await Task.Delay(delayMilliseconds);
+        }
+
+        return shouldBeSaved
+            ? null
+            : FindSavedTrack(track, await _library.GetAllMyTracksAsync(), out VkMusicTrack? lastCopy)
+                ? lastCopy
+                : null;
     }
 
     private void SetTrackConfirmedState(VkMusicTrack track, string identity, bool saved, string? savedId)
