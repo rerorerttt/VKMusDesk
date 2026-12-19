@@ -871,6 +871,18 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateCurrentTrackSaveButton();
     }
 
+    private void RefreshAllTrackSaveButtons()
+    {
+        foreach (var entry in _trackSaveButtons.ToArray())
+        {
+            if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? track))
+                continue;
+            foreach (Button button in entry.Value.ToArray())
+                RefreshTrackSaveButton(track, button);
+        }
+        UpdateCurrentTrackSaveButton();
+    }
+
     private void UpdateCurrentTrackSaveButton()
     {
         if (_saveCurrentTrackButton is null) return;
@@ -969,6 +981,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 foreach (var track in tracks)
                     RegisterSavedTrackCopy(track);
+                RefreshAllTrackSaveButtons();
                 ShowTracks(tracks, "Сохранённые треки");
                 _trackPageOffset = tracks.Count;
                 _hasMoreTrackPages = tracks.Count > 0;
@@ -978,7 +991,9 @@ internal sealed class VkMusicWorkspace : UserControl
             catch (Exception ex) { playlistsError = ex.Message; }
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             _loadedPlaylistKeys.Clear();
+            _myPlaylistKeys.Clear();
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            RefreshAllPlaylistSaveButtons();
             ShowPlaylists(playlists, false, "Мои плейлисты", append: true);
             _playlistPageOffset = playlists.Count;
             _hasMorePlaylistPages = playlists.Count > 0;
@@ -1002,7 +1017,9 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             const int firstPage = 20;
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
+            _myPlaylistKeys.Clear();
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            RefreshAllPlaylistSaveButtons();
             ShowPlaylists(playlists, false);
             _playlistPageOffset = playlists.Count;
             _hasMorePlaylistPages = playlists.Count > 0;
@@ -1050,10 +1067,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
             foreach (var track in unseen)
                 RegisterSavedTrackCopy(track);
-            if (_currentPlaybackTrack is { } currentTrack)
-                RefreshTrackSaveButtons(currentTrack);
-            else
-                UpdateCurrentTrackSaveButton();
+            RefreshAllTrackSaveButtons();
 
             int firstIndex = _queue.Count;
             _queue.AddRange(unseen);
@@ -1096,6 +1110,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _playlistPageOffset += page.Count;
             foreach (var playlist in page)
                 _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            RefreshAllPlaylistSaveButtons();
             var unseen = page
                 .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
                 .ToArray();
@@ -1215,6 +1230,12 @@ internal sealed class VkMusicWorkspace : UserControl
             item.ToolTip = saved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты";
             item.IsEnabled = !busy;
         }
+    }
+
+    private void RefreshAllPlaylistSaveButtons()
+    {
+        foreach (string key in _playlistSaveButtons.Keys.ToArray())
+            RefreshPlaylistSaveButtons(key);
     }
 
     private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist, Button button)
