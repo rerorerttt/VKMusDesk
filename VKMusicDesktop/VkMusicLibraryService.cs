@@ -313,8 +313,7 @@ internal sealed class VkMusicLibraryService
         {
             ["owner_id"] = _userId,
             ["count"] = Math.Clamp(count, 1, 200),
-            ["offset"] = Math.Max(0, offset),
-            ["extended"] = 1
+            ["offset"] = Math.Max(0, offset)
         };
         if (string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase))
             parameters["filters"] = "owned";
