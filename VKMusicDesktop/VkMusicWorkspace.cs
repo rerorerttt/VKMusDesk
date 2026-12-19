@@ -866,6 +866,7 @@ internal sealed class VkMusicWorkspace : UserControl
         button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
         // Keep the control clickable while VK is processing. Further clicks
         // change the queued target state instead of being discarded.
+        button.IsEnabled = true;
     }
 
     private void RefreshTrackSaveButtons(VkMusicTrack track)
