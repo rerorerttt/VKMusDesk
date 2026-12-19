@@ -166,6 +166,25 @@ internal sealed class VkMusicLibraryService
         return ParseTracks(result.RootElement);
     }
 
+    public async Task<IReadOnlyList<VkMusicTrack>> GetRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default)
+    {
+        if (!long.TryParse(sourceTrack.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
+            !long.TryParse(sourceTrack.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            throw new InvalidOperationException("VK вернул некорректный ID исходной аудиозаписи.");
+
+        string targetAudio = sourceTrack.OwnerId + "_" + sourceTrack.Id;
+        using JsonDocument result = await CallApiAsync("audio.getRecommendations", new
+        {
+            target_audio = targetAudio,
+            count = Math.Clamp(count, 1, 100),
+            offset = Math.Max(0, offset),
+            shuffle = 0
+        }, cancellationToken);
+        return ParseTracks(result.RootElement)
+            .Where(track => !string.IsNullOrWhiteSpace(track.Id) && !string.IsNullOrWhiteSpace(track.OwnerId))
+            .ToArray();
+    }
+
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 50, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
