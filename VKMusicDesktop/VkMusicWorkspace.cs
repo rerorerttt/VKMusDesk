@@ -50,7 +50,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private Button _playPauseButton = null!;
     private Button _saveCurrentTrackButton = null!;
     private bool _saveCurrentTrackButtonHovered;
-    private bool _saveCurrentTrackPressHandled;
     private Slider _seekSlider = null!;
     private Slider _volumeSlider = null!;
     private TextBox _searchBox = null!;
@@ -286,31 +285,11 @@ internal sealed class VkMusicWorkspace : UserControl
             VkMusicTrack? track = GetCurrentQueueTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
-        // Handle the physical press directly. This action must not depend on
-        // ButtonBase's Click synthesis, capture, or mouse-up sequence.
-        _saveCurrentTrackButton.AddHandler(
-            UIElement.PreviewMouseLeftButtonDownEvent,
-            new MouseButtonEventHandler((_, e) =>
-            {
-                _saveCurrentTrackPressHandled = false;
-                if (!_saveCurrentTrackButton.IsEnabled) return;
-                VkMusicTrack? track = GetCurrentQueueTrack();
-                if (track is null) return;
-                _saveCurrentTrackPressHandled = true;
-                StartTrackSaveToggle(track);
-            }),
-            true);
-        // Fallback for any WPF input route that does not deliver the preview
-        // mouse event to this Button. It also preserves keyboard activation.
+        // A normal Button click changes the local glyph immediately.
+        // VK synchronization runs asynchronously after the visual state changes.
         _saveCurrentTrackButton.Click += (_, _) =>
         {
-            if (_saveCurrentTrackPressHandled)
-            {
-                _saveCurrentTrackPressHandled = false;
-                return;
-            }
-            if (_saveCurrentTrackButton.IsEnabled &&
-                GetCurrentQueueTrack() is { } track)
+            if (GetCurrentQueueTrack() is { } track)
                 StartTrackSaveToggle(track);
         };
         controls.Children.Add(_saveCurrentTrackButton);
@@ -1697,29 +1676,7 @@ internal sealed class VkMusicWorkspace : UserControl
             ToolTip = saved ? "Удалить из моих треков" : "Добавить в мои треки"
         };
         RegisterTrackSaveButton(track, saveButton);
-        // Process mouse-down itself; never wait for Button.Click / mouse-up.
-        bool savePressHandled = false;
-        saveButton.AddHandler(
-            UIElement.PreviewMouseLeftButtonDownEvent,
-            new MouseButtonEventHandler((_, e) =>
-            {
-                savePressHandled = false;
-                if (!saveButton.IsEnabled) return;
-                savePressHandled = true;
-                StartTrackSaveToggle(track);
-            }),
-            true);
-        // Click is a fallback, not a second toggle: preview handles the
-        // immediate press when available; Click covers alternate WPF routes.
-        saveButton.Click += (_, _) =>
-        {
-            if (savePressHandled)
-            {
-                savePressHandled = false;
-                return;
-            }
-            if (saveButton.IsEnabled) StartTrackSaveToggle(track);
-        };
+        saveButton.Click += (_, _) => StartTrackSaveToggle(track);
         var spectrumButton = new Button
         {
             Content = CreateCenteredActionGlyph("∿", 20, FontWeights.Normal), Width = 28, Height = 28, Padding = new Thickness(0),
