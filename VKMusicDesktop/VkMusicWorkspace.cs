@@ -711,9 +711,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 _myTrackIds.Remove(fingerprint);
                 _savedTrackIds.Remove(key);
                 _savedTrackIds.Remove(fingerprint);
-                button.Content = "+";
+                button.Content = CreateSaveTrackGlyph(false, "#A1A1A1");
                 button.ToolTip = "Добавить в мои треки";
-                button.Foreground = Brush("#A1A1A1");
                 SetStatus("Трек удалён из моих треков");
             }
             else
@@ -723,9 +722,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 _myTrackIds.Add(fingerprint);
                 _savedTrackIds[key] = savedId;
                 _savedTrackIds[fingerprint] = savedId;
-                button.Content = "×";
+                button.Content = CreateSaveTrackGlyph(true, "#F5F5F5");
                 button.ToolTip = "Удалить из моих треков";
-                button.Foreground = Brush("#F5F5F5");
                 SetStatus("Трек добавлен в мои треки");
             }
         }
@@ -944,17 +942,7 @@ internal sealed class VkMusicWorkspace : UserControl
         bool saved = IsTrackSaved(track);
         var saveButton = new Button
         {
-            Content = new Path
-            {
-                Data = Geometry.Parse(saved
-                    ? "M 2,2 L 10,10 M 10,2 L 2,10"
-                    : "M 6,1 L 6,11 M 1,6 L 11,6"),
-                Stroke = Brush("#A1A1A1"), StrokeThickness = 1.35,
-                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                Width = 12, Height = 12, Stretch = Stretch.Fill,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            },
+            Content = CreateSaveTrackGlyph(saved, saved ? "#F5F5F5" : "#A1A1A1"),
             Width = 28, Height = 28, Padding = new Thickness(0),
             Foreground = Brush(saved ? "#F5F5F5" : "#A1A1A1"),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
@@ -1056,6 +1044,18 @@ internal sealed class VkMusicWorkspace : UserControl
         _trackRowVisuals.Add(row);
         rows.Children.Add(row);
     }
+
+    private static Path CreateSaveTrackGlyph(bool saved, string color) => new()
+    {
+        Data = Geometry.Parse(saved
+            ? "M 2,2 L 10,10 M 10,2 L 2,10"
+            : "M 6,1 L 6,11 M 1,6 L 11,6"),
+        Stroke = Brush(color), StrokeThickness = 1.35,
+        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+        Width = 12, Height = 12, Stretch = Stretch.Fill,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
 
     private static Grid CreateDownloadActionContent()
     {
