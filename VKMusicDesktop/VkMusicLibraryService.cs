@@ -320,18 +320,38 @@ internal sealed class VkMusicLibraryService
         return ParseTracks(result.RootElement);
     }
 
-    public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(string query, int count = 100, CancellationToken cancellationToken = default, bool searchOwn = false)
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(
+        string query, int count = 1000, CancellationToken cancellationToken = default, bool searchOwn = false)
     {
         await EnsureUserAsync();
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
-        using JsonDocument result = await CallApiAsync("audio.search", new
+
+        const int pageSize = 300;
+        int targetCount = Math.Clamp(count, 1, 1000);
+        string normalizedQuery = query.Trim();
+        var tracks = new List<VkMusicTrack>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int offset = 0; offset < targetCount; offset += pageSize)
         {
-            q = query.Trim(),
-            count = Math.Clamp(count, 1, 100),
-            auto_complete = 1,
-            search_own = searchOwn ? 1 : 0
-        }, cancellationToken);
-        return ParseTracks(result.RootElement);
+            cancellationToken.ThrowIfCancellationRequested();
+            int requested = Math.Min(pageSize, targetCount - offset);
+            using JsonDocument result = await CallApiAsync("audio.search", new
+            {
+                q = normalizedQuery,
+                count = requested,
+                offset,
+                auto_complete = 1,
+                search_own = searchOwn ? 1 : 0
+            }, cancellationToken);
+            IReadOnlyList<VkMusicTrack> page = ParseTracks(result.RootElement);
+            foreach (VkMusicTrack track in page)
+            {
+                if (seen.Add(track.OwnerId + "_" + track.Id))
+                    tracks.Add(track);
+            }
+            if (page.Count < requested) break;
+        }
+        return tracks;
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default)
