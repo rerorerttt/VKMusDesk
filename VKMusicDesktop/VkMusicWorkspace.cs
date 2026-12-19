@@ -1239,7 +1239,8 @@ internal sealed class VkMusicWorkspace : UserControl
             if (_trackSaveCompletions.TryGetValue(identity, out TaskCompletionSource<bool>? current) &&
                 ReferenceEquals(current, completion))
                 _trackSaveCompletions.Remove(identity);
-            RefreshTrackSaveButtons(track);
+            // The worker never refreshes button visuals. Only a user click may
+            // change the visible glyph; background reconciliation is state-only.
         }
     }
 
@@ -1280,10 +1281,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     ? pending
                     : actual;
                 if (desired == actual)
-                {
-                    RefreshTrackSaveButtons(track);
                     break;
-                }
 
                 if (desired)
                 {
@@ -1314,9 +1312,8 @@ internal sealed class VkMusicWorkspace : UserControl
                     SetStatus("VK изменил трек, но локальная связь ID не сохранена: " + ex.Message);
                 }
 
-                RefreshTrackSaveButtons(track);
                 // Loop: a click received during the VK request may have changed
-                // the final target. No intermediate response can overwrite it.
+                // the final target. The worker follows that target without touching UI.
             }
         }
         catch (Exception ex)
@@ -1331,7 +1328,8 @@ internal sealed class VkMusicWorkspace : UserControl
         finally
         {
             _trackSaveInFlight.Remove(identity);
-            RefreshTrackSaveButtons(track);
+            // Deliberately no UI refresh here: verification must never repaint,
+            // revert, or otherwise interfere with the glyph selected by the user.
         }
     }
 
