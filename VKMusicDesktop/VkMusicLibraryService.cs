@@ -159,6 +159,95 @@ internal sealed class VkMusicLibraryService
         return ParseTracks(result.RootElement);
     }
 
+    // VK's private music catalog exposes the user's "Recently listened" section.
+    // The section is ordered by recency, but its audio objects do not provide a
+    // reliable per-play timestamp; callers must not label every item as "today".
+    public async Task<IReadOnlyList<VkMusicTrack>> GetRecentTracksAsync(
+        int maximumCount = 1000, CancellationToken cancellationToken = default)
+    {
+        maximumCount = Math.Clamp(maximumCount, 1, 1000);
+        using JsonDocument firstPage = await CallApiAsync("catalog.getAudio", new
+        {
+            url = "https://vk.com/audio?section=recent",
+            extended = 1
+        }, cancellationToken);
+
+        var tracks = new List<VkMusicTrack>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        AddRecentTracks(firstPage.RootElement, tracks, seen, maximumCount);
+
+        JsonElement section = FindRecentSection(firstPage.RootElement);
+        string sectionId = FirstString(section, "id", "section_id");
+        string nextFrom = FirstString(section, "next_from");
+        var cursors = new HashSet<string>(StringComparer.Ordinal);
+
+        while (tracks.Count < maximumCount &&
+               !string.IsNullOrWhiteSpace(sectionId) &&
+               !string.IsNullOrWhiteSpace(nextFrom) &&
+               cursors.Add(nextFrom))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using JsonDocument nextPage = await CallApiAsync("catalog.getSection", new
+            {
+                section_id = sectionId,
+                need_blocks = 1,
+                extended = 1,
+                start_from = nextFrom
+            }, cancellationToken);
+
+            int previousCount = tracks.Count;
+            AddRecentTracks(nextPage.RootElement, tracks, seen, maximumCount);
+            section = FindRecentSection(nextPage.RootElement);
+            string updatedCursor = FirstString(section, "next_from");
+            if (string.IsNullOrWhiteSpace(updatedCursor) ||
+                string.Equals(updatedCursor, nextFrom, StringComparison.Ordinal) ||
+                tracks.Count == previousCount)
+                break;
+            nextFrom = updatedCursor;
+        }
+
+        return tracks;
+    }
+
+    private static void AddRecentTracks(JsonElement root, List<VkMusicTrack> tracks,
+        HashSet<string> seen, int maximumCount)
+    {
+        foreach (VkMusicTrack track in ParseTracks(root))
+        {
+            if (tracks.Count >= maximumCount) break;
+            if (seen.Add(track.OwnerId + "_" + track.Id))
+                tracks.Add(track);
+        }
+    }
+
+    private static JsonElement FindRecentSection(JsonElement root)
+    {
+        JsonElement value = UnwrapResponse(root);
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            if (value.TryGetProperty("section", out JsonElement section) &&
+                section.ValueKind == JsonValueKind.Object)
+                return section;
+
+            if (value.TryGetProperty("catalog", out JsonElement catalog) &&
+                catalog.ValueKind == JsonValueKind.Object &&
+                catalog.TryGetProperty("sections", out JsonElement sections) &&
+                sections.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in sections.EnumerateArray())
+                {
+                    string url = FirstString(item, "url");
+                    string title = FirstString(item, "title");
+                    if (url.Contains("section=recent", StringComparison.OrdinalIgnoreCase) ||
+                        title.Contains("Недав", StringComparison.OrdinalIgnoreCase) ||
+                        title.Contains("Recent", StringComparison.OrdinalIgnoreCase))
+                        return item;
+                }
+            }
+        }
+        return default;
+    }
+
     public async Task<IReadOnlyList<VkMusicTrack>> GetAllMyTracksAsync(CancellationToken cancellationToken = default)
     {
         const int pageSize = 200;
