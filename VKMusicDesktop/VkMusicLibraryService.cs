@@ -169,7 +169,7 @@ internal sealed class VkMusicLibraryService
         using JsonDocument firstPage = await CallApiAsync("catalog.getAudio", new
         {
             url = "https://vk.com/audio?section=recent",
-            extended = 1
+            need_blocks = 1
         }, cancellationToken);
 
         var tracks = new List<VkMusicTrack>();
@@ -193,8 +193,7 @@ internal sealed class VkMusicLibraryService
             var parameters = new Dictionary<string, object>
             {
                 ["section_id"] = sectionId,
-                ["need_blocks"] = 1,
-                ["extended"] = 1
+                ["need_blocks"] = 1
             };
             if (!fetchSectionFirstPage)
                 parameters["start_from"] = nextFrom;
@@ -207,8 +206,7 @@ internal sealed class VkMusicLibraryService
             section = FindRecentSection(nextPage.RootElement);
             string updatedCursor = FirstString(section, "next_from");
             if (string.IsNullOrWhiteSpace(updatedCursor) ||
-                string.Equals(updatedCursor, nextFrom, StringComparison.Ordinal) ||
-                tracks.Count == previousCount)
+                string.Equals(updatedCursor, nextFrom, StringComparison.Ordinal))
                 break;
             nextFrom = updatedCursor;
         }
