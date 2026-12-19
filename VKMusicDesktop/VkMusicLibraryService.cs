@@ -11,7 +11,7 @@ internal sealed record VkMusicTrack(
     string ContextId = "", string ContextOwnerId = "", string ContextTitle = "",
     string ContextAccessKey = "", bool ContextIsAlbum = true);
 
-internal sealed record VkMusicArtist(string Id, string Name, string PhotoUrl = "");
+internal sealed record VkMusicArtist(string Id, string Name, string PhotoUrl = "", string Context = "");
 
 internal sealed record VkMusicPlaylist(
     string Id, string OwnerId, string Title, string Description,
@@ -348,65 +348,105 @@ internal sealed class VkMusicLibraryService
     }
 
     private async Task<List<JsonDocument>> GetNativeSearchSectionsAsync(
-        string query, CancellationToken cancellationToken)
+        string query, CancellationToken cancellationToken, string context = "")
     {
-        using JsonDocument search = await CallApiAsync("catalog.getAudioSearch", new
-        {
-            query = query.Trim(),
-            need_blocks = 1,
-            extended = 1
-        }, cancellationToken);
-
-        JsonElement response = UnwrapResponse(search.RootElement);
-        JsonElement catalog = response;
-        if (response.ValueKind == JsonValueKind.Object &&
-            response.TryGetProperty("catalog", out JsonElement catalogValue) &&
-            catalogValue.ValueKind == JsonValueKind.Object)
-            catalog = catalogValue;
-
-        var sectionIds = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        static void AddSectionId(JsonElement value, List<string> ids, HashSet<string> unique)
-        {
-            string id = "";
-            if (value.ValueKind == JsonValueKind.String)
-                id = value.GetString() ?? "";
-            else if (value.ValueKind == JsonValueKind.Object)
+        JsonDocument search = string.IsNullOrWhiteSpace(context)
+            ? await CallApiAsync("catalog.getAudioSearch", new
             {
-                id = FirstString(value, "id", "section_id");
-                if (string.IsNullOrWhiteSpace(id) && value.TryGetProperty("section", out JsonElement nested))
-                    AddSectionId(nested, ids, unique);
+                query = query.Trim(), need_blocks = 1, extended = 1
+            }, cancellationToken)
+            : await CallApiAsync("catalog.getAudioSearch", new
+            {
+                query = query.Trim(), context, need_blocks = 1, extended = 1
+            }, cancellationToken);
+
+        using (search)
+        {
+            JsonElement response = UnwrapResponse(search.RootElement);
+            JsonElement catalog = response;
+            if (response.ValueKind == JsonValueKind.Object &&
+                response.TryGetProperty("catalog", out JsonElement catalogValue) &&
+                catalogValue.ValueKind == JsonValueKind.Object)
+                catalog = catalogValue;
+
+            var sectionIds = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            static void AddSectionId(JsonElement value, List<string> ids, HashSet<string> unique)
+            {
+                string id = "";
+                if (value.ValueKind == JsonValueKind.String)
+                    id = value.GetString() ?? "";
+                else if (value.ValueKind == JsonValueKind.Object)
+                    id = FirstString(value, "id", "section_id");
+                if (!string.IsNullOrWhiteSpace(id) && unique.Add(id)) ids.Add(id);
             }
-            if (!string.IsNullOrWhiteSpace(id) && unique.Add(id)) ids.Add(id);
-        }
 
-        foreach (string key in new[] { "default_section", "pinned_section" })
+            foreach (string key in new[] { "default_section", "pinned_section" })
+                if (catalog.ValueKind == JsonValueKind.Object &&
+                    catalog.TryGetProperty(key, out JsonElement section))
+                    AddSectionId(section, sectionIds, seen);
             if (catalog.ValueKind == JsonValueKind.Object &&
-                catalog.TryGetProperty(key, out JsonElement section))
-                AddSectionId(section, sectionIds, seen);
+                catalog.TryGetProperty("sections", out JsonElement sections) &&
+                sections.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement section in sections.EnumerateArray())
+                    AddSectionId(section, sectionIds, seen);
 
-        if (catalog.ValueKind == JsonValueKind.Object &&
-            catalog.TryGetProperty("sections", out JsonElement sections) &&
-            sections.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement section in sections.EnumerateArray())
-                AddSectionId(section, sectionIds, seen);
-
-        var pages = new List<JsonDocument>();
-        foreach (string sectionId in sectionIds)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            pages.Add(await CallApiAsync("catalog.getSection", new
+            var pages = new List<JsonDocument>
             {
-                section_id = sectionId,
-                extended = 1,
-                need_blocks = 1
-            }, cancellationToken));
-        }
+                JsonDocument.Parse(response.GetRawText())
+            };
+            foreach (string sectionId in sectionIds)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                pages.Add(await CallApiAsync("catalog.getSection", new
+                {
+                    section_id = sectionId, extended = 1, need_blocks = 1
+                }, cancellationToken));
+            }
 
-        // Some VK clients return the first section inline. Keep the search
-        // envelope as a fallback source for artist chips/suggestions.
-        pages.Insert(0, JsonDocument.Parse(response.GetRawText()));
-        return pages;
+            // Native catalog lists are cursor-paginated. Load one continuation
+            // page for each section/block so short first pages do not truncate
+            // six-item previews to four results.
+            var continuationRequests = new List<(string Kind, string Id, string Cursor)>();
+            foreach (JsonDocument page in pages.Skip(1))
+            {
+                JsonElement body = UnwrapResponse(page.RootElement);
+                if (body.ValueKind != JsonValueKind.Object) continue;
+                if (body.TryGetProperty("section", out JsonElement section) &&
+                    section.ValueKind == JsonValueKind.Object)
+                {
+                    string sectionId = FirstString(section, "id", "section_id");
+                    string next = FirstString(section, "next_from");
+                    if (!string.IsNullOrWhiteSpace(sectionId) && !string.IsNullOrWhiteSpace(next))
+                        continuationRequests.Add(("section", sectionId, next));
+                    if (section.TryGetProperty("blocks", out JsonElement blocks) &&
+                        blocks.ValueKind == JsonValueKind.Array)
+                        foreach (JsonElement block in blocks.EnumerateArray())
+                        {
+                            string blockId = FirstString(block, "id", "block_id");
+                            string cursor = FirstString(block, "next_from");
+                            if (!string.IsNullOrWhiteSpace(blockId) && !string.IsNullOrWhiteSpace(cursor))
+                                continuationRequests.Add(("block", blockId, cursor));
+                        }
+                }
+            }
+
+            foreach (var request in continuationRequests.Distinct())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                pages.Add(request.Kind == "section"
+                    ? await CallApiAsync("catalog.getSection", new
+                    {
+                        section_id = request.Id, start_from = request.Cursor,
+                        extended = 1, need_blocks = 1
+                    }, cancellationToken)
+                    : await CallApiAsync("catalog.getBlockItems", new
+                    {
+                        block_id = request.Id, start_from = request.Cursor, extended = 1
+                    }, cancellationToken));
+            }
+            return pages;
+        }
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(
@@ -534,71 +574,102 @@ internal sealed class VkMusicLibraryService
         string query, int count = 12, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicArtist>();
-        List<JsonDocument> pages = await GetNativeSearchSectionsAsync(query.Trim(), cancellationToken);
-        try
+        using JsonDocument suggestions = await CallApiAsync("catalog.getAudioSearch", new
         {
-            var artists = new List<VkMusicArtist>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (JsonDocument page in pages)
-                foreach (VkMusicArtist artist in ParseArtists(UnwrapResponse(page.RootElement)))
-                    if (seen.Add(artist.Id)) artists.Add(artist);
-            return artists.Take(Math.Clamp(count, 1, 50)).ToArray();
-        }
-        finally { foreach (JsonDocument page in pages) page.Dispose(); }
-    }
-
-    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
-        string artistId, string artistName, int count = 100, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(artistId)) return Array.Empty<VkMusicPlaylist>();
-        using JsonDocument artist = await CallApiAsync("catalog.getAudioArtist", new
-        {
-            artist_id = artistId,
+            query = query.Trim(),
+            need_blocks = 1,
+            show_suggests = 1,
             extended = 1
         }, cancellationToken);
 
+        var artists = new List<VkMusicArtist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (VkMusicArtist artist in ParseArtists(UnwrapResponse(suggestions.RootElement)))
+            if (seen.Add(artist.Id)) artists.Add(artist);
+
+        JsonElement response = UnwrapResponse(suggestions.RootElement);
+        if (response.ValueKind == JsonValueKind.Object &&
+            response.TryGetProperty("suggestions", out JsonElement items) &&
+            items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in items.EnumerateArray())
+            {
+                string context = FirstString(item, "context");
+                string id = FirstString(item, "id", "artist_id");
+                string name = FirstString(item, "title", "name");
+                if (string.IsNullOrWhiteSpace(context) || string.IsNullOrWhiteSpace(name))
+                    continue;
+                if (seen.Add(context))
+                    artists.Add(new VkMusicArtist(string.IsNullOrWhiteSpace(id) ? context : id,
+                        name, FindCoverUrl(item), context));
+            }
+        }
+
+        if (artists.Count == 0)
+        {
+            List<JsonDocument> pages = await GetNativeSearchSectionsAsync(query.Trim(), cancellationToken);
+            try
+            {
+                foreach (JsonDocument page in pages)
+                    foreach (VkMusicArtist artist in ParseArtists(UnwrapResponse(page.RootElement)))
+                        if (seen.Add(artist.Id)) artists.Add(artist);
+            }
+            finally { foreach (JsonDocument page in pages) page.Dispose(); }
+        }
+        return artists.Take(Math.Clamp(count, 1, 50)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
+        string artistId, string artistName, string context = "", int count = 100,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(artistId) && string.IsNullOrWhiteSpace(context))
+            return Array.Empty<VkMusicPlaylist>();
+
+        List<JsonDocument> pages = await GetNativeSearchSectionsAsync(
+            artistName, cancellationToken, context);
+        try
+        {
+            var albums = new List<VkMusicPlaylist>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonDocument page in pages)
+                foreach (VkMusicPlaylist album in ParsePlaylists(UnwrapResponse(page.RootElement), true))
+                    if (seen.Add(album.OwnerId + "_" + album.Id))
+                        albums.Add(album with { Artist = artistName });
+            if (albums.Count > 0)
+                return albums.Take(Math.Clamp(count, 1, 500)).ToArray();
+        }
+        finally { foreach (JsonDocument page in pages) page.Dispose(); }
+
+        // Older artist suggestions can expose a direct artist_id instead of
+        // a search context. VK's native artist page is the compatibility path.
+        if (string.IsNullOrWhiteSpace(artistId))
+            return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument artist = await CallApiAsync("catalog.getAudioArtist", new
+        {
+            artist_id = artistId, extended = 1
+        }, cancellationToken);
         JsonElement response = UnwrapResponse(artist.RootElement);
+        string sectionId = "";
         JsonElement catalog = response;
         if (response.ValueKind == JsonValueKind.Object &&
-            response.TryGetProperty("catalog", out JsonElement catalogValue) &&
-            catalogValue.ValueKind == JsonValueKind.Object)
-            catalog = catalogValue;
-
-        var sectionIds = new List<string>();
-        var seenSections = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string key in new[] { "default_section", "pinned_section" })
-            if (catalog.ValueKind == JsonValueKind.Object &&
-                catalog.TryGetProperty(key, out JsonElement section))
-            {
-                string id = section.ValueKind == JsonValueKind.String
-                    ? section.GetString() ?? "" : FirstString(section, "id", "section_id");
-                if (!string.IsNullOrWhiteSpace(id) && seenSections.Add(id)) sectionIds.Add(id);
-            }
+            response.TryGetProperty("catalog", out JsonElement nested) &&
+            nested.ValueKind == JsonValueKind.Object)
+            catalog = nested;
         if (catalog.ValueKind == JsonValueKind.Object &&
-            catalog.TryGetProperty("sections", out JsonElement sections) &&
-            sections.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement section in sections.EnumerateArray())
-            {
-                string id = FirstString(section, "id", "section_id");
-                if (!string.IsNullOrWhiteSpace(id) && seenSections.Add(id)) sectionIds.Add(id);
-            }
-
-        var albums = new List<VkMusicPlaylist>();
-        var seenAlbums = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string sectionId in sectionIds)
+            catalog.TryGetProperty("default_section", out JsonElement defaultSection))
+            sectionId = defaultSection.ValueKind == JsonValueKind.String
+                ? defaultSection.GetString() ?? "" : FirstString(defaultSection, "id", "section_id");
+        if (string.IsNullOrWhiteSpace(sectionId))
+            return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument sectionPage = await CallApiAsync("catalog.getSection", new
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument page = await CallApiAsync("catalog.getSection", new
-            {
-                section_id = sectionId,
-                extended = 1,
-                need_blocks = 1
-            }, cancellationToken);
-            foreach (VkMusicPlaylist album in ParsePlaylists(UnwrapResponse(page.RootElement), true))
-                if (seenAlbums.Add(album.OwnerId + "_" + album.Id))
-                    albums.Add(album with { Artist = artistName });
-        }
-        return albums.Take(Math.Clamp(count, 1, 500)).ToArray();
+            section_id = sectionId, extended = 1, need_blocks = 1
+        }, cancellationToken);
+        return ParsePlaylists(UnwrapResponse(sectionPage.RootElement), true)
+            .Select(album => album with { Artist = artistName })
+            .Take(Math.Clamp(count, 1, 500))
+            .ToArray();
     }
 
     public async Task CreatePlaylistWithTracksAsync(
