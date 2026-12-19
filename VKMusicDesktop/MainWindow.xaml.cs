@@ -3418,46 +3418,6 @@ public partial class MainWindow : Window
     private void VkPlayerPrevious_Click(object sender, RoutedEventArgs e) => SelectRelativeVkTrack(-1);
     private void VkPlayerNext_Click(object sender, RoutedEventArgs e) => SelectRelativeVkTrack(1);
 
-    private async void VkPlayerSaveTrack_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vkMusicWorkspace is null || string.IsNullOrWhiteSpace(_vkCurrentTrackId)) return;
-        VkPlayerSaveTrackButton.IsEnabled = false;
-        try
-        {
-            bool saved = await _vkMusicWorkspace.ToggleCurrentTrackSavedAsync();
-            VkPlayerSaveTrackButton.Content = saved ? "×" : "+";
-            VkPlayerSaveTrackButton.Foreground = new System.Windows.Media.SolidColorBrush(
-                saved ? System.Windows.Media.Color.FromRgb(245, 245, 245) :
-                        System.Windows.Media.Color.FromRgb(161, 161, 161));
-            VkPlayerSaveTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = "Не удалось изменить сохранение трека: " + ex.Message;
-        }
-        finally
-        {
-            VkPlayerSaveTrackButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentTrackId) && (_vkMusicWorkspace?.HasCurrentTrack ?? false);
-        }
-    }
-
-    private void VkTestNowPlaying_Click(object sender, MouseButtonEventArgs e)
-    {
-        string? url = _vkMusicWorkspace?.GetCurrentTrackContextUrl();
-        if (string.IsNullOrWhiteSpace(url)) return;
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
-            {
-                UseShellExecute = true
-            });
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = "Не удалось открыть альбом или плейлист: " + ex.Message;
-        }
-    }
-
     private void SelectRelativeVkTrack(int direction)
     {
         if (VkTestBrowser.CoreWebView2 is null) { StatusText.Text = "Список VK ещё не загружен."; return; }
@@ -3516,16 +3476,6 @@ public partial class MainWindow : Window
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
             VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
-            VkPlayerSaveTrackButton.IsEnabled = hasTrack && (_vkMusicWorkspace?.HasCurrentTrack ?? false);
-            bool saved = _vkMusicWorkspace?.IsCurrentTrackSaved ?? false;
-            VkPlayerSaveTrackButton.Content = saved ? "×" : "+";
-            VkPlayerSaveTrackButton.Foreground = new System.Windows.Media.SolidColorBrush(
-                saved ? System.Windows.Media.Color.FromRgb(245, 245, 245) :
-                        System.Windows.Media.Color.FromRgb(161, 161, 161));
-            VkPlayerSaveTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-            bool hasContext = !string.IsNullOrWhiteSpace(_vkMusicWorkspace?.GetCurrentTrackContextUrl());
-            VkTestNowPlaying.Cursor = hasContext ? Cursors.Hand : Cursors.Arrow;
-            VkTestNowPlaying.ToolTip = hasContext ? "Открыть альбом или плейлист трека в VK" : null;
         }
         finally { _updatingVkPlayerUi = false; }
         _vkMusicWorkspace?.SetPlaybackState(
