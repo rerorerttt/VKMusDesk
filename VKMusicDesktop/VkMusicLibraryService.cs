@@ -700,14 +700,18 @@ internal sealed class VkMusicLibraryService
             "{ credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }); " +
             "if (!response.ok) throw new Error('HTTP ' + response.status); " +
             "const html = await response.text(); const doc = new DOMParser().parseFromString(html, 'text/html'); " +
-            "const items = Array.from(doc.querySelectorAll('.audioPlaylistsPage__item')).map(item => { " +
-            "const link = item.querySelector('.audioPlaylistsPage__itemLink, a[href]'); " +
+            "let cards = Array.from(doc.querySelectorAll('.audioPlaylistsPage__item')); " +
+            "if (!cards.length) { cards = Array.from(doc.querySelectorAll('a[href*="audio_playlist"]')).map(link => " +
+            "link.closest('[class*="audioPlaylistsPage"], [class*="playlist"], [class*="Playlist"]') || link.parentElement).filter(Boolean); } " +
+            "const items = cards.map(item => { " +
+            "const link = item.matches('a[href]') ? item : item.querySelector('.audioPlaylistsPage__itemLink, a[href*="audio_playlist"], a[href]'); " +
             "const href = link?.getAttribute('href') || ''; " +
             "const match = href.match(/(?:audio_playlist|playlist|audio)[^0-9-]*(-?\\d+)[_-](\\d+)/i) || href.match(/(-?\\d+)[_-](\\d+)/); " +
             "const owner = item.getAttribute('data-owner-id') || item.dataset.ownerId || (match ? match[1] : ''); " +
             "const id = item.getAttribute('data-playlist-id') || item.getAttribute('data-id') || (match ? match[2] : ''); " +
-            "const title = (item.querySelector('.audioPlaylistsPage__title')?.textContent || item.querySelector('[title]')?.getAttribute('title') || '').trim(); " +
-            "const artist = (item.querySelector('.audioPlaylistsPage__author')?.textContent || '').trim(); " +
+            "const titleNode = item.querySelector('.audioPlaylistsPage__title, [class*="__title"], [class*="title"]'); " +
+            "const title = (titleNode?.textContent || link?.getAttribute('title') || link?.textContent || '').trim(); " +
+            "const artist = (item.querySelector('.audioPlaylistsPage__author, [class*="__author"]')?.textContent || '').trim(); " +
             "const image = item.querySelector('img'); const cover = image?.src || image?.getAttribute('data-src') || ''; " +
             "const access = href.match(/[?&](?:access_hash|accessKey)=([^&]+)/i); " +
             "return { id, owner, title, artist, cover, access: access ? decodeURIComponent(access[1]) : '', " +
@@ -772,27 +776,60 @@ internal sealed class VkMusicLibraryService
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
-        // Mirror VK's own "My playlists and albums" page: read its authenticated
-        // audio_playlists page, then apply the same title filter to every card.
-        // This deliberately avoids the unrelated public catalog search endpoints
-        // and the API's incomplete getPlaylists representation.
+        // Read the authenticated VK collections page first. Some VK sessions return
+        // the page shell without collection cards, so an empty HTML parse must not
+        // be treated as proof that the user's collection is empty. Merge the two
+        // native audio.getPlaylists views as a fallback and deduplicate by identity.
         const int pageSize = 100;
         int pageLimit = Math.Clamp(maximumPages, 1, 100);
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        for (int page = 0; page < pageLimit; page++)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<VkMusicPlaylist> batch =
-                await GetMyCollectionsFromWebsitePageAsync(page * pageSize, cancellationToken);
-            foreach (VkMusicPlaylist item in batch)
+            for (int page = 0; page < pageLimit; page++)
             {
-                string key = item.OwnerId + "_" + item.Id;
-                if (MatchesSearchText(item.Title, query) && seen.Add(key))
-                    matches.Add(item);
+                cancellationToken.ThrowIfCancellationRequested();
+                IReadOnlyList<VkMusicPlaylist> batch =
+                    await GetMyCollectionsFromWebsitePageAsync(page * pageSize, cancellationToken);
+                foreach (VkMusicPlaylist item in batch)
+                {
+                    string key = item.OwnerId + "_" + item.Id;
+                    if (MatchesSearchText(item.Title, query) && seen.Add(key))
+                        matches.Add(item);
+                }
+                if (batch.Count < pageSize) break;
             }
-            if (batch.Count < pageSize) break;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch
+        {
+            // Continue with VK's authenticated API sources below.
+        }
+
+        const int apiPageSize = 200;
+        foreach (string filter in new[] { "all", "albums" })
+        {
+            for (int offset = 0; offset < 10000; offset += apiPageSize)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                IReadOnlyList<VkMusicPlaylist> batch;
+                try
+                {
+                    batch = await GetMyPlaylistsAsync(offset, apiPageSize,
+                        cancellationToken, filters: filter);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { break; }
+
+                foreach (VkMusicPlaylist item in batch)
+                {
+                    string key = item.OwnerId + "_" + item.Id;
+                    if (MatchesSearchText(item.Title, query) && seen.Add(key))
+                        matches.Add(item);
+                }
+                if (batch.Count < apiPageSize) break;
+            }
         }
 
         return matches;
