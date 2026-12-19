@@ -719,9 +719,11 @@ internal sealed class VkMusicWorkspace : UserControl
         string identity = SavedStateIdentity(track);
         _myTrackIds.Remove(identity);
         _savedTrackIds.Remove(identity);
-        foreach (string copyIdentity in _savedCopySourceIdentities
-            .Where(entry => entry.Value == identity).Select(entry => entry.Key).ToArray())
-            _savedCopySourceIdentities.Remove(copyIdentity);
+
+        // Keep the source <-> VK-copy identity alias for this session even after
+        // removal. The currently playing object may be either the original or
+        // VK's saved copy; both must continue resolving to the same save state
+        // so every registered button can refresh to "+" after audio.delete.
     }
 
     private string SavedTrackLinksPath(long userId) => System.IO.Path.Combine(
