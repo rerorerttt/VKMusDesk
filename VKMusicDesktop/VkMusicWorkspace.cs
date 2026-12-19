@@ -721,6 +721,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 {
                     Width = 64, Height = 64, CornerRadius = new CornerRadius(32),
                     Background = Brush("#292929"), ClipToBounds = true, Child = image,
+                    BorderBrush = _selectedSearchArtist?.Id == artist.Id ? Brush("#FFFFFF") : Brush("#292929"),
+                    BorderThickness = new Thickness(_selectedSearchArtist?.Id == artist.Id ? 2 : 1),
                     HorizontalAlignment = HorizontalAlignment.Center
                 };
                 if (image.Source is null)
@@ -926,7 +928,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         string loading = category switch
         {
-            SearchCategory.MyPlaylists => "Поиск в моих плейлистах…",
+            SearchCategory.MyPlaylists => "Поиск в моих плейлистах и альбомах…",
             SearchCategory.MyTracks => "Поиск в моих треках…",
             SearchCategory.AllTracks => "Поиск всех треков VK…",
             SearchCategory.AllPlaylists => "Поиск плейлистов VK…",
