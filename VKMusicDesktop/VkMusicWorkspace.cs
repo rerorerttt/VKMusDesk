@@ -1246,7 +1246,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
             // Fetch another page only if duplicate entries left fewer than 50
             // unique tracks in the already-loaded queue.
-            while (tracks.Count < 50 && _similarHasMorePages && _getSimilarTracks is not null)
+            for (int pageAttempt = 0;
+                 tracks.Count < 50 && _similarHasMorePages && _getSimilarTracks is not null && pageAttempt < 4;
+                 pageAttempt++)
             {
                 IReadOnlyList<VkMusicTrack> page =
                     await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
