@@ -901,11 +901,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
             foreach (var track in unseen)
             {
-                _myTrackIds.Add(track.Id);
-                _savedTrackIds[track.Id] = track.Id;
-                string fingerprint = TrackFingerprint(track);
-                _myTrackIds.Add(fingerprint);
-                _savedTrackIds[fingerprint] = track.Id;
+                string identity = TrackIdentity(track);
+                _myTrackIds.Add(identity);
+                _savedTrackIds[identity] = track.Id;
             }
 
             int firstIndex = _queue.Count;
