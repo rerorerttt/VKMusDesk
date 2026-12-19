@@ -1117,7 +1117,9 @@ internal sealed class VkMusicWorkspace : UserControl
                 .ToArray();
             if (unseen.Length == 0)
             {
-                _hasMoreTrackPages = false;
+                _hasMoreTrackPages = responsePage.Count == 80;
+                if (_hasMoreTrackPages)
+                    _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
                 return;
             }
 
