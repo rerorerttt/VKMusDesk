@@ -88,8 +88,7 @@ internal sealed class VkMusicLibraryService
         JsonElement response = result.RootElement;
         if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("response", out JsonElement nested))
             response = nested;
-        if (response.ValueKind == JsonValueKind.False ||
-            (response.ValueKind == JsonValueKind.Number && response.TryGetInt32(out int deleted) && deleted == 0))
+        if (response.ValueKind != JsonValueKind.True)
             throw new InvalidOperationException("VK не подтвердил удаление аудиозаписи.");
     }
 
