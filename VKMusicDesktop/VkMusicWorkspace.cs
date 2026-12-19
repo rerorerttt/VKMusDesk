@@ -289,7 +289,9 @@ internal sealed class VkMusicWorkspace : UserControl
         // VK synchronization runs asynchronously after the visual state changes.
         _saveCurrentTrackButton.Click += (_, _) =>
         {
-            if (GetCurrentQueueTrack() is { } track)
+            // The player button belongs to the item selected for playback, not
+            // to whichever queue happens to be active while recommendations load.
+            if (GetPlayerSaveTrack() is { } track)
                 StartTrackSaveToggle(track);
         };
         controls.Children.Add(_saveCurrentTrackButton);
@@ -682,6 +684,9 @@ internal sealed class VkMusicWorkspace : UserControl
         await PlayAtAsync(index);
     }
 
+    private VkMusicTrack? GetPlayerSaveTrack() =>
+        _currentPlaybackTrack ?? GetCurrentQueueTrack();
+
     private VkMusicTrack? GetCurrentQueueTrack()
     {
         if (_isSimilarMode && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
@@ -863,7 +868,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private void UpdateCurrentTrackSaveButton()
     {
         if (_saveCurrentTrackButton is null) return;
-        VkMusicTrack? track = GetCurrentQueueTrack();
+        VkMusicTrack? track = GetPlayerSaveTrack();
         if (track is null)
         {
             _saveCurrentTrackButton.IsEnabled = false;
@@ -906,7 +911,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public async Task<bool> ToggleCurrentTrackSavedAsync()
     {
-        VkMusicTrack? track = GetCurrentQueueTrack();
+        VkMusicTrack? track = GetPlayerSaveTrack();
         if (track is null) throw new InvalidOperationException("Текущий трек не найден в очереди.");
         return await ToggleTrackSavedAsync(track);
     }
