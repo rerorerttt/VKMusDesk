@@ -27,6 +27,7 @@ internal sealed class VkMusicLibraryService
     private readonly CoreWebView2 _web;
     private readonly SemaphoreSlim _apiReadyGate = new(1, 1);
     private readonly SemaphoreSlim _userGate = new(1, 1);
+    private readonly SemaphoreSlim _searchRequestGate = new(4, 4);
     private long _userId;
     private bool _apiReady;
 
@@ -592,12 +593,11 @@ internal sealed class VkMusicLibraryService
         CancellationToken cancellationToken)
     {
         if (requests.Count == 0) return Array.Empty<T>();
-        using var gate = new SemaphoreSlim(4, 4);
         var tasks = requests.Select(async request =>
         {
-            await gate.WaitAsync(cancellationToken);
+            await _searchRequestGate.WaitAsync(cancellationToken);
             try { return await request(cancellationToken); }
-            finally { gate.Release(); }
+            finally { _searchRequestGate.Release(); }
         }).ToArray();
         return await Task.WhenAll(tasks);
     }
