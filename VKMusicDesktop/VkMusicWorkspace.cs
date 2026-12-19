@@ -86,6 +86,10 @@ internal sealed class VkMusicWorkspace : UserControl
         PlaybackHistoryDirectory, "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
     private enum SearchCategory { MyPlaylists, MyTracks, AllTracks, AllPlaylists, Albums }
+    private readonly Dictionary<SearchCategory, StackPanel> _searchPreviewHosts = new();
+    private DispatcherTimer? _searchPreviewTimer;
+    private CancellationTokenSource? _searchPreviewCancellation;
+    private int _searchPreviewGeneration;
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
     private bool _playbackHistoryLoaded;
     private bool _isMyPlaylistsView;
@@ -511,6 +515,10 @@ internal sealed class VkMusicWorkspace : UserControl
             else
             {
                 ++_renderGeneration;
+                ++_searchPreviewGeneration;
+                _searchPreviewTimer?.Stop();
+                _searchPreviewCancellation?.Cancel();
+                _searchPreviewHosts.Clear();
                 _content.Children.Clear();
                 SetStatus("Введите поисковый запрос.");
             }
@@ -539,6 +547,10 @@ internal sealed class VkMusicWorkspace : UserControl
     private void ShowSearchCategories(string query)
     {
         ++_renderGeneration;
+        int generation = ++_searchPreviewGeneration;
+        _searchPreviewCancellation?.Cancel();
+        _searchPreviewTimer?.Stop();
+        _searchPreviewHosts.Clear();
         _content.Children.Clear();
         _content.Children.Add(new TextBlock
         {
@@ -546,35 +558,56 @@ internal sealed class VkMusicWorkspace : UserControl
             FontSize = 23, FontWeight = FontWeights.SemiBold,
             Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 14)
         });
+
         _content.Children.Add(CreateSearchCategoryButton("Мои плейлисты", SearchCategory.MyPlaylists, query));
         _content.Children.Add(CreateSearchCategoryButton("Мои треки", SearchCategory.MyTracks, query));
         _content.Children.Add(CreateSearchCategoryButton("Все треки", SearchCategory.AllTracks, query));
         _content.Children.Add(CreateSearchCategoryButton("Все плейлисты", SearchCategory.AllPlaylists, query));
         _content.Children.Add(CreateSearchCategoryButton("Альбомы", SearchCategory.Albums, query));
-        SetStatus("Выберите раздел поиска");
+        SetStatus("Ищем совпадения…");
+
+        _searchPreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        _searchPreviewTimer.Tick += async (_, _) =>
+        {
+            _searchPreviewTimer?.Stop();
+            await LoadSearchPreviewsAsync(query, generation);
+        };
+        _searchPreviewTimer.Start();
     }
 
     private Button CreateSearchCategoryButton(string title, SearchCategory category, string query)
     {
-        var label = new Grid();
-        label.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        label.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        label.Children.Add(new TextBlock
+        var card = new StackPanel();
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(new TextBlock
         {
-            Text = title, FontSize = 13, Foreground = Brush("#F5F5F5"),
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0)
+            Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F5F5F5"), VerticalAlignment = VerticalAlignment.Center
         });
         var arrow = new TextBlock
         {
-            Text = "›", FontSize = 22, Foreground = Brush("#888888"),
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 2)
+            Text = "›", FontSize = 21, Foreground = Brush("#888888"),
+            VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(arrow, 1);
-        label.Children.Add(arrow);
+        header.Children.Add(arrow);
+        card.Children.Add(header);
+
+        var preview = new StackPanel();
+        preview.Children.Add(new TextBlock
+        {
+            Text = "Загрузка…", FontSize = 11, Foreground = Brush("#888888")
+        });
+        card.Children.Add(preview);
+        _searchPreviewHosts[category] = preview;
+
         var button = new Button
         {
-            Content = label, Height = 44, Margin = new Thickness(0, 0, 0, 6),
-            Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = card, MinHeight = 66, Margin = new Thickness(0, 0, 0, 8),
+            Padding = new Thickness(12, 9, 12, 9),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Background = Brush("#141414"), Foreground = Brush("#F5F5F5"),
             BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand
@@ -583,10 +616,102 @@ internal sealed class VkMusicWorkspace : UserControl
         return button;
     }
 
+    private async Task LoadSearchPreviewsAsync(string query, int generation)
+    {
+        _searchPreviewCancellation?.Cancel();
+        _searchPreviewCancellation?.Dispose();
+        var cancellation = new CancellationTokenSource();
+        _searchPreviewCancellation = cancellation;
+        CancellationToken token = cancellation.Token;
+
+        SearchCategory[] categories =
+        {
+            SearchCategory.MyPlaylists, SearchCategory.MyTracks, SearchCategory.AllTracks,
+            SearchCategory.AllPlaylists, SearchCategory.Albums
+        };
+        await Task.WhenAll(categories.Select(async category =>
+        {
+            try
+            {
+                IReadOnlyList<string> lines = await GetSearchPreviewLinesAsync(category, query, token);
+                if (token.IsCancellationRequested || generation != _searchPreviewGeneration ||
+                    !_searchPreviewHosts.TryGetValue(category, out StackPanel? host))
+                    return;
+
+                host.Children.Clear();
+                if (lines.Count == 0)
+                {
+                    host.Children.Add(new TextBlock
+                    {
+                        Text = "Совпадений нет", FontSize = 11, Foreground = Brush("#777777")
+                    });
+                    return;
+                }
+
+                foreach (string line in lines.Take(3))
+                    host.Children.Add(new TextBlock
+                    {
+                        Text = line, FontSize = 11, Foreground = Brush("#B8B8B8"),
+                        TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 1)
+                    });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (generation == _searchPreviewGeneration &&
+                    _searchPreviewHosts.TryGetValue(category, out StackPanel? host))
+                {
+                    host.Children.Clear();
+                    host.Children.Add(new TextBlock
+                    {
+                        Text = "Не удалось загрузить: " + ex.Message,
+                        FontSize = 10, Foreground = Brush("#A08080"),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                }
+            }
+        }));
+        if (generation == _searchPreviewGeneration && !token.IsCancellationRequested)
+            SetStatus("Нажмите на нужный раздел, чтобы открыть все совпадения");
+    }
+
+    private async Task<IReadOnlyList<string>> GetSearchPreviewLinesAsync(
+        SearchCategory category, string query, CancellationToken cancellationToken)
+    {
+        switch (category)
+        {
+            case SearchCategory.MyPlaylists:
+                return (await _library.SearchMyPlaylistsAsync(
+                    query, maximumPages: 1, cancellationToken: cancellationToken, filters: "owned"))
+                    .Take(3).Select(item => item.Title + " · " + item.TrackCount + " треков").ToArray();
+            case SearchCategory.MyTracks:
+                return (await _library.SearchTracksAsync(
+                    query, count: 6, cancellationToken: cancellationToken, searchOwn: true))
+                    .Take(3).Select(item => item.Title + " — " + item.Artist).ToArray();
+            case SearchCategory.AllTracks:
+                return (await _library.SearchTracksAsync(
+                    query, count: 6, cancellationToken: cancellationToken))
+                    .Take(3).Select(item => item.Title + " — " + item.Artist).ToArray();
+            case SearchCategory.AllPlaylists:
+                return (await _library.SearchPlaylistsAsync(
+                    query, count: 6, cancellationToken: cancellationToken))
+                    .Take(3).Select(item => item.Title + " · " + item.TrackCount + " треков").ToArray();
+            case SearchCategory.Albums:
+                return (await _library.SearchAlbumsAsync(
+                    query, count: 6, cancellationToken: cancellationToken))
+                    .Take(3).Select(item => item.Title + " · " + item.TrackCount + " треков").ToArray();
+            default:
+                return Array.Empty<string>();
+        }
+    }
+
     private async Task SearchCategoryAsync(SearchCategory category, string query)
     {
         query = query.Trim();
         if (query.Length == 0) return;
+        _searchPreviewTimer?.Stop();
+        _searchPreviewCancellation?.Cancel();
+        ++_searchPreviewGeneration;
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
@@ -613,7 +738,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 case SearchCategory.MyPlaylists:
                 {
-                    var items = await _library.SearchMyPlaylistsAsync(query);
+                    var items = await _library.SearchMyPlaylistsAsync(query, maximumPages: 50, filters: "owned");
                     if (generation != _renderGeneration) return;
                     ShowPlaylists(items, false, "Мои плейлисты: " + query);
                     break;
