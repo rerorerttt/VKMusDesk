@@ -2435,7 +2435,8 @@ public partial class MainWindow : Window
                 DownloadLibraryPlaylistAsync,
                 ApplyVkPlayerSeek,
                 ApplyVkPlayerVolume,
-                ShowTrackSpectrogramAsync);
+                ShowTrackSpectrogramAsync,
+                _vkMusicLibrary.GetRecommendationsAsync);
             _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
                 if (enabled) SetYouTubeFullscreen(true);
