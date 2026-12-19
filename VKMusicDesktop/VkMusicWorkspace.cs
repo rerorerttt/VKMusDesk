@@ -1175,7 +1175,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         RefreshTrackSaveButtons(track);
         operation.WorkerTask ??= ProcessTrackSaveQueueAsync(operationIdentity, operation);
-        return operation.WorkerTask;
+        return operation.WorkerTask!;
     }
 
     private async Task<bool> ProcessTrackSaveQueueAsync(
@@ -1325,20 +1325,20 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task<VkMusicTrack?> FindSavedTrackCopyAsync(VkMusicTrack sourceTrack)
     {
         const int pageSize = 200;
-        const int maxPages = 100;
         string fingerprint = TrackFingerprint(sourceTrack);
         string knownSavedId = ResolveSavedTrackId(sourceTrack);
-        for (int pageIndex = 0; pageIndex < maxPages; pageIndex++)
+        int offset = 0;
+        while (true)
         {
             IReadOnlyList<VkMusicTrack> page = await _library.GetMyTracksAsync(
-                offset: pageIndex * pageSize, count: pageSize);
+                offset: offset, count: pageSize);
             VkMusicTrack? match = page.FirstOrDefault(track =>
                 string.Equals(track.Id, knownSavedId, StringComparison.Ordinal) ||
                 string.Equals(TrackFingerprint(track), fingerprint, StringComparison.Ordinal));
             if (match is not null) return match;
             if (page.Count < pageSize) return null;
+            offset += page.Count;
         }
-        throw new InvalidOperationException("Не удалось полностью проверить список сохранённых треков VK.");
     }
 
     private void RegisterPlaylistSaveButton(VkMusicPlaylist playlist, Button button)
