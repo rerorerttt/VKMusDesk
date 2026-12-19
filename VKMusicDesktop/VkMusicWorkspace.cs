@@ -1190,7 +1190,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshPlaylistSaveButtons(string key)
     {
         bool saved = IsPlaylistSaved(key);
-        bool busy = _playlistSaveInFlight.Contains(key);
         if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons)) return;
         foreach (Button button in buttons.ToArray())
         {
@@ -1204,7 +1203,7 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist, Button button)
+    private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist)
     {
         string key = playlist.OwnerId + "_" + playlist.Id;
         _playlistSaveDesiredStates[key] = !IsPlaylistSaved(key);
@@ -1766,7 +1765,7 @@ internal sealed class VkMusicWorkspace : UserControl
         savePlaylistButton.Click += async (_, e) =>
         {
             e.Handled = true;
-            await TogglePlaylistSavedAsync(playlist, savePlaylistButton);
+            await TogglePlaylistSavedAsync(playlist);
         };
         titleLine.Children.Add(savePlaylistButton);
         details.Children.Add(titleLine);
@@ -2302,7 +2301,7 @@ internal sealed class VkMusicWorkspace : UserControl
         saveButton.Click += async (_, e) =>
         {
             e.Handled = true;
-            await TogglePlaylistSavedAsync(playlist, saveButton);
+            await TogglePlaylistSavedAsync(playlist);
         };
         cardHost.MouseEnter += (_, _) => { saveButton.Opacity = 1; saveButton.IsHitTestVisible = true; };
         cardHost.MouseLeave += (_, _) => { saveButton.Opacity = 0; saveButton.IsHitTestVisible = false; };
