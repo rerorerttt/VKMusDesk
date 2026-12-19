@@ -1038,10 +1038,10 @@ internal sealed class VkMusicWorkspace : UserControl
         return text;
     }
 
-    private static FormattedText MeasureActionGlyph(TextBlock text)
+    private static FormattedText MeasureActionGlyph(TextBlock text, string? value = null)
     {
         return new FormattedText(
-            text.Text,
+            value ?? text.Text,
             System.Globalization.CultureInfo.CurrentUICulture,
             text.FlowDirection,
             new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
@@ -1099,7 +1099,19 @@ internal sealed class VkMusicWorkspace : UserControl
         content.Children.Add(label);
         content.Loaded += (_, _) =>
         {
-            CenterGlyphInk(label, content.ActualWidth, content.ActualHeight);
+            // Align the word by the cap-height of its initial uppercase
+            // letter "С", not by the full word's descenders or total outline.
+            // The glyph baseline is shared with the TextBlock's text baseline.
+            var capitalMetrics = MeasureActionGlyph(label, "С");
+            var capitalInk = capitalMetrics.BuildGeometry(new Point(0, 0)).Bounds;
+            if (!capitalInk.IsEmpty)
+            {
+                var capitalCenterY = label.BaselineOffset - capitalMetrics.Baseline
+                    + capitalInk.Top + capitalInk.Height / 2;
+                label.RenderTransform = new TranslateTransform(
+                    0, content.ActualHeight / 2 - capitalCenterY);
+            }
+
             var labelMetrics = MeasureActionGlyph(label);
             var labelInk = labelMetrics.BuildGeometry(new Point(0, 0)).Bounds;
             var labelLeft = (content.ActualWidth - labelMetrics.Width) / 2 + labelInk.Left;
