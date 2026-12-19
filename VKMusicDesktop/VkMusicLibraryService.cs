@@ -412,7 +412,11 @@ internal sealed class VkMusicLibraryService
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
-        return await GetMyPlaylistsAsync(offset, count, cancellationToken, filters: "albums");
+        // Keep the same combined collection request used by the working 0.00216
+        // path. VK's "albums" filter can omit items in some authenticated sessions;
+        // classify album entries from the complete native response instead.
+        IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(offset, count, cancellationToken);
+        return all.Where(item => item.IsAlbum).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -662,16 +666,15 @@ internal sealed class VkMusicLibraryService
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
         const int pageSize = 200;
-        // VK has no server-side text parameter for audio.getPlaylists. Request the
-        // first page of each native collection concurrently, then filter locally.
-        Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = GetMyPlaylistsAsync(
-            0, pageSize, cancellationToken, filters: "owned");
-        Task<IReadOnlyList<VkMusicPlaylist>> albumsTask = GetMyAlbumsAsync(
+        // Use the unfiltered collection, as VK's own "all" view does. The
+        // "owned" filter hides followed/saved playlists, which are still part
+        // of the user's music library.
+        IReadOnlyList<VkMusicPlaylist> collection = await GetMyPlaylistsAsync(
             0, pageSize, cancellationToken);
-        await Task.WhenAll(playlistsTask, albumsTask);
 
-        var matches = playlistsTask.Result.Concat(albumsTask.Result)
-            .Where(item => MatchesSearchText(item.Title + " " + item.Artist, query))
+        var matches = collection
+            .Where(item => MatchesSearchText(
+                item.Title + " " + item.Artist + " " + item.Description, query))
             .GroupBy(item => item.OwnerId + "_" + item.Id, StringComparer.Ordinal)
             .Select(group => group.First())
             .Take(Math.Clamp(count, 1, 6))
@@ -699,21 +702,16 @@ internal sealed class VkMusicLibraryService
         {
             cancellationToken.ThrowIfCancellationRequested();
             int offset = page * pageSize;
-            Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = GetMyPlaylistsAsync(
-                offset, pageSize, cancellationToken, filters: "owned");
-            Task<IReadOnlyList<VkMusicPlaylist>> albumsTask = GetMyAlbumsAsync(
+            IReadOnlyList<VkMusicPlaylist> collection = await GetMyPlaylistsAsync(
                 offset, pageSize, cancellationToken);
-            await Task.WhenAll(playlistsTask, albumsTask);
-
-            IReadOnlyList<VkMusicPlaylist> playlists = playlistsTask.Result;
-            IReadOnlyList<VkMusicPlaylist> albums = albumsTask.Result;
-            foreach (VkMusicPlaylist item in playlists.Concat(albums))
+            foreach (VkMusicPlaylist item in collection)
             {
                 string key = item.OwnerId + "_" + item.Id;
-                if (MatchesSearchText(item.Title + " " + item.Artist, query) && seen.Add(key))
+                if (MatchesSearchText(
+                    item.Title + " " + item.Artist + " " + item.Description, query) && seen.Add(key))
                     matches.Add(item);
             }
-            if (playlists.Count < pageSize && albums.Count < pageSize) break;
+            if (collection.Count < pageSize) break;
         }
         return matches;
     }
@@ -1318,6 +1316,49 @@ internal sealed class VkMusicLibraryService
                 CollectAlbums(property.Value, result, seen);
     }
 
+    private static string ReadPlaylistArtist(JsonElement node)
+    {
+        var names = new List<string>();
+        foreach (string key in new[]
+        {
+            "artist", "artist_name", "performer", "artists", "main_artists",
+            "subtitle", "author", "owner"
+        })
+        {
+            if (node.ValueKind == JsonValueKind.Object &&
+                node.TryGetProperty(key, out JsonElement value))
+                CollectArtistNames(value, names);
+        }
+        return string.Join(" ", names.Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static void CollectArtistNames(JsonElement value, List<string> names)
+    {
+        if (value.ValueKind == JsonValueKind.String)
+        {
+            string text = value.GetString() ?? "";
+            if (!string.IsNullOrWhiteSpace(text)) names.Add(text);
+            return;
+        }
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in value.EnumerateArray())
+                CollectArtistNames(item, names);
+            return;
+        }
+        if (value.ValueKind != JsonValueKind.Object) return;
+
+        foreach (string key in new[] { "name", "artist_name", "full_name", "title", "display_name" })
+            if (value.TryGetProperty(key, out JsonElement name) &&
+                name.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(name.GetString()))
+                names.Add(name.GetString()!);
+
+        foreach (string key in new[] { "artist", "artists", "main_artists", "performer" })
+            if (value.TryGetProperty(key, out JsonElement nested))
+                CollectArtistNames(nested, names);
+    }
+
     private static bool IsAlbumEntry(JsonElement node)
     {
         if (node.ValueKind != JsonValueKind.Object) return false;
@@ -1363,7 +1404,7 @@ internal sealed class VkMusicLibraryService
                     FirstString(node, "description"), cover,
                     ReadTrackCount(node),
                     FirstString(node, "access_key", "accessKey"), isAlbum, fullCover,
-                    FirstString(node, "artist", "artist_name", "performer")));
+                    ReadPlaylistArtist(node)));
             }
         }
         foreach (JsonProperty property in node.EnumerateObject())
