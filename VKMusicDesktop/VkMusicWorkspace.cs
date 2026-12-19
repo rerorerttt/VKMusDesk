@@ -1225,55 +1225,63 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateSimilarSaveButton();
         try
         {
-            // The first recommendation page is already loaded into _similarQueue.
-            // Re-requesting offset 0 here duplicated network work on every save.
-            var tracks = new List<VkMusicTrack>(50);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            SetStatus("Собираем все страницы подборки и удаляем повторы…");
+            var tracks = new List<VkMusicTrack>(_similarQueue.Count);
+            var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string seedIdentity = _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id;
+            seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(_similarSeedTrack));
 
             void AddUniqueTracks(IEnumerable<VkMusicTrack> candidates)
             {
                 foreach (VkMusicTrack track in candidates)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
-                    if (identity == seedIdentity || !seen.Add(identity)) continue;
-                    tracks.Add(track);
-                    if (tracks.Count == 50) break;
+                    if (identity == seedIdentity) continue;
+                    if (seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(track)))
+                        tracks.Add(track);
                 }
             }
 
             AddUniqueTracks(_similarQueue);
 
-            // Fetch another page only if duplicate entries left fewer than 50
-            // unique tracks in the already-loaded queue.
-            for (int pageAttempt = 0;
-                 tracks.Count < 50 && _similarHasMorePages && _getSimilarTracks is not null && pageAttempt < 4;
-                 pageAttempt++)
+            // Continue through every recommendation page; there is no playlist-size cap.
+            // A repeated page signature is a defensive stop for a broken VK offset response.
+            var pageSignatures = new HashSet<string>(StringComparer.Ordinal);
+            while (_similarHasMorePages && _getSimilarTracks is not null)
             {
                 IReadOnlyList<VkMusicTrack> page =
                     await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
+                if (page.Count == 0)
+                {
+                    _similarHasMorePages = false;
+                    break;
+                }
+
+                string pageSignature = string.Join(",",
+                    page.Select(track => track.OwnerId + "_" + track.Id)
+                        .Distinct(StringComparer.Ordinal)
+                        .OrderBy(identity => identity, StringComparer.Ordinal));
+                if (!pageSignatures.Add(pageSignature))
+                {
+                    _similarHasMorePages = false;
+                    break;
+                }
+
                 _similarOffset += page.Count;
                 _similarHasMorePages = page.Count >= 100;
 
                 foreach (VkMusicTrack track in page)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
-                    if (identity == seedIdentity || !_similarSeenTrackIds.Add(identity))
-                        continue;
-
-                    _similarQueue.Add(track);
-                    if (seen.Add(identity))
-                    {
-                        tracks.Add(track);
-                        if (tracks.Count == 50) break;
-                    }
+                    if (identity == seedIdentity) continue;
+                    if (_similarSeenTrackIds.Add(identity))
+                        _similarQueue.Add(track);
                 }
-
-                if (page.Count == 0) break;
+                AddUniqueTracks(page);
             }
 
             if (tracks.Count == 0)
-                throw new InvalidOperationException("VK не вернул треки для сохранения этой подборки.");
+                throw new InvalidOperationException("VK не вернул уникальные треки для сохранения этой подборки.");
 
             IReadOnlyList<VkMusicPlaylist> ownedPlaylists =
                 await _library.SearchMyPlaylistsAsync("Подборка", filters: "all");
@@ -1284,10 +1292,10 @@ internal sealed class VkMusicWorkspace : UserControl
             string date = DateTime.Now.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
             string title = $"Подборка №{nextNumber} ({date})";
 
-            SetStatus("Сохраняем " + tracks.Count + " треков в VK…");
+            SetStatus("Сохраняем " + tracks.Count + " уникальных треков в VK…");
             await _library.CreatePlaylistWithTracksAsync(title, tracks);
             _similarSelectionSaved = true;
-            SetStatus(title + " · " + tracks.Count + " треков сохранено");
+            SetStatus(title + " · " + tracks.Count + " уникальных треков сохранено");
         }
         catch (Exception ex)
         {
