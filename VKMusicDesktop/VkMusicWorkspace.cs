@@ -285,15 +285,34 @@ internal sealed class VkMusicWorkspace : UserControl
             VkMusicTrack? track = GetPlayerSaveTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
-        // A normal Button click changes the local glyph immediately.
-        // VK synchronization runs asynchronously after the visual state changes.
+        // Observe the press at the routed-event level, including events already
+        // marked handled by an ancestor/template. The ordinary Click remains the
+        // keyboard-accessibility fallback and is suppressed for the same mouse press.
+        bool savePressHandled = false;
+        _saveCurrentTrackButton.AddHandler(
+            UIElement.PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler((_, _) =>
+            {
+                savePressHandled = true;
+                if (GetPlayerSaveTrack() is { } track)
+                    StartTrackSaveToggle(track);
+            }),
+            true);
         _saveCurrentTrackButton.Click += (_, _) =>
         {
-            // The player button belongs to the item selected for playback, not
-            // to whichever queue happens to be active while recommendations load.
+            if (savePressHandled)
+            {
+                savePressHandled = false;
+                return;
+            }
+
             if (GetPlayerSaveTrack() is { } track)
                 StartTrackSaveToggle(track);
         };
+        _saveCurrentTrackButton.AddHandler(
+            UIElement.PreviewMouseLeftButtonUpEvent,
+            new MouseButtonEventHandler((_, _) => savePressHandled = false),
+            true);
         controls.Children.Add(_saveCurrentTrackButton);
         var previous = MakeArrowButton(previous: true);
         previous.ClickMode = ClickMode.Press;
