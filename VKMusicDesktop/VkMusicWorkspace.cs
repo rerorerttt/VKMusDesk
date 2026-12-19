@@ -1298,7 +1298,7 @@ internal sealed class VkMusicWorkspace : UserControl
             // library item. Poll the authoritative library snapshot; do not
             // treat one stale read as a failed mutation and issue audio.add again.
             VkMusicTrack? verifiedCopy = await WaitForTrackLibraryStateAsync(
-                track, shouldBeSaved: true, operationId: addedId);
+                track, shouldBeSaved: true);
             if (verifiedCopy is null)
                 throw new InvalidOperationException(
                     "VK принял добавление, но не подтвердил наличие трека в audio.get.");
@@ -1319,7 +1319,7 @@ internal sealed class VkMusicWorkspace : UserControl
             // Verify by polling, without sending another delete while VK is
             // still publishing the result of the acknowledged operation.
             VkMusicTrack? remainingCopy = await WaitForTrackLibraryStateAsync(
-                track, shouldBeSaved: false, operationId: savedId);
+                track, shouldBeSaved: false);
             if (remainingCopy is not null)
                 throw new InvalidOperationException(
                     "VK принял удаление, но не подтвердил отсутствие трека в audio.get.");
@@ -1335,15 +1335,18 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     private async Task<VkMusicTrack?> WaitForTrackLibraryStateAsync(
-        VkMusicTrack track, bool shouldBeSaved, string operationId)
+        VkMusicTrack track, bool shouldBeSaved)
     {
-        const int maximumChecks = 30;
-        const int delayMilliseconds = 500;
+        const int maximumChecks = 12;
+        const int delayMilliseconds = 750;
+        VkMusicTrack? lastSavedCopy = null;
 
         for (int attempt = 0; attempt < maximumChecks; attempt++)
         {
             IReadOnlyList<VkMusicTrack> tracks = await _library.GetAllMyTracksAsync();
             bool found = FindSavedTrack(track, tracks, out VkMusicTrack? savedCopy);
+            lastSavedCopy = savedCopy;
+
             if (found == shouldBeSaved)
                 return shouldBeSaved ? savedCopy : null;
 
@@ -1351,11 +1354,9 @@ internal sealed class VkMusicWorkspace : UserControl
                 await Task.Delay(delayMilliseconds);
         }
 
-        return shouldBeSaved
-            ? null
-            : FindSavedTrack(track, await _library.GetAllMyTracksAsync(), out VkMusicTrack? lastCopy)
-                ? lastCopy
-                : null;
+        // A non-null result means deletion was acknowledged but the item is
+        // still visible. For additions, null means VK never exposed the item.
+        return shouldBeSaved ? null : lastSavedCopy;
     }
 
     private void SetTrackConfirmedState(VkMusicTrack track, string identity, bool saved, string? savedId)
