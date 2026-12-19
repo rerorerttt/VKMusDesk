@@ -571,12 +571,13 @@ internal sealed class VkMusicLibraryService
                     track.OwnerId + "_" + track.Id +
                     (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
 
-                using JsonDocument added = await CallApiAsync("audio.addToPlaylist", new
+                // Use the same write endpoint as the VK Music web client.
+                // Its contract explicitly accepts owner_id, playlist_id and audio_ids.
+                using JsonDocument added = await CallApiAsync("execute.addAudioToPlaylist", new
                 {
                     owner_id = _userId,
                     playlist_id = playlistId,
-                    audio_ids = audioIds,
-                    audios = audioIds
+                    audio_ids = audioIds
                 }, cancellationToken, TimeSpan.FromSeconds(90));
                 JsonElement addResponse = UnwrapResponse(added.RootElement);
                 if (addResponse.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
