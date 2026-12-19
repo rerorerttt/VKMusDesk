@@ -1376,7 +1376,7 @@ internal sealed class VkMusicLibraryService
         }
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
-                CollectTracks(property.Value, tracks, seen);
+                CollectTracks(property.Value, tracks, seen, deduplicate);
     }
 
     private static (string Id, string OwnerId, string Title, string AccessKey, bool IsAlbum)
