@@ -706,9 +706,17 @@ internal sealed class VkMusicLibraryService
 
         await Task.WhenAll(playlistSearchTask, albumSearchTask, myPlaylistsTask, myAlbumsTask);
 
+        // VK may return the same saved collection entry from native search with
+        // a different owner/id representation than audio.getPlaylists. Match by
+        // normalized title as well as identity so saved entries are not dropped.
         var nativeMatches = new HashSet<string>(StringComparer.Ordinal);
+        var nativeTitles = new HashSet<string>(StringComparer.Ordinal);
         foreach (VkMusicPlaylist item in playlistSearchTask.Result.Concat(albumSearchTask.Result))
+        {
             nativeMatches.Add(item.OwnerId + "_" + item.Id);
+            string title = NormalizeCollectionTitle(item.Title);
+            if (title.Length > 0) nativeTitles.Add(title);
+        }
 
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -718,9 +726,11 @@ internal sealed class VkMusicLibraryService
             foreach (VkMusicPlaylist item in items)
             {
                 string key = item.OwnerId + "_" + item.Id;
+                string title = NormalizeCollectionTitle(item.Title);
                 bool textMatch = MatchesSearchText(
                     item.Title + " " + item.Artist + " " + item.Description, query);
-                if ((textMatch || nativeMatches.Contains(key)) && seen.Add(key))
+                bool nativeTitleMatch = title.Length > 0 && nativeTitles.Contains(title);
+                if ((textMatch || nativeMatches.Contains(key) || nativeTitleMatch) && seen.Add(key))
                     matches.Add(item);
             }
         }
@@ -1015,6 +1025,16 @@ internal sealed class VkMusicLibraryService
             }
         }
         return 0;
+    }
+
+    private static string NormalizeCollectionTitle(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var builder = new StringBuilder(value.Normalize(NormalizationForm.FormKC).Length);
+        foreach (char character in value.Normalize(NormalizationForm.FormKC))
+            if (char.IsLetterOrDigit(character))
+                builder.Append(char.ToLowerInvariant(character));
+        return builder.ToString();
     }
 
     private static bool MatchesSearchText(string value, string query)
