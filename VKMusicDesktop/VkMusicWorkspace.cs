@@ -933,7 +933,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var downloadButton = MakeDownloadActionButton();
-        downloadButton.Margin = new Thickness(0, 0, 2, 0);
+        downloadButton.Margin = new Thickness(0, 0, 1, 0);
         downloadButton.Click += async (_, e) =>
         {
             e.Handled = true;
@@ -944,8 +944,8 @@ internal sealed class VkMusicWorkspace : UserControl
         bool saved = IsTrackSaved(track);
         var saveButton = new Button
         {
-            Content = CreateTrackActionGlyph(saved ? "remove" : "add", saved ? "#F5F5F5" : "#A1A1A1"),
-            Width = 28, Height = 28, Padding = new Thickness(0),
+            Content = saved ? "×" : "+", Width = 28, Height = 28,
+            Padding = new Thickness(0), FontSize = 21, FontWeight = FontWeights.Light,
             Foreground = Brush(saved ? "#F5F5F5" : "#A1A1A1"),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -960,8 +960,8 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         var spectrumButton = new Button
         {
-            Content = CreateTrackActionGlyph("spectrum", "#A1A1A1"),
-            Width = 28, Height = 28, Padding = new Thickness(0),
+            Content = "∿", Width = 28, Height = 28, Padding = new Thickness(0),
+            FontSize = 20, Foreground = Brush("#A1A1A1"),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -1025,63 +1025,28 @@ internal sealed class VkMusicWorkspace : UserControl
         rows.Children.Add(row);
     }
 
-    private static Path CreateTrackActionGlyph(string glyph, string color)
-    {
-        string geometry = glyph switch
-        {
-            "download" => "M8,1 L8,10 M4,7 L8,11 L12,7 M3,14 L13,14",
-            "spectrum" => "M1,8 C3,8 3,3 5,3 C7,3 7,13 9,13 C11,13 11,8 15,8",
-            "add" => "M8,3 L8,13 M3,8 L13,8",
-            "remove" => "M3,3 L13,13 M13,3 L3,13",
-            _ => "M8,1 L8,10 M4,7 L8,11 L12,7 M3,14 L13,14"
-        };
-        return new Path
-        {
-            Data = Geometry.Parse(geometry),
-            Width = 16, Height = 16, Stretch = Stretch.Uniform,
-            Stroke = Brush(color), StrokeThickness = 1.7,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            SnapsToDevicePixels = true,
-            IsHitTestVisible = false
-        };
-    }
-
-    private static void SetTrackActionGlyphColor(Button button, string color)
-    {
-        if (button.Content is Path glyph) glyph.Stroke = Brush(color);
-        else if (button.Content is StackPanel content)
-        {
-            foreach (var child in content.Children)
-            {
-                if (child is Path path) path.Stroke = Brush(color);
-                else if (child is Border { Child: Path icon }) icon.Stroke = Brush(color);
-                else if (child is TextBlock text) text.Foreground = Brush(color);
-            }
-        }
-    }
-
     private static StackPanel CreateDownloadActionContent()
     {
         var content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            Width = 76,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center
         };
-        content.Children.Add(new Border
+        content.Children.Add(new TextBlock
         {
-            Width = 16, Height = 16, Margin = new Thickness(0, 0, 3, 0),
-            Child = CreateTrackActionGlyph("download", "#A1A1A1")
+            Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
+            Foreground = Brush("#A1A1A1"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 3, 0)
         });
         content.Children.Add(new TextBlock
         {
-            Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
+            Text = "Скачать", Width = 49, FontSize = 10, FontWeight = FontWeights.Medium,
             Foreground = Brush("#A1A1A1"),
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center
         });
         return content;
@@ -1089,7 +1054,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static void SetDownloadActionForeground(Button button, string color)
     {
-        SetTrackActionGlyphColor(button, color);
+        if (button.Content is not StackPanel content) return;
+        foreach (var child in content.Children)
+            if (child is TextBlock text) text.Foreground = Brush(color);
     }
 
     private static Button MakeDownloadActionButton()
