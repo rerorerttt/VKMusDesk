@@ -1205,7 +1205,9 @@ internal sealed class VkMusicWorkspace : UserControl
         if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons)) return;
         foreach (Button item in buttons.ToArray())
         {
-            item.Content = saved ? "×" : "+";
+            item.Content = item.Content is TextBlock
+                ? CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light)
+                : saved ? "×" : "+";
             item.Foreground = Brush(item.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#F5F5F5");
             item.ToolTip = saved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты";
             item.IsEnabled = !busy;
@@ -1751,6 +1753,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Cursor = Cursors.Hand,
             ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
         };
+        RegisterPlaylistSaveButton(playlist, savePlaylistButton);
         savePlaylistButton.MouseEnter += (_, _) => savePlaylistButton.Foreground = Brush("#FFFFFF");
         savePlaylistButton.MouseLeave += (_, _) =>
             savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id) ? "#F5F5F5" : "#A1A1A1");
@@ -1758,9 +1761,6 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             e.Handled = true;
             await TogglePlaylistSavedAsync(playlist, savePlaylistButton);
-            bool savedNow = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
-            savePlaylistButton.Content = CreateCenteredActionGlyph(savedNow ? "×" : "+", 21, FontWeights.Light);
-            savePlaylistButton.Foreground = Brush(savedNow ? "#F5F5F5" : "#A1A1A1");
         };
         titleLine.Children.Add(savePlaylistButton);
         details.Children.Add(titleLine);
