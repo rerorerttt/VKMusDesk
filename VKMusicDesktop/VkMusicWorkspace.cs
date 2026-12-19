@@ -2242,12 +2242,21 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Visible;
         await RunLoadAsync(async () =>
         {
-            var tracks = (await _library.GetPlaylistTracksAsync(playlist)).ToList();
-            if (playlist.TrackCount <= 0 && tracks.Count > 0)
+            const int pageSize = 200;
+            var tracks = new List<VkMusicTrack>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int offset = 0; offset < 100000; offset += pageSize)
             {
-                playlist = playlist with { TrackCount = tracks.Count };
-                _openedPlaylist = playlist;
+                IReadOnlyList<VkMusicTrack> page = await _library.GetPlaylistTracksAsync(
+                    playlist, offset: offset, count: pageSize);
+                foreach (VkMusicTrack track in page)
+                    if (seen.Add(track.OwnerId + "_" + track.Id))
+                        tracks.Add(track);
+                if (page.Count < pageSize) break;
             }
+
+            playlist = playlist with { TrackCount = tracks.Count };
+            _openedPlaylist = playlist;
             ShowTracks(tracks, playlist.Title);
         }, "Загрузка плейлиста…");
     }
