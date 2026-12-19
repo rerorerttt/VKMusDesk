@@ -84,6 +84,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly HashSet<string> _myTrackIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _myPlaylistKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _savedCopySourceIdentities = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
@@ -699,16 +700,24 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id;
 
-    // Source owner/audio IDs are the canonical identity across every UI location.
-    // audio.add returns the separate ID of the user's saved copy; persist that exact link.
+    private string SavedStateIdentity(VkMusicTrack track)
+    {
+        string identity = TrackIdentity(track);
+        return _savedCopySourceIdentities.TryGetValue(identity, out string? sourceIdentity)
+            ? sourceIdentity : identity;
+    }
+
+    // Source owner/audio IDs are canonical. VK's audio.add copy is linked by the
+    // exact ID returned by VK, never by title, artist, or duration.
     private void RegisterSavedTrackCopy(VkMusicTrack track) =>
-        _myTrackIds.Add(TrackIdentity(track));
+        _myTrackIds.Add(SavedStateIdentity(track));
 
     private void UnregisterSavedTrackCopy(VkMusicTrack track, string savedId)
     {
-        string identity = TrackIdentity(track);
+        string identity = SavedStateIdentity(track);
         _myTrackIds.Remove(identity);
         _savedTrackIds.Remove(identity);
+        _savedCopySourceIdentities.Remove(TrackIdentity(track));
     }
 
     private string SavedTrackLinksPath(long userId) => Path.Combine(
@@ -720,6 +729,7 @@ internal sealed class VkMusicWorkspace : UserControl
         long userId = await _library.GetUserIdAsync();
         string path = SavedTrackLinksPath(userId);
         _savedTrackIds.Clear();
+        _savedCopySourceIdentities.Clear();
         if (!File.Exists(path)) return;
         try
         {
@@ -730,6 +740,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 if (string.IsNullOrWhiteSpace(link.Key) || string.IsNullOrWhiteSpace(link.Value)) continue;
                 _savedTrackIds[link.Key] = link.Value;
+                _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + link.Value] = link.Key;
                 _myTrackIds.Add(link.Key);
             }
         }
@@ -774,9 +785,8 @@ internal sealed class VkMusicWorkspace : UserControl
         string identity = TrackIdentity(track);
         foreach (var entry in _trackSaveButtons.ToArray())
         {
-            if (entry.Key != identity) continue;
-            if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack))
-                continue;
+            if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack) ||
+                SavedStateIdentity(registeredTrack) != SavedStateIdentity(track)) continue;
             foreach (Button button in entry.Value.ToArray())
                 RefreshTrackSaveButton(registeredTrack, button);
         }
@@ -1036,13 +1046,15 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private bool IsTrackSaved(VkMusicTrack track) =>
-        _myTrackIds.Contains(TrackIdentity(track)) ||
-        _savedTrackIds.ContainsKey(TrackIdentity(track));
+    private bool IsTrackSaved(VkMusicTrack track)
+    {
+        string identity = SavedStateIdentity(track);
+        return _myTrackIds.Contains(identity) || _savedTrackIds.ContainsKey(identity);
+    }
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
-        string identity = TrackIdentity(track);
+        string identity = SavedStateIdentity(track);
         if (!_trackSaveInFlight.Add(identity))
             return IsTrackSaved(track);
 
@@ -1065,6 +1077,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 string savedId = await _library.AddTrackToMyMusicAsync(track);
                 _myTrackIds.Add(identity);
                 _savedTrackIds[identity] = savedId;
+                long userId = await _library.GetUserIdAsync();
+                _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + savedId] = identity;
                 await SaveTrackLinksAsync();
                 SetStatus("Трек добавлен в мои треки");
             }
