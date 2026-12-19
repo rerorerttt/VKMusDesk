@@ -219,18 +219,11 @@ internal sealed class VkMusicWorkspace : UserControl
         _nowPlaying.Foreground = Brush("#F5F5F5");
         _nowPlaying.TextTrimming = TextTrimming.CharacterEllipsis;
         _nowPlaying.Cursor = Cursors.Arrow;
-        _nowPlaying.MouseLeftButtonUp += (_, e) =>
+        _nowPlaying.MouseLeftButtonUp += async (_, e) =>
         {
-            string? url = GetCurrentTrackContextUrl();
-            if (string.IsNullOrWhiteSpace(url)) return;
+            if (GetCurrentTrackContextPlaylist() is null) return;
             e.Handled = true;
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
-                {
-                    UseShellExecute = true
-                });
-            }
+            try { await OpenCurrentTrackContextAsync(); }
             catch (Exception ex) { SetStatus("Не удалось открыть альбом или плейлист: " + ex.Message); }
         };
         _artist.Text = "VK Музыка";
@@ -486,9 +479,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
         _artist.Text = string.IsNullOrWhiteSpace(artist) ? "VK Музыка" : artist;
         UpdateCurrentTrackSaveButton();
-        _nowPlaying.Cursor = !string.IsNullOrWhiteSpace(GetCurrentTrackContextUrl()) ? Cursors.Hand : Cursors.Arrow;
-        _nowPlaying.ToolTip = !string.IsNullOrWhiteSpace(GetCurrentTrackContextUrl())
-            ? "Открыть альбом или плейлист трека в VK" : null;
+        bool hasTrackContext = GetCurrentTrackContextPlaylist() is not null;
+        _nowPlaying.Cursor = hasTrackContext ? Cursors.Hand : Cursors.Arrow;
+        _nowPlaying.ToolTip = hasTrackContext
+            ? "Открыть альбом или плейлист в приложении" : null;
         if (playbackVisualChanged)
         {
             _playPauseButton.Content = stopped || paused ? CreatePlayGlyph() : CreatePauseGlyph();
@@ -660,15 +654,31 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveCurrentTrackButton.IsEnabled = hasTrack;
     }
 
-    public string? GetCurrentTrackContextUrl()
+    private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
     {
         VkMusicTrack? track = GetCurrentQueueTrack();
         if (track is null ||
             !long.TryParse(track.ContextId, out _) ||
             !long.TryParse(track.ContextOwnerId, out _))
             return null;
-        string type = track.ContextIsAlbum ? "album" : "playlist";
-        return "https://vk.com/music/" + type + track.ContextOwnerId + "_" + track.ContextId;
+
+        return new VkMusicPlaylist(
+            track.ContextId,
+            track.ContextOwnerId,
+            string.IsNullOrWhiteSpace(track.ContextTitle) ? track.Title : track.ContextTitle,
+            "",
+            track.CoverUrl,
+            0,
+            track.ContextAccessKey,
+            track.ContextIsAlbum,
+            track.CoverUrl);
+    }
+
+    private async Task OpenCurrentTrackContextAsync()
+    {
+        VkMusicPlaylist? context = GetCurrentTrackContextPlaylist();
+        if (context is null) return;
+        await OpenPlaylistAsync(context);
     }
 
     public async Task<bool> ToggleCurrentTrackSavedAsync()
