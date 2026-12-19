@@ -935,10 +935,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadMyMusicAsync()
     {
-        // Do not fetch a stale snapshot while a final plus/cross intent is still
-        // being applied. Returning to My Music waits for every pending save.
-        await WaitForPendingSaveOperationsAsync();
-
+        // Library navigation must never wait for background save retries. The VK
+        // snapshot can load independently; pending per-track intent remains owned
+        // by the save worker and is reflected by the row/player glyphs.
         _isMyMusicView = true;
         _isMyPlaylistsView = false;
         _hasMoreTrackPages = false;
