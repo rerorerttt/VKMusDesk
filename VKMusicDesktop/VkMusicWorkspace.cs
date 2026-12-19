@@ -1261,7 +1261,8 @@ internal sealed class VkMusicWorkspace : UserControl
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
+            Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = true, Focusable = false,
+            ClickMode = ClickMode.Press,
             ToolTip = saved ? "Удалить из моих треков" : "Добавить в мои треки"
         };
         RegisterTrackSaveButton(track, saveButton);
@@ -1302,7 +1303,6 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (_currentTrackId != trackId) row.Background = Brush("#202020");
             saveButton.Opacity = 1;
-            saveButton.IsHitTestVisible = true;
             spectrumButton.Opacity = 1;
             spectrumButton.IsHitTestVisible = true;
             similarButton.Opacity = 1;
@@ -1314,7 +1314,6 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (_currentTrackId != trackId) row.Background = Brush("#141414");
             saveButton.Opacity = 0;
-            saveButton.IsHitTestVisible = false;
             spectrumButton.Opacity = 0;
             spectrumButton.IsHitTestVisible = false;
             similarButton.Opacity = 0;
@@ -1332,7 +1331,7 @@ internal sealed class VkMusicWorkspace : UserControl
         saveButton.MouseLeave += (_, _) => RefreshTrackSaveButton(track, saveButton);
         row.MouseLeftButtonUp += async (_, e) =>
         {
-            if (e.Handled || playButton.IsMouseOver) return;
+            if (e.Handled || playButton.IsMouseOver || saveButton.IsMouseOver) return;
             await PlayVisibleAtAsync(index);
             e.Handled = true;
         };
