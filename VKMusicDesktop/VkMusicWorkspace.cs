@@ -86,6 +86,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _trackSaveFingerprintsInFlight = new(StringComparer.Ordinal);
     private double _currentDuration;
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
@@ -746,7 +747,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButton(VkMusicTrack track, Button button)
     {
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track));
+        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track)) ||
+            _trackSaveFingerprintsInFlight.Contains(TrackFingerprint(track));
         button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
         button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
@@ -781,7 +783,8 @@ internal sealed class VkMusicWorkspace : UserControl
             return;
         }
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track));
+        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track)) ||
+            _trackSaveFingerprintsInFlight.Contains(TrackFingerprint(track));
         _saveCurrentTrackButton.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         _saveCurrentTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
         _saveCurrentTrackButton.IsEnabled = !busy;
@@ -1033,7 +1036,11 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
         string identity = TrackIdentity(track);
-        if (!_trackSaveInFlight.Add(identity)) return IsTrackSaved(track);
+        string fingerprint = TrackFingerprint(track);
+        if (_trackSaveFingerprintsInFlight.Contains(fingerprint) ||
+            !_trackSaveInFlight.Add(identity))
+            return IsTrackSaved(track);
+        _trackSaveFingerprintsInFlight.Add(fingerprint);
 
         bool saved = IsTrackSaved(track);
         RefreshTrackSaveButtons(track);
@@ -1072,6 +1079,7 @@ internal sealed class VkMusicWorkspace : UserControl
         finally
         {
             _trackSaveInFlight.Remove(identity);
+            _trackSaveFingerprintsInFlight.Remove(fingerprint);
             RefreshTrackSaveButtons(track);
         }
     }
