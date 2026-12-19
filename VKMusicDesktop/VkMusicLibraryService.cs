@@ -485,14 +485,13 @@ internal sealed class VkMusicLibraryService
             {
                 JsonDocument.Parse(response.GetRawText())
             };
-            foreach (string sectionId in sectionIds)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                pages.Add(await CallApiAsync("catalog.getSection", new
-                {
-                    section_id = sectionId, extended = 1, need_blocks = 1
-                }, cancellationToken));
-            }
+            var sectionRequests = sectionIds.Select(sectionId =>
+                (Func<CancellationToken, Task<JsonDocument>>)(token =>
+                    CallApiAsync("catalog.getSection", new
+                    {
+                        section_id = sectionId, extended = 1, need_blocks = 1
+                    }, token))).ToArray();
+            pages.AddRange(await RunSearchRequestsAsync(sectionRequests, cancellationToken));
 
             // Native catalog lists are cursor-paginated. Load one continuation
             // page for each section/block so short first pages do not truncate
@@ -521,20 +520,19 @@ internal sealed class VkMusicLibraryService
                 }
             }
 
-            foreach (var request in continuationRequests.Distinct())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                pages.Add(request.Kind == "section"
-                    ? await CallApiAsync("catalog.getSection", new
-                    {
-                        section_id = request.Id, start_from = request.Cursor,
-                        extended = 1, need_blocks = 1
-                    }, cancellationToken)
-                    : await CallApiAsync("catalog.getBlockItems", new
-                    {
-                        block_id = request.Id, start_from = request.Cursor, extended = 1
-                    }, cancellationToken));
-            }
+            var continuationTasks = continuationRequests.Distinct().Select(request =>
+                (Func<CancellationToken, Task<JsonDocument>>)(token =>
+                    request.Kind == "section"
+                        ? CallApiAsync("catalog.getSection", new
+                        {
+                            section_id = request.Id, start_from = request.Cursor,
+                            extended = 1, need_blocks = 1
+                        }, token)
+                        : CallApiAsync("catalog.getBlockItems", new
+                        {
+                            block_id = request.Id, start_from = request.Cursor, extended = 1
+                        }, token))).ToArray();
+            pages.AddRange(await RunSearchRequestsAsync(continuationTasks, cancellationToken));
             return pages;
         }
     }
@@ -709,29 +707,34 @@ internal sealed class VkMusicLibraryService
         var results = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        // VK exposes separate collection filters. Read all three explicitly:
-        // owned playlists, followed (saved) playlists, and albums.
-        // Do not use filters="all": it previously returned an incomplete
-        // playlist set in the user's session.
-        foreach (string filter in new[] { "owned", "followed", "albums" })
+        // Keep the three verified VK collection filters, but fetch them independently
+        // so the first response from each source is not delayed by the others.
+        async Task<IReadOnlyList<VkMusicPlaylist>> LoadFilterAsync(string filter)
         {
+            var filterItems = new List<VkMusicPlaylist>();
             for (int page = 0; page < pageLimit; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
                     offset: page * pageSize, count: pageSize,
                     cancellationToken: cancellationToken, filters: filter);
-
-                foreach (VkMusicPlaylist item in batch)
-                {
-                    string key = item.OwnerId + "_" + item.Id;
-                    if (MatchesSearchText(item.Title + " " + item.Artist, needle) && seen.Add(key))
-                        results.Add(item);
-                }
-
+                filterItems.AddRange(batch);
                 if (batch.Count < pageSize) break;
             }
+            return filterItems;
         }
+
+        IReadOnlyList<IReadOnlyList<VkMusicPlaylist>> filterResults =
+            await RunSearchRequestsAsync(new[] { "owned", "followed", "albums" }
+                .Select(filter => (Func<CancellationToken, Task<IReadOnlyList<VkMusicPlaylist>>>)(_ => LoadFilterAsync(filter)))
+                .ToArray(), cancellationToken);
+        foreach (IReadOnlyList<VkMusicPlaylist> batch in filterResults)
+            foreach (VkMusicPlaylist item in batch)
+            {
+                string key = item.OwnerId + "_" + item.Id;
+                if (MatchesSearchText(item.Title + " " + item.Artist, needle) && seen.Add(key))
+                    results.Add(item);
+            }
 
         return results;
     }
