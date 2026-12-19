@@ -416,17 +416,23 @@ internal sealed class VkMusicLibraryService
         // Do not infer this collection from album flags in the general playlist feed.
         try
         {
-            return await GetMyPlaylistsAsync(offset, count, cancellationToken, filters: "albums");
+            IReadOnlyList<VkMusicPlaylist> albums = await GetMyPlaylistsAsync(
+                offset, count, cancellationToken, filters: "albums");
+            if (albums.Count > 0) return albums;
         }
         catch (OperationCanceledException) { throw; }
         catch
         {
-            // Some sessions do not expose the albums filter. Fall back to the
-            // combined feed, but keep only entries explicitly marked as albums.
-            IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(
-                offset, count, cancellationToken, filters: "all");
-            return all.Where(item => item.IsAlbum).ToArray();
+            // Fall through to the combined collection for sessions where the
+            // albums filter is rejected by VK.
         }
+
+        // An empty filtered response is not proof that the user has no albums:
+        // some VK sessions return an empty albums collection but include album
+        // entries in the unfiltered personal library.
+        IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(
+            offset, count, cancellationToken, filters: "all");
+        return all.Where(item => item.IsAlbum).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
