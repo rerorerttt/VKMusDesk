@@ -1075,7 +1075,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _loadingTrackPage = false;
             if (generation == _renderGeneration)
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+                _ = _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         }
     }
 
@@ -1123,7 +1123,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _loadingPlaylistPage = false;
             if (generation == _renderGeneration)
-                Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         }
     }
 
