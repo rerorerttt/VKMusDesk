@@ -1,7 +1,7 @@
 name: Validate feature branch
 on:
   push:
-    branches: [ feature/vu-meter-fixed-stack, feature/vk-test-stream-player, feature/fullscreen-cover-exit-fix ]
+    branches: [ feature/vu-meter-fixed-stack, feature/vk-test-stream-player, feature/fullscreen-cover-exit-fix, feature/cover-fullscreen-click-exit ]
     paths:
       - 'VKMusicDesktop/**'
       - 'tools/VuMeterSmokeTest/**'
