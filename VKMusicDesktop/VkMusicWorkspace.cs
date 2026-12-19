@@ -1292,7 +1292,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         if (desired)
         {
-            string addedId = await _library.AddTrackToMyMusicAsync(track);
+            await _library.AddTrackToMyMusicAsync(track);
 
             // VK can acknowledge audio.add before audio.get exposes the new
             // library item. Poll the authoritative library snapshot; do not
