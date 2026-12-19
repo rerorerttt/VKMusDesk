@@ -786,7 +786,12 @@ internal sealed class VkMusicLibraryService
     {
         static string NormalizePart(string value)
         {
-            string normalized = (value ?? "").Normalize(NormalizationForm.FormKC).Trim();
+            string normalized = (value ?? "").Normalize(NormalizationForm.FormKC);
+            // VK metadata can contain invisible Unicode format characters
+            // (zero-width marks, directional controls) that look identical in UI.
+            normalized = string.Concat(normalized.Where(character =>
+                CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.Format));
+            normalized = normalized.Normalize(NormalizationForm.FormKC).Trim();
             return string.Join(" ", normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         }
 
@@ -866,91 +871,57 @@ internal sealed class VkMusicLibraryService
             .Select(track => track.OwnerId + "_" + track.Id)
             .ToHashSet(StringComparer.Ordinal);
 
+        // audio.addToPlaylist is not treated as idempotent. Never blindly
+        // resubmit a batch after a timeout or an uncertain read-back: VK may
+        // already have committed it, and a second request can append duplicates.
         Exception? lastWriteError = null;
-        for (int attempt = 0; attempt < 3; attempt++)
+        foreach (VkMusicTrack[] batch in uniqueTracks.Chunk(50))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            HashSet<string> actual;
+            string audioIds = string.Join(",", batch.Select(track =>
+                track.OwnerId + "_" + track.Id +
+                (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
+
             try
             {
-                actual = await GetPlaylistTrackIdentitiesAsync(playlistId, cancellationToken);
-            }
-            catch (Exception readError)
-            {
-                throw new InvalidOperationException(
-                    "Плейлист VK создан (ID " + playlistId +
-                    "), но не удалось проверить его содержимое. Повторное создание запрещено. Причина: " +
-                    readError.Message, readError);
-            }
-
-            string[] missing = expected.Where(identity => !actual.Contains(identity)).ToArray();
-            if (missing.Length == 0) return;
-
-            var missingTracks = uniqueTracks
-                .Where(track => missing.Contains(track.OwnerId + "_" + track.Id, StringComparer.Ordinal))
-                .ToArray();
-
-            // Keep each VK write request small; the playlist contains at most 600
-            // unique tracks. After a transient failure the full playlist is re-read before retrying,
-            // so tracks already committed by VK are never submitted again.
-            foreach (VkMusicTrack[] batch in missingTracks.Chunk(50))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                string audioIds = string.Join(",", batch.Select(track =>
-                    track.OwnerId + "_" + track.Id +
-                    (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
-
-                try
+                using JsonDocument _ = await CallApiAsync("audio.addToPlaylist", new
                 {
-                    using JsonDocument _ = await CallApiAsync("audio.addToPlaylist", new
-                    {
-                        owner_id = _userId,
-                        playlist_id = playlistId,
-                        audio_ids = audioIds
-                    }, cancellationToken, TimeSpan.FromSeconds(45));
-                    lastWriteError = null;
-                }
-                catch (Exception writeError)
-                {
-                    lastWriteError = writeError;
-                    if (!IsTransientNetworkFailure(writeError))
-                        throw new InvalidOperationException(
-                            "VK отклонил добавление треков в плейлист " + playlistId + ": " +
-                            writeError.Message, writeError);
-                    break;
-                }
+                    owner_id = _userId,
+                    playlist_id = playlistId,
+                    audio_ids = audioIds
+                }, cancellationToken, TimeSpan.FromSeconds(45));
             }
-
-            // Reconcile all pages, not only the first 100 tracks.
-            try
+            catch (Exception writeError)
             {
-                actual = await GetPlaylistTrackIdentitiesAsync(playlistId, cancellationToken);
+                // Stop sending further batches. Reconcile what VK actually stored
+                // below, but do not replay this batch automatically.
+                lastWriteError = writeError;
+                break;
             }
-            catch (Exception readError)
-            {
-                throw new InvalidOperationException(
-                    "Плейлист " + playlistId + " создан; результат добавления нельзя проверить из-за ошибки чтения. " +
-                    "Повторно создавать подборку не нужно. Ошибка записи: " +
-                    (lastWriteError?.Message ?? "ответ получен") + ". Ошибка проверки: " + readError.Message,
-                    readError);
-            }
-
-            missing = expected.Where(identity => !actual.Contains(identity)).ToArray();
-            if (missing.Length == 0) return;
-
-            if (attempt < 2)
-                await Task.Delay(attempt == 0 ? 300 : 700, cancellationToken);
         }
 
-        HashSet<string> finalState = await GetPlaylistTrackIdentitiesAsync(playlistId, cancellationToken);
-        string[] stillMissing = expected.Where(identity => !finalState.Contains(identity)).ToArray();
-        if (stillMissing.Length > 0)
+        HashSet<string> actual;
+        try
+        {
+            actual = await GetPlaylistTrackIdentitiesAsync(playlistId, cancellationToken);
+        }
+        catch (Exception readError)
+        {
             throw new InvalidOperationException(
-                "Плейлист " + playlistId + " создан, VK подтвердил " +
-                (expected.Count - stillMissing.Length) + " из " + expected.Count +
-                " треков. Не добавлено: " + stillMissing.Length +
-                ". Плейлист сохранён, повторная попытка не создаст дубликат. " +
-                (lastWriteError is null ? "" : "Последняя ошибка: " + lastWriteError.Message));
+                "Плейлист VK создан (ID " + playlistId +
+                "), но не удалось проверить его содержимое. Автоматическая повторная отправка отключена, " +
+                "чтобы не создавать дубликаты. Причина: " + readError.Message,
+                readError);
+        }
+
+        string[] missing = expected.Where(identity => !actual.Contains(identity)).ToArray();
+        if (missing.Length > 0)
+            throw new InvalidOperationException(
+                "Плейлист " + playlistId + " создан. VK подтвердил " +
+                (expected.Count - missing.Length) + " из " + expected.Count +
+                " треков; не подтверждено: " + missing.Length +
+                ". Повторная отправка автоматически не выполнялась, чтобы не создавать дубликаты." +
+                (lastWriteError is null ? "" : " Ошибка запроса: " + lastWriteError.Message));
     }
 
     private async Task<HashSet<string>> GetPlaylistTrackIdentitiesAsync(
