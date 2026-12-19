@@ -950,6 +950,7 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             _myTrackIds.Clear();
+            _trackSaveSnapshotChecked.Clear();
             await LoadSavedTrackLinksAsync();
             IReadOnlyList<VkMusicTrack> tracks = Array.Empty<VkMusicTrack>();
             IReadOnlyList<VkMusicPlaylist> playlists = Array.Empty<VkMusicPlaylist>();
