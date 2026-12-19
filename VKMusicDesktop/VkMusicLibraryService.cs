@@ -795,8 +795,6 @@ internal sealed class VkMusicLibraryService
             return "id:" + track.OwnerId + "_" + track.Id;
 
         string artist = NormalizePart(track.Artist);
-        if (title.Length == 0)
-            return "id:" + track.OwnerId + "_" + track.Id;
 
         // A song is unique by its normalized artist + title. Different artists
         // with the same title remain separate; title variants (e.g. remixes)
