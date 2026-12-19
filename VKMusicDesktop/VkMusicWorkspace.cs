@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO;
+using System.Text.Json;
 using System.Windows.Media.Media3D;
 using System.Windows;
 using System.Windows.Controls;
@@ -82,11 +84,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly HashSet<string> _myTrackIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _myPlaylistKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, HashSet<string>> _savedTrackCopiesByFingerprint = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _trackSaveFingerprintsInFlight = new(StringComparer.Ordinal);
     private double _currentDuration;
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
@@ -699,39 +699,54 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id;
 
-    // audio.add creates a user-owned copy with a different VK audio ID. The
-    // stable metadata fingerprint links that copy back to the source track.
-    private static string TrackFingerprint(VkMusicTrack track) =>
-        string.Join("|",
-            NormalizeTrackPart(track.Artist),
-            NormalizeTrackPart(track.Title),
-            Math.Round(track.Duration).ToString(CultureInfo.InvariantCulture));
-
-    private static string NormalizeTrackPart(string value) =>
-        string.Join(" ", (value ?? "").Trim().ToLowerInvariant()
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-
-    private void RegisterSavedTrackCopy(VkMusicTrack track)
-    {
-        string identity = TrackIdentity(track);
-        _myTrackIds.Add(identity);
-        _savedTrackIds[identity] = track.Id;
-        string fingerprint = TrackFingerprint(track);
-        if (!_savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? ids))
-            _savedTrackCopiesByFingerprint[fingerprint] = ids = new HashSet<string>(StringComparer.Ordinal);
-        ids.Add(track.Id);
-    }
+    // Source owner/audio IDs are the canonical identity across every UI location.
+    // audio.add returns the separate ID of the user's saved copy; persist that exact link.
+    private void RegisterSavedTrackCopy(VkMusicTrack track) =>
+        _myTrackIds.Add(TrackIdentity(track));
 
     private void UnregisterSavedTrackCopy(VkMusicTrack track, string savedId)
     {
-        _myTrackIds.Remove(TrackIdentity(track));
-        _savedTrackIds.Remove(TrackIdentity(track));
-        string fingerprint = TrackFingerprint(track);
-        if (_savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? ids))
+        string identity = TrackIdentity(track);
+        _myTrackIds.Remove(identity);
+        _savedTrackIds.Remove(identity);
+    }
+
+    private string SavedTrackLinksPath(long userId) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusDesk", "saved-track-links-" + userId.ToString(CultureInfo.InvariantCulture) + ".json");
+
+    private async Task LoadSavedTrackLinksAsync()
+    {
+        long userId = await _library.GetUserIdAsync();
+        string path = SavedTrackLinksPath(userId);
+        _savedTrackIds.Clear();
+        if (!File.Exists(path)) return;
+        try
         {
-            ids.Remove(savedId);
-            if (ids.Count == 0) _savedTrackCopiesByFingerprint.Remove(fingerprint);
+            string json = await File.ReadAllTextAsync(path);
+            var links = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+            if (links is null) return;
+            foreach (var link in links)
+            {
+                if (string.IsNullOrWhiteSpace(link.Key) || string.IsNullOrWhiteSpace(link.Value)) continue;
+                _savedTrackIds[link.Key] = link.Value;
+                _myTrackIds.Add(link.Key);
+            }
         }
+        catch
+        {
+            _savedTrackIds.Clear();
+        }
+    }
+
+    private async Task SaveTrackLinksAsync()
+    {
+        long userId = await _library.GetUserIdAsync();
+        string path = SavedTrackLinksPath(userId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string tempPath = path + ".tmp";
+        await File.WriteAllTextAsync(tempPath, JsonSerializer.Serialize(_savedTrackIds));
+        File.Move(tempPath, path, overwrite: true);
     }
 
     private void RegisterTrackSaveButton(VkMusicTrack track, Button button)
@@ -747,8 +762,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButton(VkMusicTrack track, Button button)
     {
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track)) ||
-            _trackSaveFingerprintsInFlight.Contains(TrackFingerprint(track));
+        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track));
         button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
         button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
@@ -758,13 +772,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButtons(VkMusicTrack track)
     {
         string identity = TrackIdentity(track);
-        string fingerprint = TrackFingerprint(track);
         foreach (var entry in _trackSaveButtons.ToArray())
         {
-            if (entry.Key != identity &&
-                (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? other) ||
-                 TrackFingerprint(other) != fingerprint))
-                continue;
+            if (entry.Key != identity) continue;
             if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack))
                 continue;
             foreach (Button button in entry.Value.ToArray())
@@ -783,8 +793,7 @@ internal sealed class VkMusicWorkspace : UserControl
             return;
         }
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track)) ||
-            _trackSaveFingerprintsInFlight.Contains(TrackFingerprint(track));
+        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track));
         _saveCurrentTrackButton.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         _saveCurrentTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
         _saveCurrentTrackButton.IsEnabled = !busy;
@@ -855,8 +864,7 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             _myTrackIds.Clear();
-            _savedTrackIds.Clear();
-            _savedTrackCopiesByFingerprint.Clear();
+            await LoadSavedTrackLinksAsync();
             IReadOnlyList<VkMusicTrack> tracks = Array.Empty<VkMusicTrack>();
             IReadOnlyList<VkMusicPlaylist> playlists = Array.Empty<VkMusicPlaylist>();
             string? tracksError = null;
@@ -1030,17 +1038,13 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private bool IsTrackSaved(VkMusicTrack track) =>
         _myTrackIds.Contains(TrackIdentity(track)) ||
-        (_savedTrackCopiesByFingerprint.TryGetValue(TrackFingerprint(track), out HashSet<string>? copies) &&
-         copies.Count > 0);
+        _savedTrackIds.ContainsKey(TrackIdentity(track));
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
         string identity = TrackIdentity(track);
-        string fingerprint = TrackFingerprint(track);
-        if (_trackSaveFingerprintsInFlight.Contains(fingerprint) ||
-            !_trackSaveInFlight.Add(identity))
+        if (!_trackSaveInFlight.Add(identity))
             return IsTrackSaved(track);
-        _trackSaveFingerprintsInFlight.Add(fingerprint);
 
         bool saved = IsTrackSaved(track);
         RefreshTrackSaveButtons(track);
@@ -1048,14 +1052,12 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (saved)
             {
-                string fingerprint = TrackFingerprint(track);
                 string savedId = _savedTrackIds.TryGetValue(identity, out string? id)
                     ? id
-                    : _savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? copies) && copies.Count > 0
-                        ? copies.First()
-                        : track.Id;
+                    : track.Id;
                 await _library.RemoveTrackFromMyMusicAsync(savedId);
                 UnregisterSavedTrackCopy(track, savedId);
+                await SaveTrackLinksAsync();
                 SetStatus("Трек удалён из моих треков");
             }
             else
@@ -1063,10 +1065,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 string savedId = await _library.AddTrackToMyMusicAsync(track);
                 _myTrackIds.Add(identity);
                 _savedTrackIds[identity] = savedId;
-                string fingerprint = TrackFingerprint(track);
-                if (!_savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? copies))
-                    _savedTrackCopiesByFingerprint[fingerprint] = copies = new HashSet<string>(StringComparer.Ordinal);
-                copies.Add(savedId);
+                await SaveTrackLinksAsync();
                 SetStatus("Трек добавлен в мои треки");
             }
             return IsTrackSaved(track);
@@ -1079,7 +1078,6 @@ internal sealed class VkMusicWorkspace : UserControl
         finally
         {
             _trackSaveInFlight.Remove(identity);
-            _trackSaveFingerprintsInFlight.Remove(fingerprint);
             RefreshTrackSaveButtons(track);
         }
     }
