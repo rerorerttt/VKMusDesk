@@ -693,39 +693,47 @@ internal sealed class VkMusicLibraryService
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
-        // The VK personal-library endpoint does not accept a text query.
-        // Load both native collection filters and search their titles together,
-        // matching the combined "My playlists and albums" library section.
+        // Use VK's native playlist search with the personal-library filters.
+        // "owned,albums" asks VK to search the user's own playlists and albums
+        // together; do not download collections and perform a local title scan.
+        await EnsureUserAsync();
         const int pageSize = 100;
         int pageLimit = Math.Clamp(maximumPages, 1, 100);
-        string needle = query.Trim();
-        var matches = new List<VkMusicPlaylist>();
+        int maximumCount = pageLimit * pageSize;
+        var results = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (string filter in new[] { "all", "albums" })
+        for (int offset = 0; offset < maximumCount; offset += pageSize)
         {
-            for (int page = 0; page < pageLimit; page++)
+            cancellationToken.ThrowIfCancellationRequested();
+            using JsonDocument page = await CallApiAsync("audio.searchPlaylists", new
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                    offset: page * pageSize,
-                    count: pageSize,
-                    cancellationToken: cancellationToken,
-                    filters: filter);
+                q = query.Trim(),
+                filters = "owned,albums",
+                count = pageSize,
+                offset
+            }, cancellationToken);
 
-                foreach (VkMusicPlaylist item in batch)
-                {
-                    if (!MatchesSearchText(item.Title, needle)) continue;
-                    string key = item.OwnerId + "_" + item.Id;
-                    if (seen.Add(key))
-                        matches.Add(item with { IsAlbum = filter == "albums" || item.IsAlbum });
-                }
-
-                if (batch.Count < pageSize) break;
+            IReadOnlyList<VkMusicPlaylist> batch = ParsePlaylists(page.RootElement, false);
+            foreach (VkMusicPlaylist item in batch)
+            {
+                string key = item.OwnerId + "_" + item.Id;
+                if (seen.Add(key))
+                    results.Add(item with { IsAlbum = item.IsAlbum || IsAlbumEntryInSearchResult(page.RootElement, item) });
             }
+
+            if (batch.Count < pageSize) break;
         }
 
-        return matches;
+        return results;
+    }
+
+    private static bool IsAlbumEntryInSearchResult(JsonElement root, VkMusicPlaylist playlist)
+    {
+        // ParsePlaylists already recognizes explicit album/release type metadata.
+        // Keep this hook deliberately conservative: the VK response's type marker
+        // is the only source used to distinguish album cards from user playlists.
+        return false;
     }
 
     public async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(
