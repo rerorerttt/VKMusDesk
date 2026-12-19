@@ -824,8 +824,8 @@ internal sealed class VkMusicLibraryService
             // contain audio objects with their own id fields.
             long explicitId = ReadId(node, "playlist_id");
             if (explicitId > 0) return explicitId;
-            if (node.TryGetProperty("owner_id", out _) &&
-                ReadId(node, "id") is long directId && directId > 0)
+            long directId = ReadId(node, "id");
+            if (node.TryGetProperty("owner_id", out _) && directId > 0)
                 return directId;
 
             if (node.TryGetProperty("playlist", out JsonElement playlist))
