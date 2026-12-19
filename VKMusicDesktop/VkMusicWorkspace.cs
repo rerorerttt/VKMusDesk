@@ -994,7 +994,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (saved)
             {
-                await _library.RemoveTrackFromMyMusicAsync(track);
+                string savedId = _savedTrackIds.TryGetValue(identity, out string? id) ? id : track.Id;
+                await _library.RemoveTrackFromMyMusicAsync(savedId);
                 _myTrackIds.Remove(identity);
                 _savedTrackIds.Remove(identity);
                 SetStatus("Трек удалён из моих треков");
