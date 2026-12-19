@@ -515,6 +515,98 @@ internal sealed class VkMusicWorkspace : UserControl
         return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
     }
 
+
+    private void ShowSearchCategories(string query)
+    {
+        ++_renderGeneration;
+        _content.Children.Clear();
+        _content.Children.Add(new TextBlock
+        {
+            Text = "Поиск: " + query,
+            FontSize = 23, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 14)
+        });
+        _content.Children.Add(CreateSearchCategoryButton("Мои плейлисты", SearchCategory.MyPlaylists, query));
+        _content.Children.Add(CreateSearchCategoryButton("Мои треки", SearchCategory.MyTracks, query));
+        _content.Children.Add(CreateSearchCategoryButton("Все треки", SearchCategory.AllTracks, query));
+        _content.Children.Add(CreateSearchCategoryButton("Все плейлисты", SearchCategory.AllPlaylists, query));
+        _content.Children.Add(CreateSearchCategoryButton("Альбомы", SearchCategory.Albums, query));
+        SetStatus("Выберите раздел поиска");
+    }
+
+    private Button CreateSearchCategoryButton(string title, SearchCategory category, string query)
+    {
+        var label = new Grid();
+        label.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        label.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        label.Children.Add(new TextBlock
+        {
+            Text = title, FontSize = 13, Foreground = Brush("#F5F5F5"),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0)
+        });
+        var arrow = new TextBlock
+        {
+            Text = "›", FontSize = 22, Foreground = Brush("#888888"),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 2)
+        };
+        Grid.SetColumn(arrow, 1);
+        label.Children.Add(arrow);
+        var button = new Button
+        {
+            Content = label, Height = 44, Margin = new Thickness(0, 0, 0, 6),
+            Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = Brush("#141414"), Foreground = Brush("#F5F5F5"),
+            BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand
+        };
+        button.Click += async (_, _) => await SearchCategoryAsync(category, query);
+        return button;
+    }
+
+    private async Task SearchCategoryAsync(SearchCategory category, string query)
+    {
+        query = query.Trim();
+        if (query.Length == 0) return;
+        _isHistoryView = false;
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
+        _openedPlaylist = null;
+        _backButton.Visibility = Visibility.Collapsed;
+
+        string loading = category switch
+        {
+            SearchCategory.MyPlaylists => "Поиск в моих плейлистах…",
+            SearchCategory.MyTracks => "Поиск в моих треках…",
+            SearchCategory.AllTracks => "Поиск всех треков VK…",
+            SearchCategory.AllPlaylists => "Поиск плейлистов VK…",
+            SearchCategory.Albums => "Поиск альбомов VK…",
+            _ => "Поиск…"
+        };
+        await RunLoadAsync(async () =>
+        {
+            switch (category)
+            {
+                case SearchCategory.MyPlaylists:
+                    ShowPlaylists(await _library.SearchMyPlaylistsAsync(query), false, "Мои плейлисты: " + query);
+                    break;
+                case SearchCategory.MyTracks:
+                    ShowTracks(await _library.SearchTracksAsync(query, searchOwn: true), "Мои треки: " + query);
+                    break;
+                case SearchCategory.AllTracks:
+                    ShowTracks(await _library.SearchTracksAsync(query), "Все треки: " + query);
+                    break;
+                case SearchCategory.AllPlaylists:
+                    ShowPlaylists(await _library.SearchPlaylistsAsync(query), false, "Все плейлисты: " + query);
+                    break;
+                case SearchCategory.Albums:
+                    ShowPlaylists(await _library.SearchAlbumsAsync(query), true, "Альбомы: " + query);
+                    break;
+            }
+        }, loading);
+    }
+
     public void SetPlaybackState(string trackId, string title, string artist, bool stopped, bool paused,
         double position, double duration, double volume)
     {
