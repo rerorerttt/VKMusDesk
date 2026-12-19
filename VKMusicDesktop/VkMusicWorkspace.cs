@@ -285,12 +285,22 @@ internal sealed class VkMusicWorkspace : UserControl
             VkMusicTrack? track = GetCurrentQueueTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
-        _saveCurrentTrackButton.Click += async (_, e) =>
+        // Handle the physical press in the preview phase. This avoids relying on
+        // Button.Click's release/capture state, which can drop rapid consecutive
+        // presses when the WebView host or parent control participates in capture.
+        _saveCurrentTrackButton.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!_saveCurrentTrackButton.IsEnabled) return;
+            e.Handled = true;
+            VkMusicTrack? track = GetCurrentQueueTrack();
+            if (track is not null) StartTrackSaveToggle(track);
+        };
+        _saveCurrentTrackButton.Click += (_, e) =>
         {
             e.Handled = true;
             if (!_saveCurrentTrackButton.IsEnabled) return;
             VkMusicTrack? track = GetCurrentQueueTrack();
-            if (track is not null) await ToggleTrackSavedAsync(track);
+            if (track is not null) StartTrackSaveToggle(track);
         };
         controls.Children.Add(_saveCurrentTrackButton);
         var previous = MakeArrowButton(previous: true);
@@ -1160,6 +1170,18 @@ internal sealed class VkMusicWorkspace : UserControl
             _playbackTrackSourceIdentities[trackIdentity] = identity;
     }
 
+    private async void StartTrackSaveToggle(VkMusicTrack track)
+    {
+        try
+        {
+            await ToggleTrackSavedAsync(track);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось изменить состояние трека: " + ex.Message);
+        }
+    }
+
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
         string identity = ResolveTrackSaveStateIdentity(track);
@@ -1664,10 +1686,18 @@ internal sealed class VkMusicWorkspace : UserControl
             ToolTip = saved ? "Удалить из моих треков" : "Добавить в мои треки"
         };
         RegisterTrackSaveButton(track, saveButton);
-        saveButton.Click += async (_, e) =>
+        // Mouse presses are consumed before ButtonBase can lose a Click
+        // during rapid press/release sequences. Keyboard activation still uses Click.
+        saveButton.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!saveButton.IsEnabled) return;
+            e.Handled = true;
+            StartTrackSaveToggle(track);
+        };
+        saveButton.Click += (_, e) =>
         {
             e.Handled = true;
-            if (saveButton.IsEnabled) await ToggleTrackSavedAsync(track);
+            if (saveButton.IsEnabled) StartTrackSaveToggle(track);
         };
         var spectrumButton = new Button
         {
