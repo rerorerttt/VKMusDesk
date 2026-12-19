@@ -940,7 +940,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
-        _backButton.Visibility = Visibility.Collapsed;
+        _backButton.Visibility = Visibility.Visible;
 
         string loading = category switch
         {
@@ -1618,7 +1618,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task LoadHistoryAsync()
     {
         _catalogBackStack.Clear();
-    {
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
         _isHistoryView = true;
@@ -1729,7 +1728,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task LoadPlaylistsAsync()
     {
         _catalogBackStack.Clear();
-    {
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = true;
@@ -2297,7 +2295,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
     {
         SaveCatalogPageForBack();
-    {
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
