@@ -1200,15 +1200,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 catch (Exception ex)
                 {
                     consecutiveFailures++;
-                    if (consecutiveFailures >= 5)
-                    {
-                        SetStatus("Знак сохранён по последнему нажатию, но VK пока не синхронизировал трек: " + ex.Message);
-                        break;
-                    }
+                    // Never abandon the newest user command. A timeout, temporary VK
+                    // error, or slow response must not complete the shared task while
+                    // the desired state still differs from VK's confirmed state.
+                    if (consecutiveFailures == 1 || consecutiveFailures % 5 == 0)
+                        SetStatus("Ожидаю синхронизации последнего знака с VK (попытка " +
+                            consecutiveFailures.ToString(CultureInfo.InvariantCulture) + "): " + ex.Message);
 
-                    // A failed read/write must never roll back the user's glyph.
-                    // Retry in the background with a short capped backoff.
-                    int delaySeconds = Math.Min(1 << (consecutiveFailures - 1), 8);
+                    int delaySeconds = Math.Min(1 << Math.Min(consecutiveFailures - 1, 3), 8);
                     await Task.Delay(TimeSpan.FromSeconds(delaySeconds));
                     continue;
                 }
@@ -1219,11 +1218,13 @@ internal sealed class VkMusicWorkspace : UserControl
                     : actual;
                 if (desired == actual) break;
 
-                // A click may have changed the target while the previous VK request
-                // was completing. Keep the same shared task and reconcile again.
+                // A click may have replaced the target while the previous VK request
+                // was completing. Keep the same worker and send only the newest state.
                 _trackSaveInFlight.Add(identity);
             }
 
+            // The task completes only after VK operations have caught up with the
+            // latest desired state. Failed attempts never count as completion.
             completion.TrySetResult(true);
         }
         catch (Exception ex)
