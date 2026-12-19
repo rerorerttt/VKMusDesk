@@ -430,6 +430,9 @@ internal sealed class VkMusicWorkspace : UserControl
         var playlists = MakeNavButton("Плейлисты");
         playlists.Click += async (_, _) => await LoadPlaylistsAsync();
         Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
+        var history = MakeNavButton("История");
+        history.Click += async (_, _) => await LoadHistoryAsync();
+        Grid.SetColumn(history, 2); grid.Children.Add(history);
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += async (_, _) =>
@@ -437,7 +440,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _openedPlaylist = null;
             await LoadPlaylistsAsync();
         };
-        Grid.SetColumn(back, 2); grid.Children.Add(back);
+        Grid.SetColumn(back, 3); grid.Children.Add(back);
 
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
@@ -1038,6 +1041,28 @@ internal sealed class VkMusicWorkspace : UserControl
                 SetStatus("Треки: " + (tracksError ?? tracks.Count + " загружено") +
                     " · Плейлисты: " + (playlistsError ?? playlists.Count + " загружено"));
         }, "Загрузка моей музыки…");
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
+        _openedPlaylist = null;
+        _backButton.Visibility = Visibility.Collapsed;
+        await RunLoadAsync(async () =>
+        {
+            IReadOnlyList<VkMusicTrack> tracks = await _library.GetRecentTracksAsync(1000);
+            ShowTracks(tracks, "История");
+            _content.Children.Insert(1, new TextBlock
+            {
+                Text = "Загружены последние прослушанные треки из VK. VK не передаёт надёжное время каждого прослушивания, поэтому здесь могут быть записи не только за сегодня.",
+                Foreground = Brush("#A1A1A1"), FontSize = 11,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -8, 0, 16)
+            });
+            SetStatus(tracks.Count + " недавних треков из VK");
+        }, "Восстановление истории из VK…");
     }
 
     private async Task LoadPlaylistsAsync()
