@@ -1296,14 +1296,19 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         else
         {
+            string? previousSavedCopyIdentity = savedId;
+            if (string.IsNullOrWhiteSpace(previousSavedCopyIdentity) &&
+                _savedTrackIds.TryGetValue(identity, out string? linkedIdentity))
+                previousSavedCopyIdentity = linkedIdentity;
+
             _myTrackIds.Remove(identity);
             _savedTrackIds.Remove(identity);
             _savedTrackIds.Remove(fingerprint);
-            if (!string.IsNullOrWhiteSpace(savedId))
+            if (!string.IsNullOrWhiteSpace(previousSavedCopyIdentity))
             {
-                _savedCopySourceIdentities.Remove(savedId);
+                _savedCopySourceIdentities.Remove(previousSavedCopyIdentity);
                 foreach (string key in _savedTrackIds
-                    .Where(pair => pair.Value == savedId)
+                    .Where(pair => pair.Value == previousSavedCopyIdentity)
                     .Select(pair => pair.Key)
                     .ToArray())
                     _savedTrackIds.Remove(key);
