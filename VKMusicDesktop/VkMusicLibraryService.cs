@@ -693,63 +693,48 @@ internal sealed class VkMusicLibraryService
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
-        // The VK website's search page uses catalog.getAudioSearch and renders
-        // playlist/album entities from its catalog response. Do not substitute
-        // the personal-library endpoint here: this category is a global search.
-        List<JsonDocument> pages = await GetNativeSearchSectionsAsync(query.Trim(), cancellationToken);
-        try
+        // This category is the user's own collection, not the public VK catalog.
+        // Read the two personal collection feeds concurrently and keep paging
+        // only while VK reports a full page.
+        await EnsureUserAsync();
+        const int pageSize = 200;
+        int pageLimit = Math.Clamp(maximumPages, 1, 100);
+        string needle = query.Trim();
+
+        async Task<List<VkMusicPlaylist>> ReadCollectionAsync(bool albumsOnly)
         {
-            var results = new List<VkMusicPlaylist>();
+            var items = new List<VkMusicPlaylist>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            int maximumResults = Math.Clamp(maximumPages * 100, 100, 1000);
-
-            void CollectCatalogCollections(JsonElement node)
-            {
-                if (node.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (JsonElement child in node.EnumerateArray())
-                        CollectCatalogCollections(child);
-                    return;
-                }
-                if (node.ValueKind != JsonValueKind.Object) return;
-
-                foreach (JsonProperty property in node.EnumerateObject())
-                {
-                    bool isAlbumCollection = property.Name.Equals("albums", StringComparison.OrdinalIgnoreCase);
-                    bool isPlaylistCollection = property.Name.Equals("playlists", StringComparison.OrdinalIgnoreCase);
-                    if ((isAlbumCollection || isPlaylistCollection) &&
-                        property.Value.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (VkMusicPlaylist item in ParsePlaylists(property.Value, isAlbumCollection))
-                        {
-                            if (!MatchesSearchText(item.Title + " " + item.Artist, query)) continue;
-                            if (seen.Add(item.OwnerId + "_" + item.Id))
-                                results.Add(item with { IsAlbum = isAlbumCollection || item.IsAlbum });
-                            if (results.Count >= maximumResults) return;
-                        }
-                    }
-
-                    if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
-                    {
-                        CollectCatalogCollections(property.Value);
-                        if (results.Count >= maximumResults) return;
-                    }
-                }
-            }
-
-            foreach (JsonDocument page in pages)
+            for (int page = 0; page < pageLimit; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                CollectCatalogCollections(UnwrapResponse(page.RootElement));
-                if (results.Count >= maximumResults) break;
-            }
+                IReadOnlyList<VkMusicPlaylist> batch = albumsOnly
+                    ? await GetMyAlbumsAsync(page * pageSize, pageSize, cancellationToken)
+                    : await GetMyPlaylistsAsync(page * pageSize, pageSize, cancellationToken, filters: "all");
 
-            return results;
+                foreach (VkMusicPlaylist item in batch)
+                {
+                    if (albumsOnly && !item.IsAlbum) continue;
+                    if (!MatchesSearchText(item.Title + " " + item.Artist, needle)) continue;
+                    if (seen.Add(item.OwnerId + "_" + item.Id))
+                        items.Add(albumsOnly ? item with { IsAlbum = true } : item);
+                }
+
+                if (batch.Count < pageSize) break;
+            }
+            return items;
         }
-        finally
-        {
-            foreach (JsonDocument page in pages) page.Dispose();
-        }
+
+        Task<List<VkMusicPlaylist>> playlistsTask = ReadCollectionAsync(false);
+        Task<List<VkMusicPlaylist>> albumsTask = ReadCollectionAsync(true);
+        await Task.WhenAll(playlistsTask, albumsTask);
+
+        var results = new List<VkMusicPlaylist>();
+        var unique = new HashSet<string>(StringComparer.Ordinal);
+        foreach (VkMusicPlaylist item in playlistsTask.Result.Concat(albumsTask.Result))
+            if (unique.Add(item.OwnerId + "_" + item.Id))
+                results.Add(item);
+        return results;
     }
 
     public async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(
