@@ -556,9 +556,32 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(CreateSearchCategoryBlock("Мои треки", SearchCategory.MyTracks, query));
         _content.Children.Add(CreateSearchCategoryBlock("Все треки", SearchCategory.AllTracks, query));
         _content.Children.Add(CreateSearchCategoryBlock("Все плейлисты", SearchCategory.AllPlaylists, query));
+        _content.Children.Add(CreateSearchArtistFilterBlock(query));
         _content.Children.Add(CreateSearchCategoryBlock("Альбомы", SearchCategory.Albums, query));
         SetStatus("Ищем совпадения…");
         _ = LoadSearchPreviewsAsync(query, generation);
+    }
+
+    private UIElement CreateSearchArtistFilterBlock(string query)
+    {
+        var section = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
+        section.Children.Add(new TextBlock
+        {
+            Text = "Исполнители", FontSize = 14, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 6)
+        });
+        _searchArtistHost = new StackPanel { Orientation = Orientation.Horizontal };
+        _searchArtistHost.Children.Add(new TextBlock
+        {
+            Text = "Загрузка исполнителей…", FontSize = 10, Foreground = Brush("#888888")
+        });
+        section.Children.Add(_searchArtistHost);
+        return new Border
+        {
+            Padding = new Thickness(12, 8, 12, 9), Margin = new Thickness(0, 0, 0, 2),
+            Background = Brush("#141414"), BorderBrush = Brush("#303030"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = section
+        };
     }
 
     private UIElement CreateSearchCategoryBlock(string title, SearchCategory category, string query)
@@ -576,23 +599,6 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         headerButton.Click += async (_, _) => await SearchCategoryAsync(category, query);
         block.Children.Add(headerButton);
-
-        if (category == SearchCategory.Albums)
-        {
-            var artistSection = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
-            artistSection.Children.Add(new TextBlock
-            {
-                Text = "Музыкальная группа", FontSize = 11, Foreground = Brush("#A1A1A1"),
-                Margin = new Thickness(0, 0, 0, 5)
-            });
-            _searchArtistHost = new StackPanel { Orientation = Orientation.Horizontal };
-            _searchArtistHost.Children.Add(new TextBlock
-            {
-                Text = "Загрузка исполнителей…", FontSize = 10, Foreground = Brush("#888888")
-            });
-            artistSection.Children.Add(_searchArtistHost);
-            block.Children.Add(artistSection);
-        }
 
         var preview = new StackPanel();
         preview.Children.Add(new TextBlock { Text = "Загрузка…", FontSize = 11, Foreground = Brush("#888888") });
