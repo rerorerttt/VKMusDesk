@@ -1092,19 +1092,17 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#A1A1A1"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            RenderTransform = new TranslateTransform(0, -1)
+            TextAlignment = TextAlignment.Center
         };
         CenterGlyphInk(arrow, 28, 28);
         content.Children.Add(arrow);
         content.Children.Add(label);
         content.Loaded += (_, _) =>
         {
+            CenterGlyphInk(label, content.ActualWidth, content.ActualHeight);
             var labelMetrics = MeasureActionGlyph(label);
             var labelInk = labelMetrics.BuildGeometry(new Point(0, 0)).Bounds;
             var labelLeft = (content.ActualWidth - labelMetrics.Width) / 2 + labelInk.Left;
-            var arrowMetrics = MeasureActionGlyph(arrow);
-            var arrowInk = arrowMetrics.BuildGeometry(new Point(0, 0)).Bounds;
             CenterGlyphInk(arrow, 28, 28, labelLeft / 2);
         };
         return content;
