@@ -582,7 +582,9 @@ internal sealed class VkMusicLibraryService
         return await Task.Run(() =>
         {
             using JsonDocument response = JsonDocument.Parse(responseJson);
-            return (IReadOnlyList<VkMusicTrack>)ParseTracks(response.RootElement)
+            // Preserve repeated raw entries so callers can advance VK offsets by the
+            // actual page size; playback and playlist saving deduplicate separately.
+            return (IReadOnlyList<VkMusicTrack>)ParseTracks(response.RootElement, deduplicate: false)
                 .Where(track => !string.IsNullOrWhiteSpace(track.Id) && !string.IsNullOrWhiteSpace(track.OwnerId))
                 .ToArray();
         }, cancellationToken);
@@ -944,7 +946,6 @@ internal sealed class VkMusicLibraryService
     {
         const int pageSize = 100;
         var identities = new HashSet<string>(StringComparer.Ordinal);
-        string? previousPageSignature = null;
 
         for (int offset = 0; ; offset += pageSize)
         {
@@ -962,15 +963,6 @@ internal sealed class VkMusicLibraryService
             IReadOnlyList<VkMusicTrack> batch = ParseTracks(response);
             int rawCount = CountTrackRecords(response);
             if (rawCount == 0) break;
-
-            string pageSignature = string.Join(",",
-                batch.Select(track => track.OwnerId + "_" + track.Id)
-                    .Distinct(StringComparer.Ordinal)
-                    .OrderBy(identity => identity, StringComparer.Ordinal));
-            if (pageSignature.Length > 0 &&
-                string.Equals(pageSignature, previousPageSignature, StringComparison.Ordinal))
-                break;
-            previousPageSignature = pageSignature;
 
             foreach (VkMusicTrack track in batch)
                 identities.Add(track.OwnerId + "_" + track.Id);
@@ -1316,15 +1308,16 @@ internal sealed class VkMusicLibraryService
                 CollectArtists(property.Value, artists, seen);
     }
 
-    private static IReadOnlyList<VkMusicTrack> ParseTracks(JsonElement root)
+    private static IReadOnlyList<VkMusicTrack> ParseTracks(JsonElement root, bool deduplicate = true)
     {
         var tracks = new List<VkMusicTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        CollectTracks(root, tracks, seen);
+        CollectTracks(root, tracks, seen, deduplicate);
         return tracks;
     }
 
-    private static void CollectTracks(JsonElement node, List<VkMusicTrack> tracks, HashSet<string> seen)
+    private static void CollectTracks(
+        JsonElement node, List<VkMusicTrack> tracks, HashSet<string> seen, bool deduplicate)
     {
         if (node.ValueKind == JsonValueKind.Array)
         {
@@ -1344,7 +1337,7 @@ internal sealed class VkMusicLibraryService
                     !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist))
                 {
                     string key = owner + "_" + id;
-                    if (seen.Add(key))
+                    if (!deduplicate || seen.Add(key))
                     {
                         double duration = fields[5].ValueKind == JsonValueKind.Number &&
                             fields[5].TryGetDouble(out double seconds) ? seconds :
@@ -1355,7 +1348,7 @@ internal sealed class VkMusicLibraryService
                     return;
                 }
             }
-            foreach (JsonElement child in node.EnumerateArray()) CollectTracks(child, tracks, seen);
+            foreach (JsonElement child in node.EnumerateArray()) CollectTracks(child, tracks, seen, deduplicate);
             return;
         }
         if (node.ValueKind != JsonValueKind.Object) return;
@@ -1368,7 +1361,7 @@ internal sealed class VkMusicLibraryService
             (node.TryGetProperty("duration", out _) || node.TryGetProperty("url", out _)))
         {
             string key = objectOwner + "_" + objectId;
-            if (seen.Add(key))
+            if (!deduplicate || seen.Add(key))
             {
                 double duration = TryNumber(node, "duration");
                 string cover = FindCoverUrl(node);
@@ -1428,7 +1421,7 @@ internal sealed class VkMusicLibraryService
             long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
         {
             string key = owner + "_" + id;
-            if (seen.Add(key))
+            if (!deduplicate || seen.Add(key))
                 result.Add(new VkMusicPlaylist(id, owner, title, FirstString(node, "description"),
                     FindCoverUrl(node, thumbnail: true), ReadTrackCount(node),
                     FirstString(node, "access_key", "accessKey"), true, FindCoverUrl(node),
@@ -1518,7 +1511,7 @@ internal sealed class VkMusicLibraryService
             long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
         {
             string key = owner + "_" + id;
-            if (seen.Add(key))
+            if (!deduplicate || seen.Add(key))
             {
                 string cover = FindCoverUrl(node, thumbnail: true);
                 string fullCover = FindCoverUrl(node);
