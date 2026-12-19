@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Media.Media3D;
 using System.Windows;
 using System.Windows.Controls;
@@ -83,6 +84,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _savedTrackCopiesByFingerprint = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
     private double _currentDuration;
     private int _renderGeneration;
@@ -737,6 +739,7 @@ internal sealed class VkMusicWorkspace : UserControl
         if (!_trackSaveButtons.TryGetValue(identity, out List<Button>? buttons))
             _trackSaveButtons[identity] = buttons = new List<Button>();
         buttons.Add(button);
+        _trackSaveButtonTracks[identity] = track;
         RefreshTrackSaveButton(track, button);
     }
 
@@ -753,10 +756,17 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButtons(VkMusicTrack track)
     {
         string identity = TrackIdentity(track);
-        if (_trackSaveButtons.TryGetValue(identity, out List<Button>? buttons))
+        string fingerprint = TrackFingerprint(track);
+        foreach (var entry in _trackSaveButtons.ToArray())
         {
-            foreach (Button button in buttons.ToArray())
-                RefreshTrackSaveButton(track, button);
+            if (entry.Key != identity &&
+                (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? other) ||
+                 TrackFingerprint(other) != fingerprint))
+                continue;
+            if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack))
+                continue;
+            foreach (Button button in entry.Value.ToArray())
+                RefreshTrackSaveButton(registeredTrack, button);
         }
         UpdateCurrentTrackSaveButton();
     }
@@ -942,6 +952,10 @@ internal sealed class VkMusicWorkspace : UserControl
 
             foreach (var track in unseen)
                 RegisterSavedTrackCopy(track);
+            if (_currentPlaybackTrack is { } currentTrack)
+                RefreshTrackSaveButtons(currentTrack);
+            else
+                UpdateCurrentTrackSaveButton();
 
             int firstIndex = _queue.Count;
             _queue.AddRange(unseen);
@@ -1152,6 +1166,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _queueIndex = -1;
         _trackRowVisuals.Clear();
         _trackSaveButtons.Clear();
+        _trackSaveButtonTracks.Clear();
         _trackPlayButtons.Clear();
         _trackIds.Clear();
         _loadedTrackKeys.Clear();
