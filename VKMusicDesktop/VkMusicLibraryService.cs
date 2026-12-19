@@ -763,15 +763,33 @@ internal sealed class VkMusicLibraryService
 
     private static long FindCreatedPlaylistId(JsonElement node)
     {
+        static long ReadId(JsonElement value, params string[] names)
+        {
+            foreach (string name in names)
+                if (TryString(value, name, out string text) &&
+                    long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) &&
+                    id > 0)
+                    return id;
+            return 0;
+        }
+
         if (node.ValueKind == JsonValueKind.Object)
         {
-            if ((TryString(node, "id", out string id) || TryString(node, "playlist_id", out id)) &&
-                long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed) &&
-                parsed > 0)
-                return parsed;
+            // Prefer the explicit playlist_id. An execute response may also
+            // contain audio objects with their own id fields.
+            long explicitId = ReadId(node, "playlist_id");
+            if (explicitId > 0) return explicitId;
+
+            if (node.TryGetProperty("playlist", out JsonElement playlist))
+            {
+                long nestedPlaylistId = ReadId(playlist, "playlist_id", "id");
+                if (nestedPlaylistId > 0) return nestedPlaylistId;
+            }
 
             foreach (JsonProperty property in node.EnumerateObject())
             {
+                if (property.NameEquals("audios") || property.NameEquals("items"))
+                    continue;
                 long nested = FindCreatedPlaylistId(property.Value);
                 if (nested > 0) return nested;
             }
