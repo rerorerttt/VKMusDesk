@@ -412,30 +412,12 @@ internal sealed class VkMusicLibraryService
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
-        // Albums are returned by the same personal-collections endpoint. Prefer
-        // its explicit albums filter, then fall back to the unfiltered feed.
-        try
-        {
-            IReadOnlyList<VkMusicPlaylist> albums = await GetMyPlaylistsAsync(
-                offset, count, cancellationToken, filters: "albums");
-            if (albums.Count > 0) return albums;
-        }
-        catch (OperationCanceledException) { throw; }
-        catch { }
-
-        try
-        {
-            IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(
-                offset, count, cancellationToken, filters: "all");
-            return all.Where(item => item.IsAlbum).ToArray();
-        }
-        catch (OperationCanceledException) { throw; }
-        catch
-        {
-            IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(
-                offset, count, cancellationToken);
-            return all.Where(item => item.IsAlbum).ToArray();
-        }
+        // The unfiltered personal collection includes created and followed
+        // playlists/albums. "owned" would omit followed items; "all"/"albums"
+        // are not required for this endpoint's normal collection response.
+        IReadOnlyList<VkMusicPlaylist> collections = await GetMyPlaylistsAsync(
+            offset, count, cancellationToken);
+        return collections.Where(item => item.IsAlbum).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -693,47 +675,32 @@ internal sealed class VkMusicLibraryService
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
-        // This category is the user's own collection, not the public VK catalog.
-        // Read the two personal collection feeds concurrently and keep paging
-        // only while VK reports a full page.
+        // Match against the complete personal collection returned by VK.
+        // Omitting filters is intentional: "owned" excludes followed playlists,
+        // while the undocumented "all" value can suppress playlist results.
         await EnsureUserAsync();
         const int pageSize = 200;
         int pageLimit = Math.Clamp(maximumPages, 1, 100);
         string needle = query.Trim();
+        var results = new List<VkMusicPlaylist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        async Task<List<VkMusicPlaylist>> ReadCollectionAsync(bool albumsOnly)
+        for (int page = 0; page < pageLimit; page++)
         {
-            var items = new List<VkMusicPlaylist>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (int page = 0; page < pageLimit; page++)
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
+                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken);
+
+            foreach (VkMusicPlaylist item in batch)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<VkMusicPlaylist> batch = albumsOnly
-                    ? await GetMyAlbumsAsync(page * pageSize, pageSize, cancellationToken)
-                    : await GetMyPlaylistsAsync(page * pageSize, pageSize, cancellationToken, filters: "all");
-
-                foreach (VkMusicPlaylist item in batch)
-                {
-                    if (albumsOnly && !item.IsAlbum) continue;
-                    if (!MatchesSearchText(item.Title + " " + item.Artist, needle)) continue;
-                    if (seen.Add(item.OwnerId + "_" + item.Id))
-                        items.Add(albumsOnly ? item with { IsAlbum = true } : item);
-                }
-
-                if (batch.Count < pageSize) break;
+                string key = item.OwnerId + "_" + item.Id;
+                if (MatchesSearchText(item.Title + " " + item.Artist, needle) && seen.Add(key))
+                    results.Add(item);
             }
-            return items;
+
+            if (batch.Count < pageSize) break;
         }
 
-        Task<List<VkMusicPlaylist>> playlistsTask = ReadCollectionAsync(false);
-        Task<List<VkMusicPlaylist>> albumsTask = ReadCollectionAsync(true);
-        await Task.WhenAll(playlistsTask, albumsTask);
-
-        var results = new List<VkMusicPlaylist>();
-        var unique = new HashSet<string>(StringComparer.Ordinal);
-        foreach (VkMusicPlaylist item in playlistsTask.Result.Concat(albumsTask.Result))
-            if (unique.Add(item.OwnerId + "_" + item.Id))
-                results.Add(item);
         return results;
     }
 
