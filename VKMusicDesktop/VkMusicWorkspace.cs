@@ -231,6 +231,7 @@ internal sealed class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(62) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
 
         var art = new Border
@@ -350,12 +351,24 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(_downloadButton, 4);
         grid.Children.Add(_downloadButton);
 
+        _saveSimilarSelectionButton = MakeButton("Сохранить подборку", 184, true);
+        _saveSimilarSelectionButton.Height = 25;
+        _saveSimilarSelectionButton.FontSize = 11;
+        _saveSimilarSelectionButton.HorizontalAlignment = HorizontalAlignment.Center;
+        _saveSimilarSelectionButton.VerticalAlignment = VerticalAlignment.Center;
+        _saveSimilarSelectionButton.Visibility = Visibility.Collapsed;
+        _saveSimilarSelectionButton.Click += async (_, _) => await SaveSimilarSelectionAsync();
+        Grid.SetRow(_saveSimilarSelectionButton, 1);
+        Grid.SetColumn(_saveSimilarSelectionButton, 1);
+        Grid.SetColumnSpan(_saveSimilarSelectionButton, 3);
+        grid.Children.Add(_saveSimilarSelectionButton);
+
         _positionLabel = new TextBlock
         {
             Text = "0:00", FontSize = 10, Foreground = Brush("#A1A1A1"),
             VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetRow(_positionLabel, 1);
+        Grid.SetRow(_positionLabel, 2);
         Grid.SetColumn(_positionLabel, 0);
         grid.Children.Add(_positionLabel);
 
@@ -364,7 +377,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Text = "0:00", FontSize = 10, Foreground = Brush("#A1A1A1"),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
         };
-        Grid.SetRow(_durationLabel, 1);
+        Grid.SetRow(_durationLabel, 2);
         Grid.SetColumn(_durationLabel, 4);
         grid.Children.Add(_durationLabel);
 
@@ -412,7 +425,7 @@ internal sealed class VkMusicWorkspace : UserControl
             if (!_updatingSeek) _seek(e.NewValue);
         };
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
-        Grid.SetRow(seekControl, 1);
+        Grid.SetRow(seekControl, 2);
         Grid.SetColumn(seekControl, 1);
         Grid.SetColumnSpan(seekControl, 3);
         grid.Children.Add(seekControl);
@@ -459,7 +472,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) };
+        searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
 
         var searchIcon = new Grid { Width = 36, Height = 36, IsHitTestVisible = false };
         searchIcon.Children.Add(new Ellipse
