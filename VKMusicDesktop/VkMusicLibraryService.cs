@@ -327,13 +327,16 @@ internal sealed class VkMusicLibraryService
         int offset = 0, int count = 100, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
-        using JsonDocument result = await CallApiAsync("audio.getAlbums", new
-        {
-            owner_id = _userId,
-            count = Math.Clamp(count, 1, 100),
-            offset = Math.Max(0, offset)
-        }, cancellationToken);
-        return ParseAlbums(UnwrapResponse(result.RootElement));
+
+        // VK's authenticated music client exposes album collections through
+        // audio.getPlaylists with filters=albums. The legacy audio.getAlbums
+        // method is not consistently available through window.vkApi.api and
+        // can fail the entire search even when the user's albums exist.
+        return await GetMyPlaylistsAsync(
+            offset: offset,
+            count: count,
+            cancellationToken: cancellationToken,
+            filters: "albums");
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -758,14 +761,16 @@ internal sealed class VkMusicLibraryService
 
             try
             {
-                // audio.addToPlaylist accepts a comma-separated "audios" list.
-                // Each item is a reference owner_id_audio_id[_access_key], not a file.
-                using JsonDocument _ = await CallApiAsync("audio.addToPlaylist", new
+                // Keep the VK Music web client's execute method and its
+                // audio_ids parameter. Replacing this with audio.addToPlaylist
+                // changed the request contract and caused VK to create an empty
+                // playlist while silently adding none of the requested tracks.
+                using JsonDocument _ = await CallApiAsync("execute.addAudioToPlaylist", new
                 {
                     owner_id = _userId,
                     playlist_id = playlistId,
-                    audios = audioIds
-                }, cancellationToken, TimeSpan.FromSeconds(45));
+                    audio_ids = audioIds
+                }, cancellationToken, TimeSpan.FromSeconds(90));
                 lastWriteError = null;
             }
             catch (Exception writeError)
