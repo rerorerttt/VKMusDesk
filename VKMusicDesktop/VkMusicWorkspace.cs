@@ -796,7 +796,6 @@ internal sealed class VkMusicWorkspace : UserControl
                 if (string.IsNullOrWhiteSpace(link.Key) || string.IsNullOrWhiteSpace(link.Value)) continue;
                 _savedTrackIds[link.Key] = link.Value;
                 _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + link.Value] = link.Key;
-                _myTrackIds.Add(link.Key);
             }
         }
         catch
@@ -1137,8 +1136,10 @@ internal sealed class VkMusicWorkspace : UserControl
         return IsTrackActuallySaved(identity);
     }
 
+    // A persisted saved-copy ID is only a deletion/identity hint. Membership
+    // must come from the current VK audio.get snapshot, never from local metadata.
     private bool IsTrackActuallySaved(string identity) =>
-        _myTrackIds.Contains(identity) || _savedTrackIds.ContainsKey(identity);
+        _myTrackIds.Contains(identity);
 
     private void LinkCurrentPlaybackSaveIdentity(VkMusicTrack track, string identity)
     {
@@ -1205,7 +1206,11 @@ internal sealed class VkMusicWorkspace : UserControl
                     consecutiveFailures++;
                     if (consecutiveFailures >= 5)
                     {
-                        SetStatus("Не удалось применить последнее состояние трека в VK: " + ex.Message);
+                        // A failed operation must not leave an optimistic cross.
+                        // Drop the pending intent and repaint from VK-confirmed state.
+                        _trackSaveDesiredStates.Remove(identity);
+                        RefreshTrackSaveButtons(track);
+                        SetStatus("Последнее состояние трека не подтверждено VK: " + ex.Message);
                         completion.TrySetException(ex);
                         return;
                     }
@@ -1225,6 +1230,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 // desired values have already been overwritten and are discarded.
                 if (desired == actual)
                 {
+                    _trackSaveDesiredStates.Remove(identity);
+                    RefreshTrackSaveButtons(track);
                     completion.TrySetResult(true);
                     return;
                 }
@@ -1261,8 +1268,18 @@ internal sealed class VkMusicWorkspace : UserControl
 
         if (desired)
         {
-            string newSavedId = await _library.AddTrackToMyMusicAsync(track);
-            SetTrackConfirmedState(track, identity, true, newSavedId);
+            await _library.AddTrackToMyMusicAsync(track);
+
+            // audio.add returning an ID is not proof that the item is visible
+            // in the user's library. Confirm the actual post-operation snapshot.
+            IReadOnlyList<VkMusicTrack> verifiedTracks = await _library.GetAllMyTracksAsync();
+            if (!FindSavedTrack(track, verifiedTracks, out VkMusicTrack? verifiedCopy) ||
+                verifiedCopy is null)
+                throw new InvalidOperationException(
+                    "VK ответил на добавление, но трек отсутствует в audio.get. Крест не подтверждён.");
+
+            SetTrackConfirmedState(track, identity, true, verifiedCopy.Id);
+            _savedCopySourceIdentities[TrackIdentity(verifiedCopy)] = identity;
         }
         else
         {
@@ -1272,7 +1289,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 throw new InvalidOperationException("Не найден ID сохранённой копии трека; удаление отменено, чтобы не удалить чужую запись.");
 
             await _library.RemoveTrackFromMyMusicAsync(savedId);
-            SetTrackConfirmedState(track, identity, false, null);
+
+            // Do not trust audio.delete's acknowledgement alone either.
+            IReadOnlyList<VkMusicTrack> verifiedTracks = await _library.GetAllMyTracksAsync();
+            if (FindSavedTrack(track, verifiedTracks, out VkMusicTrack? remainingCopy))
+                throw new InvalidOperationException(
+                    "VK ответил на удаление, но трек всё ещё присутствует в audio.get.");
+
+            SetTrackConfirmedState(track, identity, false, savedId);
         }
 
         try { await SaveTrackLinksAsync(); }
