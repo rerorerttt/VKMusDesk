@@ -352,35 +352,25 @@ internal sealed class VkMusicLibraryService
     {
         await EnsureUserAsync();
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
-
-        const int pageSize = 300;
-        int targetCount = Math.Clamp(count, 1, 1000);
         string normalizedQuery = query.Trim();
-        var tracks = new List<VkMusicTrack>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int offset = 0; offset < targetCount; offset += pageSize)
+
+        if (searchOwn)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            int requested = Math.Min(pageSize, targetCount - offset);
-            using JsonDocument result = await CallApiAsync("audio.search", new
-            {
-                q = normalizedQuery,
-                count = requested,
-                offset,
-                auto_complete = 0,
-                search_own = searchOwn ? 1 : 0
-            }, cancellationToken);
-            IReadOnlyList<VkMusicTrack> page = ParseTracks(result.RootElement);
-            foreach (VkMusicTrack track in page)
-            {
-                if (!MatchesSearchText(track.Title + " " + track.Artist, normalizedQuery))
-                    continue;
-                if (seen.Add(track.OwnerId + "_" + track.Id))
-                    tracks.Add(track);
-            }
-            if (page.Count < requested) break;
+            return await SearchMyTracksAsync(normalizedQuery, Math.Clamp(count, 1, 1000), cancellationToken);
         }
-        return tracks;
+
+        // VK Music's native search returns a catalog envelope (sections + entity
+        // packages), not the legacy audio.search list response.
+        using JsonDocument result = await CallApiAsync("catalog.getAudioSearch", new
+        {
+            query = normalizedQuery,
+            need_blocks = 1,
+            extended = 1
+        }, cancellationToken);
+        return ParseTracks(result.RootElement)
+            .Where(track => MatchesSearchText(track.Title + " " + track.Artist, normalizedQuery))
+            .Take(Math.Clamp(count, 1, 1000))
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default)
@@ -413,66 +403,36 @@ internal sealed class VkMusicLibraryService
         string query, int count = 1000, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
-        const int pageSize = 100;
-        int targetCount = Math.Clamp(count, 1, 1000);
         string normalizedQuery = query.Trim();
-        var playlists = new List<VkMusicPlaylist>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int offset = 0; offset < targetCount; offset += pageSize)
+        using JsonDocument result = await CallApiAsync("catalog.getAudioSearch", new
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            int requested = Math.Min(pageSize, targetCount - offset);
-            using JsonDocument result = await CallApiAsync("audio.searchPlaylists", new
-            {
-                q = normalizedQuery,
-                count = requested,
-                offset
-            }, cancellationToken);
-            IReadOnlyList<VkMusicPlaylist> page = ParsePlaylists(result.RootElement, false);
-            foreach (VkMusicPlaylist playlist in page)
-            {
-                if (!MatchesSearchText(playlist.Title, normalizedQuery))
-                    continue;
-                if (seen.Add(playlist.OwnerId + "_" + playlist.Id))
-                    playlists.Add(playlist);
-            }
-            if (page.Count < requested) break;
-        }
-        return playlists;
+            query = normalizedQuery,
+            need_blocks = 1,
+            extended = 1
+        }, cancellationToken);
+        return ParsePlaylists(result.RootElement, false)
+            .Where(playlist => MatchesSearchText(playlist.Title + " " + playlist.Artist, normalizedQuery))
+            .Take(Math.Clamp(count, 1, 1000))
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(
         string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
-        const int pageSize = 100;
-        int targetCount = Math.Clamp(count, 1, 1000);
         string normalizedQuery = query.Trim();
-        var albums = new List<VkMusicPlaylist>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int offset = 0; offset < targetCount; offset += pageSize)
+        using JsonDocument result = await CallApiAsync("catalog.getAudioSearch", new
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            int requested = Math.Min(pageSize, targetCount - offset);
-            using JsonDocument result = await CallApiAsync("audio.searchAlbums", new
-            {
-                q = normalizedQuery,
-                count = requested,
-                offset
-            }, cancellationToken);
-            IReadOnlyList<VkMusicPlaylist> page = ParsePlaylists(result.RootElement, true);
-            foreach (VkMusicPlaylist album in page)
-            {
-                if (!string.IsNullOrWhiteSpace(artistQuery)
-                    ? !MatchesSearchText(album.Artist, artistQuery)
-                    : !MatchesSearchText(album.Title + " " + album.Artist, normalizedQuery))
-                    continue;
-                if (seen.Add(album.OwnerId + "_" + album.Id))
-                    albums.Add(album);
-            }
-            if (page.Count < requested) break;
-        }
-        return albums;
+            query = normalizedQuery,
+            need_blocks = 1,
+            extended = 1
+        }, cancellationToken);
+        return ParsePlaylists(result.RootElement, true)
+            .Where(album => !string.IsNullOrWhiteSpace(artistQuery)
+                ? MatchesSearchText(album.Artist, artistQuery)
+                : MatchesSearchText(album.Title + " " + album.Artist, normalizedQuery))
+            .Take(Math.Clamp(count, 1, 1000))
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(
@@ -506,27 +466,30 @@ internal sealed class VkMusicLibraryService
         string query, int count = 12, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicArtist>();
-        using JsonDocument result = await CallApiAsync("audio.searchArtists", new
+        using JsonDocument result = await CallApiAsync("catalog.getAudioSearch", new
         {
-            q = query.Trim(),
-            count = Math.Clamp(count, 1, 50),
-            offset = 0
+            query = query.Trim(),
+            need_blocks = 1,
+            extended = 1
         }, cancellationToken);
-        return ParseArtists(result.RootElement).Take(Math.Clamp(count, 1, 50)).ToArray();
+        return ParseArtists(result.RootElement)
+            .Take(Math.Clamp(count, 1, 50))
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
         string artistId, string artistName, int count = 100, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(artistId)) return Array.Empty<VkMusicPlaylist>();
-        using JsonDocument result = await CallApiAsync("audio.getAlbumsByArtist", new
+        using JsonDocument result = await CallApiAsync("catalog.getAudioArtist", new
         {
             artist_id = artistId,
-            count = Math.Clamp(count, 1, 100),
-            offset = 0
+            need_blocks = 1,
+            extended = 1
         }, cancellationToken);
         return ParsePlaylists(result.RootElement, true)
             .Select(album => album with { Artist = artistName })
+            .Take(Math.Clamp(count, 1, 500))
             .ToArray();
     }
 
@@ -544,100 +507,86 @@ internal sealed class VkMusicLibraryService
             if (!long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
                 !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
                 continue;
-            string identity = track.OwnerId + "_" + track.Id;
-            if (seen.Add(identity)) uniqueTracks.Add(track);
+            if (seen.Add(track.OwnerId + "_" + track.Id))
+                uniqueTracks.Add(track);
             if (uniqueTracks.Count == 50) break;
         }
         if (uniqueTracks.Count == 0)
             throw new InvalidOperationException("В подборке нет треков, которые VK может добавить в плейлист.");
 
-        using JsonDocument created = await CallApiAsync("audio.createPlaylist", new
+        // VK Music's native save operation creates the playlist and adds all
+        // tracks in one transaction-like request. Do not create an empty list
+        // first and then call a separate, failing add endpoint.
+        string audioIds = string.Join(",", uniqueTracks.Select(track =>
+            track.OwnerId + "_" + track.Id +
+            (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
+
+        using JsonDocument saved = await CallApiAsync("execute.savePlaylist", new
         {
             owner_id = _userId,
-            title = title.Trim()
-        }, cancellationToken);
-        long playlistId = FindCreatedPlaylistId(UnwrapResponse(created.RootElement));
+            playlist_id = 0,
+            title = title.Trim(),
+            description = "",
+            audio_ids_to_add = audioIds
+        }, cancellationToken, TimeSpan.FromSeconds(90));
+
+        JsonElement response = UnwrapResponse(saved.RootElement);
+        long playlistId = FindCreatedPlaylistId(response);
         if (playlistId <= 0)
             throw new InvalidOperationException(
-                "VK ответил на создание плейлиста, но не вернул его ID: " + created.RootElement.GetRawText());
+                "VK принял запрос сохранения, но не вернул ID созданного плейлиста. Ответ: " +
+                response.GetRawText());
 
+        string[] missing = Array.Empty<string>();
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using JsonDocument verification = await CallApiAsync("audio.get", new
+            {
+                owner_id = _userId,
+                album_id = playlistId,
+                count = 100,
+                offset = 0,
+                extended = 1
+            }, cancellationToken, TimeSpan.FromSeconds(45));
+            var savedIds = ParseTracks(verification.RootElement)
+                .Select(track => track.OwnerId + "_" + track.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            missing = uniqueTracks
+                .Select(track => track.OwnerId + "_" + track.Id)
+                .Where(identity => !savedIds.Contains(identity))
+                .ToArray();
+            if (missing.Length == 0) return;
+            if (attempt < 5) await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+        }
+
+        // Verification failed: remove the newly-created list rather than leave
+        // a misleading partial result in the user's library.
+        bool deleted = false;
         try
         {
-            const int batchSize = 50;
-            for (int offset = 0; offset < uniqueTracks.Count; offset += batchSize)
+            using JsonDocument cleanup = await CallApiAsync("audio.deletePlaylist", new
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                string audioIds = string.Join(",", uniqueTracks.Skip(offset).Take(batchSize).Select(track =>
-                    track.OwnerId + "_" + track.Id +
-                    (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
-
-                // Use the same write endpoint as the VK Music web client.
-                // Its contract explicitly accepts owner_id, playlist_id and audio_ids.
-                using JsonDocument added = await CallApiAsync("execute.addAudioToPlaylist", new
-                {
-                    owner_id = _userId,
-                    playlist_id = playlistId,
-                    audio_ids = audioIds
-                }, cancellationToken, TimeSpan.FromSeconds(90));
-                JsonElement addResponse = UnwrapResponse(added.RootElement);
-                if (addResponse.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-                    throw new InvalidOperationException("VK вернул пустой ответ при добавлении треков.");
-
-                string[] missing = Array.Empty<string>();
-                for (int verificationAttempt = 0; verificationAttempt < 5; verificationAttempt++)
-                {
-                    using JsonDocument verification = await CallApiAsync("audio.get", new
-                    {
-                        owner_id = _userId,
-                        album_id = playlistId,
-                        count = 100,
-                        offset = 0
-                    }, cancellationToken, TimeSpan.FromSeconds(45));
-                    var savedIds = ParseTracks(verification.RootElement)
-                        .Select(track => track.OwnerId + "_" + track.Id)
-                        .ToHashSet(StringComparer.Ordinal);
-                    missing = uniqueTracks
-                        .Select(track => track.OwnerId + "_" + track.Id)
-                        .Where(identity => !savedIds.Contains(identity))
-                        .ToArray();
-                    if (missing.Length == 0) break;
-                    if (verificationAttempt < 4)
-                        await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-                }
-                if (missing.Length > 0)
-                    throw new InvalidOperationException(
-                        "После пяти проверок VK не показал в плейлисте " +
-                        missing.Length + " из " + uniqueTracks.Count + " треков.");
-            }
+                owner_id = _userId,
+                playlist_id = playlistId
+            }, CancellationToken.None);
+            deleted = true;
         }
-        catch (Exception addError)
-        {
-            bool deleted = false;
-            try
-            {
-                using JsonDocument cleanup = await CallApiAsync("audio.deletePlaylist", new
-                {
-                    owner_id = _userId,
-                    playlist_id = playlistId
-                }, CancellationToken.None);
-                deleted = true;
-            }
-            catch { }
+        catch { }
 
-            string cleanupMessage = deleted
-                ? "Созданный пустой/неполный плейлист удалён."
-                : "Плейлист с ID " + playlistId + " мог остаться в VK; проверьте его перед повторным сохранением.";
-            throw new InvalidOperationException(
-                "VK создал плейлист, но не добавил всю подборку. " + cleanupMessage +
-                " Причина: " + addError.Message, addError);
-        }
+        string cleanupMessage = deleted
+            ? "Созданный неполный плейлист удалён."
+            : "Плейлист с ID " + playlistId + " мог остаться в VK; проверьте его перед повторным сохранением.";
+        throw new InvalidOperationException(
+            "VK создал плейлист, но проверка не подтвердила " + missing.Length +
+            " из " + uniqueTracks.Count + " треков. " + cleanupMessage);
     }
 
     private static long FindCreatedPlaylistId(JsonElement node)
     {
         if (node.ValueKind == JsonValueKind.Object)
         {
-            if (TryString(node, "id", out string id) &&
+            if ((TryString(node, "id", out string id) || TryString(node, "playlist_id", out id)) &&
                 long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed) &&
                 parsed > 0)
                 return parsed;
