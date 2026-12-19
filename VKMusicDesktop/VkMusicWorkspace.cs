@@ -1091,21 +1091,20 @@ internal sealed class VkMusicWorkspace : UserControl
         var label = new TextBlock
         {
             Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
-            Foreground = Brush("#A1A1A1"),
+            Foreground = Brush("#A1A1A1"), Width = 76, Height = 28,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.NoWrap
         };
+        // Use exactly the same fixed-size glyph-centering path as the
+        // standalone symbols in the other action buttons.
+        CenterGlyphInk(label, 76, 28);
         CenterGlyphInk(arrow, 28, 28);
         content.Children.Add(arrow);
         content.Children.Add(label);
         content.Loaded += (_, _) =>
         {
-            // Center the complete visible word between the button's top and
-            // bottom edges. Do not align only the capital "С": that moves the
-            // remaining letters and descenders down toward the lower edge.
-            CenterGlyphInk(label, content.ActualWidth, content.ActualHeight);
-
             var labelMetrics = MeasureActionGlyph(label);
             var labelInk = labelMetrics.BuildGeometry(new Point(0, 0)).Bounds;
             var labelLeft = (content.ActualWidth - labelMetrics.Width) / 2 + labelInk.Left;
