@@ -1270,12 +1270,6 @@ internal sealed class VkMusicWorkspace : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand
         };
-        _coverPreviewImage.MouseLeftButtonUp += (_, e) =>
-        {
-            if (!_coverPreviewFullScreen) EnterCoverFullScreen();
-            else ExitCoverFullScreen();
-            e.Handled = true;
-        };
         _coverPreviewFrame = new Border
         {
             Background = Brush("#111111"), BorderBrush = Brush("#3A3A3A"),
@@ -1313,15 +1307,26 @@ internal sealed class VkMusicWorkspace : UserControl
         overlay.Child = layout;
         overlay.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (!_coverPreviewFullScreen) return;
-            if (IsWithinVisualTree(e.OriginalSource as DependencyObject, _playerPanel)) return;
+            var source = e.OriginalSource as DependencyObject;
 
-            // In fullscreen, a click on the artwork or anywhere outside it
-            // exits fullscreen but keeps the cover preview open. Mark the
-            // preview-down event handled so the image's mouse-up handler
-            // cannot immediately enter fullscreen again.
-            ExitCoverFullScreen();
-            e.Handled = true;
+            // The player controls keep their own mouse input. Every other
+            // click in fullscreen has exactly one outcome: leave fullscreen.
+            if (_coverPreviewFullScreen)
+            {
+                if (IsWithinVisualTree(source, _playerPanel)) return;
+
+                ExitCoverFullScreen();
+                e.Handled = true;
+                return;
+            }
+
+            // In the normal preview, only clicking the artwork enters fullscreen.
+            // The dimmed background and close button retain their existing behavior.
+            if (IsWithinVisualTree(source, _coverPreviewFrame!))
+            {
+                EnterCoverFullScreen();
+                e.Handled = true;
+            }
         };
         overlay.KeyDown += (_, e) =>
         {
