@@ -724,6 +724,19 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public bool IsCurrentTrackSaved => GetCurrentQueueTrack() is { } track && IsTrackSaved(track);
 
+    private static string TrackFingerprint(VkMusicTrack track)
+    {
+        static string Normalize(string value) =>
+            string.Join(" ", value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                .Trim()
+                .ToUpperInvariant();
+
+        return string.Join("|",
+            Normalize(track.Artist),
+            Normalize(track.Title),
+            Math.Round(track.Duration).ToString(CultureInfo.InvariantCulture));
+    }
+
     private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id;
 
     private void RegisterPlaybackTrackIdentity(VkMusicTrack selectedTrack)
@@ -1062,7 +1075,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _loadingTrackPage = false;
             if (generation == _renderGeneration)
-                Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         }
     }
 
@@ -1291,8 +1304,6 @@ internal sealed class VkMusicWorkspace : UserControl
             _savedTrackIds.Remove(fingerprint);
             if (!string.IsNullOrWhiteSpace(savedId))
             {
-                long userId = 0;
-                _ = long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
                 // Remove only aliases that point to this exact saved copy.
                 foreach (string key in _savedTrackIds
                     .Where(pair => pair.Value == savedId)
