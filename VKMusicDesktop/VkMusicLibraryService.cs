@@ -773,6 +773,14 @@ internal sealed class VkMusicLibraryService
             return 0;
         }
 
+        if (node.ValueKind == JsonValueKind.Number &&
+            node.TryGetInt64(out long numericId) && numericId > 0)
+            return numericId;
+        if (node.ValueKind == JsonValueKind.String &&
+            long.TryParse(node.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long stringId) &&
+            stringId > 0)
+            return stringId;
+
         if (node.ValueKind == JsonValueKind.Object)
         {
             // Prefer the explicit playlist_id. An execute response may also
