@@ -1235,6 +1235,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 foreach (VkMusicTrack track in candidates)
                 {
+                    if (tracks.Count >= 600) break;
                     string identity = track.OwnerId + "_" + track.Id;
                     if (identity == seedIdentity) continue;
                     if (seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(track)))
@@ -1244,10 +1245,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
             AddUniqueTracks(_similarQueue);
 
-            // Continue through every recommendation page; there is no playlist-size cap.
-            // The recommendation parser preserves raw page entries so offset advances
-            // correctly even when VK repeats the same audio object within one page.
-            while (_similarHasMorePages && _getSimilarTracks is not null)
+            // Save at most 600 unique tracks; keep fetching only while the cap
+            // has not been reached. Raw page counts still drive the VK offset.
+            while (tracks.Count < 600 && _similarHasMorePages && _getSimilarTracks is not null)
             {
                 IReadOnlyList<VkMusicTrack> page =
                     await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
