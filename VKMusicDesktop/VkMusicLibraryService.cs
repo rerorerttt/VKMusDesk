@@ -476,29 +476,23 @@ internal sealed class VkMusicLibraryService
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(
-        string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "owned")
+        string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "all")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
-        await EnsureUserAsync();
         string needle = query.Trim();
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         const int pageSize = 100;
-        // The VK web client can return an empty list for filters="owned" even
-        // when the account has playlists. Read the normal list and identify
-        // ownership by the authoritative owner_id instead of trusting that filter.
-        string requestFilters = string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase)
-            ? "all" : filters;
+        // Search the exact same collection as LoadMyPlaylistsAsync: VK's
+        // default "all" filter. "owned" is not used by that screen and can
+        // return an empty response for playlists that are visibly present there.
         for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken, filters: requestFilters);
+                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken, filters: "all");
             foreach (VkMusicPlaylist item in batch)
             {
-                if (string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(item.OwnerId, _userId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
-                    continue;
                 string key = item.OwnerId + "_" + item.Id;
                 if (MatchesSearchText(item.Title, needle) && seen.Add(key))
                     matches.Add(item);
