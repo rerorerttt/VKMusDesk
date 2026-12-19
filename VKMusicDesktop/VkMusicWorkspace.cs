@@ -499,6 +499,18 @@ internal sealed class VkMusicWorkspace : UserControl
         _currentDuration = Math.Max(0, duration);
         _currentTrackStopped = stopped;
         _currentTrackPaused = paused;
+
+        // MainWindow reports the resolved stream ID on every player tick. Bind that
+        // ID to the selected library item before refreshing the player button, so
+        // periodic playback updates cannot make the same track look like a different item.
+        if (_currentPlaybackTrack is { } selectedTrack &&
+            !string.IsNullOrWhiteSpace(nextTrackId))
+        {
+            string selectedIdentity = TrackIdentity(selectedTrack);
+            if (!string.Equals(nextTrackId, selectedIdentity, StringComparison.Ordinal))
+                _playbackTrackSourceIdentities[nextTrackId] = selectedIdentity;
+        }
+
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
         _artist.Text = string.IsNullOrWhiteSpace(artist) ? "VK Музыка" : artist;
         UpdateCurrentTrackSaveButton();
@@ -1081,11 +1093,12 @@ internal sealed class VkMusicWorkspace : UserControl
         string savedId = _savedTrackIds.TryGetValue(identity, out string? existingSavedId)
             ? existingSavedId
             : track.Id;
-        RefreshTrackSaveButtons(track);
+
         try
         {
             if (saved)
             {
+                // Optimistically flip every matching control before waiting for VK.
                 _myTrackIds.Remove(identity);
                 _savedTrackIds.Remove(identity);
                 RefreshTrackSaveButtons(track);
@@ -1108,9 +1121,11 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             else
             {
-                long userId = await _library.GetUserIdAsync();
+                // The player button is refreshed immediately, not after GetUserIdAsync
+                // or the network request. Roll back only if VK rejects audio.add.
                 _myTrackIds.Add(identity);
                 RefreshTrackSaveButtons(track);
+
                 string newSavedId;
                 try
                 {
@@ -1123,12 +1138,20 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
 
                 _savedTrackIds[identity] = newSavedId;
-                _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = identity;
                 string? syncWarning = null;
-                try { await SaveTrackLinksAsync(); }
-                catch (Exception ex) { syncWarning = "Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message; }
+                try
+                {
+                    long userId = await _library.GetUserIdAsync();
+                    _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = identity;
+                    await SaveTrackLinksAsync();
+                }
+                catch (Exception ex)
+                {
+                    syncWarning = "Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message;
+                }
                 SetStatus(syncWarning ?? "Трек добавлен в мои треки");
             }
+
             return IsTrackSaved(track);
         }
         catch (Exception ex)
