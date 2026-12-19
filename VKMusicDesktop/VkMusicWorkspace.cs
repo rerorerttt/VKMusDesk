@@ -268,6 +268,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, IsEnabled = false, Opacity = 1,
+            ClickMode = ClickMode.Press,
             ToolTip = "Добавить трек в мои треки",
             Margin = new Thickness(0, 0, 3, 0)
         };
