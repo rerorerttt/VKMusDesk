@@ -548,7 +548,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 14)
         });
 
-        _content.Children.Add(CreateSearchCategoryBlock("Мои плейлисты", SearchCategory.MyPlaylists, query));
+        _content.Children.Add(CreateSearchCategoryBlock("Мои плейлисты и альбомы", SearchCategory.MyPlaylists, query));
         _content.Children.Add(CreateSearchCategoryBlock("Мои треки", SearchCategory.MyTracks, query));
         _content.Children.Add(CreateSearchCategoryBlock("Все треки", SearchCategory.AllTracks, query));
         _content.Children.Add(CreateSearchCategoryBlock("Все плейлисты", SearchCategory.AllPlaylists, query));
