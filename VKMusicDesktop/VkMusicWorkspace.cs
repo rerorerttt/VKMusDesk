@@ -88,7 +88,21 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Dictionary<string, string> _playbackTrackSourceIdentities = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TrackSaveOperation> _trackSaveOperations = new(StringComparer.Ordinal);
+
+    private sealed class TrackSaveOperation
+    {
+        public TrackSaveOperation(VkMusicTrack track, bool desiredSaved)
+        {
+            Track = track;
+            DesiredSaved = desiredSaved;
+        }
+
+        public VkMusicTrack Track { get; }
+        public bool DesiredSaved { get; set; }
+        public long Revision { get; set; }
+        public Task<bool>? WorkerTask { get; set; }
+    }
     private readonly Dictionary<string, List<Button>> _playlistSaveButtons = new(StringComparer.Ordinal);
     private readonly HashSet<string> _playlistSaveInFlight = new(StringComparer.Ordinal);
     private double _currentDuration;
@@ -282,7 +296,6 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveCurrentTrackButton.Click += async (_, e) =>
         {
             e.Handled = true;
-            if (!_saveCurrentTrackButton.IsEnabled) return;
             VkMusicTrack? track = GetCurrentQueueTrack();
             if (track is not null) await ToggleTrackSavedAsync(track);
         };
@@ -748,8 +761,18 @@ internal sealed class VkMusicWorkspace : UserControl
     // The save-state rule is intentionally identical to 0.002:
     // a track is saved only when its audio ID or artist/title fingerprint
     // is present in the confirmed VK library state.
-    private bool IsTrackSaved(VkMusicTrack track) =>
-        _myTrackIds.Contains(track.Id) || _myTrackIds.Contains(TrackFingerprint(track));
+    private bool IsTrackSaved(VkMusicTrack track)
+    {
+        string operationIdentity = TrackSaveOperationIdentity(track);
+        if (_trackSaveOperations.TryGetValue(operationIdentity, out TrackSaveOperation? operation))
+            return operation.DesiredSaved;
+        return IsTrackSavedConfirmed(track);
+    }
+
+    private bool IsTrackSavedConfirmed(VkMusicTrack track) =>
+        _myTrackIds.Contains(track.Id) ||
+        _myTrackIds.Contains(SavedStateIdentity(track)) ||
+        _myTrackIds.Contains(TrackFingerprint(track));
 
     private string TrackSaveOperationIdentity(VkMusicTrack track) =>
         TrackFingerprint(track);
@@ -838,11 +861,11 @@ internal sealed class VkMusicWorkspace : UserControl
     private void RefreshTrackSaveButton(VkMusicTrack track, Button button)
     {
         bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(TrackSaveOperationIdentity(track));
         button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
         button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
         button.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-        button.IsEnabled = !busy;
+        // Keep the control clickable while VK is processing. Further clicks
+        // change the queued target state instead of being discarded.
     }
 
     private void RefreshTrackSaveButtons(VkMusicTrack track)
@@ -1133,87 +1156,189 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
+    private Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
-        // Preserve the original 0.002 VK interaction: wait for the API result,
-        // then update the shared state and every visible instance of this track.
-        string key = track.Id;
-        string fingerprint = TrackFingerprint(track);
         string operationIdentity = TrackSaveOperationIdentity(track);
-        if (!_trackSaveInFlight.Add(operationIdentity))
-            return IsTrackSaved(track);
+        if (!_trackSaveOperations.TryGetValue(operationIdentity, out TrackSaveOperation? operation))
+        {
+            bool confirmedSaved = IsTrackSavedConfirmed(track);
+            operation = new TrackSaveOperation(track, !confirmedSaved);
+            _trackSaveOperations.Add(operationIdentity, operation);
+        }
+        else
+        {
+            // Every click flips the latest requested state, not the last API
+            // response. This preserves the parity of arbitrarily rapid clicks.
+            operation.DesiredSaved = !operation.DesiredSaved;
+            operation.Revision++;
+        }
 
-        bool saved = IsTrackSaved(track);
-        string savedId = _savedTrackIds.TryGetValue(key, out string? id)
-            ? id
-            : _savedTrackIds.TryGetValue(fingerprint, out string? fingerprintId)
-                ? fingerprintId
-                : _savedTrackIds.TryGetValue(SavedStateIdentity(track), out string? identityId)
-                    ? identityId
-                    : key;
         RefreshTrackSaveButtons(track);
+        operation.WorkerTask ??= ProcessTrackSaveQueueAsync(operationIdentity, operation);
+        return operation.WorkerTask;
+    }
 
+    private async Task<bool> ProcessTrackSaveQueueAsync(
+        string operationIdentity, TrackSaveOperation operation)
+    {
         try
         {
-            if (saved)
+            while (true)
             {
-                await _library.RemoveTrackFromMyMusicAsync(savedId);
-                // Remove every saved-state alias that points to the same VK copy.
-                // This prevents a second row with the same fingerprint but another
-                // source ID from keeping a stale cross after deletion.
-                string[] aliases = _savedTrackIds
-                    .Where(pair => string.Equals(pair.Value, savedId, StringComparison.Ordinal))
-                    .Select(pair => pair.Key)
-                    .ToArray();
-                foreach (string alias in aliases)
-                {
-                    _myTrackIds.Remove(alias);
-                    _savedTrackIds.Remove(alias);
-                }
-                _myTrackIds.Remove(key);
-                _myTrackIds.Remove(fingerprint);
-                _savedTrackIds.Remove(key);
-                _savedTrackIds.Remove(fingerprint);
-                _savedTrackIds.Remove(SavedStateIdentity(track));
-                string? syncWarning = null;
-                try { await SaveTrackLinksAsync(); }
-                catch (Exception ex) { syncWarning = "Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message; }
-                SetStatus(syncWarning ?? "Трек удалён из моих треков");
-            }
-            else
-            {
-                string newSavedId = await _library.AddTrackToMyMusicAsync(track);
-                _myTrackIds.Add(key);
-                _myTrackIds.Add(fingerprint);
-                _savedTrackIds[key] = newSavedId;
-                _savedTrackIds[fingerprint] = newSavedId;
+                bool confirmedSaved = IsTrackSavedConfirmed(operation.Track);
+                bool targetSaved = operation.DesiredSaved;
+                if (confirmedSaved == targetSaved)
+                    return confirmedSaved;
 
-                string? syncWarning = null;
+                long requestRevision = operation.Revision;
                 try
                 {
-                    long userId = await _library.GetUserIdAsync();
-                    _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = SavedStateIdentity(track);
-                    await SaveTrackLinksAsync();
+                    if (targetSaved)
+                    {
+                        string savedId = await _library.AddTrackToMyMusicAsync(operation.Track);
+                        await RegisterConfirmedSavedTrackAsync(operation.Track, savedId);
+                        string? syncWarning = null;
+                        try { await SaveTrackLinksAsync(); }
+                        catch (Exception ex)
+                        {
+                            syncWarning = "Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message;
+                        }
+                        SetStatus(syncWarning ?? "Трек добавлен в мои треки");
+                    }
+                    else
+                    {
+                        string savedId = ResolveSavedTrackId(operation.Track);
+                        await _library.RemoveTrackFromMyMusicAsync(savedId);
+                        UnregisterConfirmedSavedTrack(operation.Track, savedId);
+                        string? syncWarning = null;
+                        try { await SaveTrackLinksAsync(); }
+                        catch (Exception ex)
+                        {
+                            syncWarning = "Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message;
+                        }
+                        SetStatus(syncWarning ?? "Трек удалён из моих треков");
+                    }
                 }
                 catch (Exception ex)
                 {
-                    syncWarning = "Трек добавлен в VK, но локальная синхронизация не сохранена: " + ex.Message;
-                }
-                SetStatus(syncWarning ?? "Трек добавлен в мои треки");
-            }
+                    // A timeout can happen after VK has already applied the
+                    // mutation. Read the actual library before deciding whether
+                    // to roll back the requested state or retry the newer target.
+                    try
+                    {
+                        VkMusicTrack? actual = await FindSavedTrackCopyAsync(operation.Track);
+                        if (actual is not null)
+                            await RegisterConfirmedSavedTrackAsync(operation.Track, actual.Id);
+                        else
+                            UnregisterConfirmedSavedTrack(operation.Track, ResolveSavedTrackId(operation.Track));
+                        try { await SaveTrackLinksAsync(); } catch { }
 
-            return IsTrackSaved(track);
-        }
-        catch (Exception ex)
-        {
-            SetStatus("VK не изменил мои треки: " + ex.Message);
-            return IsTrackSaved(track);
+                        bool actualSaved = actual is not null;
+                        SetStatus("Состояние проверено по VK после ошибки запроса: " + ex.Message);
+
+                        if (operation.Revision == requestRevision)
+                        {
+                            operation.DesiredSaved = actualSaved;
+                            return actualSaved;
+                        }
+
+                        if (operation.DesiredSaved == actualSaved)
+                            return actualSaved;
+                    }
+                    catch (Exception reconcileError)
+                    {
+                        // Do not pretend that the requested state was applied.
+                        // Preserve the last confirmed state and stop this queue.
+                        operation.DesiredSaved = IsTrackSavedConfirmed(operation.Track);
+                        SetStatus("Не удалось подтвердить состояние трека в VK: " + reconcileError.Message);
+                        return operation.DesiredSaved;
+                    }
+                }
+
+                RefreshTrackSaveButtons(operation.Track);
+            }
         }
         finally
         {
-            _trackSaveInFlight.Remove(operationIdentity);
-            RefreshTrackSaveButtons(track);
+            if (_trackSaveOperations.TryGetValue(operationIdentity, out TrackSaveOperation? current) &&
+                ReferenceEquals(current, operation))
+                _trackSaveOperations.Remove(operationIdentity);
+            RefreshTrackSaveButtons(operation.Track);
         }
+    }
+
+    private string ResolveSavedTrackId(VkMusicTrack track)
+    {
+        string key = track.Id;
+        string fingerprint = TrackFingerprint(track);
+        string identity = SavedStateIdentity(track);
+        return _savedTrackIds.TryGetValue(key, out string? id) ? id :
+            _savedTrackIds.TryGetValue(identity, out string? identityId) ? identityId :
+            _savedTrackIds.TryGetValue(fingerprint, out string? fingerprintId) ? fingerprintId :
+            key;
+    }
+
+    private async Task RegisterConfirmedSavedTrackAsync(VkMusicTrack track, string savedId)
+    {
+        string key = track.Id;
+        string fingerprint = TrackFingerprint(track);
+        string identity = SavedStateIdentity(track);
+        _myTrackIds.Add(key);
+        _myTrackIds.Add(identity);
+        _myTrackIds.Add(fingerprint);
+        _savedTrackIds[key] = savedId;
+        _savedTrackIds[identity] = savedId;
+        _savedTrackIds[fingerprint] = savedId;
+
+        try
+        {
+            long userId = await _library.GetUserIdAsync();
+            _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + savedId] = identity;
+        }
+        catch
+        {
+            // The VK mutation itself is already confirmed; local alias persistence
+            // is attempted by the caller and must not reverse the confirmed state.
+        }
+    }
+
+    private void UnregisterConfirmedSavedTrack(VkMusicTrack track, string savedId)
+    {
+        string[] aliases = _savedTrackIds
+            .Where(pair => string.Equals(pair.Value, savedId, StringComparison.Ordinal))
+            .Select(pair => pair.Key)
+            .ToArray();
+        foreach (string alias in aliases)
+        {
+            _myTrackIds.Remove(alias);
+            _savedTrackIds.Remove(alias);
+        }
+
+        _myTrackIds.Remove(track.Id);
+        _myTrackIds.Remove(SavedStateIdentity(track));
+        _myTrackIds.Remove(TrackFingerprint(track));
+        _savedTrackIds.Remove(track.Id);
+        _savedTrackIds.Remove(SavedStateIdentity(track));
+        _savedTrackIds.Remove(TrackFingerprint(track));
+    }
+
+    private async Task<VkMusicTrack?> FindSavedTrackCopyAsync(VkMusicTrack sourceTrack)
+    {
+        const int pageSize = 200;
+        const int maxPages = 100;
+        string fingerprint = TrackFingerprint(sourceTrack);
+        string knownSavedId = ResolveSavedTrackId(sourceTrack);
+        for (int pageIndex = 0; pageIndex < maxPages; pageIndex++)
+        {
+            IReadOnlyList<VkMusicTrack> page = await _library.GetMyTracksAsync(
+                offset: pageIndex * pageSize, count: pageSize);
+            VkMusicTrack? match = page.FirstOrDefault(track =>
+                string.Equals(track.Id, knownSavedId, StringComparison.Ordinal) ||
+                string.Equals(TrackFingerprint(track), fingerprint, StringComparison.Ordinal));
+            if (match is not null) return match;
+            if (page.Count < pageSize) return null;
+        }
+        throw new InvalidOperationException("Не удалось полностью проверить список сохранённых треков VK.");
     }
 
     private void RegisterPlaylistSaveButton(VkMusicPlaylist playlist, Button button)
@@ -1502,7 +1627,7 @@ internal sealed class VkMusicWorkspace : UserControl
         saveButton.Click += async (_, e) =>
         {
             e.Handled = true;
-            if (saveButton.IsEnabled) await ToggleTrackSavedAsync(track);
+            await ToggleTrackSavedAsync(track);
         };
         var spectrumButton = new Button
         {
