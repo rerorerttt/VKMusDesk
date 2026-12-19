@@ -890,7 +890,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 throw new InvalidOperationException("VK не вернул треки для сохранения этой подборки.");
 
             IReadOnlyList<VkMusicPlaylist> ownedPlaylists =
-                await _library.GetMyPlaylistsAsync(count: 100, filters: "owned");
+                await _library.SearchMyPlaylistsAsync("Подборка", filters: "owned");
             int nextNumber = ownedPlaylists
                 .Select(playlist => GetSavedCollectionNumber(playlist.Title))
                 .DefaultIfEmpty(0)
