@@ -2252,7 +2252,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 foreach (VkMusicTrack track in page)
                     if (seen.Add(track.OwnerId + "_" + track.Id))
                         tracks.Add(track);
-                if (page.Count < pageSize) break;
+
+                if (page.Count == 0) break;
+                if (playlist.TrackCount > 0)
+                {
+                    if (offset + pageSize >= playlist.TrackCount) break;
+                }
+                else if (page.Count < pageSize)
+                    break;
             }
 
             playlist = playlist with { TrackCount = tracks.Count };
