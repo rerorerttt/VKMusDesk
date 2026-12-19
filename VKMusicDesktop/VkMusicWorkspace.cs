@@ -1067,7 +1067,7 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             var tracks = (await _library.GetPlaylistTracksAsync(playlist)).ToList();
-            if (tracks.Count > 0)
+            if (playlist.TrackCount <= 0 && tracks.Count > 0)
             {
                 playlist = playlist with { TrackCount = tracks.Count };
                 _openedPlaylist = playlist;
