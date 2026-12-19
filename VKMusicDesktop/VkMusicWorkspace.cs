@@ -1245,23 +1245,13 @@ internal sealed class VkMusicWorkspace : UserControl
             AddUniqueTracks(_similarQueue);
 
             // Continue through every recommendation page; there is no playlist-size cap.
-            // A repeated page signature is a defensive stop for a broken VK offset response.
-            var pageSignatures = new HashSet<string>(StringComparer.Ordinal);
+            // The recommendation parser preserves raw page entries so offset advances
+            // correctly even when VK repeats the same audio object within one page.
             while (_similarHasMorePages && _getSimilarTracks is not null)
             {
                 IReadOnlyList<VkMusicTrack> page =
                     await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
                 if (page.Count == 0)
-                {
-                    _similarHasMorePages = false;
-                    break;
-                }
-
-                string pageSignature = string.Join(",",
-                    page.Select(track => track.OwnerId + "_" + track.Id)
-                        .Distinct(StringComparer.Ordinal)
-                        .OrderBy(identity => identity, StringComparer.Ordinal));
-                if (!pageSignatures.Add(pageSignature))
                 {
                     _similarHasMorePages = false;
                     break;
