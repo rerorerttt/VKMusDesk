@@ -182,9 +182,16 @@ internal sealed class VkMusicLibraryService
             offset = Math.Max(0, offset),
             shuffle = 0
         }, cancellationToken);
-        return ParseTracks(result.RootElement)
-            .Where(track => !string.IsNullOrWhiteSpace(track.Id) && !string.IsNullOrWhiteSpace(track.OwnerId))
-            .ToArray();
+        string responseJson = result.RootElement.GetRawText();
+        // Recommendation responses can be relatively large. Parse and normalize them
+        // away from the WPF dispatcher so the first request cannot stall the interface.
+        return await Task.Run(() =>
+        {
+            using JsonDocument response = JsonDocument.Parse(responseJson);
+            return (IReadOnlyList<VkMusicTrack>)ParseTracks(response.RootElement)
+                .Where(track => !string.IsNullOrWhiteSpace(track.Id) && !string.IsNullOrWhiteSpace(track.OwnerId))
+                .ToArray();
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 50, CancellationToken cancellationToken = default)
@@ -304,11 +311,15 @@ internal sealed class VkMusicLibraryService
                         if (!root.TryGetProperty("value", out JsonElement value))
                             throw new InvalidOperationException("VK API " + method + " вернул пустой ответ.");
                         string responseJson = value.GetRawText();
-                        using JsonDocument parsed = JsonDocument.Parse(responseJson);
-                        if (parsed.RootElement.ValueKind == JsonValueKind.Object &&
-                            parsed.RootElement.TryGetProperty("error", out JsonElement apiError))
-                            throw new InvalidOperationException("VK API " + method + ": " + apiError.ToString());
-                        return JsonDocument.Parse(responseJson);
+                        // JSON parsing of large VK payloads must not run on the UI thread.
+                        return await Task.Run(() =>
+                        {
+                            using JsonDocument parsed = JsonDocument.Parse(responseJson);
+                            if (parsed.RootElement.ValueKind == JsonValueKind.Object &&
+                                parsed.RootElement.TryGetProperty("error", out JsonElement apiError))
+                                throw new InvalidOperationException("VK API " + method + ": " + apiError.ToString());
+                            return JsonDocument.Parse(responseJson);
+                        }, cancellationToken);
                     }
                 }
                 await Task.Delay(100, cancellationToken);
