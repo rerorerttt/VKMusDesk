@@ -76,11 +76,11 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _isMyMusicView;
     private bool _isHistoryView;
     private const int PlaybackHistoryLimit = 1000;
-    private static readonly string PlaybackHistoryDirectory = Path.Combine(
+    private static readonly string PlaybackHistoryDirectory = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusDesk");
-    private static readonly string PlaybackHistoryPath = Path.Combine(
+    private static readonly string PlaybackHistoryPath = System.IO.Path.Combine(
         PlaybackHistoryDirectory, "playback-history.jsonl");
-    private static readonly string LegacyPlaybackHistoryPath = Path.Combine(
+    private static readonly string LegacyPlaybackHistoryPath = System.IO.Path.Combine(
         PlaybackHistoryDirectory, "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
