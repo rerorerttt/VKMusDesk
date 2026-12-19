@@ -82,6 +82,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private int _trackPageOffset;
     private int _playlistPageOffset;
     private readonly HashSet<string> _myTrackIds = new(StringComparer.Ordinal);
+    // VK can briefly return a deleted audio copy in a subsequent audio.get response.
+    // Keep confirmed deletions suppressed for this workspace session until re-added.
+    private readonly HashSet<string> _recentlyDeletedTrackIdentities = new(StringComparer.Ordinal);
     private readonly HashSet<string> _myPlaylistKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedCopySourceIdentities = new(StringComparer.Ordinal);
@@ -753,6 +756,14 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id;
 
+    private IReadOnlyList<VkMusicTrack> FilterRecentlyDeletedTracks(IReadOnlyList<VkMusicTrack> tracks)
+    {
+        if (_recentlyDeletedTrackIdentities.Count == 0) return tracks;
+        return tracks.Where(track =>
+            !_recentlyDeletedTrackIdentities.Contains(TrackIdentity(track)) &&
+            !_recentlyDeletedTrackIdentities.Contains(SavedStateIdentity(track))).ToArray();
+    }
+
     private void RegisterPlaybackTrackIdentity(VkMusicTrack selectedTrack)
     {
         if (string.IsNullOrWhiteSpace(_currentTrackId)) return;
@@ -1007,7 +1018,12 @@ internal sealed class VkMusicWorkspace : UserControl
             const int firstPlaylistPage = 20;
             Task<IReadOnlyList<VkMusicTrack>> tracksTask = _library.GetMyTracksAsync(count: firstTrackPage);
             Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = _library.GetMyPlaylistsAsync(count: firstPlaylistPage);
-            try { tracks = await tracksTask; }
+            try
+            {
+                IReadOnlyList<VkMusicTrack> responseTracks = await tracksTask;
+                _trackPageOffset = responseTracks.Count;
+                tracks = FilterRecentlyDeletedTracks(responseTracks);
+            }
             catch (Exception ex) { tracksError = ex.Message; }
             if (generation != _navigationGeneration) return;
             if (tracksError is null)
@@ -1015,8 +1031,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 foreach (var track in tracks)
                     RegisterSavedTrackCopy(track);
                 ShowTracks(tracks, "Сохранённые треки");
-                _trackPageOffset = tracks.Count;
-                _hasMoreTrackPages = tracks.Count > 0;
+                _hasMoreTrackPages = tracks.Count > 0 || _trackPageOffset > 0;
                 await Task.Yield();
                 if (generation != _navigationGeneration) return;
             }
@@ -1087,9 +1102,11 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             await _trackRenderTask;
             if (generation != _renderGeneration || !_isMyMusicView) return;
-            var page = await _library.GetMyTracksAsync(offset: _trackPageOffset, count: 80);
+            var responsePage = await _library.GetMyTracksAsync(offset: _trackPageOffset, count: 80);
             if (generation != _renderGeneration || !_isMyMusicView) return;
-            if (page.Count == 0)
+            _trackPageOffset += responsePage.Count;
+            var page = FilterRecentlyDeletedTracks(responsePage);
+            if (responsePage.Count == 0)
             {
                 _hasMoreTrackPages = false;
                 return;
@@ -1098,7 +1115,6 @@ internal sealed class VkMusicWorkspace : UserControl
             var unseen = page
                 .Where(track => _loadedTrackKeys.Add(track.OwnerId + "_" + track.Id))
                 .ToArray();
-            _trackPageOffset += page.Count;
             if (unseen.Length == 0)
             {
                 _hasMoreTrackPages = false;
@@ -1401,6 +1417,9 @@ internal sealed class VkMusicWorkspace : UserControl
         string fingerprint = TrackFingerprint(track);
         if (saved)
         {
+            _recentlyDeletedTrackIdentities.Remove(identity);
+            if (!string.IsNullOrWhiteSpace(savedId))
+                _recentlyDeletedTrackIdentities.Remove(savedId);
             _myTrackIds.Add(identity);
             if (!string.IsNullOrWhiteSpace(savedId))
             {
@@ -1410,6 +1429,9 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         else
         {
+            _recentlyDeletedTrackIdentities.Add(identity);
+            if (!string.IsNullOrWhiteSpace(savedId))
+                _recentlyDeletedTrackIdentities.Add(savedId);
             string? previousSavedCopyIdentity = savedId;
             if (string.IsNullOrWhiteSpace(previousSavedCopyIdentity) &&
                 _savedTrackIds.TryGetValue(identity, out string? linkedIdentity))
