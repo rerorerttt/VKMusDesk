@@ -267,12 +267,14 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveCurrentTrackButton.MouseEnter += (_, _) =>
         {
             _saveCurrentTrackButtonHovered = true;
-            _saveCurrentTrackButton.Foreground = Brush("#FFFFFF");
+            VkMusicTrack? track = GetCurrentQueueTrack();
+            if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
         _saveCurrentTrackButton.MouseLeave += (_, _) =>
         {
             _saveCurrentTrackButtonHovered = false;
-            _saveCurrentTrackButton.Foreground = Brush(IsCurrentTrackSaved ? "#F5F5F5" : "#A1A1A1");
+            VkMusicTrack? track = GetCurrentQueueTrack();
+            if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
         _saveCurrentTrackButton.Click += async (_, e) =>
         {
@@ -804,15 +806,14 @@ internal sealed class VkMusicWorkspace : UserControl
         if (track is null)
         {
             _saveCurrentTrackButton.IsEnabled = false;
+            _saveCurrentTrackButton.Content = CreateCenteredActionGlyph("+", 21, FontWeights.Light);
+            _saveCurrentTrackButton.ToolTip = "Добавить трек в мои треки";
             return;
         }
-        bool saved = IsTrackSaved(track);
-        bool busy = _trackSaveInFlight.Contains(TrackIdentity(track));
-        _saveCurrentTrackButton.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
-        _saveCurrentTrackButton.ToolTip = saved ? "Удалить трек из моих треков" : "Добавить трек в мои треки";
-        _saveCurrentTrackButton.IsEnabled = !busy;
-        _saveCurrentTrackButton.Foreground = Brush(_saveCurrentTrackButtonHovered
-            ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
+
+        // The player uses exactly the same state, glyph, tooltip and in-flight
+        // rules as every save button rendered in a track row.
+        RefreshTrackSaveButton(track, _saveCurrentTrackButton);
     }
 
     private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
