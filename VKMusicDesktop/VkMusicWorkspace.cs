@@ -133,6 +133,16 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _seekUserInteracting;
     private bool _volumeUserInteracting;
         private VkMusicPlaylist? _openedPlaylist;
+    private sealed record CatalogPageSnapshot(
+        UIElement[] Content,
+        WrapPanel? PlaylistWrapHost,
+        bool IsMyMusicView,
+        bool IsMyPlaylistsView,
+        bool IsHistoryView,
+        VkMusicPlaylist? OpenedPlaylist,
+        string[] LoadedPlaylistKeys,
+        double ScrollOffset);
+    private readonly Stack<CatalogPageSnapshot> _catalogBackStack = new();
     private Border? _coverPreviewOverlay;
     private Image? _coverPreviewImage;
     private StackPanel? _coverPreviewHeaderPanel;
@@ -469,11 +479,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Grid.SetColumn(history, 2); grid.Children.Add(history);
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
-        back.Click += async (_, _) =>
-        {
-            _openedPlaylist = null;
-            await LoadPlaylistsAsync();
-        };
+        back.Click += (_, _) => NavigateBack();
         Grid.SetColumn(back, 3); grid.Children.Add(back);
 
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -917,6 +923,8 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     private async Task SearchCategoryAsync(SearchCategory category, string query)
+    {
+        SaveCatalogPageForBack();
     {
         query = query.Trim();
         if (query.Length == 0) return;
@@ -1565,6 +1573,8 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadMyMusicAsync()
     {
+        _catalogBackStack.Clear();
+    {
         _isHistoryView = false;
         _isMyMusicView = true;
         _isMyPlaylistsView = false;
@@ -1604,6 +1614,8 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     private async Task LoadHistoryAsync()
+    {
+        _catalogBackStack.Clear();
     {
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
@@ -1713,6 +1725,8 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     private async Task LoadPlaylistsAsync()
+    {
+        _catalogBackStack.Clear();
     {
         _isHistoryView = false;
         _isMyMusicView = false;
@@ -2229,7 +2243,52 @@ internal sealed class VkMusicWorkspace : UserControl
         return Task.CompletedTask;
     }
 
+    private void SaveCatalogPageForBack()
+    {
+        if (_content.Children.Count == 0) return;
+        _catalogBackStack.Push(new CatalogPageSnapshot(
+            _content.Children.Cast<UIElement>().ToArray(),
+            _playlistWrapHost,
+            _isMyMusicView,
+            _isMyPlaylistsView,
+            _isHistoryView,
+            _openedPlaylist,
+            _loadedPlaylistKeys.ToArray(),
+            _scrollViewer.VerticalOffset));
+        _backButton.Visibility = Visibility.Visible;
+    }
+
+    private void NavigateBack()
+    {
+        if (_catalogBackStack.Count == 0)
+        {
+            _backButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        CatalogPageSnapshot previous = _catalogBackStack.Pop();
+        ++_renderGeneration;
+        _content.Children.Clear();
+        foreach (UIElement element in previous.Content)
+            _content.Children.Add(element);
+        _playlistWrapHost = previous.PlaylistWrapHost;
+        _isMyMusicView = previous.IsMyMusicView;
+        _isMyPlaylistsView = previous.IsMyPlaylistsView;
+        _isHistoryView = previous.IsHistoryView;
+        _openedPlaylist = previous.OpenedPlaylist;
+        _loadedPlaylistKeys.Clear();
+        foreach (string key in previous.LoadedPlaylistKeys)
+            _loadedPlaylistKeys.Add(key);
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
+        _backButton.Visibility = _catalogBackStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _scrollViewer.ScrollToVerticalOffset(previous.ScrollOffset);
+        SetStatus("Возврат к предыдущему разделу");
+    }
+
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
+    {
+        SaveCatalogPageForBack();
     {
         _isHistoryView = false;
         _isMyMusicView = false;
