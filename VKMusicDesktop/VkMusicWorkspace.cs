@@ -806,6 +806,79 @@ internal sealed class VkMusicWorkspace : UserControl
         await PlayAtAsync(index);
     }
 
+    private void UpdateSimilarSaveButton()
+    {
+        if (_saveSimilarSelectionButton is null) return;
+        bool visible = _isSimilarMode && _similarQueue.Count > 0;
+        _saveSimilarSelectionButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        _saveSimilarSelectionButton.Content = _similarSelectionSaved
+            ? "Подборка сохранена" : "Сохранить подборку";
+        _saveSimilarSelectionButton.IsEnabled = visible && !_savingSimilarSelection && !_similarSelectionSaved;
+        _saveSimilarSelectionButton.Opacity = _savingSimilarSelection ? 0.65 : 1;
+    }
+
+    private async Task SaveSimilarSelectionAsync()
+    {
+        if (!_isSimilarMode || _similarSeedTrack is null || _savingSimilarSelection || _similarSelectionSaved)
+            return;
+
+        _savingSimilarSelection = true;
+        UpdateSimilarSaveButton();
+        try
+        {
+            SetStatus("Загружаем полный список подборки…");
+            IReadOnlyList<VkMusicTrack> fullRecommendations =
+                await _library.GetRecommendationsAsync(_similarSeedTrack, offset: 0, count: 1000);
+
+            var tracks = new List<VkMusicTrack>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            string seedIdentity = _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id;
+            foreach (VkMusicTrack track in _similarQueue.Concat(fullRecommendations))
+            {
+                string identity = track.OwnerId + "_" + track.Id;
+                if (identity == seedIdentity || !seen.Add(identity)) continue;
+                tracks.Add(track);
+                if (tracks.Count == 1000) break;
+            }
+            if (tracks.Count == 0)
+                throw new InvalidOperationException("VK не вернул треки для сохранения этой подборки.");
+
+            IReadOnlyList<VkMusicPlaylist> ownedPlaylists =
+                await _library.GetMyPlaylistsAsync(count: 100, filters: "owned");
+            int nextNumber = ownedPlaylists
+                .Select(playlist => GetSavedCollectionNumber(playlist.Title))
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+            string date = DateTime.Now.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+            string title = $"Подборка №{nextNumber} ({date})";
+
+            SetStatus("Сохраняем " + tracks.Count + " треков в VK…");
+            await _library.CreatePlaylistWithTracksAsync(title, tracks);
+            _similarSelectionSaved = true;
+            SetStatus(title + " · " + tracks.Count + " треков сохранено");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось сохранить подборку: " + ex.Message);
+        }
+        finally
+        {
+            _savingSimilarSelection = false;
+            UpdateSimilarSaveButton();
+        }
+    }
+
+    private static int GetSavedCollectionNumber(string title)
+    {
+        const string prefix = "Подборка №";
+        if (!title.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase)) return 0;
+        string number = title[prefix.Length..];
+        int separator = number.IndexOfAny(new[] { ' ', '(' });
+        if (separator >= 0) number = number[..separator];
+        return int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed : 0;
+    }
+
     private VkMusicTrack? GetPlayerSaveTrack() =>
         _currentPlaybackTrack ?? GetCurrentQueueTrack();
 
