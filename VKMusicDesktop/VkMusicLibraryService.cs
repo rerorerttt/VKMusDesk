@@ -693,72 +693,85 @@ internal sealed class VkMusicLibraryService
         if (uniqueTracks.Count == 0)
             throw new InvalidOperationException("В подборке нет треков, которые VK может добавить в плейлист.");
 
-        // VK Music's native save operation creates the playlist and adds all
-        // tracks in one transaction-like request. Do not create an empty list
-        // first and then call a separate, failing add endpoint.
-        string audioIds = string.Join(",", uniqueTracks.Select(track =>
-            track.OwnerId + "_" + track.Id +
-            (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
-
-        using JsonDocument saved = await CallApiAsync("execute.savePlaylist", new
+        // Current VK Music API (8.154): create the playlist with audio.createPlaylist,
+        // then add the complete audio_ids list with audio.addToPlaylist.
+        using JsonDocument created = await CallApiAsync("audio.createPlaylist", new
         {
             owner_id = _userId,
-            playlist_id = 0,
             title = title.Trim(),
-            description = "",
-            audio_ids_to_add = audioIds
-        }, cancellationToken, TimeSpan.FromSeconds(90));
-
-        JsonElement response = UnwrapResponse(saved.RootElement);
-        long playlistId = FindCreatedPlaylistId(response);
+            description = ""
+        }, cancellationToken);
+        long playlistId = FindCreatedPlaylistId(UnwrapResponse(created.RootElement));
         if (playlistId <= 0)
             throw new InvalidOperationException(
-                "VK принял запрос сохранения, но не вернул ID созданного плейлиста. Ответ: " +
-                response.GetRawText());
+                "VK создал ответ на запрос, но не вернул ID плейлиста: " +
+                UnwrapResponse(created.RootElement).GetRawText());
 
-        string[] missing = Array.Empty<string>();
-        for (int attempt = 0; attempt < 6; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument verification = await CallApiAsync("audio.get", new
-            {
-                owner_id = _userId,
-                album_id = playlistId,
-                count = 100,
-                offset = 0,
-                extended = 1
-            }, cancellationToken, TimeSpan.FromSeconds(45));
-            var savedIds = ParseTracks(verification.RootElement)
-                .Select(track => track.OwnerId + "_" + track.Id)
-                .ToHashSet(StringComparer.Ordinal);
-            missing = uniqueTracks
-                .Select(track => track.OwnerId + "_" + track.Id)
-                .Where(identity => !savedIds.Contains(identity))
-                .ToArray();
-            if (missing.Length == 0) return;
-            if (attempt < 5) await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-        }
-
-        // Verification failed: remove the newly-created list rather than leave
-        // a misleading partial result in the user's library.
-        bool deleted = false;
         try
         {
-            using JsonDocument cleanup = await CallApiAsync("audio.deletePlaylist", new
+            string audioIds = string.Join(",", uniqueTracks.Select(track =>
+                track.OwnerId + "_" + track.Id +
+                (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
+
+            using JsonDocument added = await CallApiAsync("audio.addToPlaylist", new
             {
                 owner_id = _userId,
-                playlist_id = playlistId
-            }, CancellationToken.None);
-            deleted = true;
-        }
-        catch { }
+                playlist_id = playlistId,
+                audio_ids = audioIds
+            }, cancellationToken, TimeSpan.FromSeconds(90));
 
-        string cleanupMessage = deleted
-            ? "Созданный неполный плейлист удалён."
-            : "Плейлист с ID " + playlistId + " мог остаться в VK; проверьте его перед повторным сохранением.";
-        throw new InvalidOperationException(
-            "VK создал плейлист, но проверка не подтвердила " + missing.Length +
-            " из " + uniqueTracks.Count + " треков. " + cleanupMessage);
+            JsonElement addResponse = UnwrapResponse(added.RootElement);
+            if (addResponse.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                throw new InvalidOperationException("VK вернул пустой ответ audio.addToPlaylist.");
+
+            string[] missing = Array.Empty<string>();
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using JsonDocument verification = await CallApiAsync("audio.get", new
+                {
+                    owner_id = _userId,
+                    album_id = playlistId,
+                    count = 100,
+                    offset = 0,
+                    extended = 1
+                }, cancellationToken, TimeSpan.FromSeconds(45));
+                var savedIds = ParseTracks(verification.RootElement)
+                    .Select(track => track.OwnerId + "_" + track.Id)
+                    .ToHashSet(StringComparer.Ordinal);
+                missing = uniqueTracks
+                    .Select(track => track.OwnerId + "_" + track.Id)
+                    .Where(identity => !savedIds.Contains(identity))
+                    .ToArray();
+                if (missing.Length == 0) return;
+                if (attempt < 5) await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            }
+
+            throw new InvalidOperationException(
+                "После шести проверок VK не показал в плейлисте " +
+                missing.Length + " из " + uniqueTracks.Count + " треков.");
+        }
+        catch (Exception saveError)
+        {
+            bool deleted = false;
+            try
+            {
+                using JsonDocument cleanup = await CallApiAsync("audio.deletePlaylist", new
+                {
+                    owner_id = _userId,
+                    playlist_id = playlistId
+                }, CancellationToken.None);
+                deleted = true;
+            }
+            catch { }
+
+            string cleanupMessage = deleted
+                ? "Созданный пустой/неполный плейлист удалён."
+                : "Плейлист с ID " + playlistId + " мог остаться в VK; проверьте его перед повторным сохранением.";
+            throw new InvalidOperationException(
+                "Не удалось полностью сохранить подборку. " + cleanupMessage +
+                " Причина: " + saveError.Message, saveError);
+        }
     }
 
     private static long FindCreatedPlaylistId(JsonElement node)
