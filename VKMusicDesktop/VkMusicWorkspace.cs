@@ -1050,46 +1050,6 @@ internal sealed class VkMusicWorkspace : UserControl
             VisualTreeHelper.GetDpi(text).PixelsPerDip);
     }
 
-    private static Point GetVisibleGlyphCenter(Geometry geometry)
-    {
-        var bounds = geometry.Bounds;
-        const int scale = 8;
-        const int padding = 2;
-        var pixelWidth = Math.Max(1, (int)Math.Ceiling(bounds.Width * scale) + padding * 2);
-        var pixelHeight = Math.Max(1, (int)Math.Ceiling(bounds.Height * scale) + padding * 2);
-
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.PushTransform(new MatrixTransform(new Matrix(
-                scale, 0, 0, scale,
-                padding - bounds.Left * scale,
-                padding - bounds.Top * scale)));
-            dc.DrawGeometry(Brushes.Black, null, geometry);
-            dc.Pop();
-        }
-
-        var bitmap = new RenderTargetBitmap(pixelWidth, pixelHeight, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
-        var pixels = new byte[pixelWidth * pixelHeight * 4];
-        bitmap.CopyPixels(pixels, pixelWidth * 4, 0);
-
-        double total = 0, sumX = 0, sumY = 0;
-        for (var y = 0; y < pixelHeight; y++)
-        for (var x = 0; x < pixelWidth; x++)
-        {
-            var weight = pixels[(y * pixelWidth + x) * 4 + 3];
-            if (weight == 0) continue;
-            total += weight;
-            sumX += (x + 0.5 - padding) * weight / scale;
-            sumY += (y + 0.5 - padding) * weight / scale;
-        }
-
-        return total > 0
-            ? new Point(bounds.Left + sumX / total, bounds.Top + sumY / total)
-            : new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-    }
-
     private static void CenterGlyphInk(TextBlock text, double boxWidth, double boxHeight, double? targetCenterX = null)
     {
         void Apply()
@@ -1098,11 +1058,14 @@ internal sealed class VkMusicWorkspace : UserControl
             var geometry = measured.BuildGeometry(new Point(0, 0));
             if (geometry.Bounds.IsEmpty) return;
 
-            var inkCenter = GetVisibleGlyphCenter(geometry);
+            // Use the exact outline bounds of the rendered glyph, not its
+            // pixel-mass centroid. The midpoint of the visible outline bounds
+            // is the deterministic geometric center used for both axes.
+            var inkBounds = geometry.Bounds;
             var textLeft = (boxWidth - measured.Width) / 2;
             var textTop = text.BaselineOffset - measured.Baseline;
-            var visibleCenterX = textLeft + inkCenter.X;
-            var visibleCenterY = textTop + inkCenter.Y;
+            var visibleCenterX = textLeft + inkBounds.Left + inkBounds.Width / 2;
+            var visibleCenterY = textTop + inkBounds.Top + inkBounds.Height / 2;
             text.RenderTransform = new TranslateTransform(
                 (targetCenterX ?? boxWidth / 2) - visibleCenterX,
                 boxHeight / 2 - visibleCenterY);
