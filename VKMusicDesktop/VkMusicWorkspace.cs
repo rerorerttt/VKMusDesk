@@ -507,22 +507,6 @@ internal sealed class VkMusicWorkspace : UserControl
         search.Text = "";
         search.ToolTip = "Поиск музыки VK";
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
-        search.TextChanged += (_, _) =>
-        {
-            string query = _searchBox.Text.Trim();
-            if (query.Length > 0)
-                ShowSearchCategories(query);
-            else
-            {
-                ++_renderGeneration;
-                ++_searchPreviewGeneration;
-                _searchPreviewTimer?.Stop();
-                _searchPreviewCancellation?.Cancel();
-                _searchPreviewHosts.Clear();
-                _content.Children.Clear();
-                SetStatus("Введите поисковый запрос.");
-            }
-        };
         search.MinWidth = 0;
         Grid.SetColumn(search, 1);
         searchPanel.Children.Add(search);
@@ -564,15 +548,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(CreateSearchCategoryButton("Все треки", SearchCategory.AllTracks, query));
         _content.Children.Add(CreateSearchCategoryButton("Все плейлисты", SearchCategory.AllPlaylists, query));
         _content.Children.Add(CreateSearchCategoryButton("Альбомы", SearchCategory.Albums, query));
+        _content.Children.Add(CreateAlbumArtistSearchControl());
         SetStatus("Ищем совпадения…");
-
-        _searchPreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
-        _searchPreviewTimer.Tick += async (_, _) =>
-        {
-            _searchPreviewTimer?.Stop();
-            await LoadSearchPreviewsAsync(query, generation);
-        };
-        _searchPreviewTimer.Start();
+        _ = LoadSearchPreviewsAsync(query, generation);
     }
 
     private Button CreateSearchCategoryButton(string title, SearchCategory category, string query)
@@ -623,7 +601,6 @@ internal sealed class VkMusicWorkspace : UserControl
         var cancellation = new CancellationTokenSource();
         _searchPreviewCancellation = cancellation;
         CancellationToken token = cancellation.Token;
-
         SearchCategory[] categories =
         {
             SearchCategory.MyPlaylists, SearchCategory.MyTracks, SearchCategory.AllTracks,
@@ -633,27 +610,58 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             try
             {
-                IReadOnlyList<string> lines = await GetSearchPreviewLinesAsync(category, query, token);
+                var data = await GetSearchPreviewDataAsync(category, query, token);
                 if (token.IsCancellationRequested || generation != _searchPreviewGeneration ||
-                    !_searchPreviewHosts.TryGetValue(category, out StackPanel? host))
-                    return;
-
+                    !_searchPreviewHosts.TryGetValue(category, out StackPanel? host)) return;
                 host.Children.Clear();
-                if (lines.Count == 0)
+                if (data.Playlists.Count == 0 && data.Tracks.Count == 0)
                 {
-                    host.Children.Add(new TextBlock
-                    {
-                        Text = "Совпадений нет", FontSize = 11, Foreground = Brush("#777777")
-                    });
+                    host.Children.Add(new TextBlock { Text = "Совпадений нет", FontSize = 11, Foreground = Brush("#777777") });
                     return;
                 }
-
-                foreach (string line in lines.Take(3))
-                    host.Children.Add(new TextBlock
+                if (data.Playlists.Count > 0)
+                {
+                    var strip = new StackPanel { Orientation = Orientation.Horizontal };
+                    foreach (VkMusicPlaylist playlist in data.Playlists.Take(6))
                     {
-                        Text = line, FontSize = 11, Foreground = Brush("#B8B8B8"),
-                        TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 1)
-                    });
+                        var tile = new StackPanel { Width = 104, Margin = new Thickness(0, 0, 10, 0) };
+                        tile.Children.Add(new Border
+                        {
+                            Width = 92, Height = 92, CornerRadius = new CornerRadius(7),
+                            Background = Brush("#202020"), ClipToBounds = true,
+                            Child = CreateCoverImage(playlist.CoverUrl, 92)
+                        });
+                        tile.Children.Add(new TextBlock
+                        {
+                            Text = playlist.Title, FontSize = 10, Foreground = Brush("#C8C8C8"),
+                            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 4, 0, 0)
+                        });
+                        strip.Children.Add(tile);
+                    }
+                    host.Children.Add(new ScrollViewer { Content = strip,
+                        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+                }
+                else
+                {
+                    foreach (VkMusicTrack track in data.Tracks.Take(6))
+                    {
+                        var row = new Grid { Height = 34, Margin = new Thickness(0, 1, 0, 1) };
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                        labels.Children.Add(new TextBlock { Text = track.Title, FontSize = 11,
+                            Foreground = Brush("#E5E5E5"), TextTrimming = TextTrimming.CharacterEllipsis });
+                        labels.Children.Add(new TextBlock { Text = track.Artist, FontSize = 9,
+                            Foreground = Brush("#888888"), TextTrimming = TextTrimming.CharacterEllipsis });
+                        row.Children.Add(labels);
+                        var duration = new TextBlock { Text = TimeSpan.FromSeconds(Math.Max(0, track.Duration)).ToString(@"m\:ss"),
+                            FontSize = 9, Foreground = Brush("#888888"), VerticalAlignment = VerticalAlignment.Center,
+                            Margin = new Thickness(8, 0, 2, 0) };
+                        Grid.SetColumn(duration, 1); row.Children.Add(duration);
+                        host.Children.Add(row);
+                    }
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -662,47 +670,76 @@ internal sealed class VkMusicWorkspace : UserControl
                     _searchPreviewHosts.TryGetValue(category, out StackPanel? host))
                 {
                     host.Children.Clear();
-                    host.Children.Add(new TextBlock
-                    {
-                        Text = "Не удалось загрузить: " + ex.Message,
-                        FontSize = 10, Foreground = Brush("#A08080"),
-                        TextTrimming = TextTrimming.CharacterEllipsis
-                    });
+                    host.Children.Add(new TextBlock { Text = "Не удалось загрузить: " + ex.Message,
+                        FontSize = 10, Foreground = Brush("#A08080"), TextTrimming = TextTrimming.CharacterEllipsis });
                 }
             }
         }));
         if (generation == _searchPreviewGeneration && !token.IsCancellationRequested)
-            SetStatus("Нажмите на нужный раздел, чтобы открыть все совпадения");
+            SetStatus("Нажмите на название раздела, чтобы открыть его полностью");
     }
 
-    private async Task<IReadOnlyList<string>> GetSearchPreviewLinesAsync(
-        SearchCategory category, string query, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<VkMusicTrack> Tracks, IReadOnlyList<VkMusicPlaylist> Playlists)>
+        GetSearchPreviewDataAsync(SearchCategory category, string query, CancellationToken cancellationToken)
     {
         switch (category)
         {
             case SearchCategory.MyPlaylists:
-                return (await _library.SearchMyPlaylistsAsync(
-                    query, maximumPages: 1, cancellationToken: cancellationToken, filters: "owned"))
-                    .Take(3).Select(item => item.Title + " · " + item.TrackCount + " треков").ToArray();
+                return (Array.Empty<VkMusicTrack>(),
+                    (await _library.SearchMyPlaylistsAsync(query, maximumPages: 50,
+                        cancellationToken: cancellationToken, filters: "owned")).Take(6).ToArray());
             case SearchCategory.MyTracks:
-                return (await _library.SearchTracksAsync(
-                    query, count: 6, cancellationToken: cancellationToken, searchOwn: true))
-                    .Take(3).Select(item => item.Title + " — " + item.Artist).ToArray();
+                return ((await _library.SearchMyTracksAsync(query, count: 6,
+                    cancellationToken: cancellationToken)).Take(6).ToArray(), Array.Empty<VkMusicPlaylist>());
             case SearchCategory.AllTracks:
-                return (await _library.SearchTracksAsync(
-                    query, count: 6, cancellationToken: cancellationToken))
-                    .Take(3).Select(item => item.Title + " — " + item.Artist).ToArray();
+                return ((await _library.SearchTracksAsync(query, count: 6,
+                    cancellationToken: cancellationToken)).Take(6).ToArray(), Array.Empty<VkMusicPlaylist>());
             case SearchCategory.AllPlaylists:
-                return (await _library.SearchPlaylistsAsync(
-                    query, count: 6, cancellationToken: cancellationToken))
-                    .Take(3).Select(item => item.Title + " · " + item.TrackCount + " треков").ToArray();
+                return (Array.Empty<VkMusicTrack>(),
+                    (await _library.SearchPlaylistsAsync(query, count: 6,
+                        cancellationToken: cancellationToken)).Take(6).ToArray());
             case SearchCategory.Albums:
-                return (await _library.SearchAlbumsAsync(
-                    query, count: 6, cancellationToken: cancellationToken))
-                    .Take(3).Select(item => item.Title + " · " + item.TrackCount + " треков").ToArray();
+                return (Array.Empty<VkMusicTrack>(),
+                    (await _library.SearchAlbumsAsync(query, count: 6,
+                        cancellationToken: cancellationToken)).Take(6).ToArray());
             default:
-                return Array.Empty<string>();
+                return (Array.Empty<VkMusicTrack>(), Array.Empty<VkMusicPlaylist>());
         }
+    }
+
+    private UIElement CreateAlbumArtistSearchControl()
+    {
+        var panel = new Grid { Margin = new Thickness(12, -3, 12, 12) };
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var artist = new TextBox
+        {
+            Height = 30, MinWidth = 100, Padding = new Thickness(8, 4, 8, 4),
+            Background = Brush("#202020"), Foreground = Brush("#F5F5F5"), BorderBrush = Brush("#343434"),
+            CaretBrush = Brush("#F5F5F5"), FontSize = 11, VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = "Название музыкальной группы или исполнителя"
+        };
+        artist.Text = "Музыкальная группа";
+        artist.GotKeyboardFocus += (_, _) => { if (artist.Text == "Музыкальная группа") artist.Clear(); };
+        var find = MakeButton("Найти альбомы", 118, true);
+        find.Height = 30;
+        find.Click += async (_, _) =>
+        {
+            string group = artist.Text.Trim();
+            if (group.Length == 0 || group == "Музыкальная группа") { SetStatus("Введите название музыкальной группы."); return; }
+            int generation = ++_renderGeneration;
+            _content.Children.Clear();
+            SetStatus("Ищем альбомы группы " + group + "…");
+            try
+            {
+                var albums = await _library.SearchAlbumsAsync(group, count: 1000, artistQuery: group);
+                if (generation == _renderGeneration) ShowPlaylists(albums, true, "Альбомы · " + group);
+            }
+            catch (Exception ex) { if (generation == _renderGeneration) SetStatus("VK: " + ex.Message); }
+        };
+        Grid.SetColumn(find, 1);
+        panel.Children.Add(artist); panel.Children.Add(find);
+        return panel;
     }
 
     private async Task SearchCategoryAsync(SearchCategory category, string query)
@@ -745,7 +782,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
                 case SearchCategory.MyTracks:
                 {
-                    var tracks = await _library.SearchTracksAsync(query, searchOwn: true);
+                    var tracks = await _library.SearchMyTracksAsync(query);
                     if (generation != _renderGeneration) return;
                     ShowTracks(tracks, "Мои треки: " + query);
                     break;
@@ -999,7 +1036,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             SetStatus("Загружаем полный список подборки…");
             IReadOnlyList<VkMusicTrack> fullRecommendations =
-                await _library.GetRecommendationsAsync(_similarSeedTrack, offset: 0, count: 1000);
+                await _library.GetRecommendationsAsync(_similarSeedTrack, offset: 0, count: 50);
 
             var tracks = new List<VkMusicTrack>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -1009,7 +1046,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 string identity = track.OwnerId + "_" + track.Id;
                 if (identity == seedIdentity || !seen.Add(identity)) continue;
                 tracks.Add(track);
-                if (tracks.Count == 1000) break;
+                if (tracks.Count == 50) break;
             }
             if (tracks.Count == 0)
                 throw new InvalidOperationException("VK не вернул треки для сохранения этой подборки.");
