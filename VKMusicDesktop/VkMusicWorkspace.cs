@@ -685,6 +685,34 @@ internal sealed class VkMusicWorkspace : UserControl
                 return;
             }
             var strip = new StackPanel { Orientation = Orientation.Horizontal };
+            var allTile = new StackPanel { Width = 70, Margin = new Thickness(0, 0, 8, 0) };
+            var allAvatar = new Border
+            {
+                Width = 56, Height = 56, CornerRadius = new CornerRadius(28),
+                Background = Brush("#303030"), BorderBrush = Brush("#777777"),
+                BorderThickness = new Thickness(_selectedSearchArtist is null ? 2 : 1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = "Все", FontSize = 12, Foreground = Brush("#F5F5F5"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            allTile.Children.Add(allAvatar);
+            allTile.Children.Add(new TextBlock
+            {
+                Text = "Все группы", FontSize = 10, Foreground = Brush("#CFCFCF"),
+                TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 5, 0, 0)
+            });
+            var allButton = new Button
+            {
+                Content = allTile, Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0), Padding = new Thickness(0),
+                Cursor = Cursors.Hand, ToolTip = "Искать альбомы всех исполнителей"
+            };
+            allButton.Click += async (_, _) => await SelectAllSearchArtistsAsync(query, generation);
+            strip.Children.Add(allButton);
             foreach (VkMusicArtist artist in artists)
             {
                 var tile = new StackPanel { Width = 82, Margin = new Thickness(0, 0, 8, 0) };
@@ -732,6 +760,55 @@ internal sealed class VkMusicWorkspace : UserControl
                 host.Children.Add(new TextBlock { Text = "Не удалось загрузить исполнителей: " + ex.Message,
                     FontSize = 10, Foreground = Brush("#A08080") });
             }
+        }
+    }
+
+    private async Task SelectAllSearchArtistsAsync(string query, int generation)
+    {
+        if (generation != _searchPreviewGeneration) return;
+        _selectedSearchArtist = null;
+        if (!_searchPreviewHosts.TryGetValue(SearchCategory.Albums, out StackPanel? host))
+            return;
+        host.Children.Clear();
+        host.Children.Add(new TextBlock
+        {
+            Text = "Ищем альбомы по названию…", FontSize = 11, Foreground = Brush("#A1A1A1")
+        });
+        try
+        {
+            IReadOnlyList<VkMusicPlaylist> albums =
+                await _library.SearchAlbumsAsync(query, count: 30);
+            if (generation != _searchPreviewGeneration ||
+                !_searchPreviewHosts.TryGetValue(SearchCategory.Albums, out host)) return;
+            host.Children.Clear();
+            if (albums.Count == 0)
+            {
+                host.Children.Add(new TextBlock
+                {
+                    Text = "Совпадений нет", FontSize = 11, Foreground = Brush("#777777")
+                });
+                return;
+            }
+            var strip = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (VkMusicPlaylist album in albums.Take(6))
+                AddPlaylistCard(strip, album, compact: true);
+            host.Children.Add(new ScrollViewer
+            {
+                Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            });
+            SetStatus("Поиск альбомов по всей VK");
+        }
+        catch (Exception ex)
+        {
+            if (generation != _searchPreviewGeneration) return;
+            host.Children.Clear();
+            host.Children.Add(new TextBlock
+            {
+                Text = "Не удалось загрузить альбомы: " + ex.Message,
+                FontSize = 10, Foreground = Brush("#A08080"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
         }
     }
 
