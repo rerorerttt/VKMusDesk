@@ -1311,6 +1311,18 @@ internal sealed class VkMusicWorkspace : UserControl
         layout.Children.Add(close);
 
         overlay.Child = layout;
+        overlay.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!_coverPreviewFullScreen) return;
+            if (IsWithinVisualTree(e.OriginalSource as DependencyObject, _playerPanel)) return;
+
+            // In fullscreen, a click on the artwork or anywhere outside it
+            // exits fullscreen but keeps the cover preview open. Mark the
+            // preview-down event handled so the image's mouse-up handler
+            // cannot immediately enter fullscreen again.
+            ExitCoverFullScreen();
+            e.Handled = true;
+        };
         overlay.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -1336,6 +1348,18 @@ internal sealed class VkMusicWorkspace : UserControl
             if (pointer.Y <= GetCoverHeaderHeight()) return;
             HideCoverPlayerControls();
         };
+    }
+
+    private static bool IsWithinVisualTree(DependencyObject? element, DependencyObject ancestor)
+    {
+        while (element is not null)
+        {
+            if (ReferenceEquals(element, ancestor)) return true;
+            DependencyObject? parent = null;
+            try { parent = VisualTreeHelper.GetParent(element); } catch { }
+            element = parent ?? LogicalTreeHelper.GetParent(element);
+        }
+        return false;
     }
 
     private void CoverPreviewOverlay_MouseMove(object sender, MouseEventArgs e)
