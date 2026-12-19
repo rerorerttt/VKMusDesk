@@ -600,6 +600,51 @@ internal sealed class VkMusicWorkspace : UserControl
         await PlayAtAsync(index);
     }
 
+    private VkMusicTrack? GetCurrentQueueTrack() =>
+        _queueIndex >= 0 && _queueIndex < _queue.Count ? _queue[_queueIndex] : null;
+
+    public bool IsCurrentTrackSaved => GetCurrentQueueTrack() is { } track && IsTrackSaved(track);
+
+    public string? GetCurrentTrackContextUrl()
+    {
+        VkMusicTrack? track = GetCurrentQueueTrack();
+        if (track is null ||
+            !long.TryParse(track.ContextId, out _) ||
+            !long.TryParse(track.ContextOwnerId, out _))
+            return null;
+        string type = track.ContextIsAlbum ? "album" : "playlist";
+        return "https://vk.com/music/" + type + track.ContextOwnerId + "_" + track.ContextId;
+    }
+
+    public async Task<bool> ToggleCurrentTrackSavedAsync()
+    {
+        VkMusicTrack? track = GetCurrentQueueTrack();
+        if (track is null) throw new InvalidOperationException("Текущий трек не найден в очереди.");
+        string key = track.Id;
+        string fingerprint = TrackFingerprint(track);
+        if (IsTrackSaved(track))
+        {
+            string savedId = _savedTrackIds.TryGetValue(key, out string? id) ? id :
+                _savedTrackIds.TryGetValue(fingerprint, out string? fingerprintId) ? fingerprintId : key;
+            await _library.RemoveTrackFromMyMusicAsync(savedId);
+            _myTrackIds.Remove(key);
+            _myTrackIds.Remove(fingerprint);
+            _savedTrackIds.Remove(key);
+            _savedTrackIds.Remove(fingerprint);
+            SetStatus("Трек удалён из моих треков");
+        }
+        else
+        {
+            string savedId = await _library.AddTrackToMyMusicAsync(track);
+            _myTrackIds.Add(key);
+            _myTrackIds.Add(fingerprint);
+            _savedTrackIds[key] = savedId;
+            _savedTrackIds[fingerprint] = savedId;
+            SetStatus("Трек добавлен в мои треки");
+        }
+        return IsTrackSaved(track);
+    }
+
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
     public void SetDownloadText(string text) => _downloadButton.Content = text;
