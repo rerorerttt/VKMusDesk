@@ -1141,10 +1141,30 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool IsTrackActuallySaved(string identity) =>
         _myTrackIds.Contains(identity);
 
+    private string ResolveTrackSaveStateIdentity(VkMusicTrack track)
+    {
+        string fingerprint = TrackFingerprint(track);
+
+        // A visible library row is the durable source identity. The player may
+        // expose a stream ID or a VK saved-copy ID, so never persist that as the
+        // source key when the same recording has a real library-row identity.
+        foreach (VkMusicTrack visibleTrack in _trackSaveButtonTracks.Values)
+        {
+            if (TrackFingerprint(visibleTrack) != fingerprint) continue;
+            return SavedStateIdentity(visibleTrack);
+        }
+
+        if (_currentPlaybackTrack is { } playbackTrack &&
+            TrackFingerprint(playbackTrack) == fingerprint)
+            return SavedStateIdentity(playbackTrack);
+
+        return SavedStateIdentity(track);
+    }
+
     private void LinkCurrentPlaybackSaveIdentity(VkMusicTrack track, string identity)
     {
-        // All visible representations of the same recording must resolve to the
-        // one click-owned desired state, even when VK exposes different copy IDs.
+        // All representations of the same recording, including the player stream
+        // ID, point to the durable source identity selected above.
         string fingerprint = TrackFingerprint(track);
 
         void Link(VkMusicTrack candidate)
@@ -1156,6 +1176,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 _playbackTrackSourceIdentities[candidateIdentity] = identity;
         }
 
+        Link(track);
         if (GetCurrentQueueTrack() is { } queueTrack) Link(queueTrack);
         if (_currentPlaybackTrack is { } playbackTrack) Link(playbackTrack);
 
@@ -1165,7 +1186,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
-        string identity = SavedStateIdentity(track);
+        string identity = ResolveTrackSaveStateIdentity(track);
         LinkCurrentPlaybackSaveIdentity(track, identity);
         _trackSaveDesiredStates[identity] = !IsTrackSaved(track);
         RefreshTrackSaveButtons(track);
