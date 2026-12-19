@@ -1062,10 +1062,12 @@ internal sealed class VkMusicWorkspace : UserControl
             // pixel-mass centroid. The midpoint of the visible outline bounds
             // is the deterministic geometric center used for both axes.
             var inkBounds = geometry.Bounds;
+            // BuildGeometry is already expressed from the formatted text's
+            // top-left origin. Do not add a second baseline correction here:
+            // that shifts the visible word away from the button's true center.
             var textLeft = (boxWidth - measured.Width) / 2;
-            var textTop = text.BaselineOffset - measured.Baseline;
             var visibleCenterX = textLeft + inkBounds.Left + inkBounds.Width / 2;
-            var visibleCenterY = textTop + inkBounds.Top + inkBounds.Height / 2;
+            var visibleCenterY = inkBounds.Top + inkBounds.Height / 2;
             text.RenderTransform = new TranslateTransform(
                 (targetCenterX ?? boxWidth / 2) - visibleCenterX,
                 boxHeight / 2 - visibleCenterY);
@@ -1099,18 +1101,10 @@ internal sealed class VkMusicWorkspace : UserControl
         content.Children.Add(label);
         content.Loaded += (_, _) =>
         {
-            // Align the word by the cap-height of its initial uppercase
-            // letter "С", not by the full word's descenders or total outline.
-            // The glyph baseline is shared with the TextBlock's text baseline.
-            var capitalMetrics = MeasureActionGlyph(label, "С");
-            var capitalInk = capitalMetrics.BuildGeometry(new Point(0, 0)).Bounds;
-            if (!capitalInk.IsEmpty)
-            {
-                var capitalCenterY = label.BaselineOffset - capitalMetrics.Baseline
-                    + capitalInk.Top + capitalInk.Height / 2;
-                label.RenderTransform = new TranslateTransform(
-                    0, content.ActualHeight / 2 - capitalCenterY);
-            }
+            // Center the complete visible word between the button's top and
+            // bottom edges. Do not align only the capital "С": that moves the
+            // remaining letters and descenders down toward the lower edge.
+            CenterGlyphInk(label, content.ActualWidth, content.ActualHeight);
 
             var labelMetrics = MeasureActionGlyph(label);
             var labelInk = labelMetrics.BuildGeometry(new Point(0, 0)).Bounds;
