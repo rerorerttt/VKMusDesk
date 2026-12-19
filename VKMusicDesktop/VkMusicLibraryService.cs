@@ -693,36 +693,55 @@ internal sealed class VkMusicLibraryService
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
-        // Use VK's native playlist search with the personal-library filters.
-        // "owned,albums" asks VK to search the user's own playlists and albums
-        // together; do not download collections and perform a local title scan.
+        // VK exposes personal playlists and personal audio albums through two
+        // different native methods. Search the complete personal collections,
+        // then apply the text filter to their names; catalog searchPlaylists is
+        // global and omits items from the user's own library.
         await EnsureUserAsync();
         const int pageSize = 100;
         int pageLimit = Math.Clamp(maximumPages, 1, 100);
-        int maximumCount = pageLimit * pageSize;
+        string needle = query.Trim();
         var results = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        for (int offset = 0; offset < maximumCount; offset += pageSize)
+        for (int page = 0; page < pageLimit; page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument page = await CallApiAsync("audio.searchPlaylists", new
-            {
-                q = query.Trim(),
-                filters = "owned,albums",
-                count = pageSize,
-                offset
-            }, cancellationToken);
+            IReadOnlyList<VkMusicPlaylist> playlists = await GetMyPlaylistsAsync(
+                offset: page * pageSize,
+                count: pageSize,
+                cancellationToken: cancellationToken,
+                filters: "all");
 
-            IReadOnlyList<VkMusicPlaylist> batch = ParsePlaylists(page.RootElement, false);
-            foreach (VkMusicPlaylist item in batch)
+            foreach (VkMusicPlaylist item in playlists)
             {
-                string key = item.OwnerId + "_" + item.Id;
-                if (seen.Add(key))
-                    results.Add(item);
+                if (!MatchesSearchText(item.Title + " " + item.Artist, needle)) continue;
+                if (seen.Add(item.OwnerId + "_" + item.Id))
+                    results.Add(item with { IsAlbum = false });
             }
 
-            if (batch.Count < pageSize) break;
+            if (playlists.Count < pageSize) break;
+        }
+
+        for (int page = 0; page < pageLimit; page++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using JsonDocument albumPage = await CallApiAsync("audio.getAlbums", new
+            {
+                owner_id = _userId,
+                count = pageSize,
+                offset = page * pageSize
+            }, cancellationToken);
+
+            IReadOnlyList<VkMusicPlaylist> albums = ParseAlbums(UnwrapResponse(albumPage.RootElement));
+            foreach (VkMusicPlaylist album in albums)
+            {
+                if (!MatchesSearchText(album.Title + " " + album.Artist, needle)) continue;
+                if (seen.Add(album.OwnerId + "_" + album.Id))
+                    results.Add(album with { IsAlbum = true });
+            }
+
+            if (albums.Count < pageSize) break;
         }
 
         return results;
