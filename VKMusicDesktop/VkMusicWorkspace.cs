@@ -556,8 +556,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(CreateSearchCategoryBlock("Мои треки", SearchCategory.MyTracks, query));
         _content.Children.Add(CreateSearchCategoryBlock("Все треки", SearchCategory.AllTracks, query));
         _content.Children.Add(CreateSearchCategoryBlock("Все плейлисты", SearchCategory.AllPlaylists, query));
-        _content.Children.Add(CreateSearchArtistFilterBlock(query));
         _content.Children.Add(CreateSearchCategoryBlock("Альбомы", SearchCategory.Albums, query));
+        _content.Children.Add(CreateSearchArtistFilterBlock(query));
         SetStatus("Ищем совпадения…");
         _ = LoadSearchPreviewsAsync(query, generation);
     }
@@ -723,6 +723,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 var tile = new StackPanel { Width = 82, Margin = new Thickness(0, 0, 8, 0) };
                 var image = CreateCoverImage(artist.PhotoUrl, 64);
+                image.Clip = new EllipseGeometry(new Rect(0, 0, 64, 64));
                 var avatar = new Border
                 {
                     Width = 64, Height = 64, CornerRadius = new CornerRadius(32),
