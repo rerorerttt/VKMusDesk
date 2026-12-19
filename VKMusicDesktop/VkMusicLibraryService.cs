@@ -677,9 +677,10 @@ internal sealed class VkMusicLibraryService
             .Take(Math.Clamp(count, 1, 6))
             .ToArray();
 
-        // A blank first page is not proof that the collection has no match.
-        // Only then fall back to the exhaustive paged search.
-        if (matches.Length == 0)
+        // The first page is enough for an immediate six-item preview when it
+        // contains six matches. If it contains fewer, continue through the rest
+        // of the collection so later matches are not silently omitted.
+        if (matches.Length < Math.Clamp(count, 1, 6))
             return (await SearchMyPlaylistsAndAlbumsAsync(query, 50, cancellationToken))
                 .Take(Math.Clamp(count, 1, 6)).ToArray();
         return matches;
