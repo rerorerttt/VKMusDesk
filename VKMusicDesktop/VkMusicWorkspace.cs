@@ -1069,7 +1069,7 @@ internal sealed class VkMusicWorkspace : UserControl
             dc.Pop();
         }
 
-        var bitmap = new RenderTargetBitmap(pixelWidth, pixelHeight, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap(pixelWidth, pixelHeight, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         var pixels = new byte[pixelWidth * pixelHeight * 4];
         bitmap.CopyPixels(pixels, pixelWidth * 4, 0);
