@@ -88,6 +88,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private enum SearchCategory { MyPlaylists, MyTracks, AllTracks, AllPlaylists, Albums }
     private readonly Dictionary<SearchCategory, StackPanel> _searchPreviewHosts = new();
     private StackPanel? _searchArtistHost;
+    private VkMusicArtist? _selectedSearchArtist;
+    private string _activeSearchQuery = "";
     private DispatcherTimer? _searchPreviewTimer;
     private CancellationTokenSource? _searchPreviewCancellation;
     private int _searchPreviewGeneration;
@@ -533,6 +535,8 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         ++_renderGeneration;
         int generation = ++_searchPreviewGeneration;
+        _activeSearchQuery = query;
+        _selectedSearchArtist = null;
         _searchPreviewCancellation?.Cancel();
         _searchPreviewTimer?.Stop();
         _searchPreviewHosts.Clear();
@@ -710,7 +714,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     Content = tile, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                     Padding = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Альбомы: " + artist.Name
                 };
-                choose.Click += async (_, _) => await OpenArtistAlbumsAsync(artist);
+                choose.Click += async (_, _) => await SelectSearchArtistAsync(artist, query, generation);
                 strip.Children.Add(choose);
             }
             host.Children.Add(new ScrollViewer
@@ -731,28 +735,54 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private async Task OpenArtistAlbumsAsync(VkMusicArtist artist)
+    private async Task SelectSearchArtistAsync(VkMusicArtist artist, string query, int generation)
     {
-        int generation = ++_renderGeneration;
-        _searchPreviewCancellation?.Cancel();
-        _isHistoryView = false;
-        _isMyMusicView = false;
-        _isMyPlaylistsView = false;
-        _openedPlaylist = null;
-        _hasMoreTrackPages = false;
-        _hasMorePlaylistPages = false;
-        _content.Children.Clear();
-        SetStatus("Загружаем альбомы " + artist.Name + "…");
+        if (generation != _searchPreviewGeneration) return;
+        _selectedSearchArtist = artist;
+        if (!_searchPreviewHosts.TryGetValue(SearchCategory.Albums, out StackPanel? host))
+            return;
+        host.Children.Clear();
+        host.Children.Add(new TextBlock
+        {
+            Text = "Альбомы группы " + artist.Name + "…",
+            FontSize = 11, Foreground = Brush("#A1A1A1")
+        });
         try
         {
             IReadOnlyList<VkMusicPlaylist> albums =
                 await _library.GetAlbumsByArtistAsync(artist.Id, artist.Name, artist.Context);
-            if (generation == _renderGeneration)
-                ShowPlaylists(albums, true, "Альбомы · " + artist.Name);
+            if (generation != _searchPreviewGeneration ||
+                !_searchPreviewHosts.TryGetValue(SearchCategory.Albums, out host)) return;
+            host.Children.Clear();
+            if (albums.Count == 0)
+            {
+                host.Children.Add(new TextBlock
+                {
+                    Text = "У этой группы альбомы не найдены",
+                    FontSize = 11, Foreground = Brush("#777777")
+                });
+                return;
+            }
+            var strip = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (VkMusicPlaylist album in albums.Take(6))
+                AddPlaylistCard(strip, album, compact: true);
+            host.Children.Add(new ScrollViewer
+            {
+                Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            });
+            SetStatus("Фильтр альбомов: " + artist.Name + ". Нажмите «Альбомы», чтобы открыть полный список.");
         }
         catch (Exception ex)
         {
-            if (generation == _renderGeneration) SetStatus("Не удалось загрузить альбомы исполнителя: " + ex.Message);
+            if (generation != _searchPreviewGeneration) return;
+            host.Children.Clear();
+            host.Children.Add(new TextBlock
+            {
+                Text = "Не удалось загрузить альбомы группы: " + ex.Message,
+                FontSize = 10, Foreground = Brush("#A08080"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
         }
     }
 
@@ -779,8 +809,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             case SearchCategory.MyPlaylists:
                 return (Array.Empty<VkMusicTrack>(),
-                    (await _library.SearchMyPlaylistsAsync(query, maximumPages: 50,
-                        cancellationToken: cancellationToken, filters: "all")).Take(6).ToArray());
+                    (await _library.SearchMyPlaylistsAndAlbumsAsync(query, maximumPages: 50,
+                        cancellationToken: cancellationToken)).Take(6).ToArray());
             case SearchCategory.MyTracks:
                 return ((await _library.SearchMyTracksAsync(query, count: 6,
                     cancellationToken: cancellationToken)).Take(6).ToArray(), Array.Empty<VkMusicPlaylist>());
@@ -792,9 +822,11 @@ internal sealed class VkMusicWorkspace : UserControl
                     (await _library.SearchPlaylistsAsync(query, count: 30,
                         cancellationToken: cancellationToken)).Take(6).ToArray());
             case SearchCategory.Albums:
-                return (Array.Empty<VkMusicTrack>(),
-                    (await _library.SearchAlbumsAsync(query, count: 30,
-                        cancellationToken: cancellationToken)).Take(6).ToArray());
+                IReadOnlyList<VkMusicPlaylist> albumPreview = _selectedSearchArtist is null
+                    ? await _library.SearchAlbumsAsync(query, count: 30, cancellationToken: cancellationToken)
+                    : await _library.GetAlbumsByArtistAsync(_selectedSearchArtist.Id, _selectedSearchArtist.Name,
+                        _selectedSearchArtist.Context, count: 30, cancellationToken: cancellationToken);
+                return (Array.Empty<VkMusicTrack>(), albumPreview.Take(6).ToArray());
             default:
                 return (Array.Empty<VkMusicTrack>(), Array.Empty<VkMusicPlaylist>());
         }
@@ -833,9 +865,9 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 case SearchCategory.MyPlaylists:
                 {
-                    var items = await _library.SearchMyPlaylistsAsync(query, maximumPages: 50, filters: "all");
+                    var items = await _library.SearchMyPlaylistsAndAlbumsAsync(query, maximumPages: 50);
                     if (generation != _renderGeneration) return;
-                    ShowPlaylists(items, false, "Мои плейлисты: " + query);
+                    ShowPlaylists(items, false, "Мои плейлисты и альбомы: " + query);
                     break;
                 }
                 case SearchCategory.MyTracks:
@@ -861,9 +893,15 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
                 case SearchCategory.Albums:
                 {
-                    var items = await _library.SearchAlbumsAsync(query);
+                    var items = _selectedSearchArtist is null
+                        ? await _library.SearchAlbumsAsync(query)
+                        : await _library.GetAlbumsByArtistAsync(_selectedSearchArtist.Id,
+                            _selectedSearchArtist.Name, _selectedSearchArtist.Context);
                     if (generation != _renderGeneration) return;
-                    ShowPlaylists(items, true, "Альбомы: " + query);
+                    string heading = _selectedSearchArtist is null
+                        ? "Альбомы: " + query
+                        : "Альбомы · " + _selectedSearchArtist.Name;
+                    ShowPlaylists(items, true, heading);
                     break;
                 }
             }
