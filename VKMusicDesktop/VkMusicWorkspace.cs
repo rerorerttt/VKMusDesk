@@ -722,7 +722,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _savedCopySourceIdentities.Remove(copyIdentity);
     }
 
-    private string SavedTrackLinksPath(long userId) => Path.Combine(
+    private string SavedTrackLinksPath(long userId) => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusDesk", "saved-track-links-" + userId.ToString(CultureInfo.InvariantCulture) + ".json");
 
@@ -758,7 +758,7 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         long userId = await _library.GetUserIdAsync();
         string path = SavedTrackLinksPath(userId);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         string tempPath = path + ".tmp";
         await File.WriteAllTextAsync(tempPath, JsonSerializer.Serialize(_savedTrackIds));
         File.Move(tempPath, path, overwrite: true);
@@ -1798,7 +1798,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         var close = new Button
         {
-            Content = new Path
+            Content = new System.Windows.Shapes.Path
             {
                 Data = Geometry.Parse("M 4,4 L 16,16 M 16,4 L 4,16"),
                 Stroke = Brush("#F5F5F5"), StrokeThickness = 2,
@@ -2337,7 +2337,7 @@ internal sealed class VkMusicWorkspace : UserControl
         return new ControlTemplate(typeof(TextBox)) { VisualTree = border };
     }
 
-    private static Path CreatePlayGlyph() => new()
+    private static System.Windows.Shapes.Path CreatePlayGlyph() => new()
     {
         Data = Geometry.Parse("M 1,0 L 14,8 L 1,16 Z"),
         Fill = Brush("#111111"), Width = 14, Height = 16,
@@ -2354,7 +2354,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static Button MakeArrowButton(bool previous)
     {
-        var path = new Path
+        var path = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse(previous ? "M 14,3 L 6,10 L 14,17" : "M 6,3 L 14,10 L 6,17"),
             Stroke = Brush("#F5F5F5"), StrokeThickness = 2,
