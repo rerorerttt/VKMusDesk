@@ -89,10 +89,12 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VkMusicTrack> _trackSaveButtonTracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TaskCompletionSource<bool>> _trackSaveCompletions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _trackSaveDesiredStates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _playlistSaveButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _playlistSaveDesiredStates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _playlistSaveInFlight = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TaskCompletionSource<bool>> _playlistSaveCompletions = new(StringComparer.Ordinal);
     private double _currentDuration;
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
@@ -1104,10 +1106,54 @@ internal sealed class VkMusicWorkspace : UserControl
         _trackSaveDesiredStates[identity] = !IsTrackSaved(track);
         RefreshTrackSaveButtons(track);
 
-        if (_trackSaveInFlight.Add(identity))
-            await ReconcileTrackSaveStateAsync(track, identity);
+        if (!_trackSaveCompletions.TryGetValue(identity, out TaskCompletionSource<bool>? completion))
+        {
+            completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _trackSaveCompletions[identity] = completion;
+            _trackSaveInFlight.Add(identity);
+            _ = CompleteTrackSaveWorkerAsync(track, identity, completion);
+        }
 
+        // Every click awaits the same worker. The last click cannot return while
+        // an earlier VK request is still running or while its final state is pending.
+        await completion.Task;
         return IsTrackSaved(track);
+    }
+
+    private async Task CompleteTrackSaveWorkerAsync(
+        VkMusicTrack track, string identity, TaskCompletionSource<bool> completion)
+    {
+        try
+        {
+            while (true)
+            {
+                await ReconcileTrackSaveStateAsync(track, identity);
+
+                bool actual = IsTrackActuallySaved(identity);
+                bool desired = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
+                    ? pending
+                    : actual;
+                if (desired == actual) break;
+
+                // A click may have changed the target while the previous worker
+                // was completing. Keep the same shared task and reconcile again.
+                _trackSaveInFlight.Add(identity);
+            }
+
+            completion.TrySetResult(true);
+        }
+        catch (Exception ex)
+        {
+            completion.TrySetException(ex);
+        }
+        finally
+        {
+            _trackSaveInFlight.Remove(identity);
+            if (_trackSaveCompletions.TryGetValue(identity, out TaskCompletionSource<bool>? current) &&
+                ReferenceEquals(current, completion))
+                _trackSaveCompletions.Remove(identity);
+            RefreshTrackSaveButtons(track);
+        }
     }
 
     private async Task ReconcileTrackSaveStateAsync(VkMusicTrack track, string identity)
@@ -1272,8 +1318,50 @@ internal sealed class VkMusicWorkspace : UserControl
         string key = playlist.OwnerId + "_" + playlist.Id;
         _playlistSaveDesiredStates[key] = !IsPlaylistSaved(key);
         RefreshPlaylistSaveButtons(key);
-        if (_playlistSaveInFlight.Add(key))
-            await ReconcilePlaylistSaveStateAsync(playlist, key);
+
+        if (!_playlistSaveCompletions.TryGetValue(key, out TaskCompletionSource<bool>? completion))
+        {
+            completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _playlistSaveCompletions[key] = completion;
+            _playlistSaveInFlight.Add(key);
+            _ = CompletePlaylistSaveWorkerAsync(playlist, key, completion);
+        }
+
+        await completion.Task;
+    }
+
+    private async Task CompletePlaylistSaveWorkerAsync(
+        VkMusicPlaylist playlist, string key, TaskCompletionSource<bool> completion)
+    {
+        try
+        {
+            while (true)
+            {
+                await ReconcilePlaylistSaveStateAsync(playlist, key);
+
+                bool actual = _myPlaylistKeys.Contains(key);
+                bool desired = _playlistSaveDesiredStates.TryGetValue(key, out bool pending)
+                    ? pending
+                    : actual;
+                if (desired == actual) break;
+
+                _playlistSaveInFlight.Add(key);
+            }
+
+            completion.TrySetResult(true);
+        }
+        catch (Exception ex)
+        {
+            completion.TrySetException(ex);
+        }
+        finally
+        {
+            _playlistSaveInFlight.Remove(key);
+            if (_playlistSaveCompletions.TryGetValue(key, out TaskCompletionSource<bool>? current) &&
+                ReferenceEquals(current, completion))
+                _playlistSaveCompletions.Remove(key);
+            RefreshPlaylistSaveButtons(key);
+        }
     }
 
     private async Task ReconcilePlaylistSaveStateAsync(VkMusicPlaylist playlist, string key)
