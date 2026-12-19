@@ -98,6 +98,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Dictionary<string, TaskCompletionSource<bool>> _playlistSaveCompletions = new(StringComparer.Ordinal);
     private double _currentDuration;
     private int _renderGeneration;
+    private int _navigationGeneration;
     private StackPanel? _trackRowsHost;
     private WrapPanel? _playlistWrapHost;
     private Task _trackRenderTask = Task.CompletedTask;
@@ -989,11 +990,12 @@ internal sealed class VkMusicWorkspace : UserControl
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
-        await RunLoadAsync(async () =>
+        await RunLoadAsync(async generation =>
         {
             _myTrackIds.Clear();
             _trackSaveSnapshotChecked.Clear();
             await LoadSavedTrackLinksAsync();
+            if (generation != _navigationGeneration) return;
             IReadOnlyList<VkMusicTrack> tracks = Array.Empty<VkMusicTrack>();
             IReadOnlyList<VkMusicPlaylist> playlists = Array.Empty<VkMusicPlaylist>();
             string? tracksError = null;
@@ -1007,6 +1009,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Task<IReadOnlyList<VkMusicPlaylist>> playlistsTask = _library.GetMyPlaylistsAsync(count: firstPlaylistPage);
             try { tracks = await tracksTask; }
             catch (Exception ex) { tracksError = ex.Message; }
+            if (generation != _navigationGeneration) return;
             if (tracksError is null)
             {
                 foreach (var track in tracks)
@@ -1015,9 +1018,11 @@ internal sealed class VkMusicWorkspace : UserControl
                 _trackPageOffset = tracks.Count;
                 _hasMoreTrackPages = tracks.Count > 0;
                 await Task.Yield();
+                if (generation != _navigationGeneration) return;
             }
             try { playlists = await playlistsTask; }
             catch (Exception ex) { playlistsError = ex.Message; }
+            if (generation != _navigationGeneration) return;
             if (tracksError is not null) ShowTracks(tracks, "Сохранённые треки");
             _loadedPlaylistKeys.Clear();
             if (playlistsError is null)
@@ -1048,10 +1053,12 @@ internal sealed class VkMusicWorkspace : UserControl
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
-        await RunLoadAsync(async () =>
+        await RunLoadAsync(async generation =>
         {
             const int firstPage = 20;
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
+            if (generation != _navigationGeneration) return;
+            _myPlaylistKeys.Clear();
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
             _playlistPageOffset = playlists.Count;
@@ -1119,9 +1126,11 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         finally
         {
-            _loadingTrackPage = false;
             if (generation == _renderGeneration)
+            {
+                _loadingTrackPage = false;
                 _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            }
         }
     }
 
@@ -1167,9 +1176,11 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         finally
         {
-            _loadingPlaylistPage = false;
             if (generation == _renderGeneration)
+            {
+                _loadingPlaylistPage = false;
                 _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            }
         }
     }
 
@@ -1556,16 +1567,18 @@ internal sealed class VkMusicWorkspace : UserControl
         switch (_searchScope.SelectedIndex)
         {
             case 1:
-                await RunLoadAsync(async () =>
+                await RunLoadAsync(async generation =>
                 {
                     var items = await _library.SearchPlaylistsAsync(query);
+                    if (generation != _navigationGeneration) return;
                     ShowPlaylists(items, false, "Плейлисты: " + query);
                 }, "Поиск плейлистов VK…");
                 break;
             default:
-                await RunLoadAsync(async () =>
+                await RunLoadAsync(async generation =>
                 {
                     var tracks = await _library.SearchTracksAsync(query);
+                    if (generation != _navigationGeneration) return;
                     ShowTracks(tracks, "Результаты поиска: " + query);
                 }, "Поиск треков VK…");
                 break;
@@ -1580,9 +1593,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _hasMorePlaylistPages = false;
         _openedPlaylist = playlist;
         _backButton.Visibility = Visibility.Visible;
-        await RunLoadAsync(async () =>
+        await RunLoadAsync(async generation =>
         {
             var tracks = (await _library.GetPlaylistTracksAsync(playlist)).ToList();
+            if (generation != _navigationGeneration) return;
             if (playlist.TrackCount <= 0 && tracks.Count > 0)
             {
                 playlist = playlist with { TrackCount = tracks.Count };
@@ -1592,13 +1606,20 @@ internal sealed class VkMusicWorkspace : UserControl
         }, "Загрузка плейлиста…");
     }
 
-    private async Task RunLoadAsync(Func<Task> action, string loading)
+    private async Task RunLoadAsync(Func<int, Task> action, string loading)
     {
+        int generation = ++_navigationGeneration;
         ++_renderGeneration;
+        _loadingTrackPage = false;
+        _loadingPlaylistPage = false;
         SetStatus(loading);
         _content.Children.Clear();
-        try { await action(); }
-        catch (Exception ex) { SetStatus("VK: " + ex.Message); }
+        try { await action(generation); }
+        catch (Exception ex)
+        {
+            if (generation == _navigationGeneration)
+                SetStatus("VK: " + ex.Message);
+        }
     }
 
     private void ShowTracks(IEnumerable<VkMusicTrack> tracks, string title)
