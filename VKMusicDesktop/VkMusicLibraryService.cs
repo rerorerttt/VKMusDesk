@@ -810,6 +810,7 @@ internal sealed class VkMusicLibraryService
         var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (VkMusicTrack track in tracks)
         {
+            if (uniqueTracks.Count >= 600) break;
             if (!long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
                 !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
                 continue;
@@ -878,8 +879,8 @@ internal sealed class VkMusicLibraryService
                 .Where(track => missing.Contains(track.OwnerId + "_" + track.Id, StringComparer.Ordinal))
                 .ToArray();
 
-            // Keep each VK write request small, but do not limit the playlist size.
-            // After a transient failure the full playlist is re-read before retrying,
+            // Keep each VK write request small; the playlist contains at most 600
+            // unique tracks. After a transient failure the full playlist is re-read before retrying,
             // so tracks already committed by VK are never submitted again.
             foreach (VkMusicTrack[] batch in missingTracks.Chunk(50))
             {
