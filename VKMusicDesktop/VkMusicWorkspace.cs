@@ -1041,7 +1041,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
-            Margin = new Thickness(0, -1, 0, 0)
+            RenderTransform = new TranslateTransform(0, -1)
         });
         return content;
     }
