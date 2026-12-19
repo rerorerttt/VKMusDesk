@@ -456,7 +456,7 @@ internal sealed class VkMusicLibraryService
             string key = owner + "_" + id;
             if (seen.Add(key))
                 result.Add(new VkMusicPlaylist(id, owner, title, FirstString(node, "description"),
-                    FindCoverUrl(node, thumbnail: true), (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
+                    FindCoverUrl(node, thumbnail: true), ReadTrackCount(node),
                     FirstString(node, "access_key", "accessKey"), true, FindCoverUrl(node)));
         }
         foreach (JsonProperty property in node.EnumerateObject())
@@ -493,7 +493,7 @@ internal sealed class VkMusicLibraryService
                 string fullCover = FindCoverUrl(node);
                 result.Add(new VkMusicPlaylist(id, owner, title,
                     FirstString(node, "description"), cover,
-                    (int)Math.Clamp(TryNumber(node, "count"), 0, int.MaxValue),
+                    ReadTrackCount(node),
                     FirstString(node, "access_key", "accessKey"), albums, fullCover));
             }
         }
@@ -642,6 +642,28 @@ internal sealed class VkMusicLibraryService
             if (element.ValueKind == JsonValueKind.Object && TryString(element, name, out string value))
                 return value;
         return "";
+    }
+
+    private static int ReadTrackCount(JsonElement element)
+    {
+        foreach (string name in new[]
+        {
+            "track_count", "tracks_count", "total_tracks", "audios_count",
+            "audio_count", "count", "size"
+        })
+        {
+            if (!element.TryGetProperty(name, out JsonElement value)) continue;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int count))
+                return Math.Max(0, count);
+            if (int.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out count))
+                return Math.Max(0, count);
+        }
+
+        foreach (string name in new[] { "tracks", "audios", "items" })
+            if (element.TryGetProperty(name, out JsonElement items) && items.ValueKind == JsonValueKind.Array)
+                return items.GetArrayLength();
+
+        return 0;
     }
 
     private static double TryNumber(JsonElement element, string name)
