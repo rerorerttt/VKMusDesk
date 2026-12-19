@@ -141,6 +141,10 @@ internal sealed class VkMusicWorkspace : UserControl
         bool IsHistoryView,
         VkMusicPlaylist? OpenedPlaylist,
         string[] LoadedPlaylistKeys,
+        bool HasMoreTrackPages,
+        bool HasMorePlaylistPages,
+        int TrackPageOffset,
+        int PlaylistPageOffset,
         double ScrollOffset);
     private readonly Stack<CatalogPageSnapshot> _catalogBackStack = new();
     private Border? _coverPreviewOverlay;
@@ -924,9 +928,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task SearchCategoryAsync(SearchCategory category, string query)
     {
-        SaveCatalogPageForBack();
         query = query.Trim();
         if (query.Length == 0) return;
+        SaveCatalogPageForBack();
         _searchPreviewTimer?.Stop();
         _searchPreviewCancellation?.Cancel();
         ++_searchPreviewGeneration;
@@ -2252,6 +2256,10 @@ internal sealed class VkMusicWorkspace : UserControl
             _isHistoryView,
             _openedPlaylist,
             _loadedPlaylistKeys.ToArray(),
+            _hasMoreTrackPages,
+            _hasMorePlaylistPages,
+            _trackPageOffset,
+            _playlistPageOffset,
             _scrollViewer.VerticalOffset));
         _backButton.Visibility = Visibility.Visible;
     }
@@ -2277,8 +2285,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _loadedPlaylistKeys.Clear();
         foreach (string key in previous.LoadedPlaylistKeys)
             _loadedPlaylistKeys.Add(key);
-        _hasMoreTrackPages = false;
-        _hasMorePlaylistPages = false;
+        _hasMoreTrackPages = previous.HasMoreTrackPages;
+        _hasMorePlaylistPages = previous.HasMorePlaylistPages;
+        _trackPageOffset = previous.TrackPageOffset;
+        _playlistPageOffset = previous.PlaylistPageOffset;
         _backButton.Visibility = _catalogBackStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _scrollViewer.ScrollToVerticalOffset(previous.ScrollOffset);
         SetStatus("Возврат к предыдущему разделу");
