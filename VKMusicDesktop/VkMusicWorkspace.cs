@@ -745,23 +745,14 @@ internal sealed class VkMusicWorkspace : UserControl
     private static string TrackFingerprint(VkMusicTrack track) =>
         "text:" + track.Artist.Trim().ToLowerInvariant() + "|" + track.Title.Trim().ToLowerInvariant();
 
-    private bool IsTrackSaved(VkMusicTrack track)
-    {
-        string identity = SavedStateIdentity(track);
-        string fingerprint = TrackFingerprint(track);
-        return _myTrackIds.Contains(identity) ||
-            _myTrackIds.Contains(track.Id) ||
-            _myTrackIds.Contains(fingerprint) ||
-            _savedTrackIds.ContainsKey(identity) ||
-            _savedTrackIds.ContainsKey(track.Id) ||
-            _savedTrackIds.ContainsKey(fingerprint);
-    }
+    // The save-state rule is intentionally identical to 0.002:
+    // a track is saved only when its audio ID or artist/title fingerprint
+    // is present in the confirmed VK library state.
+    private bool IsTrackSaved(VkMusicTrack track) =>
+        _myTrackIds.Contains(track.Id) || _myTrackIds.Contains(TrackFingerprint(track));
 
-    private string TrackSaveOperationIdentity(VkMusicTrack track)
-    {
-        string fingerprint = TrackFingerprint(track);
-        return fingerprint.Length > 5 ? fingerprint : SavedStateIdentity(track);
-    }
+    private string TrackSaveOperationIdentity(VkMusicTrack track) =>
+        TrackFingerprint(track);
 
     private void RegisterSavedTrackCopy(VkMusicTrack track)
     {
@@ -856,15 +847,15 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void RefreshTrackSaveButtons(VkMusicTrack track)
     {
-        string identity = SavedStateIdentity(track);
         string fingerprint = TrackFingerprint(track);
         foreach (var entry in _trackSaveButtons.ToArray())
         {
             if (!_trackSaveButtonTracks.TryGetValue(entry.Key, out VkMusicTrack? registeredTrack))
                 continue;
-            if (SavedStateIdentity(registeredTrack) != identity &&
-                TrackFingerprint(registeredTrack) != fingerprint &&
-                registeredTrack.Id != track.Id) continue;
+            // Match exactly as 0.002 did: audio ID or artist/title fingerprint.
+            // This updates duplicates in search, album and playlist views together.
+            if (registeredTrack.Id != track.Id &&
+                TrackFingerprint(registeredTrack) != fingerprint) continue;
             foreach (Button button in entry.Value.ToArray())
                 RefreshTrackSaveButton(registeredTrack, button);
         }
@@ -1144,22 +1135,22 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
-        // Match the proven 0.002 interaction: change state only after VK confirms
-        // audio.add/audio.delete, then repaint every visible instance of the track.
-        string identity = SavedStateIdentity(track);
+        // Preserve the original 0.002 VK interaction: wait for the API result,
+        // then update the shared state and every visible instance of this track.
+        string key = track.Id;
         string fingerprint = TrackFingerprint(track);
         string operationIdentity = TrackSaveOperationIdentity(track);
         if (!_trackSaveInFlight.Add(operationIdentity))
             return IsTrackSaved(track);
 
         bool saved = IsTrackSaved(track);
-        string savedId = _savedTrackIds.TryGetValue(identity, out string? existingSavedId)
-            ? existingSavedId
-            : _savedTrackIds.TryGetValue(fingerprint, out string? fingerprintSavedId)
-                ? fingerprintSavedId
-                : _savedTrackIds.TryGetValue(track.Id, out string? idSavedId)
-                    ? idSavedId
-                    : track.Id;
+        string savedId = _savedTrackIds.TryGetValue(key, out string? id)
+            ? id
+            : _savedTrackIds.TryGetValue(fingerprint, out string? fingerprintId)
+                ? fingerprintId
+                : _savedTrackIds.TryGetValue(SavedStateIdentity(track), out string? identityId)
+                    ? identityId
+                    : key;
         RefreshTrackSaveButtons(track);
 
         try
@@ -1167,7 +1158,11 @@ internal sealed class VkMusicWorkspace : UserControl
             if (saved)
             {
                 await _library.RemoveTrackFromMyMusicAsync(savedId);
-                UnregisterSavedTrackCopy(track, savedId);
+                _myTrackIds.Remove(key);
+                _myTrackIds.Remove(fingerprint);
+                _savedTrackIds.Remove(key);
+                _savedTrackIds.Remove(fingerprint);
+                _savedTrackIds.Remove(SavedStateIdentity(track));
                 string? syncWarning = null;
                 try { await SaveTrackLinksAsync(); }
                 catch (Exception ex) { syncWarning = "Трек удалён в VK, но локальная синхронизация не сохранена: " + ex.Message; }
@@ -1176,18 +1171,16 @@ internal sealed class VkMusicWorkspace : UserControl
             else
             {
                 string newSavedId = await _library.AddTrackToMyMusicAsync(track);
-                _myTrackIds.Add(identity);
-                _myTrackIds.Add(track.Id);
+                _myTrackIds.Add(key);
                 _myTrackIds.Add(fingerprint);
-                _savedTrackIds[identity] = newSavedId;
-                _savedTrackIds[track.Id] = newSavedId;
+                _savedTrackIds[key] = newSavedId;
                 _savedTrackIds[fingerprint] = newSavedId;
 
                 string? syncWarning = null;
                 try
                 {
                     long userId = await _library.GetUserIdAsync();
-                    _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = identity;
+                    _savedCopySourceIdentities[userId.ToString(CultureInfo.InvariantCulture) + "_" + newSavedId] = SavedStateIdentity(track);
                     await SaveTrackLinksAsync();
                 }
                 catch (Exception ex)
