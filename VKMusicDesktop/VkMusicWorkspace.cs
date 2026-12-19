@@ -81,6 +81,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly HashSet<string> _myTrackIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _myPlaylistKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _savedTrackIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _savedTrackCopiesByFingerprint = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Button>> _trackSaveButtons = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trackSaveInFlight = new(StringComparer.Ordinal);
     private double _currentDuration;
@@ -695,6 +696,41 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id;
 
+    // audio.add creates a user-owned copy with a different VK audio ID. The
+    // stable metadata fingerprint links that copy back to the source track.
+    private static string TrackFingerprint(VkMusicTrack track) =>
+        string.Join("|",
+            NormalizeTrackPart(track.Artist),
+            NormalizeTrackPart(track.Title),
+            Math.Round(track.Duration).ToString(CultureInfo.InvariantCulture));
+
+    private static string NormalizeTrackPart(string value) =>
+        string.Join(" ", (value ?? "").Trim().ToLowerInvariant()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private void RegisterSavedTrackCopy(VkMusicTrack track)
+    {
+        string identity = TrackIdentity(track);
+        _myTrackIds.Add(identity);
+        _savedTrackIds[identity] = track.Id;
+        string fingerprint = TrackFingerprint(track);
+        if (!_savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? ids))
+            _savedTrackCopiesByFingerprint[fingerprint] = ids = new HashSet<string>(StringComparer.Ordinal);
+        ids.Add(track.Id);
+    }
+
+    private void UnregisterSavedTrackCopy(VkMusicTrack track, string savedId)
+    {
+        _myTrackIds.Remove(TrackIdentity(track));
+        _savedTrackIds.Remove(TrackIdentity(track));
+        string fingerprint = TrackFingerprint(track);
+        if (_savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? ids))
+        {
+            ids.Remove(savedId);
+            if (ids.Count == 0) _savedTrackCopiesByFingerprint.Remove(fingerprint);
+        }
+    }
+
     private void RegisterTrackSaveButton(VkMusicTrack track, Button button)
     {
         string identity = TrackIdentity(track);
@@ -805,6 +841,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
+            _myTrackIds.Clear();
+            _savedTrackIds.Clear();
+            _savedTrackCopiesByFingerprint.Clear();
             IReadOnlyList<VkMusicTrack> tracks = Array.Empty<VkMusicTrack>();
             IReadOnlyList<VkMusicPlaylist> playlists = Array.Empty<VkMusicPlaylist>();
             string? tracksError = null;
@@ -821,11 +860,7 @@ internal sealed class VkMusicWorkspace : UserControl
             if (tracksError is null)
             {
                 foreach (var track in tracks)
-                {
-                    string identity = TrackIdentity(track);
-                    _myTrackIds.Add(identity);
-                    _savedTrackIds[identity] = track.Id;
-                }
+                    RegisterSavedTrackCopy(track);
                 ShowTracks(tracks, "Сохранённые треки");
                 _trackPageOffset = tracks.Count;
                 _hasMoreTrackPages = tracks.Count > 0;
@@ -906,11 +941,7 @@ internal sealed class VkMusicWorkspace : UserControl
             }
 
             foreach (var track in unseen)
-            {
-                string identity = TrackIdentity(track);
-                _myTrackIds.Add(identity);
-                _savedTrackIds[identity] = track.Id;
-            }
+                RegisterSavedTrackCopy(track);
 
             int firstIndex = _queue.Count;
             _queue.AddRange(unseen);
@@ -981,7 +1012,9 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     private bool IsTrackSaved(VkMusicTrack track) =>
-        _myTrackIds.Contains(TrackIdentity(track));
+        _myTrackIds.Contains(TrackIdentity(track)) ||
+        (_savedTrackCopiesByFingerprint.TryGetValue(TrackFingerprint(track), out HashSet<string>? copies) &&
+         copies.Count > 0);
 
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
@@ -994,10 +1027,14 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (saved)
             {
-                string savedId = _savedTrackIds.TryGetValue(identity, out string? id) ? id : track.Id;
+                string fingerprint = TrackFingerprint(track);
+                string savedId = _savedTrackIds.TryGetValue(identity, out string? id)
+                    ? id
+                    : _savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? copies) && copies.Count > 0
+                        ? copies.First()
+                        : track.Id;
                 await _library.RemoveTrackFromMyMusicAsync(savedId);
-                _myTrackIds.Remove(identity);
-                _savedTrackIds.Remove(identity);
+                UnregisterSavedTrackCopy(track, savedId);
                 SetStatus("Трек удалён из моих треков");
             }
             else
@@ -1005,6 +1042,10 @@ internal sealed class VkMusicWorkspace : UserControl
                 string savedId = await _library.AddTrackToMyMusicAsync(track);
                 _myTrackIds.Add(identity);
                 _savedTrackIds[identity] = savedId;
+                string fingerprint = TrackFingerprint(track);
+                if (!_savedTrackCopiesByFingerprint.TryGetValue(fingerprint, out HashSet<string>? copies))
+                    _savedTrackCopiesByFingerprint[fingerprint] = copies = new HashSet<string>(StringComparer.Ordinal);
+                copies.Add(savedId);
                 SetStatus("Трек добавлен в мои треки");
             }
             return IsTrackSaved(track);
@@ -1334,13 +1375,18 @@ internal sealed class VkMusicWorkspace : UserControl
         similarButton.MouseLeave += (_, _) => similarButton.Foreground = Brush("#A1A1A1");
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
         saveButton.MouseLeave += (_, _) => RefreshTrackSaveButton(track, saveButton);
-        row.MouseLeftButtonUp += async (_, e) =>
+        // Only clicks on the passive row surface start playback. All action
+        // controls are excluded before their Click handlers run, so save/delete
+        // can never leak into row playback through routed mouse events.
+        row.PreviewMouseLeftButtonUp += async (_, e) =>
         {
-            if (e.Handled || playButton.IsMouseOver || saveButton.IsMouseOver ||
-                IsVisualChildOf(e.OriginalSource as DependencyObject, saveButton))
+            DependencyObject? source = e.OriginalSource as DependencyObject;
+            if (source is null ||
+                IsVisualChildOf(source, actions) ||
+                IsVisualChildOf(source, playButton))
                 return;
-            await PlayVisibleAtAsync(index);
             e.Handled = true;
+            await PlayVisibleAtAsync(index);
         };
 
         _trackIds.Add(trackId);
