@@ -693,9 +693,14 @@ internal sealed class VkMusicWorkspace : UserControl
                 string.Equals(track.OwnerId + "_" + track.Id, _currentTrackId, StringComparison.Ordinal));
             if (matching is not null) return matching;
 
-            if (_currentPlaybackTrack is { } playbackTrack &&
-                string.Equals(playbackTrack.OwnerId + "_" + playbackTrack.Id, _currentTrackId, StringComparison.Ordinal))
-                return playbackTrack;
+            if (_currentPlaybackTrack is { } playbackTrack)
+            {
+                string playbackIdentity = TrackIdentity(playbackTrack);
+                if (string.Equals(playbackIdentity, _currentTrackId, StringComparison.Ordinal) ||
+                    (_playbackTrackSourceIdentities.TryGetValue(_currentTrackId, out string? sourceIdentity) &&
+                     string.Equals(sourceIdentity, playbackIdentity, StringComparison.Ordinal)))
+                    return playbackTrack;
+            }
 
             int separator = _currentTrackId.LastIndexOf('_');
             if (separator > 0 && separator < _currentTrackId.Length - 1)
