@@ -1114,12 +1114,6 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private bool IsTrackSaved(VkMusicTrack track)
-    {
-        string identity = SavedStateIdentity(track);
-        return _myTrackIds.Contains(identity) || _savedTrackIds.ContainsKey(identity);
-    }
-
     private async Task<bool> ToggleTrackSavedAsync(VkMusicTrack track)
     {
         // Match the proven 0.002 interaction: change state only after VK confirms
