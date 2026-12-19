@@ -688,147 +688,40 @@ internal sealed class VkMusicLibraryService
             .Take(Math.Clamp(count, 1, 6)).ToArray();
     }
 
-    private async Task<IReadOnlyList<VkMusicPlaylist>> GetMyCollectionsFromWebsitePageAsync(
-        int offset, CancellationToken cancellationToken)
-    {
-        long userId = await GetUserIdAsync(cancellationToken);
-        string callId = Guid.NewGuid().ToString("N");
-        string callIdJson = JsonSerializer.Serialize(callId);
-        string startScript = $"(() => {{ window.__vkmdCollectionCalls ??= Object.create(null); " +
-            $"(async () => {{ try {{ " +
-            $"const response = await fetch(location.origin + '/audio?act=audio_playlists' + {userId.ToString(CultureInfo.InvariantCulture)} + '&offset=' + {Math.Max(0, offset)}, " +
-            "{ credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }); " +
-            "if (!response.ok) throw new Error('HTTP ' + response.status); " +
-            "const html = await response.text(); const doc = new DOMParser().parseFromString(html, 'text/html'); " +
-            "let cards = Array.from(doc.querySelectorAll('.audioPlaylistsPage__item')); " +
-            "if (!cards.length) { cards = Array.from(doc.querySelectorAll('a[href*=\"audio_playlist\"]')).map(link => " +
-            "link.closest('[class*=\"audioPlaylistsPage\"], [class*=\"playlist\"], [class*=\"Playlist\"]') || link.parentElement).filter(Boolean); } " +
-            "const items = cards.map(item => { " +
-            "const link = item.matches('a[href]') ? item : item.querySelector('.audioPlaylistsPage__itemLink, a[href*=\"audio_playlist\"], a[href]'); " +
-            "const href = link?.getAttribute('href') || ''; " +
-            "const match = href.match(/(?:audio_playlist|playlist|audio)[^0-9-]*(-?\\d+)[_-](\\d+)/i) || href.match(/(-?\\d+)[_-](\\d+)/); " +
-            "const owner = item.getAttribute('data-owner-id') || item.dataset.ownerId || (match ? match[1] : ''); " +
-            "const id = item.getAttribute('data-playlist-id') || item.getAttribute('data-id') || (match ? match[2] : ''); " +
-            "const titleNode = item.querySelector('.audioPlaylistsPage__title, [class*=\"__title\"], [class*=\"title\"]'); " +
-            "const title = (titleNode?.textContent || link?.getAttribute('title') || link?.textContent || '').trim(); " +
-            "const artist = (item.querySelector('.audioPlaylistsPage__author, [class*=\"__author\"]')?.textContent || '').trim(); " +
-            "const image = item.querySelector('img'); const cover = image?.src || image?.getAttribute('data-src') || ''; " +
-            "const access = href.match(/[?&](?:access_hash|accessKey)=([^&]+)/i); " +
-            "return { id, owner, title, artist, cover, access: access ? decodeURIComponent(access[1]) : '', " +
-            "album: /album/i.test(item.className + ' ' + href) }; " +
-            "}).filter(x => x.id && x.owner && x.title); " +
-            $"window.__vkmdCollectionCalls[{callIdJson}] = {{ done: true, items }}; " +
-            $"}} catch (error) {{ window.__vkmdCollectionCalls[{callIdJson}] = {{ done: true, error: String(error?.message || error) }}; }} }})(); return true; }})()";
-        string started = await _web.ExecuteScriptAsync(startScript);
-        if (!string.Equals(started, "true", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Не удалось открыть список коллекций VK.");
-
-        var timer = System.Diagnostics.Stopwatch.StartNew();
-        try
-        {
-            while (timer.Elapsed < TimeSpan.FromSeconds(30))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                string stateRaw = await _web.ExecuteScriptAsync(
-                    $"(() => {{ const state = window.__vkmdCollectionCalls?.[{callIdJson}]; " +
-                    "if (!state?.done) return null; return JSON.stringify(state); })()");
-                if (!string.IsNullOrWhiteSpace(stateRaw) && stateRaw != "null")
-                {
-                    // WebView ExecuteScriptAsync JSON-encodes JavaScript strings.
-                    // Unwrap that string before parsing the JSON state object.
-                    string stateJson = ReadScriptValue(stateRaw);
-                    if (string.IsNullOrWhiteSpace(stateJson)) continue;
-                    using JsonDocument envelope = JsonDocument.Parse(stateJson);
-                    JsonElement state = envelope.RootElement;
-                    if (state.TryGetProperty("error", out JsonElement error) &&
-                        !string.IsNullOrWhiteSpace(error.ToString()))
-                        throw new InvalidOperationException("VK не загрузил страницу личных плейлистов: " + error);
-                    if (!state.TryGetProperty("items", out JsonElement items) ||
-                        items.ValueKind != JsonValueKind.Array)
-                        throw new InvalidOperationException("VK вернул страницу личных коллекций без списка.");
-                    var result = new List<VkMusicPlaylist>();
-                    foreach (JsonElement item in items.EnumerateArray())
-                    {
-                        string id = FirstString(item, "id");
-                        string owner = FirstString(item, "owner");
-                        string title = FirstString(item, "title");
-                        if (id.Length == 0 || owner.Length == 0 || title.Length == 0) continue;
-                        result.Add(new VkMusicPlaylist(id, owner, title, "", FirstString(item, "cover"),
-                            0, FirstString(item, "access"),
-                            item.TryGetProperty("album", out JsonElement album) && album.ValueKind == JsonValueKind.True,
-                            Artist: FirstString(item, "artist")));
-                    }
-                    return result;
-                }
-                await Task.Delay(100, cancellationToken);
-            }
-            throw new TimeoutException("VK не ответил при загрузке личных плейлистов и альбомов.");
-        }
-        finally
-        {
-            try { await _web.ExecuteScriptAsync($"delete window.__vkmdCollectionCalls?.[{callIdJson}]"); }
-            catch { }
-        }
-    }
-
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsAsync(
         string query, int maximumPages = 50, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
-        // Read the authenticated VK collections page first. Some VK sessions return
-        // the page shell without collection cards, so an empty HTML parse must not
-        // be treated as proof that the user's collection is empty. Merge the two
-        // native audio.getPlaylists views as a fallback and deduplicate by identity.
+        // The VK personal-library endpoint does not accept a text query.
+        // Load both native collection filters and search their titles together,
+        // matching the combined "My playlists and albums" library section.
         const int pageSize = 100;
         int pageLimit = Math.Clamp(maximumPages, 1, 100);
+        string needle = query.Trim();
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        try
+        foreach (string filter in new[] { "all", "albums" })
         {
             for (int page = 0; page < pageLimit; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<VkMusicPlaylist> batch =
-                    await GetMyCollectionsFromWebsitePageAsync(page * pageSize, cancellationToken);
+                IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
+                    offset: page * pageSize,
+                    count: pageSize,
+                    cancellationToken: cancellationToken,
+                    filters: filter);
+
                 foreach (VkMusicPlaylist item in batch)
                 {
+                    if (!MatchesSearchText(item.Title, needle)) continue;
                     string key = item.OwnerId + "_" + item.Id;
-                    if (MatchesSearchText(item.Title, query) && seen.Add(key))
-                        matches.Add(item);
+                    if (seen.Add(key))
+                        matches.Add(item with { IsAlbum = filter == "albums" || item.IsAlbum });
                 }
+
                 if (batch.Count < pageSize) break;
-            }
-        }
-        catch (OperationCanceledException) { throw; }
-        catch
-        {
-            // Continue with VK's authenticated API sources below.
-        }
-
-        const int apiPageSize = 100;
-        foreach (string filter in new[] { "all", "albums" })
-        {
-            for (int offset = 0; offset < 10000; offset += apiPageSize)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<VkMusicPlaylist> batch;
-                try
-                {
-                    batch = await GetMyPlaylistsAsync(offset, apiPageSize,
-                        cancellationToken, filters: filter);
-                }
-                catch (OperationCanceledException) { throw; }
-                catch { break; }
-
-                foreach (VkMusicPlaylist item in batch)
-                {
-                    string key = item.OwnerId + "_" + item.Id;
-                    if (MatchesSearchText(item.Title, query) && seen.Add(key))
-                        matches.Add(item);
-                }
-                if (batch.Count < apiPageSize) break;
             }
         }
 
