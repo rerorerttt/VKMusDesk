@@ -276,13 +276,13 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveCurrentTrackButton.MouseEnter += (_, _) =>
         {
             _saveCurrentTrackButtonHovered = true;
-            VkMusicTrack? track = GetCurrentQueueTrack();
+            VkMusicTrack? track = GetPlayerSaveTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
         _saveCurrentTrackButton.MouseLeave += (_, _) =>
         {
             _saveCurrentTrackButtonHovered = false;
-            VkMusicTrack? track = GetCurrentQueueTrack();
+            VkMusicTrack? track = GetPlayerSaveTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
         // A normal Button click changes the local glyph immediately.
@@ -2532,6 +2532,10 @@ internal sealed class VkMusicWorkspace : UserControl
         if (index < 0 || index >= _similarQueue.Count) return;
         _similarQueueIndex = index;
         _currentPlaybackTrack = _similarQueue[index];
+        // Enable and bind the player save control as soon as the recommendation
+        // becomes the selected playback item. Do not wait for the async stream
+        // startup or the next MainWindow playback-state timer tick.
+        UpdateCurrentTrackSaveButton();
         try
         {
             SetStatus("Подготовка потока…");
