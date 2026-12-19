@@ -1023,28 +1023,64 @@ internal sealed class VkMusicWorkspace : UserControl
         rows.Children.Add(row);
     }
 
-    private static TextBlock CreateCenteredActionGlyph(string glyph, double fontSize, FontWeight fontWeight) => new()
+    private static TextBlock CreateCenteredActionGlyph(string glyph, double fontSize, FontWeight fontWeight)
     {
-        Text = glyph, FontSize = fontSize, FontWeight = fontWeight,
-        Width = 28, Height = 28,
-        TextAlignment = TextAlignment.Center,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        TextWrapping = TextWrapping.NoWrap
-    };
+        var text = new TextBlock
+        {
+            Text = glyph, FontSize = fontSize, FontWeight = fontWeight,
+            Width = 28, Height = 28,
+            TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        CenterGlyphInk(text, 28, 28);
+        return text;
+    }
+
+    private static FormattedText MeasureActionGlyph(TextBlock text)
+    {
+        return new FormattedText(
+            text.Text,
+            System.Globalization.CultureInfo.CurrentUICulture,
+            text.FlowDirection,
+            new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
+            text.FontSize,
+            text.Foreground,
+            VisualTreeHelper.GetDpi(text).PixelsPerDip);
+    }
+
+    private static void CenterGlyphInk(TextBlock text, double boxWidth, double boxHeight, double? targetCenterX = null)
+    {
+        void Apply()
+        {
+            var measured = MeasureActionGlyph(text);
+            var ink = measured.BuildGeometry(new Point(0, 0)).Bounds;
+            if (ink.IsEmpty) return;
+
+            var inkCenterX = (boxWidth - measured.Width) / 2 + ink.Left + ink.Width / 2;
+            var inkCenterY = text.BaselineOffset + ink.Top + ink.Height / 2 - measured.Baseline;
+            text.RenderTransform = new TranslateTransform(
+                (targetCenterX ?? boxWidth / 2) - inkCenterX,
+                boxHeight / 2 - inkCenterY);
+        }
+
+        if (text.IsLoaded) Apply();
+        else text.Loaded += (_, _) => Apply();
+    }
 
     private static Grid CreateDownloadActionContent()
     {
         var content = new Grid { Width = 76, Height = 28 };
-        content.Children.Add(new TextBlock
+        var arrow = new TextBlock
         {
             Text = "↓", FontSize = 16, FontWeight = FontWeights.Normal,
             Foreground = Brush("#A1A1A1"), Width = 28, Height = 28,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center
-        });
-        content.Children.Add(new TextBlock
+        };
+        var label = new TextBlock
         {
             Text = "Скачать", FontSize = 10, FontWeight = FontWeights.Medium,
             Foreground = Brush("#A1A1A1"),
@@ -1052,7 +1088,19 @@ internal sealed class VkMusicWorkspace : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
             RenderTransform = new TranslateTransform(0, -1)
-        });
+        };
+        CenterGlyphInk(arrow, 28, 28);
+        content.Children.Add(arrow);
+        content.Children.Add(label);
+        content.Loaded += (_, _) =>
+        {
+            var labelMetrics = MeasureActionGlyph(label);
+            var labelInk = labelMetrics.BuildGeometry(new Point(0, 0)).Bounds;
+            var labelLeft = (content.ActualWidth - labelMetrics.Width) / 2 + labelInk.Left;
+            var arrowMetrics = MeasureActionGlyph(arrow);
+            var arrowInk = arrowMetrics.BuildGeometry(new Point(0, 0)).Bounds;
+            CenterGlyphInk(arrow, 28, 28, (labelLeft - arrowInk.Width) / 2 + arrowInk.Width / 2);
+        };
         return content;
     }
 
