@@ -49,11 +49,13 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly TextBlock _artist = new();
     private Button _playPauseButton = null!;
     private Button _saveCurrentTrackButton = null!;
+    private Button _saveSimilarSelectionButton = null!;
+    private bool _similarSelectionSaved;
+    private bool _savingSimilarSelection;
     private bool _saveCurrentTrackButtonHovered;
     private Slider _seekSlider = null!;
     private Slider _volumeSlider = null!;
     private TextBox _searchBox = null!;
-    private ComboBox _searchScope = null!;
     private Button _downloadButton = null!;
     private TextBlock _positionLabel = null!;
     private TextBlock _durationLabel = null!;
@@ -83,6 +85,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private static readonly string LegacyPlaybackHistoryPath = System.IO.Path.Combine(
         PlaybackHistoryDirectory, "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
+    private enum SearchCategory { MyPlaylists, MyTracks, AllTracks, AllPlaylists, Albums }
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
     private bool _playbackHistoryLoaded;
     private bool _isMyPlaylistsView;
@@ -157,7 +160,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
         var player = BuildPlayer(out _playPauseButton, out _seekSlider, out _volumeSlider);
-        var navigation = BuildNavigation(out _searchBox, out _backButton, out _searchScope);
+        var navigation = BuildNavigation(out _searchBox, out _backButton);
         _content.Background = Brush("#090909");
 
         _status.Foreground = Brush("#A1A1A1");
