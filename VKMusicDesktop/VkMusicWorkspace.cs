@@ -904,8 +904,27 @@ internal sealed class VkMusicWorkspace : UserControl
         return value.TotalHours >= 1 ? value.ToString(@"h\:mm\:ss") : value.ToString(@"m\:ss");
     }
 
+    private async Task WaitForPendingSaveOperationsAsync()
+    {
+        Task[] pending = _trackSaveCompletions.Values.Select(item => item.Task)
+            .Concat(_playlistSaveCompletions.Values.Select(item => item.Task))
+            .ToArray();
+        if (pending.Length == 0) return;
+
+        try { await Task.WhenAll(pending); }
+        catch
+        {
+            // The individual save worker already reports VK failures and restores
+            // the confirmed glyph. A failed operation must not block page loading.
+        }
+    }
+
     private async Task LoadMyMusicAsync()
     {
+        // Do not fetch a stale snapshot while a final plus/cross intent is still
+        // being applied. Returning to My Music waits for every pending save.
+        await WaitForPendingSaveOperationsAsync();
+
         _isMyMusicView = true;
         _isMyPlaylistsView = false;
         _hasMoreTrackPages = false;
