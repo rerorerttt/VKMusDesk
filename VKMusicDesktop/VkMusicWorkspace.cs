@@ -1999,9 +1999,17 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private async Task SearchAsync()
+    private Task SearchAsync()
     {
-        await SearchCategoryAsync(SearchCategory.AllTracks, _searchBox.Text);
+        string query = _searchBox.Text.Trim();
+        if (query.Length == 0)
+        {
+            SetStatus("Введите поисковый запрос.");
+            return Task.CompletedTask;
+        }
+
+        ShowSearchCategories(query);
+        return Task.CompletedTask;
     }
 
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
