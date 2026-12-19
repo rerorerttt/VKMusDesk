@@ -1006,8 +1006,6 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         spectrumButton.MouseEnter += (_, _) => spectrumButton.Foreground = Brush("#FFFFFF");
         spectrumButton.MouseLeave += (_, _) => spectrumButton.Foreground = Brush("#A1A1A1");
-        downloadButton.MouseEnter += (_, _) => SetDownloadActionForeground(downloadButton, "#FFFFFF");
-        downloadButton.MouseLeave += (_, _) => SetDownloadActionForeground(downloadButton, "#A1A1A1");
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
         saveButton.MouseLeave += (_, _) => saveButton.Foreground = Brush(IsTrackSaved(track) ? "#F5F5F5" : "#A1A1A1");
         row.MouseLeftButtonUp += async (_, e) =>
@@ -1108,11 +1106,6 @@ internal sealed class VkMusicWorkspace : UserControl
             VerticalAlignment = VerticalAlignment.Stretch
         });
         return content;
-    }
-
-    private static void SetDownloadActionForeground(Button button, string color)
-    {
-        // The vector icon uses fixed black-and-white geometry; hover does not alter its shape.
     }
 
     private static Button MakeDownloadActionButton()
@@ -1216,8 +1209,6 @@ internal sealed class VkMusicWorkspace : UserControl
         playlistDownload.Opacity = 1;
         playlistDownload.IsHitTestVisible = true;
         playlistDownload.ToolTip = "Скачать плейлист";
-        playlistDownload.MouseEnter += (_, _) => SetDownloadActionForeground(playlistDownload, "#FFFFFF");
-        playlistDownload.MouseLeave += (_, _) => SetDownloadActionForeground(playlistDownload, "#A1A1A1");
         playlistDownload.Click += async (_, e) =>
         {
             e.Handled = true;
