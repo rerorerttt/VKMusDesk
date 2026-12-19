@@ -1165,9 +1165,29 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         try
         {
+            int consecutiveFailures = 0;
             while (true)
             {
-                await ReconcileTrackSaveStateAsync(track, identity);
+                try
+                {
+                    await ReconcileTrackSaveStateAsync(track, identity);
+                    consecutiveFailures = 0;
+                }
+                catch (Exception ex)
+                {
+                    consecutiveFailures++;
+                    if (consecutiveFailures >= 5)
+                    {
+                        SetStatus("Знак сохранён по последнему нажатию, но VK пока не синхронизировал трек: " + ex.Message);
+                        break;
+                    }
+
+                    // A failed read/write must never roll back the user's glyph.
+                    // Retry in the background with a short capped backoff.
+                    int delaySeconds = Math.Min(1 << (consecutiveFailures - 1), 8);
+                    await Task.Delay(TimeSpan.FromSeconds(delaySeconds));
+                    continue;
+                }
 
                 bool actual = IsTrackActuallySaved(identity);
                 bool desired = _trackSaveDesiredStates.TryGetValue(identity, out bool pending)
@@ -1175,7 +1195,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     : actual;
                 if (desired == actual) break;
 
-                // A click may have changed the target while the previous worker
+                // A click may have changed the target while the previous VK request
                 // was completing. Keep the same shared task and reconcile again.
                 _trackSaveInFlight.Add(identity);
             }
@@ -1274,12 +1294,12 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         catch (Exception ex)
         {
-            // Keep the last API-acknowledged state. If no mutation was acknowledged,
-            // use the latest successfully loaded local state rather than a guessed toggle.
+            // Update only the confirmed VK state. The desired state belongs to the
+            // user and must survive failed reads/writes; the worker will retry it.
             if (acknowledgedState.HasValue)
                 SetTrackConfirmedState(track, identity, acknowledgedState.Value, acknowledgedSavedId);
-            _trackSaveDesiredStates[identity] = acknowledgedState ?? IsTrackActuallySaved(identity);
-            SetStatus("VK не подтвердил изменение моих треков: " + ex.Message);
+            SetStatus("VK пока не синхронизировал трек; последнее нажатие сохранено: " + ex.Message);
+            throw;
         }
         finally
         {
