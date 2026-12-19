@@ -304,39 +304,28 @@ internal sealed class VkMusicLibraryService
             "Проверка наличия трека остановлена: библиотека VK превысила безопасный предел чтения.");
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(
-        int offset = 0, int count = 100, CancellationToken cancellationToken = default, string filters = "all")
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         await EnsureUserAsync();
-        // VK documents a maximum page size of 100 and separate filters for
-        // all/owned/followed/albums. extended=1 keeps owner metadata in the
-        // returned playlist objects so they can be parsed without guessing IDs.
-        using JsonDocument result = await CallApiAsync("audio.getPlaylists", new
+        // Current VK Music API returns the user's playlists and albums together.
+        // "filters" is optional; the only current documented filter is "owned".
+        var parameters = new Dictionary<string, object?>
         {
-            owner_id = _userId,
-            count = Math.Clamp(count, 1, 100),
-            offset = Math.Max(0, offset),
-            extended = 1,
-            filters = string.IsNullOrWhiteSpace(filters) ? "all" : filters
-        }, cancellationToken);
-        return ParsePlaylists(UnwrapResponse(result.RootElement), 
-            string.Equals(filters, "albums", StringComparison.OrdinalIgnoreCase));
+            ["owner_id"] = _userId,
+            ["count"] = Math.Clamp(count, 1, 200),
+            ["offset"] = Math.Max(0, offset)
+        };
+        if (string.Equals(filters, "owned", StringComparison.OrdinalIgnoreCase))
+            parameters["filters"] = "owned";
+
+        using JsonDocument result = await CallApiAsync("audio.getPlaylists", parameters, cancellationToken);
+        return ParsePlaylists(UnwrapResponse(result.RootElement), false);
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(
-        int offset = 0, int count = 100, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
-        await EnsureUserAsync();
-
-        // VK's authenticated music client exposes album collections through
-        // audio.getPlaylists with filters=albums. The legacy audio.getAlbums
-        // method is not consistently available through window.vkApi.api and
-        // can fail the entire search even when the user's albums exist.
-        return await GetMyPlaylistsAsync(
-            offset: offset,
-            count: count,
-            cancellationToken: cancellationToken,
-            filters: "albums");
+        IReadOnlyList<VkMusicPlaylist> all = await GetMyPlaylistsAsync(offset, count, cancellationToken);
+        return all.Where(item => item.IsAlbum).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -558,13 +547,13 @@ internal sealed class VkMusicLibraryService
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(
-        string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "all")
+        string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "")
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
         string needle = query.Trim();
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        const int pageSize = 100;
+        const int pageSize = 200;
         for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -585,34 +574,16 @@ internal sealed class VkMusicLibraryService
         string query, int maximumPages = 50, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        // VK's current audio.getPlaylists is the single source for both personal
+        // playlists and albums. Do not issue the unsupported legacy filters=albums
+        // request or search the two collections independently.
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        const int pageSize = 100;
-        int pages = Math.Clamp(maximumPages, 1, 100);
-
-        // Keep the two VK collections separate: audio.getPlaylists returns
-        // playlists, while audio.getAlbums has a different legacy ID layout.
-        // Asking getPlaylists for filters=albums does not reliably return album
-        // objects in every authenticated VK music session.
-        for (int page = 0; page < pages; page++)
+        const int pageSize = 200;
+        for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize,
-                cancellationToken: cancellationToken, filters: "all");
-            foreach (VkMusicPlaylist item in batch)
-            {
-                string key = item.OwnerId + "_" + item.Id;
-                if (MatchesSearchText(item.Title + " " + item.Artist, query) && seen.Add(key))
-                    matches.Add(item);
-            }
-            if (batch.Count < pageSize) break;
-        }
-
-        for (int page = 0; page < pages; page++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<VkMusicPlaylist> batch = await GetMyAlbumsAsync(
                 offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken);
             foreach (VkMusicPlaylist item in batch)
             {
@@ -622,7 +593,6 @@ internal sealed class VkMusicLibraryService
             }
             if (batch.Count < pageSize) break;
         }
-
         return matches;
     }
 
@@ -676,23 +646,13 @@ internal sealed class VkMusicLibraryService
 
         var uniqueTracks = new List<VkMusicTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var seenRecordings = new HashSet<string>(StringComparer.Ordinal);
         foreach (VkMusicTrack track in tracks)
         {
             if (!long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
                 !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
                 continue;
-
-            string identity = track.OwnerId + "_" + track.Id;
-            string normalizedArtist = NormalizeRecordingIdentity(track.Artist);
-            string normalizedTitle = NormalizeRecordingIdentity(track.Title);
-            string recording = normalizedArtist.Length > 0 && normalizedTitle.Length > 0
-                ? normalizedArtist + "|" + normalizedTitle
-                : identity;
-            if (!seen.Add(identity) || !seenRecordings.Add(recording))
-                continue;
-
-            uniqueTracks.Add(track);
+            if (seen.Add(track.OwnerId + "_" + track.Id))
+                uniqueTracks.Add(track);
             if (uniqueTracks.Count == 50) break;
         }
         if (uniqueTracks.Count == 0)
@@ -761,16 +721,12 @@ internal sealed class VkMusicLibraryService
 
             try
             {
-                // Keep the VK Music web client's execute method and its
-                // audio_ids parameter. Replacing this with audio.addToPlaylist
-                // changed the request contract and caused VK to create an empty
-                // playlist while silently adding none of the requested tracks.
-                using JsonDocument _ = await CallApiAsync("execute.addAudioToPlaylist", new
+                using JsonDocument _ = await CallApiAsync("audio.addToPlaylist", new
                 {
                     owner_id = _userId,
                     playlist_id = playlistId,
                     audio_ids = audioIds
-                }, cancellationToken, TimeSpan.FromSeconds(90));
+                }, cancellationToken, TimeSpan.FromSeconds(45));
                 lastWriteError = null;
             }
             catch (Exception writeError)
@@ -818,70 +774,18 @@ internal sealed class VkMusicLibraryService
     private async Task<HashSet<string>> GetPlaylistTrackIdentitiesAsync(
         long playlistId, CancellationToken cancellationToken)
     {
-        const int pageSize = 200;
-        const int maximumPages = 100;
-        var identities = new HashSet<string>(StringComparer.Ordinal);
-        int offset = 0;
-        int? totalCount = null;
-
-        for (int page = 0; page < maximumPages; page++)
+        using JsonDocument result = await CallApiAsync("audio.get", new
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using JsonDocument result = await CallApiAsync("audio.get", new
-            {
-                owner_id = _userId,
-                album_id = playlistId,
-                count = pageSize,
-                offset,
-                extended = 1
-            }, cancellationToken, TimeSpan.FromSeconds(30));
+            owner_id = _userId,
+            album_id = playlistId,
+            count = 100,
+            offset = 0,
+            extended = 1
+        }, cancellationToken, TimeSpan.FromSeconds(30));
 
-            JsonElement response = UnwrapResponse(result.RootElement);
-            if (!totalCount.HasValue && response.ValueKind == JsonValueKind.Object &&
-                TryString(response, "count", out string countText) &&
-                int.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedCount))
-                totalCount = Math.Max(0, parsedCount);
-
-            IReadOnlyList<VkMusicTrack> batch = ParseTracks(response);
-            foreach (VkMusicTrack track in batch)
-                identities.Add(track.OwnerId + "_" + track.Id);
-
-            int rawPageCount = ReadArrayCount(response, "items", "audios", "tracks");
-            if (rawPageCount == 0) rawPageCount = batch.Count;
-            if (rawPageCount == 0) break;
-
-            offset += rawPageCount;
-            if (totalCount.HasValue)
-            {
-                if (offset >= totalCount.Value) break;
-            }
-            else if (rawPageCount < pageSize)
-                break;
-        }
-
-        return identities;
-    }
-
-    private static int ReadArrayCount(JsonElement response, params string[] names)
-    {
-        if (response.ValueKind != JsonValueKind.Object) return 0;
-        foreach (string name in names)
-            if (response.TryGetProperty(name, out JsonElement value) &&
-                value.ValueKind == JsonValueKind.Array)
-                return value.GetArrayLength();
-        return 0;
-    }
-
-    private static string NormalizeRecordingIdentity(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return "";
-        string normalized = value.Normalize(NormalizationForm.FormKC).ToLowerInvariant()
-            .Replace('ё', 'е');
-        var builder = new StringBuilder(normalized.Length);
-        foreach (char character in normalized)
-            if (char.IsLetterOrDigit(character))
-                builder.Append(character);
-        return builder.ToString();
+        return ParseTracks(UnwrapResponse(result.RootElement))
+            .Select(track => track.OwnerId + "_" + track.Id)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     private static bool IsTransientNetworkFailure(Exception error)
