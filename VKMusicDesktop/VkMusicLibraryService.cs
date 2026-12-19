@@ -321,13 +321,18 @@ internal sealed class VkMusicLibraryService
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 100, CancellationToken cancellationToken = default)
     {
         await EnsureUserAsync();
-        using JsonDocument result = await CallApiAsync("audio.getAlbums", new
+        // VK's current audio.getPlaylists endpoint exposes personal albums through
+        // filters="albums". Avoid the legacy audio.getAlbums method, which can fail
+        // for modern authenticated music sessions.
+        using JsonDocument result = await CallApiAsync("audio.getPlaylists", new
         {
             owner_id = _userId,
             count = Math.Clamp(count, 1, 100),
-            offset = Math.Max(0, offset)
+            offset = Math.Max(0, offset),
+            extended = 1,
+            filters = "albums"
         }, cancellationToken);
-        return ParseAlbums(result.RootElement);
+        return ParsePlaylists(result.RootElement, true);
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -663,85 +668,53 @@ internal sealed class VkMusicLibraryService
         if (uniqueTracks.Count == 0)
             throw new InvalidOperationException("В подборке нет треков, которые VK может добавить в плейлист.");
 
-        // Current VK Music API (8.154): create the playlist with audio.createPlaylist,
-        // then add the complete audio_ids list with audio.addToPlaylist.
-        using JsonDocument created = await CallApiAsync("audio.createPlaylist", new
+        // VK's native execute.savePlaylist performs playlist creation and audio
+        // insertion in one server-side operation. This avoids creating an empty
+        // playlist first and then losing the add request to a second network call.
+        string audioIds = string.Join(",", uniqueTracks.Select(track =>
+            track.OwnerId + "_" + track.Id +
+            (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
+
+        using JsonDocument saved = await CallApiAsync("execute.savePlaylist", new
         {
             owner_id = _userId,
+            playlist_id = 0,
             title = title.Trim(),
-            description = ""
-        }, cancellationToken);
-        long playlistId = FindCreatedPlaylistId(UnwrapResponse(created.RootElement));
+            description = "",
+            audio_ids_to_add = audioIds
+        }, cancellationToken, TimeSpan.FromSeconds(60));
+
+        JsonElement response = UnwrapResponse(saved.RootElement);
+        long playlistId = FindCreatedPlaylistId(response);
         if (playlistId <= 0)
             throw new InvalidOperationException(
-                "VK создал ответ на запрос, но не вернул ID плейлиста: " +
-                UnwrapResponse(created.RootElement).GetRawText());
+                "VK ответил на сохранение, но не вернул ID созданного плейлиста. Ответ: " +
+                response.GetRawText());
 
-        try
+        // One confirmation read only; no six delayed polling rounds. The save
+        // operation itself is atomic, so a failed add cannot leave a newly-created
+        // empty playlist behind.
+        using JsonDocument verification = await CallApiAsync("audio.get", new
         {
-            string audioIds = string.Join(",", uniqueTracks.Select(track =>
-                track.OwnerId + "_" + track.Id +
-                (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
+            owner_id = _userId,
+            album_id = playlistId,
+            count = 100,
+            offset = 0,
+            extended = 1
+        }, cancellationToken, TimeSpan.FromSeconds(30));
 
-            using JsonDocument added = await CallApiAsync("audio.addToPlaylist", new
-            {
-                owner_id = _userId,
-                playlist_id = playlistId,
-                audio_ids = audioIds
-            }, cancellationToken, TimeSpan.FromSeconds(90));
-
-            JsonElement addResponse = UnwrapResponse(added.RootElement);
-            if (addResponse.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-                throw new InvalidOperationException("VK вернул пустой ответ audio.addToPlaylist.");
-
-            string[] missing = Array.Empty<string>();
-            for (int attempt = 0; attempt < 6; attempt++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                using JsonDocument verification = await CallApiAsync("audio.get", new
-                {
-                    owner_id = _userId,
-                    album_id = playlistId,
-                    count = 100,
-                    offset = 0,
-                    extended = 1
-                }, cancellationToken, TimeSpan.FromSeconds(45));
-                var savedIds = ParseTracks(verification.RootElement)
-                    .Select(track => track.OwnerId + "_" + track.Id)
-                    .ToHashSet(StringComparer.Ordinal);
-                missing = uniqueTracks
-                    .Select(track => track.OwnerId + "_" + track.Id)
-                    .Where(identity => !savedIds.Contains(identity))
-                    .ToArray();
-                if (missing.Length == 0) return;
-                if (attempt < 5) await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-            }
-
+        var savedIds = ParseTracks(verification.RootElement)
+            .Select(track => track.OwnerId + "_" + track.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        string[] missing = uniqueTracks
+            .Select(track => track.OwnerId + "_" + track.Id)
+            .Where(identity => !savedIds.Contains(identity))
+            .ToArray();
+        if (missing.Length > 0)
             throw new InvalidOperationException(
-                "После шести проверок VK не показал в плейлисте " +
-                missing.Length + " из " + uniqueTracks.Count + " треков.");
-        }
-        catch (Exception saveError)
-        {
-            bool deleted = false;
-            try
-            {
-                using JsonDocument cleanup = await CallApiAsync("audio.deletePlaylist", new
-                {
-                    owner_id = _userId,
-                    playlist_id = playlistId
-                }, CancellationToken.None);
-                deleted = true;
-            }
-            catch { }
-
-            string cleanupMessage = deleted
-                ? "Созданный пустой/неполный плейлист удалён."
-                : "Плейлист с ID " + playlistId + " мог остаться в VK; проверьте его перед повторным сохранением.";
-            throw new InvalidOperationException(
-                "Не удалось полностью сохранить подборку. " + cleanupMessage +
-                " Причина: " + saveError.Message, saveError);
-        }
+                "VK создал плейлист " + playlistId + ", но подтвердил только " +
+                (uniqueTracks.Count - missing.Length) + " из " + uniqueTracks.Count +
+                " треков. Недостающих: " + missing.Length + ". Плейлист не удалялся автоматически.");
     }
 
     private static long FindCreatedPlaylistId(JsonElement node)
