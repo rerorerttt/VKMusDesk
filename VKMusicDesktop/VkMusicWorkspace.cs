@@ -87,6 +87,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
     private enum SearchCategory { MyPlaylists, MyTracks, AllTracks, AllPlaylists, Albums }
     private readonly Dictionary<SearchCategory, StackPanel> _searchPreviewHosts = new();
+    private StackPanel? _searchArtistHost;
     private DispatcherTimer? _searchPreviewTimer;
     private CancellationTokenSource? _searchPreviewCancellation;
     private int _searchPreviewGeneration;
@@ -543,55 +544,51 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 14)
         });
 
-        _content.Children.Add(CreateSearchCategoryButton("Мои плейлисты", SearchCategory.MyPlaylists, query));
-        _content.Children.Add(CreateSearchCategoryButton("Мои треки", SearchCategory.MyTracks, query));
-        _content.Children.Add(CreateSearchCategoryButton("Все треки", SearchCategory.AllTracks, query));
-        _content.Children.Add(CreateSearchCategoryButton("Все плейлисты", SearchCategory.AllPlaylists, query));
-        _content.Children.Add(CreateSearchCategoryButton("Альбомы", SearchCategory.Albums, query));
-        _content.Children.Add(CreateAlbumArtistSearchControl(query));
+        _content.Children.Add(CreateSearchCategoryBlock("Мои плейлисты", SearchCategory.MyPlaylists, query));
+        _content.Children.Add(CreateSearchCategoryBlock("Мои треки", SearchCategory.MyTracks, query));
+        _content.Children.Add(CreateSearchCategoryBlock("Все треки", SearchCategory.AllTracks, query));
+        _content.Children.Add(CreateSearchCategoryBlock("Все плейлисты", SearchCategory.AllPlaylists, query));
+        _content.Children.Add(CreateSearchCategoryBlock("Альбомы", SearchCategory.Albums, query));
         SetStatus("Ищем совпадения…");
         _ = LoadSearchPreviewsAsync(query, generation);
     }
 
-    private Button CreateSearchCategoryButton(string title, SearchCategory category, string query)
+    private UIElement CreateSearchCategoryBlock(string title, SearchCategory category, string query)
     {
-        var card = new StackPanel();
-        var header = new Grid { Margin = new Thickness(0, 0, 0, 5) };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(new TextBlock
+        var block = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var headerButton = new Button
         {
-            Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("#F5F5F5"), VerticalAlignment = VerticalAlignment.Center
-        });
-        var arrow = new TextBlock
-        {
-            Text = "›", FontSize = 21, Foreground = Brush("#888888"),
-            VerticalAlignment = VerticalAlignment.Center
+            Content = new TextBlock
+            {
+                Text = title + "  ›", FontSize = 14, FontWeight = FontWeights.SemiBold,
+                Foreground = Brush("#F5F5F5"), VerticalAlignment = VerticalAlignment.Center
+            },
+            MinHeight = 28, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
         };
-        Grid.SetColumn(arrow, 1);
-        header.Children.Add(arrow);
-        card.Children.Add(header);
+        headerButton.Click += async (_, _) => await SearchCategoryAsync(category, query);
+        block.Children.Add(headerButton);
+
+        if (category == SearchCategory.Albums)
+        {
+            _searchArtistHost = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 8) };
+            _searchArtistHost.Children.Add(new TextBlock
+            {
+                Text = "Поиск исполнителей…", FontSize = 11, Foreground = Brush("#888888")
+            });
+            block.Children.Add(_searchArtistHost);
+        }
 
         var preview = new StackPanel();
-        preview.Children.Add(new TextBlock
-        {
-            Text = "Загрузка…", FontSize = 11, Foreground = Brush("#888888")
-        });
-        card.Children.Add(preview);
+        preview.Children.Add(new TextBlock { Text = "Загрузка…", FontSize = 11, Foreground = Brush("#888888") });
         _searchPreviewHosts[category] = preview;
-
-        var button = new Button
+        block.Children.Add(preview);
+        return new Border
         {
-            Content = card, MinHeight = 66, Margin = new Thickness(0, 0, 0, 8),
-            Padding = new Thickness(12, 9, 12, 9),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = Brush("#141414"), Foreground = Brush("#F5F5F5"),
-            BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand
+            Padding = new Thickness(12, 8, 12, 9), Margin = new Thickness(0, 0, 0, 2),
+            Background = Brush("#141414"), BorderBrush = Brush("#303030"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = block
         };
-        button.Click += async (_, _) => await SearchCategoryAsync(category, query);
-        return button;
     }
 
     private async Task LoadSearchPreviewsAsync(string query, int generation)
@@ -623,44 +620,18 @@ internal sealed class VkMusicWorkspace : UserControl
                 {
                     var strip = new StackPanel { Orientation = Orientation.Horizontal };
                     foreach (VkMusicPlaylist playlist in data.Playlists.Take(6))
+                        AddPlaylistCard(strip, playlist, compact: true);
+                    host.Children.Add(new ScrollViewer
                     {
-                        var tile = new StackPanel { Width = 104, Margin = new Thickness(0, 0, 10, 0) };
-                        tile.Children.Add(new Border
-                        {
-                            Width = 92, Height = 92, CornerRadius = new CornerRadius(7),
-                            Background = Brush("#202020"), ClipToBounds = true,
-                            Child = CreateCoverImage(playlist.CoverUrl, 92)
-                        });
-                        tile.Children.Add(new TextBlock
-                        {
-                            Text = playlist.Title, FontSize = 10, Foreground = Brush("#C8C8C8"),
-                            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 4, 0, 0)
-                        });
-                        strip.Children.Add(tile);
-                    }
-                    host.Children.Add(new ScrollViewer { Content = strip,
-                        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+                        Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+                    });
                 }
                 else
                 {
                     foreach (VkMusicTrack track in data.Tracks.Take(6))
-                    {
-                        var row = new Grid { Height = 34, Margin = new Thickness(0, 1, 0, 1) };
-                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                        labels.Children.Add(new TextBlock { Text = track.Title, FontSize = 11,
-                            Foreground = Brush("#E5E5E5"), TextTrimming = TextTrimming.CharacterEllipsis });
-                        labels.Children.Add(new TextBlock { Text = track.Artist, FontSize = 9,
-                            Foreground = Brush("#888888"), TextTrimming = TextTrimming.CharacterEllipsis });
-                        row.Children.Add(labels);
-                        var duration = new TextBlock { Text = TimeSpan.FromSeconds(Math.Max(0, track.Duration)).ToString(@"m\:ss"),
-                            FontSize = 9, Foreground = Brush("#888888"), VerticalAlignment = VerticalAlignment.Center,
-                            Margin = new Thickness(8, 0, 2, 0) };
-                        Grid.SetColumn(duration, 1); row.Children.Add(duration);
-                        host.Children.Add(row);
-                    }
+                        AddTrackRow(host, track, -1, compact: true, registerInMainList: false,
+                            playAction: () => PlaySearchPreviewTrackAsync(track));
                 }
             }
             catch (OperationCanceledException) { }
@@ -676,7 +647,112 @@ internal sealed class VkMusicWorkspace : UserControl
             }
         }));
         if (generation == _searchPreviewGeneration && !token.IsCancellationRequested)
+        {
+            await LoadArtistSuggestionsAsync(query, generation, token);
             SetStatus("Нажмите на название раздела, чтобы открыть его полностью");
+        }
+    }
+
+    private async Task LoadArtistSuggestionsAsync(string query, int generation, CancellationToken cancellationToken)
+    {
+        StackPanel? host = _searchArtistHost;
+        if (host is null) return;
+        try
+        {
+            IReadOnlyList<VkMusicArtist> artists = await _library.SearchArtistsAsync(query, 12, cancellationToken);
+            if (cancellationToken.IsCancellationRequested || generation != _searchPreviewGeneration ||
+                !ReferenceEquals(host, _searchArtistHost)) return;
+            host.Children.Clear();
+            if (artists.Count == 0)
+            {
+                host.Children.Add(new TextBlock { Text = "Исполнители не найдены",
+                    FontSize = 10, Foreground = Brush("#777777") });
+                return;
+            }
+            var strip = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (VkMusicArtist artist in artists)
+            {
+                var tile = new StackPanel { Width = 82, Margin = new Thickness(0, 0, 8, 0) };
+                var image = CreateCoverImage(artist.PhotoUrl, 64);
+                var avatar = new Border
+                {
+                    Width = 64, Height = 64, CornerRadius = new CornerRadius(32),
+                    Background = Brush("#292929"), ClipToBounds = true, Child = image,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                if (image.Source is null)
+                    avatar.Child = new TextBlock
+                    {
+                        Text = artist.Name.Length == 0 ? "?" : artist.Name[..1].ToUpperInvariant(),
+                        FontSize = 23, Foreground = Brush("#D8D8D8"),
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                    };
+                tile.Children.Add(avatar);
+                tile.Children.Add(new TextBlock
+                {
+                    Text = artist.Name, FontSize = 10, Foreground = Brush("#CFCFCF"),
+                    TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(0, 5, 0, 0)
+                });
+                var choose = new Button
+                {
+                    Content = tile, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Альбомы: " + artist.Name
+                };
+                choose.Click += async (_, _) => await OpenArtistAlbumsAsync(artist);
+                strip.Children.Add(choose);
+            }
+            host.Children.Add(new ScrollViewer
+            {
+                Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            });
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (generation == _searchPreviewGeneration && ReferenceEquals(host, _searchArtistHost))
+            {
+                host.Children.Clear();
+                host.Children.Add(new TextBlock { Text = "Не удалось загрузить исполнителей: " + ex.Message,
+                    FontSize = 10, Foreground = Brush("#A08080") });
+            }
+        }
+    }
+
+    private async Task OpenArtistAlbumsAsync(VkMusicArtist artist)
+    {
+        int generation = ++_renderGeneration;
+        _searchPreviewCancellation?.Cancel();
+        _content.Children.Clear();
+        SetStatus("Загружаем альбомы " + artist.Name + "…");
+        try
+        {
+            IReadOnlyList<VkMusicPlaylist> albums =
+                await _library.GetAlbumsByArtistAsync(artist.Id, artist.Name);
+            if (generation == _renderGeneration)
+                ShowPlaylists(albums, true, "Альбомы · " + artist.Name);
+        }
+        catch (Exception ex)
+        {
+            if (generation == _renderGeneration) SetStatus("Не удалось загрузить альбомы исполнителя: " + ex.Message);
+        }
+    }
+
+    private async Task PlaySearchPreviewTrackAsync(VkMusicTrack track)
+    {
+        _currentPlaybackTrack = track;
+        UpdateCurrentTrackSaveButton();
+        try
+        {
+            SetStatus("Подготовка потока…");
+            await _playTrack(track);
+            RegisterPlaybackTrackIdentity(track);
+            RecordPlaybackHistory(track);
+            RefreshTrackSaveButtons(track);
+            SetStatus("Воспроизведение");
+        }
+        catch (Exception ex) { SetStatus("Не удалось воспроизвести: " + ex.Message); }
     }
 
     private async Task<(IReadOnlyList<VkMusicTrack> Tracks, IReadOnlyList<VkMusicPlaylist> Playlists)>
@@ -705,47 +781,6 @@ internal sealed class VkMusicWorkspace : UserControl
             default:
                 return (Array.Empty<VkMusicTrack>(), Array.Empty<VkMusicPlaylist>());
         }
-    }
-
-    private UIElement CreateAlbumArtistSearchControl(string initialArtist)
-    {
-        var panel = new Grid { Margin = new Thickness(12, -3, 12, 12) };
-        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var label = new TextBlock
-        {
-            Text = "Музыкальная группа", FontSize = 10, Foreground = Brush("#A1A1A1"),
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
-        };
-        var artist = new TextBox
-        {
-            Text = initialArtist, Height = 30, MinWidth = 100, Padding = new Thickness(8, 4, 8, 4),
-            Background = Brush("#202020"), Foreground = Brush("#F5F5F5"), BorderBrush = Brush("#343434"),
-            CaretBrush = Brush("#F5F5F5"), FontSize = 11, VerticalContentAlignment = VerticalAlignment.Center,
-            ToolTip = "Название музыкальной группы или исполнителя"
-        };
-        var find = MakeButton("Найти альбомы", 118, true);
-        find.Height = 30;
-        find.Click += async (_, _) =>
-        {
-            string group = artist.Text.Trim();
-            if (group.Length == 0 || group == "Музыкальная группа") { SetStatus("Введите название музыкальной группы."); return; }
-            int generation = ++_renderGeneration;
-            _content.Children.Clear();
-            SetStatus("Ищем альбомы группы " + group + "…");
-            try
-            {
-                var albums = await _library.SearchAlbumsAsync(group, count: 1000, artistQuery: group);
-                if (generation == _renderGeneration) ShowPlaylists(albums, true, "Альбомы · " + group);
-            }
-            catch (Exception ex) { if (generation == _renderGeneration) SetStatus("VK: " + ex.Message); }
-        };
-        Grid.SetColumn(label, 0);
-        Grid.SetColumn(artist, 1);
-        Grid.SetColumn(find, 2);
-        panel.Children.Add(label); panel.Children.Add(artist); panel.Children.Add(find);
-        return panel;
     }
 
     private async Task SearchCategoryAsync(SearchCategory category, string query)
@@ -2142,14 +2177,15 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private void AddTrackRow(Panel rows, VkMusicTrack track, int index)
+    private void AddTrackRow(Panel rows, VkMusicTrack track, int index,
+        bool compact = false, bool registerInMainList = true, Func<Task>? playAction = null)
     {
         string trackId = track.OwnerId + "_" + track.Id;
-        _loadedTrackKeys.Add(trackId);
+        if (registerInMainList) _loadedTrackKeys.Add(trackId);
         bool active = _currentTrackId == trackId && !string.IsNullOrEmpty(trackId);
         var row = new Grid
         {
-            Height = 56, Margin = new Thickness(0, 1, 0, 1),
+            Height = compact ? 48 : 56, Margin = new Thickness(0, 1, 0, 1),
             Background = Brush(active ? "#292929" : "#141414"), Cursor = Cursors.Hand,
             SnapsToDevicePixels = true
         };
@@ -2174,6 +2210,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (_currentTrackId == trackId && !_currentTrackStopped)
                 _playPause();
+            else if (playAction is not null)
+                await playAction();
             else
                 await PlayVisibleAtAsync(index);
         };
@@ -2183,12 +2221,12 @@ internal sealed class VkMusicWorkspace : UserControl
         var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
         labels.Children.Add(new TextBlock
         {
-            Text = track.Title, Foreground = Brush("#F5F5F5"), FontSize = 13,
+            Text = track.Title, Foreground = Brush("#F5F5F5"), FontSize = compact ? 12 : 13,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         labels.Children.Add(new TextBlock
         {
-            Text = track.Artist, Foreground = Brush("#A1A1A1"), FontSize = 11,
+            Text = track.Artist, Foreground = Brush("#A1A1A1"), FontSize = compact ? 10 : 11,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         Grid.SetColumn(labels, 1);
@@ -2326,12 +2364,18 @@ internal sealed class VkMusicWorkspace : UserControl
                 IsVisualChildOf(source, playButton))
                 return;
             e.Handled = true;
-            await PlayVisibleAtAsync(index);
+            if (playAction is not null)
+                await playAction();
+            else
+                await PlayVisibleAtAsync(index);
         };
 
-        _trackIds.Add(trackId);
-        _trackPlayButtons.Add(playButton);
-        _trackRowVisuals.Add(row);
+        if (registerInMainList)
+        {
+            _trackIds.Add(trackId);
+            _trackPlayButtons.Add(playButton);
+            _trackRowVisuals.Add(row);
+        }
         rows.Children.Add(row);
     }
 
@@ -3035,14 +3079,16 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist)
+    private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist, bool compact = false)
     {
-        var card = new StackPanel { Width = 184, Margin = new Thickness(0, 0, 18, 24) };
-        var image = CreateCoverImage(playlist.CoverUrl, 168);
+        double cardWidth = compact ? 108 : 184;
+        double coverSize = compact ? 92 : 168;
+        var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 8 : 18, compact ? 4 : 24) };
+        var image = CreateCoverImage(playlist.CoverUrl, coverSize);
         if (image.Source is null) image.Visibility = Visibility.Collapsed;
         var cover = new Border
         {
-            Width = 168, Height = 168, CornerRadius = new CornerRadius(10),
+            Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
             Background = Brush("#202020"), BorderBrush = Brush("#363636"),
             BorderThickness = new Thickness(1), ClipToBounds = true, Child = image,
             Cursor = Cursors.Hand
@@ -3050,15 +3096,15 @@ internal sealed class VkMusicWorkspace : UserControl
         card.Children.Add(cover);
         card.Children.Add(new TextBlock
         {
-            Text = playlist.Title, Foreground = Brush("#F5F5F5"), FontSize = 13,
-            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 11, 0, 4),
+            Text = playlist.Title, Foreground = Brush("#F5F5F5"), FontSize = compact ? 10 : 13,
+            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, compact ? 5 : 11, 0, 4),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         card.Children.Add(new TextBlock
         {
-            Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1A1"), FontSize = 10
+            Text = playlist.TrackCount + " треков", Foreground = Brush("#A1A1A1"), FontSize = compact ? 9 : 10
         });
-        var cardHost = new Grid { Width = 184 };
+        var cardHost = new Grid { Width = cardWidth };
         var openButton = new Button
         {
             Content = card, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
@@ -3071,7 +3117,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Content = playlistSaved ? "×" : "+", Width = 32, Height = 32,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 6, 22, 0), Padding = new Thickness(0),
+            Margin = new Thickness(0, 6, compact ? 4 : 22, 0), Padding = new Thickness(0),
             FontSize = 22, FontWeight = FontWeights.Light,
             Foreground = Brush("#F5F5F5"), Background = Brush("#202020"),
             BorderBrush = Brush("#555555"), BorderThickness = new Thickness(1),
