@@ -746,7 +746,7 @@ internal sealed class VkMusicLibraryService
             $"catch (error) {{ const safe = value => {{ try {{ return JSON.stringify(value); }} catch {{ return String(value); }} }}; " +
             $"const message = error?.message; const details = {{ message: typeof message === 'string' ? message : safe(message ?? error), " +
             $"code: error?.code ?? error?.error_code ?? error?.data?.error_code ?? null, " +
-            $"error_msg: typeof error?.error_msg === 'string' ? error.error_msg : safe(error?.error_msg ?? null), " +
+            $"error_msg: error?.error_msg ?? null, " +
             $"request_params: error?.request_params ?? error?.data?.request_params ?? null, raw: safe(error) }}; " +
             $"window.__vkmdApiCalls[{callIdJson}] = {{ done: true, error: JSON.stringify(details) }}; }} }})(); return true; }})()";
         string started = await _web.ExecuteScriptAsync(startScript);
@@ -831,13 +831,23 @@ internal sealed class VkMusicLibraryService
         {
             using JsonDocument details = JsonDocument.Parse(errorJson);
             JsonElement root = details.RootElement;
-            string message = FirstString(root, "message", "error_msg", "error_description");
-            string code = FirstString(root, "code", "error_code");
-            string requestParams = root.ValueKind == JsonValueKind.Object &&
-                root.TryGetProperty("request_params", out JsonElement parameters)
-                ? parameters.GetRawText() : "";
-            string raw = root.ValueKind == JsonValueKind.Object
-                ? FirstString(root, "raw") : "";
+            static string Read(JsonElement value, string name)
+            {
+                if (value.ValueKind != JsonValueKind.Object ||
+                    !value.TryGetProperty(name, out JsonElement property) ||
+                    property.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                    return "";
+                return property.ValueKind == JsonValueKind.String
+                    ? property.GetString() ?? "" : property.GetRawText();
+            }
+
+            string message = Read(root, "message");
+            if (string.IsNullOrWhiteSpace(message)) message = Read(root, "error_msg");
+            if (string.IsNullOrWhiteSpace(message)) message = Read(root, "error_description");
+            string code = Read(root, "code");
+            if (string.IsNullOrWhiteSpace(code)) code = Read(root, "error_code");
+            string requestParams = Read(root, "request_params");
+            string raw = Read(root, "raw");
             if (string.IsNullOrWhiteSpace(message)) message = raw;
             if (string.IsNullOrWhiteSpace(message)) message = errorJson;
             string result = "VK API " + method + ": " + message;
