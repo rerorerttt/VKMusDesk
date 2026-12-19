@@ -971,10 +971,7 @@ public partial class MainWindow : Window
 """;
 
     private bool _youtubeFullscreen;
-    private Window? _fullscreenTransitionShield;
     private WindowState _preFullscreenWindowState;
-    private WindowStyle _preFullscreenWindowStyle;
-    private ResizeMode _preFullscreenResizeMode;
     private bool _preFullscreenTopmost;
     private Rect _preFullscreenBounds;
     private GridLength _preFullscreenSidebarWidth;
@@ -985,7 +982,6 @@ public partial class MainWindow : Window
     private Visibility _preFullscreenVuVisibility;
     private Visibility _preFullscreenScrollbarVisibility;
 
-    private const int DwmwaTransitionsForcedDisabled = 3;
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaCaptionColor = 35;
     private const int DwmwaTextColor = 36;
@@ -998,10 +994,6 @@ public partial class MainWindow : Window
     private const uint SwpFrameChanged = 0x0020;
     private const uint SwpShowWindow = 0x0040;
     private const uint SwpNoActivate = 0x0010;
-    private const uint SwpNoRedraw = 0x0008;
-    private const uint RdwInvalidate = 0x0001;
-    private const uint RdwAllChildren = 0x0080;
-    private const uint RdwUpdateNow = 0x0100;
     private static readonly IntPtr HwndTopmost = new(-1);
     private static readonly IntPtr HwndNotTopmost = new(-2);
 
@@ -1068,17 +1060,42 @@ public partial class MainWindow : Window
         }
     }
 
+    private long _preFullscreenNativeStyle;
+    private const int GwlStyle = -16;
+    private const long WsOverlappedWindow = 0x00CF0000L;
+    private const long WsPopup = unchecked((long)0x80000000);
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static extern int GetWindowLong32(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static extern int SetWindowLong32(IntPtr hwnd, int index, int value);
+
+    private static long ReadWindowStyle(IntPtr hwnd) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr64(hwnd, GwlStyle).ToInt64() : GetWindowLong32(hwnd, GwlStyle);
+
+    private static void WriteWindowStyle(IntPtr hwnd, long style)
+    {
+        if (IntPtr.Size == 8) _ = SetWindowLongPtr64(hwnd, GwlStyle, new IntPtr(style));
+        else _ = SetWindowLong32(hwnd, GwlStyle, unchecked((int)style));
+    }
+
     private void SetYouTubeFullscreen(bool enabled)
     {
         if (_youtubeFullscreen == enabled) return;
-        var hwnd = new WindowInteropHelper(this).Handle;
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
 
         if (enabled)
         {
+            // Save the actual restored window bounds. A minimized state is never
+            // restored after fullscreen: the app returns to these same dimensions.
             _preFullscreenWindowState = WindowState;
-            _preFullscreenWindowStyle = WindowStyle;
-            _preFullscreenResizeMode = ResizeMode;
             _preFullscreenTopmost = Topmost;
             _preFullscreenBounds = RestoreBounds;
             if (_preFullscreenBounds.Width <= 0 || _preFullscreenBounds.Height <= 0)
@@ -1090,8 +1107,9 @@ public partial class MainWindow : Window
             _preFullscreenSidebarVisibility = SidebarBorder.Visibility;
             _preFullscreenVuVisibility = VuMeterHost.Visibility;
             _preFullscreenScrollbarVisibility = GlobalScrollBar.Visibility;
-            _youtubeFullscreen = true;
+            _preFullscreenNativeStyle = ReadWindowStyle(hwnd);
 
+            _youtubeFullscreen = true;
             SidebarBorder.Visibility = Visibility.Collapsed;
             AppHeader.Visibility = Visibility.Collapsed;
             FooterBorder.Visibility = Visibility.Collapsed;
@@ -1105,135 +1123,79 @@ public partial class MainWindow : Window
             Grid.SetColumnSpan(PageViewport, 2);
             Grid.SetRow(PageViewport, 0);
             Grid.SetRowSpan(PageViewport, 4);
-
-            // A maximized borderless WPF window is still constrained to the
-            // work area. Use the selected monitor's full bounds and explicitly
-            // mark the HWND topmost so the Windows taskbar is covered too.
-            WindowState = WindowState.Normal;
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.NoResize;
-            Topmost = true;
             PageViewport.InvalidateMeasure();
             UpdateLayout();
 
-            try
+            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            var info = new NativeMonitorInfo { Size = Marshal.SizeOf<NativeMonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info))
             {
-                IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-                var info = new NativeMonitorInfo { Size = Marshal.SizeOf<NativeMonitorInfo>() };
-                if (!GetMonitorInfo(monitor, ref info))
-                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
-                        "Не удалось получить размеры монитора для полноэкранного режима YouTube.");
+                _youtubeFullscreen = false;
+                RestoreFullscreenLayout();
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                    "Не удалось получить размеры монитора для полноэкранного режима.");
+            }
 
-                int width = info.Monitor.Right - info.Monitor.Left;
-                int height = info.Monitor.Bottom - info.Monitor.Top;
-                if (!SetWindowPos(hwnd, HwndTopmost, info.Monitor.Left, info.Monitor.Top,
-                        width, height, SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow))
-                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
-                        "Не удалось развернуть окно YouTube на весь монитор.");
-            }
-            catch
+            // Keep the existing HWND. Only its native style and bounds change;
+            // WPF WindowStyle/ResizeMode are never toggled or recreated.
+            long popupStyle = (_preFullscreenNativeStyle & ~WsOverlappedWindow) | WsPopup;
+            WriteWindowStyle(hwnd, popupStyle);
+            int width = info.Monitor.Right - info.Monitor.Left;
+            int height = info.Monitor.Bottom - info.Monitor.Top;
+            if (!SetWindowPos(hwnd, HwndTopmost, info.Monitor.Left, info.Monitor.Top,
+                    width, height, SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow))
             {
-                // Never leave the application chrome hidden if the native
-                // fullscreen transition fails.
-                SetYouTubeFullscreen(false);
-                throw;
+                WriteWindowStyle(hwnd, _preFullscreenNativeStyle);
+                _youtubeFullscreen = false;
+                RestoreFullscreenLayout();
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),
+                    "Не удалось развернуть окно приложения на весь монитор.");
             }
-            PageViewport.InvalidateMeasure();
-            PageViewport.UpdateLayout();
         }
         else
         {
-            // Keep the last fullscreen frame above the desktop while WPF restores
-            // the normal window frame and its child layout.
-            Window? transitionShield = null;
-            try
-            {
-                if (ActualWidth > 0 && ActualHeight > 0)
-                {
-                    var snapshot = new RenderTargetBitmap(
-                        Math.Max(1, (int)Math.Ceiling(ActualWidth)),
-                        Math.Max(1, (int)Math.Ceiling(ActualHeight)),
-                        96, 96, PixelFormats.Pbgra32);
-                    snapshot.Render(this);
-                    transitionShield = new Window
-                    {
-                        WindowStyle = WindowStyle.None,
-                        ResizeMode = ResizeMode.NoResize,
-                        ShowInTaskbar = false,
-                        ShowActivated = false,
-                        Topmost = true,
-                        Background = Brushes.Black,
-                        Left = Left,
-                        Top = Top,
-                        Width = ActualWidth,
-                        Height = ActualHeight,
-                        Content = new Image { Source = snapshot, Stretch = Stretch.Fill, SnapsToDevicePixels = true }
-                    };
-                    transitionShield.Show();
-                    var shieldHandle = new WindowInteropHelper(transitionShield).Handle;
-                    _ = SetWindowPos(shieldHandle, HwndTopmost, 0, 0, 0, 0,
-                        SwpNoOwnerZOrder | SwpNoActivate | 0x0001 | 0x0002);
-                    _fullscreenTransitionShield = transitionShield;
-                }
-            }
-            catch (Exception ex)
-            {
-                WriteDiagnostic("Fullscreen transition shield creation failed: " + ex);
-            }
-
-            _youtubeFullscreen = false;
-            int disableTransitions = 1;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
-                ref disableTransitions, sizeof(int));
-            Topmost = true;
-            WindowState = WindowState.Normal;
-            WindowStyle = _preFullscreenWindowStyle;
-            ResizeMode = _preFullscreenResizeMode;
-            Left = _preFullscreenBounds.Left;
-            Top = _preFullscreenBounds.Top;
-            Width = _preFullscreenBounds.Width;
-            Height = _preFullscreenBounds.Height;
+            // Restore the original native frame and exact window dimensions on
+            // the same HWND. Never assign WindowState=Minimized.
+            WriteWindowStyle(hwnd, _preFullscreenNativeStyle);
             _ = SetWindowPos(hwnd, HwndTopmost,
                 (int)Math.Round(_preFullscreenBounds.Left),
                 (int)Math.Round(_preFullscreenBounds.Top),
                 (int)Math.Round(_preFullscreenBounds.Width),
                 (int)Math.Round(_preFullscreenBounds.Height),
-                SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow | SwpNoActivate | SwpNoRedraw);
+                SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow | SwpNoActivate);
+            _youtubeFullscreen = false;
+            RestoreFullscreenLayout();
 
-            RootLayoutGrid.ColumnDefinitions[0].Width = _preFullscreenSidebarWidth;
-            RootLayoutGrid.RowDefinitions[0].Height = _preFullscreenHeaderHeight;
-            RootLayoutGrid.RowDefinitions[1].Height = _preFullscreenVuRowHeight;
-            RootLayoutGrid.RowDefinitions[3].Height = _preFullscreenFooterHeight;
-            SidebarBorder.Visibility = _preFullscreenSidebarVisibility;
-            AppHeader.Visibility = Visibility.Visible;
-            FooterBorder.Visibility = Visibility.Visible;
-            VuMeterHost.Visibility = _preFullscreenVuVisibility;
-            GlobalScrollBar.Visibility = _preFullscreenScrollbarVisibility;
-            Grid.SetColumn(PageViewport, 1);
-            Grid.SetColumnSpan(PageViewport, 1);
-            Grid.SetRow(PageViewport, 2);
-            Grid.SetRowSpan(PageViewport, 1);
-            WindowState = _preFullscreenWindowState;
-            PageViewport.InvalidateMeasure();
-            PageViewport.UpdateLayout();
-            UpdateLayout();
-            _ = RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero,
-                RdwInvalidate | RdwAllChildren | RdwUpdateNow);
+            if (_preFullscreenWindowState == WindowState.Maximized)
+                WindowState = WindowState.Maximized;
+            else
+                WindowState = WindowState.Normal;
 
             if (!_preFullscreenTopmost)
                 _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0,
-                    SwpNoOwnerZOrder | SwpNoActivate | 0x0001 | 0x0002);
+                    SwpNoOwnerZOrder | SwpNoActivate | SwpNoSize | SwpNoMove);
             Topmost = _preFullscreenTopmost;
-            disableTransitions = 0;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled,
-                ref disableTransitions, sizeof(int));
-
-            if (transitionShield is not null)
-            {
-                transitionShield.Close();
-                _fullscreenTransitionShield = null;
-            }
         }
+    }
+
+    private void RestoreFullscreenLayout()
+    {
+        RootLayoutGrid.ColumnDefinitions[0].Width = _preFullscreenSidebarWidth;
+        RootLayoutGrid.RowDefinitions[0].Height = _preFullscreenHeaderHeight;
+        RootLayoutGrid.RowDefinitions[1].Height = _preFullscreenVuRowHeight;
+        RootLayoutGrid.RowDefinitions[3].Height = _preFullscreenFooterHeight;
+        SidebarBorder.Visibility = _preFullscreenSidebarVisibility;
+        AppHeader.Visibility = Visibility.Visible;
+        FooterBorder.Visibility = Visibility.Visible;
+        VuMeterHost.Visibility = _preFullscreenVuVisibility;
+        GlobalScrollBar.Visibility = _preFullscreenScrollbarVisibility;
+        Grid.SetColumn(PageViewport, 1);
+        Grid.SetColumnSpan(PageViewport, 1);
+        Grid.SetRow(PageViewport, 2);
+        Grid.SetRowSpan(PageViewport, 1);
+        PageViewport.InvalidateMeasure();
+        PageViewport.UpdateLayout();
+        UpdateLayout();
     }
 
     private void ExitYouTubeFullscreen() => SetYouTubeFullscreen(false);
