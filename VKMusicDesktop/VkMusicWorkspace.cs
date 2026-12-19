@@ -990,6 +990,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadMyMusicAsync()
     {
+        _isHistoryView = false;
         // Library navigation must never wait for background save retries. The VK
         // snapshot can load independently; pending per-track intent remains owned
         // by the save worker and is reflected by the row/player glyphs.
@@ -1110,6 +1111,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadPlaylistsAsync()
     {
+        _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = true;
         _hasMoreTrackPages = false;
