@@ -269,7 +269,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, IsEnabled = false, Opacity = 1,
-            ClickMode = ClickMode.Press,
+            ClickMode = ClickMode.Release,
             ToolTip = "Добавить трек в мои треки",
             Margin = new Thickness(0, 0, 3, 0)
         };
@@ -285,16 +285,18 @@ internal sealed class VkMusicWorkspace : UserControl
             VkMusicTrack? track = GetCurrentQueueTrack();
             if (track is not null) RefreshTrackSaveButton(track, _saveCurrentTrackButton);
         };
-        // ClickMode.Press raises exactly one Click on mouse-down. Do not also
-        // toggle in PreviewMouseLeftButtonDown: ButtonBase handles that routed
-        // event and would otherwise execute a second toggle for the same press.
-        _saveCurrentTrackButton.Click += (_, e) =>
-        {
-            e.Handled = true;
-            if (!_saveCurrentTrackButton.IsEnabled) return;
-            VkMusicTrack? track = GetCurrentQueueTrack();
-            if (track is not null) StartTrackSaveToggle(track);
-        };
+        // Handle the physical press directly. This action must not depend on
+        // ButtonBase's Click synthesis, capture, or mouse-up sequence.
+        _saveCurrentTrackButton.AddHandler(
+            UIElement.PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler((_, e) =>
+            {
+                if (!_saveCurrentTrackButton.IsEnabled) return;
+                e.Handled = true;
+                VkMusicTrack? track = GetCurrentQueueTrack();
+                if (track is not null) StartTrackSaveToggle(track);
+            }),
+            true);
         controls.Children.Add(_saveCurrentTrackButton);
         var previous = MakeArrowButton(previous: true);
         previous.ClickMode = ClickMode.Press;
@@ -1675,17 +1677,20 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = true, Focusable = false,
-            ClickMode = ClickMode.Press,
+            ClickMode = ClickMode.Release,
             ToolTip = saved ? "Удалить из моих треков" : "Добавить в мои треки"
         };
         RegisterTrackSaveButton(track, saveButton);
-        // ClickMode.Press makes this a first-press action. Keep one event path
-        // only; a preview handler here would double-toggle the same physical press.
-        saveButton.Click += (_, e) =>
-        {
-            e.Handled = true;
-            if (saveButton.IsEnabled) StartTrackSaveToggle(track);
-        };
+        // Process mouse-down itself; never wait for Button.Click / mouse-up.
+        saveButton.AddHandler(
+            UIElement.PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler((_, e) =>
+            {
+                if (!saveButton.IsEnabled) return;
+                e.Handled = true;
+                StartTrackSaveToggle(track);
+            }),
+            true);
         var spectrumButton = new Button
         {
             Content = CreateCenteredActionGlyph("∿", 20, FontWeights.Normal), Width = 28, Height = 28, Padding = new Thickness(0),
@@ -1718,6 +1723,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (_currentTrackId != trackId) row.Background = Brush("#202020");
             saveButton.Opacity = 1;
+            saveButton.IsHitTestVisible = true;
             spectrumButton.Opacity = 1;
             spectrumButton.IsHitTestVisible = true;
             similarButton.Opacity = 1;
