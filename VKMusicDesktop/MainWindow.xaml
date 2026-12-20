@@ -520,7 +520,6 @@
                 <StackPanel x:Name="SettingsScrollContent" HorizontalAlignment="Stretch">
                     <Border HorizontalAlignment="Stretch" Background="Transparent">
                 <StackPanel x:Name="SettingsContentStack" MaxWidth="720" HorizontalAlignment="Left">
-                <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
                 <TextBlock Text="ВК Музыка" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <TextBlock Text="Количество треков для плейлиста «Сохранить подборку»" Foreground="#D4D4D4" Margin="0,0,0,8"/>
                                 <Grid Width="620" Margin="0,0,0,4" HorizontalAlignment="Left">
