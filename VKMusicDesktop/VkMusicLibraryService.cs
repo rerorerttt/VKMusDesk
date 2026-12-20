@@ -1516,9 +1516,9 @@ internal sealed class VkMusicLibraryService
                 if (!seen.Add(key)) continue;
 
                 string backgroundImage = card.TryGetProperty("images", out JsonElement images)
-                    ? FindCoverUrl(images) : "";
+                    ? FindCoverUrl(images, thumbnail: true) : "";
                 string foregroundImage = card.TryGetProperty("foreground_images", out JsonElement foregroundImages)
-                    ? FindCoverUrl(foregroundImages) : "";
+                    ? FindCoverUrl(foregroundImages, thumbnail: true) : "";
                 string fallbackImage = !string.IsNullOrWhiteSpace(foregroundImage)
                     ? foregroundImage : backgroundImage;
 
@@ -1858,8 +1858,9 @@ internal sealed class VkMusicLibraryService
         }
 
         string[] names = thumbnail
-            ? new[] { "photo_300", "photo_270", "photo_256", "photo_135", "photo_600", "photo_807",
-                      "photo_1280", "photo_1600", "photo_1920", "photo_2560", "url", "cover_url" }
+            ? new[] { "photo_100", "photo_50", "photo_135", "photo_200", "photo_256", "photo_270",
+                      "photo_300", "photo_600", "photo_807", "photo_1280", "photo_1600",
+                      "photo_1920", "photo_2560", "url", "cover_url" }
             : new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280", "photo_1200",
                       "photo_807", "photo_600", "photo_300", "photo_270", "photo_200", "photo_135",
                       "photo_100", "photo_50", "url", "cover_url" };
