@@ -241,10 +241,9 @@ internal sealed class VkMusicWorkspace : UserControl
         BuildCoverPreviewOverlay(_rootGrid);
         Content = _rootGrid;
         _scrollViewer.ScrollChanged += (_, _) =>
-        {
             ScrollMetricsChanged?.Invoke(_scrollViewer.VerticalOffset, _scrollViewer.ScrollableHeight);
-            RequestMoreLibraryItems();
-        };
+        _scrollViewer.PreviewMouseWheel += (_, _) =>
+            _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         _pageContent.SizeChanged += (_, _) =>
         {
             QueueScrollMetricsUpdate();
@@ -2305,7 +2304,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(-24, 10, 0, 22),
+            Margin = new Thickness(-48, 10, 0, 22),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
@@ -2397,8 +2396,7 @@ internal sealed class VkMusicWorkspace : UserControl
             _loadingNewsFeedPage = false;
             if (_isArtistMixCatalogView && generation != _renderGeneration && !_newsFeedLoaded)
                 _ = Dispatcher.BeginInvoke(new Action(() => _ = LoadNewsFeedFirstPageAsync(_renderGeneration)));
-            else if (_isArtistMixCatalogView && generation == _renderGeneration && _newsFeedHasMorePages)
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            // Further pages are requested only after an explicit user scroll gesture.
         }
     }
 
@@ -2564,10 +2562,10 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             var postText = new TextBlock
             {
-                Text = entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
+                Text = "\u2003\u2003" + entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
                 TextWrapping = TextWrapping.Wrap, MaxWidth = 720, LineHeight = 16,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                TextAlignment = TextAlignment.Center
+                TextAlignment = TextAlignment.Left
             };
             content.Children.Add(new Border
             {
@@ -3051,8 +3049,7 @@ internal sealed class VkMusicWorkspace : UserControl
         finally
         {
             _loadingTrackPage = false;
-            if (generation == _renderGeneration)
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            // Further pages are requested only after an explicit user scroll gesture.
         }
     }
 
@@ -3099,8 +3096,7 @@ internal sealed class VkMusicWorkspace : UserControl
         finally
         {
             _loadingPlaylistPage = false;
-            if (generation == _renderGeneration)
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            // Further pages are requested only after an explicit user scroll gesture.
         }
     }
 
@@ -3568,7 +3564,9 @@ internal sealed class VkMusicWorkspace : UserControl
                 playlist = playlist with { TrackCount = tracks.Count };
                 _openedPlaylist = playlist;
             }
+            Keyboard.ClearFocus();
             ShowTracks(tracks, playlist.Title);
+            _scrollViewer.ScrollToVerticalOffset(0);
         }, "Загрузка плейлиста…");
     }
 
