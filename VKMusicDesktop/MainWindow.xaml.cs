@@ -71,6 +71,7 @@ public partial class MainWindow : Window
     private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
+    private YandexMusicWorkspace? _yandexMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
     private readonly SemaphoreSlim _standardPlayerGate = new(1, 1);
@@ -2134,6 +2135,7 @@ public partial class MainWindow : Window
             }
         };
         Loaded += MainWindow_Loaded;
+        Closed += (_, _) => _yandexMusicWorkspace?.Dispose();
     }
 
     private async Task EnsureWebView2RuntimeAsync()
@@ -2461,6 +2463,8 @@ public partial class MainWindow : Window
                 (track, offset, count, operationId) => _vkMusicLibrary.GetRecommendationsAsync(track, offset, count, diagnosticOperationId: operationId),
                 message => StatusText.Text = message,
                 PrepareLibraryTrackStreamAsync);
+            _yandexMusicWorkspace = new YandexMusicWorkspace(PlayYandexTrackAsync);
+            _vkMusicWorkspace.AttachYandexWorkspace(_yandexMusicWorkspace);
             _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
                 if (enabled) SetYouTubeFullscreen(true);
@@ -3523,6 +3527,38 @@ public partial class MainWindow : Window
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
         return resolved;
+    }
+
+    private async Task PlayYandexTrackAsync(VkMusicTrack track)
+    {
+        string streamUrl = track.StreamUrl ?? "";
+        if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Яндекс не предоставил прямой HTTPS-аудиопоток.");
+
+        long generation = ++_vkPendingTrackGeneration;
+        _vkPendingTrackId = "yandex_" + track.Id;
+        _vkPendingTrackCompletion?.TrySetCanceled();
+        await StartVkTestPlaybackAsync(streamUrl, generation);
+        if (generation != _vkPendingTrackGeneration) return;
+
+        _vkCurrentStreamUrl = streamUrl;
+        ResetDownloadButton();
+        _vkCurrentTrackId = _vkPendingTrackId;
+        _vkCurrentTrackTitle = track.Title;
+        _vkCurrentTrackArtist = track.Artist;
+        _vkCurrentTrackDurationSeconds = track.Duration;
+        _vkAutoAdvanceTriggered = false;
+        _vkPlaybackStopped = false;
+        _vkTestPaused = false;
+        _vkPlayerPositionSeconds = 0;
+        _vkPlaybackClock.Restart();
+        _vkPlayerTimer?.Start();
+        VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
+            ? track.Title : track.Artist + " — " + track.Title;
+        VkTestDownloadButton.Content = "Скачать";
+        UpdateVkPlayerUi();
+        StatusText.Text = "Воспроизведение прямого потока Яндекс Музыки";
+        LogActivity("YANDEX_PLAYBACK_STARTED");
     }
 
     private async Task PlayLibraryTrackAsync(VkMusicTrack track)
