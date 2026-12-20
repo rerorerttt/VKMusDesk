@@ -1956,10 +1956,14 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
+            // A startup request may finish after the user has already opened
+            // another catalog page. Only the latest page request may render.
+            int pageGeneration = _renderGeneration;
             _myTrackIds.Clear();
             _trackSaveSnapshotChecked.Clear();
             _loadedPlaylistKeys.Clear();
             await LoadSavedTrackLinksAsync();
+            if (pageGeneration != _renderGeneration) return;
 
             IReadOnlyList<VkMusicTrack> tracks;
             try
@@ -1968,11 +1972,13 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             catch (Exception ex)
             {
+                if (pageGeneration != _renderGeneration) return;
                 ShowTracks(Array.Empty<VkMusicTrack>(), "Мои треки");
                 SetStatus("Не удалось загрузить мои треки: " + ex.Message);
                 return;
             }
 
+            if (pageGeneration != _renderGeneration) return;
             foreach (VkMusicTrack track in tracks)
                 RegisterSavedTrackCopy(track);
             ShowTracks(tracks, "Мои треки");
@@ -3111,7 +3117,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _trackRowsHost = rows;
         _content.Children.Add(rows);
         VkMusicTrack[] snapshot = _queue.ToArray();
-        const int firstBatch = 24;
+        // Keep the first layout pass short; append the remaining rows in
+        // small dispatcher-friendly batches so image/control creation cannot
+        // monopolize the UI thread during startup.
+        const int firstBatch = 8;
         int initialCount = Math.Min(firstBatch, snapshot.Length);
         for (int i = 0; i < initialCount; i++)
             AddTrackRow(rows, snapshot[i], i);
@@ -3129,7 +3138,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddTrackRow(rows, tracks[i], indexOffset + i);
-            if ((i - start + 1) % 8 == 0)
+            if ((i - start + 1) % 4 == 0)
                 await Dispatcher.Yield(DispatcherPriority.Background);
         }
     }
