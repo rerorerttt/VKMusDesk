@@ -1265,7 +1265,7 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateSimilarSaveButton();
         try
         {
-            SetStatus("Собираем до 200 уникальных композиций; создаём плейлист одним запросом с проверкой состава…");
+            SetStatus("Собираем до 600 уникальных композиций; создаём плейлист одним запросом с проверкой состава…");
             var tracks = new List<VkMusicTrack>(_similarQueue.Count);
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
@@ -1449,11 +1449,27 @@ internal sealed class VkMusicWorkspace : UserControl
             });
 
             SetStatus("Сохраняем " + tracks.Count + " уникальных треков в VK…");
-            await _library.CreatePlaylistWithTracksAsync(
+            PlaylistSaveResult saveResult = await _library.CreatePlaylistWithTracksAsync(
                 title, tracks, diagnosticOperationId: operationId);
-            _similarSelectionSaved = true;
-            SetStatus(title + " · " + tracks.Count + " уникальных треков сохранено");
-            Log("SAVE_COMPLETED", new { title, unique_count = tracks.Count });
+            if (!saveResult.Created)
+                throw new InvalidOperationException("VK не подтвердил создание плейлиста. Повторный запрос заблокирован.");
+
+            _similarSelectionSaved = saveResult.Verified;
+            if (saveResult.Verified)
+            {
+                SetStatus(title + " · " + saveResult.TrackCount + " уникальных треков сохранено и проверено");
+                Log("SAVE_COMPLETED", new { title, unique_count = saveResult.TrackCount });
+            }
+            else
+            {
+                SetStatus(saveResult.Message + " Повторно создавать плейлист нельзя.");
+                Log("SAVE_CREATED_UNVERIFIED", new
+                {
+                    title,
+                    unique_count = saveResult.TrackCount,
+                    verification_message = saveResult.Message
+                });
+            }
         }
         catch (Exception ex)
         {
