@@ -2392,6 +2392,8 @@ internal sealed class VkMusicWorkspace : UserControl
             _loadingNewsFeedPage = false;
             if (_isArtistMixCatalogView && generation != _renderGeneration && !_newsFeedLoaded)
                 _ = Dispatcher.BeginInvoke(new Action(() => _ = LoadNewsFeedFirstPageAsync(_renderGeneration)));
+            else if (_isArtistMixCatalogView && generation == _renderGeneration && _newsFeedHasMorePages)
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         }
     }
 
@@ -2434,6 +2436,8 @@ internal sealed class VkMusicWorkspace : UserControl
         finally
         {
             _loadingNewsFeedPage = false;
+            if (generation == _renderGeneration && _isArtistMixCatalogView && _newsFeedHasMorePages)
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         }
     }
 
