@@ -867,6 +867,7 @@ internal sealed class VkMusicLibraryService
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
             int invalidCount = 0, duplicateIdentityCount = 0, duplicateSongCount = 0;
+            var inputDecisions = new List<object>(tracks.Count);
 
             for (int index = 0; index < tracks.Count; index++)
             {
@@ -900,7 +901,7 @@ internal sealed class VkMusicLibraryService
                     decision = "accepted";
                 }
 
-                WritePlaylistDiagnostic(operationId, "INPUT_TRACK_DECISION", new
+                inputDecisions.Add(new
                 {
                     index,
                     decision,
@@ -910,6 +911,11 @@ internal sealed class VkMusicLibraryService
                 });
             }
 
+            WritePlaylistDiagnostic(operationId, "INPUT_TRACK_DECISIONS", new
+            {
+                count = inputDecisions.Count,
+                decisions = inputDecisions
+            });
             WritePlaylistDiagnostic(operationId, "INPUT_FILTER_RESULT", new
             {
                 accepted = uniqueTracks.Count,
@@ -993,6 +999,7 @@ internal sealed class VkMusicLibraryService
                 });
 
                 var batch = new List<VkMusicTrack>(sourceBatch.Length);
+                var batchDecisions = new List<object>(sourceBatch.Length);
                 foreach (VkMusicTrack candidate in sourceBatch)
                 {
                     string identity = candidate.OwnerId + "_" + candidate.Id;
@@ -1013,15 +1020,20 @@ internal sealed class VkMusicLibraryService
                         decision = "send";
                     }
 
-                    WritePlaylistDiagnostic(operationId, "BATCH_TRACK_DECISION", new
+                    batchDecisions.Add(new
                     {
-                        batch = batchNumber,
                         decision,
                         identity,
                         song_key = songKey,
                         track = TrackDiagnostic(candidate)
                     });
                 }
+
+                WritePlaylistDiagnostic(operationId, "BATCH_TRACK_DECISIONS", new
+                {
+                    batch = batchNumber,
+                    decisions = batchDecisions
+                });
 
                 if (batch.Count == 0)
                 {
