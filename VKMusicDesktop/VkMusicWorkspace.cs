@@ -4114,6 +4114,7 @@ internal sealed class VkMusicWorkspace : UserControl
         }
 
         int retryCount = 0;
+        image.Visibility = Visibility.Collapsed;
         void LoadBitmap(bool bypassCache)
         {
             try
@@ -4124,8 +4125,13 @@ internal sealed class VkMusicWorkspace : UserControl
                 bitmap.DecodePixelWidth = Math.Max(1, (int)Math.Ceiling(size));
                 if (bypassCache)
                     bitmap.UriCachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.Reload);
+                bitmap.DownloadCompleted += (_, _) =>
+                    image.Dispatcher.BeginInvoke(new Action(() => image.Visibility = Visibility.Visible),
+                        DispatcherPriority.Background);
                 bitmap.DownloadFailed += (_, _) =>
                 {
+                    image.Dispatcher.BeginInvoke(new Action(() => image.Visibility = Visibility.Collapsed),
+                        DispatcherPriority.Background);
                     if (retryCount >= 2) return;
                     retryCount++;
                     image.Dispatcher.BeginInvoke(new Action(() => LoadBitmap(true)), DispatcherPriority.Background);
@@ -4136,6 +4142,7 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             catch
             {
+                image.Visibility = Visibility.Collapsed;
                 if (retryCount >= 2) return;
                 retryCount++;
                 image.Dispatcher.BeginInvoke(new Action(() => LoadBitmap(true)), DispatcherPriority.Background);
