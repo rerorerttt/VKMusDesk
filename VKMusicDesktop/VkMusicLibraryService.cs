@@ -1910,9 +1910,10 @@ internal sealed class VkMusicLibraryService
                 largestUrl = candidate;
             }
 
-            // Playlist tiles are 168 device-independent pixels. Prefer the
-            // smallest VK rendition that still covers a 200x200 thumbnail.
-            if (thumbnail && width >= 200 && height >= 200 && area < smallestAdequateArea)
+            // Artist-mix portraits are displayed at 158px but decoded at
+            // 100px to keep the catalog lightweight. Prefer the smallest
+            // available rendition that still covers a 100x100 thumbnail.
+            if (thumbnail && width >= 100 && height >= 100 && area < smallestAdequateArea)
             {
                 smallestAdequateArea = area;
                 smallestAdequateUrl = candidate;
