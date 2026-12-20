@@ -1265,7 +1265,7 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateSimilarSaveButton();
         try
         {
-            SetStatus("Собираем до 80 уникальных композиций; сохранение пакетами по 20 без повторов…");
+            SetStatus("Собираем до 200 уникальных композиций; сохранение пакетами по 20 без повторов…");
             var tracks = new List<VkMusicTrack>(_similarQueue.Count);
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
