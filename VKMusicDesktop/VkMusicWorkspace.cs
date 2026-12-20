@@ -2304,8 +2304,9 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         var section = new StackPanel
         {
+            Width = 720,
             Margin = new Thickness(0, 10, 0, 22),
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2490,7 +2491,12 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private UIElement BuildNewsFeedEntry(VkMusicNewsFeedEntry entry)
     {
-        var content = new StackPanel { Orientation = Orientation.Vertical };
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Width = 694,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
         var header = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2536,6 +2542,32 @@ internal sealed class VkMusicWorkspace : UserControl
         header.Children.Add(count);
         content.Children.Add(header);
 
+        string heroCoverUrl = entry.Playlists
+            .Select(playlist => string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
+                ? playlist.CoverUrl : playlist.FullCoverUrl)
+            .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
+        if (string.IsNullOrWhiteSpace(heroCoverUrl))
+            heroCoverUrl = entry.Tracks.Select(track => track.CoverUrl)
+                .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
+
+        if (!string.IsNullOrWhiteSpace(heroCoverUrl))
+        {
+            var heroImage = CreateCoverImage(heroCoverUrl, 320);
+            heroImage.Width = 694;
+            heroImage.Height = 360;
+            heroImage.Stretch = Stretch.UniformToFill;
+            content.Children.Add(new Border
+            {
+                Width = 694,
+                Height = 360,
+                Margin = new Thickness(0, 0, 0, 12),
+                CornerRadius = new CornerRadius(8),
+                Background = Brush("#202020"),
+                ClipToBounds = true,
+                Child = heroImage
+            });
+        }
+
         if (!string.IsNullOrWhiteSpace(entry.Text))
         {
             var postText = new TextBlock
@@ -2580,21 +2612,21 @@ internal sealed class VkMusicWorkspace : UserControl
                 Text = "Плейлисты и альбомы", FontSize = 10, FontWeight = FontWeights.SemiBold,
                 Foreground = Brush("#929292"), Margin = new Thickness(0, 5, 0, 8)
             });
-            var playlists = new WrapPanel { Orientation = Orientation.Horizontal };
+            var playlists = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (VkMusicPlaylist playlist in entry.Playlists)
+                AddPlaylistCard(playlists, playlist, compact: true);
+            content.Children.Add(new ScrollViewer
             {
-                VkMusicPlaylist largeCoverPlaylist = playlist with
-                {
-                    CoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
-                        ? playlist.CoverUrl : playlist.FullCoverUrl
-                };
-                AddPlaylistCard(playlists, largeCoverPlaylist, coverSizeOverride: 320);
-            }
-            content.Children.Add(playlists);
+                Content = playlists,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            });
         }
 
         return new Border
         {
+            Width = 720,
+            HorizontalAlignment = HorizontalAlignment.Center,
             Background = Brush("#151515"), BorderBrush = Brush("#303030"),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 12),
