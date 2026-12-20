@@ -996,19 +996,23 @@ internal sealed class VkMusicLibraryService
         string needle = query.Trim();
         var matches = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        const int pageSize = 200;
+        const int pageSize = 100;
+        int offset = 0;
         for (int page = 0; page < Math.Clamp(maximumPages, 1, 100); page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                offset: page * pageSize, count: pageSize, cancellationToken: cancellationToken, filters: filters);
+            var result = await GetMyPlaylistsPageAsync(
+                offset: offset, count: pageSize, cancellationToken: cancellationToken, filters: filters);
+            IReadOnlyList<VkMusicPlaylist> batch = result.Items;
+            int consumed = Math.Max(result.RawCount, batch.Count);
+            if (consumed == 0) break;
+            offset += consumed;
             foreach (VkMusicPlaylist item in batch)
             {
                 string key = item.OwnerId + "_" + item.Id;
                 if (MatchesSearchText(item.Title + " " + item.Artist, needle) && seen.Add(key))
                     matches.Add(item);
             }
-            if (batch.Count < pageSize) break;
         }
         return matches;
     }
@@ -1027,7 +1031,7 @@ internal sealed class VkMusicLibraryService
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
 
         await EnsureUserAsync();
-        const int pageSize = 200;
+        const int pageSize = 100;
         int pageLimit = Math.Clamp(maximumPages, 1, 100);
         string needle = query.Trim();
         var results = new List<VkMusicPlaylist>();
@@ -1038,14 +1042,16 @@ internal sealed class VkMusicLibraryService
         async Task<IReadOnlyList<VkMusicPlaylist>> LoadFilterAsync(string filter)
         {
             var filterItems = new List<VkMusicPlaylist>();
+            int offset = 0;
             for (int page = 0; page < pageLimit; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<VkMusicPlaylist> batch = await GetMyPlaylistsAsync(
-                    offset: page * pageSize, count: pageSize,
-                    cancellationToken: cancellationToken, filters: filter);
-                filterItems.AddRange(batch);
-                if (batch.Count < pageSize) break;
+                var result = await GetMyPlaylistsPageAsync(
+                    offset: offset, count: pageSize, cancellationToken: cancellationToken, filters: filter);
+                int consumed = Math.Max(result.RawCount, result.Items.Count);
+                if (consumed == 0) break;
+                offset += consumed;
+                filterItems.AddRange(result.Items);
             }
             return filterItems;
         }
