@@ -1560,6 +1560,11 @@ internal sealed class VkMusicWorkspace : UserControl
                 foreach (VkMusicTrack track in candidates)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
+                    // Keep the playback buffer in sync with every item consumed
+                    // while saving, so playback continues after the saved range
+                    // instead of requesting and replaying those same items.
+                    if (_artistMixSeenTrackIds.Add(identity))
+                        _artistMixQueue.Add(track);
                     if (!seenIds.Add(identity)) continue;
                     string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
                     if (seenSongs.Add(songKey) && tracks.Count < _library.SimilarPlaylistMaxTracks)
