@@ -49,7 +49,6 @@ internal sealed class MusicGenreCompatibilityService
             .Select(track => NormalizeArtist(track.Artist))
             .Where(name => name.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(MaximumArtistsPerBatch)
             .ToArray();
 
         var matchedArtists = await FindArtistsWithTagsAsync(uniqueArtists, acceptedTags, cancellationToken);
