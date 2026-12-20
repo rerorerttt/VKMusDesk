@@ -28,7 +28,7 @@ internal sealed class YandexMusicLibraryService : IDisposable
         _token = (token ?? "").Trim();
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.29");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.30");
     }
 
     public string UserId => _uid;
