@@ -4106,7 +4106,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static void LoadCoverImage(Image image, string url, double size)
     {
-        image.Visibility = Visibility.Collapsed;
+        image.Opacity = 0;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
@@ -4126,11 +4126,11 @@ internal sealed class VkMusicWorkspace : UserControl
                 if (bypassCache)
                     bitmap.UriCachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.Reload);
                 bitmap.DownloadCompleted += (_, _) =>
-                    image.Dispatcher.BeginInvoke(new Action(() => image.Visibility = Visibility.Visible),
+                    image.Dispatcher.BeginInvoke(new Action(() => image.Opacity = 1),
                         DispatcherPriority.Background);
                 bitmap.DownloadFailed += (_, _) =>
                 {
-                    image.Dispatcher.BeginInvoke(new Action(() => image.Visibility = Visibility.Collapsed),
+                    image.Dispatcher.BeginInvoke(new Action(() => image.Opacity = 0),
                         DispatcherPriority.Background);
                     if (retryCount >= 2) return;
                     retryCount++;
@@ -4142,7 +4142,7 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             catch
             {
-                image.Visibility = Visibility.Collapsed;
+                image.Opacity = 0;
                 if (retryCount >= 2) return;
                 retryCount++;
                 image.Dispatcher.BeginInvoke(new Action(() => LoadBitmap(true)), DispatcherPriority.Background);
