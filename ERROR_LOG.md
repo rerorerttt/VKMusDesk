@@ -525,3 +525,12 @@
 - Статус: точечное изменение внесено и проверено сравнением участка парсера. Сборка, CI и фактический ответ авторизованной VK-сессии ещё не проверены.
 - Запрет: не помещать разбор artist_info внутрь условия audio_stream_mix; тип artist должен разбираться независимо от типа блока.
 
+
+### 2026-12-20 — реализация официального блока «Микс по артистам»
+- Подтверждённый источник реализации: открытый исходный код `vissh/vkui-audiopad`, файл `packages/common/src/vk-api-client.ts` (вызовы `catalog.getAudio` и `audio.getStreamMixAudios`), парсер `packages/front/src/shared/lib/token-catalog.ts` и тест `tests/front/home-catalog.test.ts`. Тест проверяет блок `data_type=action`, `layout.name=large_slider`, карточки с `action.type=play_vk_mix`, `mix_id=artist_mix`, `entity_id`, отдельные `images` и `foreground_images`.
+- Удалена прежняя эвристика выбора раздела по первому найденному `section`, названию «Главная» и `default_section`. Теперь каталог запрашивается для авторизованного пользователя через `catalog.getAudio` с `owner_id`, URL `https://vk.ru/audios{owner_id}?section=general`, `need_blocks=1`, `extended=1`, `fields=photo_50,photo_100`.
+- Парсер выбирает только блок «Микс по артистам» с `data_type=action` и `layout.name=large_slider`; из его `actions` принимает только `play_vk_mix` с `mix_id=artist_mix` и непустым `entity_id`. Фон из `images` и портрет из `foreground_images` сохраняются раздельно.
+- Запуск выбранной карточки продолжает использовать `audio.getStreamMixAudios` с `mix_id` и соответствующим `entity_id`; UI теперь показывает отдельные фон и круглый портрет в горизонтальной ленте.
+- Коммиты: `6c3293dd38be63af76875e2a2abf8476b42587e2` (`VkMusicLibraryService.cs`), `640c9e8f801ba59d122957308d911c893cd68308` (`VkMusicWorkspace.cs`).
+- Статус: исходники изменены; сборка/CI и фактический ответ авторизованного аккаунта ещё не проверены. Не утверждать, что блок уже отображается на аккаунте, до проверки.
+- Запрет: не возвращать поиск произвольного раздела по первому совпадению, `default_section` или общему названию «Главная»; не собирать карточки из `artist_info` вместо официального блока `actions`; не объединять `images` и `foreground_images` в одну картинку.
