@@ -101,6 +101,14 @@ internal sealed class VkMusicWorkspace : UserControl
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
     private bool _artistMixesLoaded;
     private Task<IReadOnlyList<VkMusicArtistMix>>? _artistMixesLoadTask;
+    private bool _isArtistMixCatalogView;
+    private StackPanel? _newsFeedHost;
+    private bool _newsFeedLoaded;
+    private bool _newsFeedHasMorePages;
+    private bool _loadingNewsFeedPage;
+    private string _newsFeedNextFrom = "";
+    private readonly List<VkMusicNewsFeedEntry> _newsFeedEntries = new();
+    private readonly HashSet<string> _newsFeedEntryKeys = new(StringComparer.Ordinal);
     private int _artistMixSelectionGeneration;
     private bool _isArtistMixMode;
     private VkMusicArtistMix? _activeArtistMix;
@@ -162,6 +170,10 @@ internal sealed class VkMusicWorkspace : UserControl
         bool HasMorePlaylistPages,
         int TrackPageOffset,
         int PlaylistPageOffset,
+        bool IsArtistMixCatalogView,
+        StackPanel? NewsFeedHost,
+        bool NewsFeedHasMorePages,
+        string NewsFeedNextFrom,
         double ScrollOffset);
     private readonly Stack<CatalogPageSnapshot> _catalogBackStack = new();
     private Border? _coverPreviewOverlay;
@@ -1970,6 +1982,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _isHistoryView = false;
         _isMyMusicView = true;
         _isMyPlaylistsView = false;
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
@@ -2021,6 +2036,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _catalogBackStack.Clear();
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
         _isHistoryView = true;
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
@@ -2137,6 +2155,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = true;
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
@@ -2205,21 +2226,37 @@ internal sealed class VkMusicWorkspace : UserControl
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
+        _isArtistMixCatalogView = true;
         _isSimilarMode = false;
         _similarSeedTrack = null;
-        UpdateSimilarSaveButton();
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
         _playlistWrapHost = null;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
         _backButton.Visibility = Visibility.Collapsed;
 
-        // Once the catalog has been warmed, opening this section is purely local:
-        // no loading wrapper, duplicate tree construction, or network wait.
-        if (_artistMixesLoaded && _artistMixes.Count > 0)
+        if (_artistMixesLoaded)
         {
+            int generation = ++_renderGeneration;
             _content.Children.Clear();
-            _content.Children.Add(BuildArtistMixCards(null));
+            if (_artistMixes.Count > 0)
+                _content.Children.Add(BuildArtistMixCards(null));
+            else
+                _content.Children.Add(new TextBlock
+                {
+                    Text = "VK пока не предоставил подборки исполнителей для этого аккаунта.",
+                    FontSize = 13, Foreground = Brush("#A1A1A1"),
+                    Margin = new Thickness(0, 0, 0, 22)
+                });
+            _content.Children.Add(BuildNewsFeedSection());
+            if (_newsFeedEntries.Count > 0)
+                _ = AppendNewsFeedEntriesAsync(_newsFeedHost!, _newsFeedEntries.ToArray(), generation);
+            else if (_newsFeedLoaded)
+                ShowNewsFeedEmptyState();
+            else
+                _ = LoadNewsFeedFirstPageAsync(generation);
             SetStatus(_artistMixes.Count + " миксов VK");
             return;
         }
@@ -2227,50 +2264,325 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             int pageGeneration = _renderGeneration;
-            if (_artistMixes.Count == 0)
+            var artistLoading = new TextBlock
             {
-                _content.Children.Clear();
-                _content.Children.Add(new TextBlock
-                {
-                    Text = "Микс по артистам", FontSize = 23,
-                    FontWeight = FontWeights.SemiBold, Foreground = Brush("#F5F5F5"),
-                    Margin = new Thickness(0, 0, 0, 18)
-                });
-                _content.Children.Add(new TextBlock
-                {
-                    Text = "Загружаем официальный блок VK…",
-                    FontSize = 13, Foreground = Brush("#A1A1A1")
-                });
-                await Dispatcher.Yield(DispatcherPriority.Render);
-            }
-            else
-            {
-                SetStatus("Обновляем миксы VK…");
-                await Dispatcher.Yield(DispatcherPriority.Render);
-            }
+                Text = "Загружаем официальный блок VK…",
+                FontSize = 13, Foreground = Brush("#A1A1A1"),
+                Margin = new Thickness(0, 0, 0, 22)
+            };
+            _content.Children.Add(artistLoading);
+            _content.Children.Add(BuildNewsFeedSection());
+            _ = LoadNewsFeedFirstPageAsync(pageGeneration);
 
             await EnsureArtistMixesLoadedAsync();
-            if (pageGeneration != _renderGeneration) return;
-            _content.Children.Clear();
-            if (_artistMixes.Count == 0)
-            {
-                _content.Children.Add(new TextBlock
-                {
-                    Text = "Микс по артистам", FontSize = 23,
-                    FontWeight = FontWeights.SemiBold, Foreground = Brush("#F5F5F5"),
-                    Margin = new Thickness(0, 0, 0, 18)
-                });
-                _content.Children.Add(new TextBlock
+            if (pageGeneration != _renderGeneration || !_isArtistMixCatalogView) return;
+
+            _content.Children.Remove(artistLoading);
+            UIElement artistContent = _artistMixes.Count > 0
+                ? BuildArtistMixCards(null)
+                : new TextBlock
                 {
                     Text = "VK пока не предоставил подборки исполнителей для этого аккаунта.",
-                    FontSize = 13, Foreground = Brush("#A1A1A1")
-                });
-                SetStatus("Нет доступных миксов по артистам");
-                return;
-            }
-            _content.Children.Add(BuildArtistMixCards(null));
+                    FontSize = 13, Foreground = Brush("#A1A1A1"),
+                    Margin = new Thickness(0, 0, 0, 22)
+                };
+            _content.Children.Insert(0, artistContent);
             SetStatus(_artistMixes.Count + " миксов VK");
         }, "Загрузка «Микс по артистам»…");
+    }
+
+    private UIElement BuildNewsFeedSection()
+    {
+        var section = new StackPanel
+        {
+            Margin = new Thickness(0, 10, 0, 22),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(new TextBlock
+        {
+            Text = "Музыка из новостной ленты",
+            FontSize = 19, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F0F0F0"),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var refresh = MakeButton("↻", 34, true);
+        refresh.Height = 30;
+        refresh.FontSize = 17;
+        refresh.ToolTip = "Обновить аудиопубликации";
+        refresh.Click += async (_, _) => await LoadNewsFeedFirstPageAsync(_renderGeneration, refresh: true);
+        Grid.SetColumn(refresh, 1);
+        header.Children.Add(refresh);
+        section.Children.Add(header);
+        section.Children.Add(new TextBlock
+        {
+            Text = "Аудиозаписи и плейлисты из публикаций друзей и сообществ",
+            FontSize = 11, Foreground = Brush("#858585"),
+            Margin = new Thickness(1, 0, 0, 13)
+        });
+
+        _newsFeedHost = new StackPanel { Orientation = Orientation.Vertical };
+        if (_newsFeedEntries.Count == 0)
+        {
+            _newsFeedHost.Children.Add(new TextBlock
+            {
+                Text = _newsFeedLoaded ? "В ленте пока нет публикаций с аудио." : "Загружаем аудиопубликации…",
+                FontSize = 12, Foreground = Brush("#929292"),
+                Margin = new Thickness(1, 5, 0, 12)
+            });
+        }
+        section.Children.Add(_newsFeedHost);
+        return section;
+    }
+
+    private void ShowNewsFeedEmptyState(string message = "В ленте пока нет публикаций с аудио.")
+    {
+        if (_newsFeedHost is null) return;
+        _newsFeedHost.Children.Clear();
+        _newsFeedHost.Children.Add(new TextBlock
+        {
+            Text = message, FontSize = 12, Foreground = Brush("#929292"),
+            Margin = new Thickness(1, 5, 0, 12)
+        });
+    }
+
+    private async Task LoadNewsFeedFirstPageAsync(int generation, bool refresh = false)
+    {
+        if (!_isArtistMixCatalogView || generation != _renderGeneration ||
+            _newsFeedHost is null || _loadingNewsFeedPage)
+            return;
+        if (_newsFeedLoaded && !refresh) return;
+
+        _loadingNewsFeedPage = true;
+        try
+        {
+            VkMusicNewsFeedPage page = await _library.GetNewsFeedAudioPageAsync(count: 30);
+            if (generation != _renderGeneration || !_isArtistMixCatalogView) return;
+
+            _newsFeedLoaded = true;
+            _newsFeedNextFrom = page.NextFrom;
+            _newsFeedHasMorePages = page.HasMore;
+            var fresh = new List<VkMusicNewsFeedEntry>();
+            foreach (VkMusicNewsFeedEntry entry in page.Entries)
+            {
+                if (!_newsFeedEntryKeys.Add(entry.Key)) continue;
+                _newsFeedEntries.Insert(fresh.Count, entry);
+                fresh.Add(entry);
+            }
+
+            if (fresh.Count > 0)
+                await InsertNewsFeedEntriesAsync(_newsFeedHost, fresh, generation);
+            else if (_newsFeedEntries.Count == 0)
+                ShowNewsFeedEmptyState();
+            SetStatus(_newsFeedEntries.Count + " публикаций с аудио в ленте");
+        }
+        catch (Exception ex)
+        {
+            if (generation == _renderGeneration && _isArtistMixCatalogView)
+            {
+                if (_newsFeedEntries.Count == 0)
+                    ShowNewsFeedEmptyState("Не удалось загрузить ленту: " + ex.Message);
+                SetStatus("Не удалось загрузить аудиоленту: " + ex.Message);
+            }
+        }
+        finally
+        {
+            _loadingNewsFeedPage = false;
+            if (_isArtistMixCatalogView && generation != _renderGeneration && !_newsFeedLoaded)
+                _ = Dispatcher.BeginInvoke(new Action(() => _ = LoadNewsFeedFirstPageAsync(_renderGeneration)));
+        }
+    }
+
+    private async Task LoadNextNewsFeedPageAsync()
+    {
+        if (!_isArtistMixCatalogView || !_newsFeedHasMorePages ||
+            _loadingNewsFeedPage || _newsFeedHost is null ||
+            string.IsNullOrWhiteSpace(_newsFeedNextFrom))
+            return;
+
+        _loadingNewsFeedPage = true;
+        int generation = _renderGeneration;
+        try
+        {
+            VkMusicNewsFeedPage page = await _library.GetNewsFeedAudioPageAsync(
+                _newsFeedNextFrom, count: 30);
+            if (generation != _renderGeneration || !_isArtistMixCatalogView) return;
+
+            _newsFeedNextFrom = page.NextFrom;
+            _newsFeedHasMorePages = page.HasMore;
+            var fresh = new List<VkMusicNewsFeedEntry>();
+            foreach (VkMusicNewsFeedEntry entry in page.Entries)
+            {
+                if (!_newsFeedEntryKeys.Add(entry.Key)) continue;
+                _newsFeedEntries.Add(entry);
+                fresh.Add(entry);
+            }
+
+            if (fresh.Count > 0)
+                await AppendNewsFeedEntriesAsync(_newsFeedHost, fresh, generation);
+            if (!_newsFeedHasMorePages && _newsFeedEntries.Count == 0)
+                ShowNewsFeedEmptyState();
+            SetStatus(_newsFeedEntries.Count + " публикаций с аудио в ленте");
+        }
+        catch (Exception ex)
+        {
+            if (generation == _renderGeneration)
+                SetStatus("Не удалось загрузить следующую страницу ленты: " + ex.Message);
+        }
+        finally
+        {
+            _loadingNewsFeedPage = false;
+        }
+    }
+
+    private async Task InsertNewsFeedEntriesAsync(
+        StackPanel host, IReadOnlyList<VkMusicNewsFeedEntry> entries, int generation)
+    {
+        RemoveNewsFeedPlaceholder(host);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (generation != _renderGeneration) return;
+            host.Children.Insert(i, BuildNewsFeedEntry(entries[i]));
+            if ((i + 1) % 3 == 0)
+                await Dispatcher.Yield(DispatcherPriority.Background);
+        }
+    }
+
+    private async Task AppendNewsFeedEntriesAsync(
+        StackPanel host, IReadOnlyList<VkMusicNewsFeedEntry> entries, int generation)
+    {
+        RemoveNewsFeedPlaceholder(host);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (generation != _renderGeneration) return;
+            host.Children.Add(BuildNewsFeedEntry(entries[i]));
+            if ((i + 1) % 3 == 0)
+                await Dispatcher.Yield(DispatcherPriority.Background);
+        }
+    }
+
+    private static void RemoveNewsFeedPlaceholder(StackPanel host)
+    {
+        if (host.Children.Count == 1 && host.Children[0] is TextBlock)
+            host.Children.Clear();
+    }
+
+    private UIElement BuildNewsFeedEntry(VkMusicNewsFeedEntry entry)
+    {
+        var content = new StackPanel { Orientation = Orientation.Vertical };
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var avatar = new Grid { Width = 32, Height = 32 };
+        var avatarImage = CreateCoverImage(entry.SourcePhotoUrl, 64);
+        avatarImage.Width = 32;
+        avatarImage.Height = 32;
+        avatarImage.Clip = new EllipseGeometry(new Rect(0, 0, 32, 32));
+        avatar.Children.Add(avatarImage);
+        if (string.IsNullOrWhiteSpace(entry.SourcePhotoUrl))
+            avatar.Children.Add(new TextBlock
+            {
+                Text = "♫", FontSize = 17, Foreground = Brush("#D8D8D8"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        Grid.SetColumn(avatar, 0);
+        header.Children.Add(avatar);
+
+        var source = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        source.Children.Add(new TextBlock
+        {
+            Text = entry.SourceName, FontSize = 12, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#EAEAEA"), TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        source.Children.Add(new TextBlock
+        {
+            Text = entry.PublishedAt == DateTime.MinValue ? "Новость с аудио" : entry.PublishedAt.ToString("dd.MM.yyyy · HH:mm"),
+            FontSize = 10, Foreground = Brush("#858585")
+        });
+        Grid.SetColumn(source, 1);
+        header.Children.Add(source);
+        var count = new TextBlock
+        {
+            Text = entry.Tracks.Count + " аудио" +
+                (entry.Playlists.Count > 0 ? " · " + entry.Playlists.Count + " плейл." : ""),
+            FontSize = 10, Foreground = Brush("#858585"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(count, 2);
+        header.Children.Add(count);
+        content.Children.Add(header);
+
+        if (!string.IsNullOrWhiteSpace(entry.Text))
+            content.Children.Add(new TextBlock
+            {
+                Text = entry.Text.Trim(), FontSize = 11, Foreground = Brush("#B8B8B8"),
+                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxHeight = 58, Margin = new Thickness(0, 0, 0, 9)
+            });
+
+        if (entry.Tracks.Count > 0)
+        {
+            var tracks = new StackPanel { Margin = new Thickness(0, 0, 0, 7) };
+            for (int i = 0; i < entry.Tracks.Count; i++)
+            {
+                VkMusicTrack track = entry.Tracks[i];
+                AddTrackRow(tracks, track, i, compact: true, registerInMainList: false,
+                    playAction: () => PlayNewsFeedTrackAsync(track));
+            }
+            content.Children.Add(tracks);
+        }
+
+        if (entry.Playlists.Count > 0)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = "Плейлисты и альбомы", FontSize = 10, FontWeight = FontWeights.SemiBold,
+                Foreground = Brush("#929292"), Margin = new Thickness(0, 5, 0, 8)
+            });
+            var playlists = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (VkMusicPlaylist playlist in entry.Playlists)
+                AddPlaylistCard(playlists, playlist);
+            content.Children.Add(playlists);
+        }
+
+        return new Border
+        {
+            Background = Brush("#151515"), BorderBrush = Brush("#303030"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 12),
+            Child = content, SnapsToDevicePixels = true
+        };
+    }
+
+    private async Task PlayNewsFeedTrackAsync(VkMusicTrack track)
+    {
+        string identity = track.OwnerId + "_" + track.Id;
+        if (_currentTrackId == identity && !_currentTrackStopped)
+        {
+            _playPause();
+            return;
+        }
+
+        _currentPlaybackTrack = track;
+        UpdateCurrentTrackSaveButton();
+        try
+        {
+            SetStatus("Подготовка потока…");
+            await _playTrack(track);
+            RegisterPlaybackTrackIdentity(track);
+            RecordPlaybackHistory(track);
+            RefreshTrackSaveButtons(track);
+            SetStatus("Воспроизведение из новостной ленты");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось запустить трек из ленты: " + ex.Message);
+        }
     }
 
     private async Task SelectArtistMixAsync(VkMusicArtistMix mix)
@@ -2284,6 +2596,9 @@ internal sealed class VkMusicWorkspace : UserControl
         int selectionGeneration = ++_artistMixSelectionGeneration;
         _isSimilarMode = false;
         _similarSeedTrack = null;
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
         _isArtistMixMode = true;
         _activeArtistMix = mix;
         _artistMixQueue.Clear();
@@ -2599,7 +2914,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void RequestMoreLibraryItems()
     {
-        if (!_isMyMusicView && !_isMyPlaylistsView) return;
+        if (!_isMyMusicView && !_isMyPlaylistsView && !_isArtistMixCatalogView) return;
         double remaining = _scrollViewer.ScrollableHeight - _scrollViewer.VerticalOffset;
         double threshold = Math.Max(520, _scrollViewer.ViewportHeight * 0.8);
         if (remaining > threshold) return;
@@ -2607,6 +2922,8 @@ internal sealed class VkMusicWorkspace : UserControl
             _ = LoadNextTrackPageAsync();
         if (_isMyPlaylistsView && _hasMorePlaylistPages && !_loadingPlaylistPage)
             _ = LoadNextPlaylistPageAsync();
+        if (_isArtistMixCatalogView && _newsFeedHasMorePages && !_loadingNewsFeedPage)
+            _ = LoadNextNewsFeedPageAsync();
     }
 
     private async Task LoadNextTrackPageAsync()
@@ -3109,6 +3426,10 @@ internal sealed class VkMusicWorkspace : UserControl
             _hasMorePlaylistPages,
             _trackPageOffset,
             _playlistPageOffset,
+            _isArtistMixCatalogView,
+            _newsFeedHost,
+            _newsFeedHasMorePages,
+            _newsFeedNextFrom,
             _scrollViewer.VerticalOffset));
         _backButton.Visibility = Visibility.Visible;
     }
@@ -3138,6 +3459,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _hasMorePlaylistPages = previous.HasMorePlaylistPages;
         _trackPageOffset = previous.TrackPageOffset;
         _playlistPageOffset = previous.PlaylistPageOffset;
+        _isArtistMixCatalogView = previous.IsArtistMixCatalogView;
+        _newsFeedHost = previous.NewsFeedHost;
+        _newsFeedHasMorePages = previous.NewsFeedHasMorePages;
+        _newsFeedNextFrom = previous.NewsFeedNextFrom;
         _backButton.Visibility = _catalogBackStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _scrollViewer.ScrollToVerticalOffset(previous.ScrollOffset);
         SetStatus("Возврат к предыдущему разделу");
@@ -3149,6 +3474,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = playlist;
