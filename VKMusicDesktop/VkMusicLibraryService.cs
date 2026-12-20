@@ -885,9 +885,11 @@ internal sealed class VkMusicLibraryService
         return ParseArtistMixes(sectionDocument.RootElement);
     }
 
+    // VK's official artist-mix stream returns one item per request.
+    // The client advances the stream by requesting the next item again with
+    // the same mix_id/entity_id; there is no offset/append pagination here.
     public async Task<IReadOnlyList<VkMusicTrack>> GetArtistMixTracksAsync(
-        VkMusicArtistMix mix, int append = 0, int count = 100,
-        CancellationToken cancellationToken = default)
+        VkMusicArtistMix mix, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(mix.MixId))
             throw new InvalidOperationException("VK не вернул ID микса выбранного исполнителя.");
@@ -895,8 +897,7 @@ internal sealed class VkMusicLibraryService
         var parameters = new Dictionary<string, object>
         {
             ["mix_id"] = mix.MixId,
-            ["append"] = Math.Max(0, append),
-            ["count"] = Math.Clamp(count, 1, 200)
+            ["count"] = "1"
         };
         if (!string.IsNullOrWhiteSpace(mix.EntityId))
             parameters["entity_id"] = mix.EntityId;
