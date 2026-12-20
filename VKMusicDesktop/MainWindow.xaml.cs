@@ -3634,6 +3634,11 @@ public partial class MainWindow : Window
 
     private void SelectRelativeVkTrack(int direction)
     {
+        if (_yandexMusicWorkspace is not null && _yandexMusicWorkspace.Visibility == Visibility.Visible)
+        {
+            _yandexMusicWorkspace.SelectRelative(direction);
+            return;
+        }
         if (VkTestBrowser.CoreWebView2 is null) { StatusText.Text = "Список VK ещё не загружен."; return; }
         _ = VkTestBrowser.CoreWebView2.ExecuteScriptAsync(
             "window.__vkmdSelectRelativeTrack?.(" + direction.ToString(CultureInfo.InvariantCulture) + ");");
