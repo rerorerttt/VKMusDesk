@@ -18,13 +18,15 @@ internal sealed record VkMusicPlaylist(
     string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false,
     string FullCoverUrl = "", string Artist = "");
 
+internal sealed record PlaylistSaveResult(bool Created, bool Verified, int TrackCount, string Message);
+
 /// <summary>
 /// VK-specific data adapter. All VK web API calls execute in the authenticated
 /// WebView2 page context; the rest of the application consumes stable models.
 /// </summary>
 internal sealed class VkMusicLibraryService
 {
-    public const int SimilarPlaylistMaxTracks = 200;
+    public const int SimilarPlaylistMaxTracks = 600;
 
     private readonly CoreWebView2 _web;
     private readonly SemaphoreSlim _apiReadyGate = new(1, 1);
@@ -920,7 +922,7 @@ internal sealed class VkMusicLibraryService
             })
             .ToArray();
 
-    public async Task CreatePlaylistWithTracksAsync(
+    public async Task<PlaylistSaveResult> CreatePlaylistWithTracksAsync(
         string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default,
         string? diagnosticOperationId = null)
     {
@@ -1046,8 +1048,33 @@ internal sealed class VkMusicLibraryService
                     detail, createError);
             }
 
-            IReadOnlyList<VkMusicTrack> savedTracks = await GetPlaylistTracksAsync(
-                playlistId, operationId, "AFTER_AUDIO_CREATE_PLAYLIST", cancellationToken);
+            IReadOnlyList<VkMusicTrack> savedTracks;
+            try
+            {
+                savedTracks = await GetPlaylistTracksAsync(
+                    playlistId, operationId, "AFTER_AUDIO_CREATE_PLAYLIST", cancellationToken);
+            }
+            catch (Exception verificationError)
+            {
+                WritePlaylistDiagnostic(operationId, "PLAYLIST_VERIFICATION_UNAVAILABLE", new
+                {
+                    playlist_id = playlistId,
+                    created_track_count = uniqueTracks.Count,
+                    error_type = verificationError.GetType().FullName,
+                    error = verificationError.ToString()
+                });
+                WritePlaylistDiagnostic(operationId, "OPERATION_CREATED_UNVERIFIED", new
+                {
+                    playlist_id = playlistId,
+                    input_count = tracks.Count,
+                    unique_input_count = uniqueTracks.Count,
+                    mutating_api_calls = 1,
+                    written_count = uniqueTracks.Count,
+                    verification = "unavailable"
+                });
+                return new PlaylistSaveResult(true, false, uniqueTracks.Count,
+                    "Плейлист создан, но VK не позволил проверить его состав: " + verificationError.Message);
+            }
 
             var expectedKeys = uniqueTracks.Select(GetTrackDeduplicationKey)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1072,13 +1099,22 @@ internal sealed class VkMusicLibraryService
             if (savedTracks.Count != uniqueTracks.Count ||
                 duplicateGroups > 0 || missingCount > 0 || unexpectedCount > 0)
             {
-                throw new InvalidOperationException(
-                    "VK создал плейлист, но проверка обнаружила несоответствие: отправлено " +
+                string mismatch = "VK создал плейлист, но состав не совпал: отправлено " +
                     uniqueTracks.Count + ", получено " + savedTracks.Count +
                     ", групп повторов " + duplicateGroups +
                     ", отсутствует " + missingCount +
-                    ", лишних " + unexpectedCount +
-                    ". Ничего не удалено. Повторное создание запрещено.");
+                    ", лишних " + unexpectedCount + ". Ничего не удалено.";
+                WritePlaylistDiagnostic(operationId, "OPERATION_CREATED_UNVERIFIED", new
+                {
+                    playlist_id = playlistId,
+                    input_count = tracks.Count,
+                    unique_input_count = uniqueTracks.Count,
+                    mutating_api_calls = 1,
+                    written_count = uniqueTracks.Count,
+                    verification = "mismatch",
+                    mismatch
+                });
+                return new PlaylistSaveResult(true, false, uniqueTracks.Count, mismatch);
             }
 
             WritePlaylistDiagnostic(operationId, "OPERATION_COMPLETED", new
@@ -1090,6 +1126,7 @@ internal sealed class VkMusicLibraryService
                 written_count = savedTracks.Count,
                 duplicate_song_groups = 0
             });
+            return new PlaylistSaveResult(true, true, savedTracks.Count, "");
         }
         catch (Exception ex)
         {
@@ -1105,56 +1142,89 @@ internal sealed class VkMusicLibraryService
     private async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(
         long playlistId, string operationId, string stage, CancellationToken cancellationToken)
     {
-        // A newly generated playlist is capped at 600 tracks. Read it in one
-        // snapshot so offsets cannot overlap while VK is still updating the list.
-        const int pageSize = 600;
-        cancellationToken.ThrowIfCancellationRequested();
-        using JsonDocument result = await CallApiAsync("execute.getPlaylist", new
-        {
-            owner_id = _userId,
-            id = playlistId,
-            audio_count = pageSize,
-            audio_offset = 0,
-            need_playlist = 0,
-            need_owner = 0
-        }, cancellationToken, TimeSpan.FromSeconds(45));
+        // Keep each VK read request to a conservative 200-item page. The full
+        // snapshot is assembled from sequential offsets after playlist creation.
+        const int pageSize = 200;
+        const int maximumTracks = 600;
+        var allTracks = new List<VkMusicTrack>(maximumTracks);
+        int? apiTotalCount = null;
 
-        JsonElement response = UnwrapResponse(result.RootElement);
-        // VK Official execute.getPlaylist returns the requested page as the
-        // top-level "audios" array. Ignore nested playlist preview metadata:
-        // it may contain a separate preview and must not be counted as page rows.
-        JsonElement audioRecords = GetAudioRecordsPayload(response);
-        IReadOnlyList<VkMusicTrack> tracks = ParseTracks(audioRecords, deduplicate: false);
-        int rawCount = CountTrackRecords(audioRecords);
-        int apiCount = response.ValueKind == JsonValueKind.Object &&
-            response.TryGetProperty("count", out JsonElement countValue) &&
-            countValue.TryGetInt32(out int parsedCount) ? parsedCount : rawCount;
-        WritePlaylistDiagnostic(operationId, "PLAYLIST_READ_PAGE", new
+        for (int offset = 0; offset < maximumTracks; offset += pageSize)
         {
-            stage,
-            playlist_id = playlistId,
-            offset = 0,
-            requested_count = pageSize,
-            api_count = apiCount,
-            raw_record_count = rawCount,
-            parsed_record_count = tracks.Count,
-            sanitized_raw_response = SanitizeVkPayload(response),
-            parsed_tracks = tracks.Select(TrackDiagnostic).ToArray()
-        });
+            cancellationToken.ThrowIfCancellationRequested();
+            using JsonDocument result = await CallApiAsync("execute.getPlaylist", new
+            {
+                owner_id = _userId,
+                id = playlistId,
+                audio_count = pageSize,
+                audio_offset = offset,
+                need_playlist = 0,
+                need_owner = 0
+            }, cancellationToken, TimeSpan.FromSeconds(45));
 
-        if (tracks.Count < apiCount)
+            JsonElement response = UnwrapResponse(result.RootElement);
+            // VK Official execute.getPlaylist returns the requested page as the
+            // top-level "audios" array. Keep raw duplicates for exact validation.
+            JsonElement audioRecords = GetAudioRecordsPayload(response);
+            IReadOnlyList<VkMusicTrack> pageTracks = ParseTracks(audioRecords, deduplicate: false);
+            int rawCount = CountTrackRecords(audioRecords);
+            int reportedCount = response.ValueKind == JsonValueKind.Object &&
+                response.TryGetProperty("count", out JsonElement countValue) &&
+                countValue.TryGetInt32(out int parsedCount) ? parsedCount : -1;
+            if (reportedCount >= 0)
+                apiTotalCount = reportedCount;
+
+            WritePlaylistDiagnostic(operationId, "PLAYLIST_READ_PAGE", new
+            {
+                stage,
+                playlist_id = playlistId,
+                offset,
+                requested_count = pageSize,
+                api_count = reportedCount,
+                raw_record_count = rawCount,
+                parsed_record_count = pageTracks.Count,
+                sanitized_raw_response = SanitizeVkPayload(response),
+                parsed_tracks = pageTracks.Select(TrackDiagnostic).ToArray()
+            });
+
+            if (pageTracks.Count == 0 && (apiTotalCount is null || offset < apiTotalCount.Value))
+                throw new InvalidOperationException(
+                    "VK вернул пустую страницу проверки плейлиста на смещении " + offset + ".");
+
+            allTracks.AddRange(pageTracks);
+            if (allTracks.Count > maximumTracks)
+                throw new InvalidOperationException("VK вернул больше 600 треков, чем допускает эта операция.");
+
+            if (apiTotalCount.HasValue)
+            {
+                if (apiTotalCount.Value > maximumTracks)
+                    throw new InvalidOperationException("VK сообщил о плейлисте больше 600 треков.");
+                if (allTracks.Count >= apiTotalCount.Value)
+                    break;
+                if (pageTracks.Count < pageSize)
+                    throw new InvalidOperationException(
+                        "VK вернул неполный снимок плейлиста: получено " + allTracks.Count +
+                        " из " + apiTotalCount.Value + ".");
+            }
+            else if (pageTracks.Count < pageSize)
+            {
+                break;
+            }
+        }
+
+        if (apiTotalCount.HasValue && allTracks.Count != apiTotalCount.Value)
             throw new InvalidOperationException(
-                "VK вернул неполный снимок плейлиста: получено " + tracks.Count +
-                " из " + apiCount + ". Запись остановлена без повторной отправки треков.");
+                "VK вернул неполный снимок плейлиста: получено " + allTracks.Count +
+                " из " + apiTotalCount.Value + ".");
 
         WritePlaylistDiagnostic(operationId, "PLAYLIST_READ_COMPLETE", new
         {
             stage,
             playlist_id = playlistId,
-            total_records = tracks.Count,
-            duplicate_song_groups = FindDuplicateSongGroups(tracks)
+            total_records = allTracks.Count,
+            duplicate_song_groups = FindDuplicateSongGroups(allTracks)
         });
-        return tracks;
+        return allTracks;
     }
 
     private static int CountTrackRecords(JsonElement node)
