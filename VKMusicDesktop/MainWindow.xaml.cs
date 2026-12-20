@@ -3496,13 +3496,26 @@ public partial class MainWindow : Window
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackId = selectedTrackKey;
         _vkPendingTrackCompletion?.TrySetCanceled();
-        _vkCurrentUserId = await _vkMusicLibrary.GetUserIdAsync();
-        if (generation != _vkPendingTrackGeneration) return;
-        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
-        if (generation != _vkPendingTrackGeneration) return;
-        string streamUrl = resolved.StreamUrl;
-        if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
-            streamUrl = VkAudioUrlDecoder.Decode(streamUrl, _vkCurrentUserId);
+
+        // Playlist/search/recommendation responses often already contain a
+        // playable URL. Use it directly instead of serializing an extra
+        // audio.getById request for every ordinary track.
+        VkMusicTrack resolved = track;
+        string streamUrl = track.StreamUrl ?? "";
+        bool needsUserId = streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
+        bool hasDirectStream = Uri.TryCreate(streamUrl, UriKind.Absolute, out var directUri) &&
+            (directUri.Scheme == Uri.UriSchemeHttps || directUri.Scheme == Uri.UriSchemeHttp) &&
+            !needsUserId;
+        if (!hasDirectStream)
+        {
+            _vkCurrentUserId = await _vkMusicLibrary.GetUserIdAsync();
+            if (generation != _vkPendingTrackGeneration) return;
+            resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+            if (generation != _vkPendingTrackGeneration) return;
+            streamUrl = resolved.StreamUrl;
+            if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+                streamUrl = VkAudioUrlDecoder.Decode(streamUrl, _vkCurrentUserId);
+        }
         if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out var streamUri) ||
             (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
             throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
