@@ -2625,8 +2625,9 @@ public partial class MainWindow : Window
         {
             if (VuMeterHost.Parent is Panel oldParent)
                 oldParent.Children.Remove(VuMeterHost);
-            if (!ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent))
-                SettingsScrollContent.Children.Insert(0, VuMeterHost);
+            // Keep the settings controls at the top; the VU meter must not push them
+            // below the initial viewport when the Settings page is opened.
+            SettingsScrollContent.Children.Add(VuMeterHost);
             RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         }
         else
