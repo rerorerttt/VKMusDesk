@@ -83,15 +83,22 @@ internal sealed class MusicGenreCompatibilityService
             artists.ValueKind != JsonValueKind.Array)
             return Array.Empty<string>();
 
-        JsonElement? selected = artists.EnumerateArray()
-            .Where(item => string.Equals(NormalizeArtist(ReadString(item, "name")), normalized,
-                StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(item => ReadInt(item, "score"))
-            .Cast<JsonElement?>()
-            .FirstOrDefault();
+        JsonElement selected = default;
+        int selectedScore = -1;
+        foreach (JsonElement item in artists.EnumerateArray())
+        {
+            if (!string.Equals(NormalizeArtist(ReadString(item, "name")), normalized,
+                StringComparison.OrdinalIgnoreCase)) continue;
+            int score = ReadInt(item, "score");
+            if (score > selectedScore)
+            {
+                selected = item;
+                selectedScore = score;
+            }
+        }
 
-        if (selected is null) return Array.Empty<string>();
-        string mbid = ReadString(selected.Value, "id");
+        if (selected.ValueKind != JsonValueKind.Object) return Array.Empty<string>();
+        string mbid = ReadString(selected, "id");
         if (mbid.Length == 0) return Array.Empty<string>();
 
         string lookupUrl = "https://musicbrainz.org/ws/2/artist/" +
