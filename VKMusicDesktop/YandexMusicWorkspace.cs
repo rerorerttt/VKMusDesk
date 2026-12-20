@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
@@ -10,12 +11,13 @@ namespace VKMusicDesktop;
 /// <summary>Independent Yandex Music surface embedded into the shared music workspace.</summary>
 internal sealed class YandexMusicWorkspace : UserControl, IDisposable
 {
+    private const string OAuthAuthorizeUrl = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d";
     private static readonly string TokenPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusDesk", "yandex-oauth.bin");
 
     private readonly Func<VkMusicTrack, Task> _playTrack;
-    private readonly TextBox _tokenBox = new() { MinWidth = 280, Height = 36, VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly TextBox _tokenBox = new() { MinWidth = 280, Height = 36, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Вставьте access_token или URL перенаправления Яндекса целиком" };
     private readonly TextBox _searchBox = new() { MinWidth = 240, Height = 36, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBlock _status = new() { Foreground = Brush("#AFAFAF"), Margin = new Thickness(0, 10, 0, 10) };
     private readonly StackPanel _tracks = new() { Background = Brush("#090909") };
@@ -42,6 +44,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
         var connect = MakeButton("Подключить аккаунт", async () => await ConnectAsync());
         DockPanel.SetDock(connect, Dock.Right);
         auth.Children.Add(connect);
+        var authorize = MakeButton("Получить токен", OpenAuthorizationPageAsync);
+        DockPanel.SetDock(authorize, Dock.Right);
+        auth.Children.Add(authorize);
         auth.Children.Add(_tokenBox);
         _root.Children.Add(auth);
 
@@ -87,10 +92,39 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
         return button;
     }
 
+    private Task OpenAuthorizationPageAsync()
+    {
+        Process.Start(new ProcessStartInfo(OAuthAuthorizeUrl) { UseShellExecute = true });
+        _status.Text = "Войдите во второй аккаунт Яндекса. Скопируйте access_token из URL перенаправления и вставьте его сюда.";
+        return Task.CompletedTask;
+    }
+
+    private static string NormalizeOAuthToken(string input)
+    {
+        string value = (input ?? "").Trim().Trim('"', '\'');
+        int accessTokenIndex = value.IndexOf("access_token=", StringComparison.OrdinalIgnoreCase);
+        if (accessTokenIndex >= 0)
+        {
+            value = value[(accessTokenIndex + "access_token=".Length)..];
+            int separator = value.IndexOf('&');
+            if (separator >= 0) value = value[..separator];
+            value = Uri.UnescapeDataString(value);
+        }
+        else
+        {
+            if (value.StartsWith("OAuth ", StringComparison.OrdinalIgnoreCase))
+                value = value[6..].Trim();
+            else if (value.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                value = value[7..].Trim();
+        }
+        return value.Trim().Trim('"', '\'');
+    }
+
     private async Task ConnectAsync()
     {
-        string token = _tokenBox.Text.Trim();
-        if (token.Length == 0) { _status.Text = "Вставьте OAuth-токен второго аккаунта Яндекс Музыки."; return; }
+        string token = NormalizeOAuthToken(_tokenBox.Text);
+        if (token.Length == 0) { _status.Text = "Вставьте access_token второго аккаунта Яндекс Музыки."; return; }
+        _tokenBox.Text = token;
         _service?.Dispose();
         var candidate = new YandexMusicLibraryService(token);
         _status.Text = "Проверка токена…";
@@ -101,9 +135,14 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
             SaveToken(token);
             _status.Text = "Подключено: " + account;
         }
-        catch
+        catch (Exception ex)
         {
             candidate.Dispose();
+            if (ex.Message.Contains("HTTP 401", StringComparison.OrdinalIgnoreCase))
+            {
+                _status.Text = "Яндекс отклонил токен (401). Получите новый токен и вставьте access_token или URL перенаправления целиком.";
+                throw new InvalidOperationException("HTTP 401: Яндекс не принял OAuth-токен. Получите новый токен через кнопку «Получить токен» и вставьте access_token (или URL перенаправления целиком).");
+            }
             throw;
         }
     }
