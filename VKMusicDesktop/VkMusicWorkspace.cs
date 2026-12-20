@@ -1976,7 +1976,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
         await RunLoadAsync(async () =>
         {
+            int pageGeneration = _renderGeneration;
             _artistMixes = await _library.GetArtistMixesAsync();
+            if (pageGeneration != _renderGeneration) return;
             if (_artistMixes.Count == 0)
             {
                 _content.Children.Add(new TextBlock
