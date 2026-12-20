@@ -25,6 +25,13 @@ internal sealed record VkMusicPlaylist(
 
 internal sealed record PlaylistSaveResult(bool Created, int TrackCount, string Message);
 internal sealed record VkMusicRecommendationPage(IReadOnlyList<VkMusicTrack> Tracks, int RawCount, int RejectedCount, string StyleProfile);
+internal sealed record VkMusicNewsFeedEntry(
+    string Key, string SourceName, string SourcePhotoUrl, string Text, DateTime PublishedAt,
+    IReadOnlyList<VkMusicTrack> Tracks, IReadOnlyList<VkMusicPlaylist> Playlists);
+
+internal sealed record VkMusicNewsFeedPage(
+    IReadOnlyList<VkMusicNewsFeedEntry> Entries, string NextFrom, bool HasMore);
+
 
 /// <summary>
 /// VK-specific data adapter. All VK web API calls execute in the authenticated
@@ -240,6 +247,196 @@ internal sealed class VkMusicLibraryService
         }
 
         return tracks;
+    }
+
+
+    // The audio filter returns only newsfeed items containing audio. Pagination
+    // stays server-driven through next_from; callers request one small page at a time.
+    public async Task<VkMusicNewsFeedPage> GetNewsFeedAudioPageAsync(
+        string startFrom = "", int count = 30, CancellationToken cancellationToken = default)
+    {
+        await EnsureUserAsync();
+        var parameters = new Dictionary<string, object>
+        {
+            ["filters"] = "audio",
+            ["count"] = Math.Clamp(count, 1, 100),
+            ["start_time"] = 1,
+            ["fields"] = "photo_50,photo_100,first_name,last_name"
+        };
+        if (!string.IsNullOrWhiteSpace(startFrom))
+            parameters["start_from"] = startFrom;
+
+        using JsonDocument document = await CallApiAsync(
+            "newsfeed.get", parameters, cancellationToken, TimeSpan.FromSeconds(25));
+        JsonElement response = UnwrapResponse(document.RootElement);
+        if (response.ValueKind != JsonValueKind.Object)
+            return new VkMusicNewsFeedPage(Array.Empty<VkMusicNewsFeedEntry>(), "", false);
+
+        var groups = new Dictionary<string, (string Name, string Photo)>(StringComparer.Ordinal);
+        if (response.TryGetProperty("groups", out JsonElement groupArray) &&
+            groupArray.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement group in groupArray.EnumerateArray())
+            {
+                string id = FirstString(group, "id");
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                groups[id] = (FirstString(group, "name", "screen_name"),
+                    FindCoverUrl(group, thumbnail: true));
+            }
+        }
+
+        var profiles = new Dictionary<string, (string Name, string Photo)>(StringComparer.Ordinal);
+        if (response.TryGetProperty("profiles", out JsonElement profileArray) &&
+            profileArray.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement profile in profileArray.EnumerateArray())
+            {
+                string id = FirstString(profile, "id");
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                string name = (FirstString(profile, "first_name") + " " +
+                    FirstString(profile, "last_name")).Trim();
+                profiles[id] = (name, FindCoverUrl(profile, thumbnail: true));
+            }
+        }
+
+        var entries = new List<VkMusicNewsFeedEntry>();
+        var seenEntries = new HashSet<string>(StringComparer.Ordinal);
+        if (response.TryGetProperty("items", out JsonElement items) &&
+            items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in items.EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                JsonElement post = item;
+                if (item.ValueKind == JsonValueKind.Object &&
+                    item.TryGetProperty("post", out JsonElement nestedPost) &&
+                    nestedPost.ValueKind == JsonValueKind.Object)
+                    post = nestedPost;
+
+                IReadOnlyList<VkMusicTrack> tracks = ParseTracks(post);
+                IReadOnlyList<VkMusicPlaylist> playlists = ParseFeedPlaylists(post);
+                if (tracks.Count == 0 && playlists.Count == 0) continue;
+
+                string sourceId = FirstString(item, "source_id", "owner_id");
+                if (string.IsNullOrWhiteSpace(sourceId))
+                    sourceId = FirstString(post, "owner_id", "from_id");
+                string lookupId = sourceId;
+                if (long.TryParse(sourceId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numericSource))
+                    lookupId = Math.Abs(numericSource).ToString(CultureInfo.InvariantCulture);
+
+                string sourceName = "Источник VK";
+                string sourcePhoto = "";
+                if (sourceId.StartsWith("-", StringComparison.Ordinal) &&
+                    groups.TryGetValue(lookupId, out var groupInfo))
+                {
+                    sourceName = string.IsNullOrWhiteSpace(groupInfo.Name) ? "Сообщество VK" : groupInfo.Name;
+                    sourcePhoto = groupInfo.Photo;
+                }
+                else if (profiles.TryGetValue(lookupId, out var profileInfo))
+                {
+                    sourceName = string.IsNullOrWhiteSpace(profileInfo.Name) ? "Пользователь VK" : profileInfo.Name;
+                    sourcePhoto = profileInfo.Photo;
+                }
+
+                string text = FirstString(post, "text", "description");
+                if (string.IsNullOrWhiteSpace(text) && !ReferenceEquals(item, post))
+                    text = FirstString(item, "text", "description");
+
+                long unixTime = (long)TryNumber(item, "date");
+                if (unixTime <= 0) unixTime = (long)TryNumber(post, "date");
+                DateTime publishedAt = DateTime.MinValue;
+                if (unixTime > 0)
+                {
+                    try { publishedAt = DateTimeOffset.FromUnixTimeSeconds(unixTime).LocalDateTime; }
+                    catch (ArgumentOutOfRangeException) { }
+                }
+
+                string postId = FirstString(item, "post_id", "id");
+                if (string.IsNullOrWhiteSpace(postId)) postId = FirstString(post, "id");
+                string key = sourceId + "_" + postId + "_" + unixTime;
+                if (string.IsNullOrWhiteSpace(postId) && tracks.Count > 0)
+                    key += "_" + tracks[0].OwnerId + "_" + tracks[0].Id;
+                if (!seenEntries.Add(key)) continue;
+
+                entries.Add(new VkMusicNewsFeedEntry(
+                    key, sourceName, sourcePhoto, text, publishedAt, tracks, playlists));
+            }
+        }
+
+        string nextFrom = FirstString(response, "next_from");
+        return new VkMusicNewsFeedPage(entries, nextFrom, !string.IsNullOrWhiteSpace(nextFrom));
+    }
+
+    private static IReadOnlyList<VkMusicPlaylist> ParseFeedPlaylists(JsonElement root)
+    {
+        var result = new List<VkMusicPlaylist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        CollectFeedPlaylists(root, result, seen);
+        return result;
+    }
+
+    private static void CollectFeedPlaylists(
+        JsonElement node, List<VkMusicPlaylist> playlists, HashSet<string> seen)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in node.EnumerateArray())
+                CollectFeedPlaylists(child, playlists, seen);
+            return;
+        }
+        if (node.ValueKind != JsonValueKind.Object) return;
+
+        string type = FirstString(node, "type", "attachment_type");
+        bool isAudioPlaylistAttachment =
+            type.Equals("audio_playlist", StringComparison.OrdinalIgnoreCase) ||
+            type.Equals("playlist", StringComparison.OrdinalIgnoreCase);
+
+        if (isAudioPlaylistAttachment && TryCreateFeedPlaylist(node, out VkMusicPlaylist? direct))
+            AddFeedPlaylist(direct!, playlists, seen);
+
+        foreach (JsonProperty property in node.EnumerateObject())
+        {
+            if (property.Value.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object))
+                continue;
+
+            if (property.NameEquals("audio_playlist") ||
+                (isAudioPlaylistAttachment && property.NameEquals("playlist")))
+            {
+                if (TryCreateFeedPlaylist(property.Value, out VkMusicPlaylist? nested))
+                    AddFeedPlaylist(nested!, playlists, seen);
+            }
+            else
+            {
+                CollectFeedPlaylists(property.Value, playlists, seen);
+            }
+        }
+    }
+
+    private static bool TryCreateFeedPlaylist(JsonElement node, out VkMusicPlaylist? playlist)
+    {
+        playlist = null;
+        if (node.ValueKind != JsonValueKind.Object) return false;
+        string id = FirstString(node, "id", "playlist_id");
+        string ownerId = FirstString(node, "owner_id");
+        string title = FirstString(node, "title", "name");
+        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
+            !long.TryParse(ownerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
+            string.IsNullOrWhiteSpace(title))
+            return false;
+
+        playlist = new VkMusicPlaylist(
+            id, ownerId, title, FirstString(node, "description"),
+            FindCoverUrl(node, thumbnail: true), ReadTrackCount(node),
+            FirstString(node, "access_key", "accessKey"), IsAlbumEntry(node),
+            FindCoverUrl(node), ReadPlaylistArtist(node));
+        return true;
+    }
+
+    private static void AddFeedPlaylist(
+        VkMusicPlaylist playlist, List<VkMusicPlaylist> playlists, HashSet<string> seen)
+    {
+        if (seen.Add(playlist.OwnerId + "_" + playlist.Id))
+            playlists.Add(playlist);
     }
 
     private static void AddRecentTracks(JsonElement root, List<VkMusicTrack> tracks,
