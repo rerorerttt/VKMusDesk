@@ -69,6 +69,7 @@ public partial class MainWindow : Window
     private double _vkWorkspaceGlobalScrollOffset;
     private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<VkMusicTrack>>> _preparedLibraryTrackStreams = new(StringComparer.Ordinal);
     private VkMusicWorkspace? _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
@@ -2458,7 +2459,8 @@ public partial class MainWindow : Window
                 ApplyVkPlayerVolume,
                 ShowTrackSpectrogramAsync,
                 (track, offset, count, operationId) => _vkMusicLibrary.GetFilteredRecommendationsAsync(track, offset, count, diagnosticOperationId: operationId),
-                message => StatusText.Text = message);
+                message => StatusText.Text = message,
+                PrepareLibraryTrackStreamAsync);
             _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
                 if (enabled) SetYouTubeFullscreen(true);
@@ -3480,6 +3482,46 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task<VkMusicTrack> PrepareLibraryTrackStreamAsync(VkMusicTrack track)
+    {
+        string key = track.OwnerId + "_" + track.Id;
+        string existingUrl = track.StreamUrl ?? "";
+        bool hasDirectStream = Uri.TryCreate(existingUrl, UriKind.Absolute, out Uri? existingUri) &&
+            (existingUri.Scheme == Uri.UriSchemeHttps || existingUri.Scheme == Uri.UriSchemeHttp) &&
+            !existingUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
+        if (hasDirectStream) return track;
+        if (_vkMusicLibrary is null)
+            throw new InvalidOperationException("VK music session is not ready.");
+
+        Lazy<Task<VkMusicTrack>> prepared = _preparedLibraryTrackStreams.GetOrAdd(key,
+            _ => new Lazy<Task<VkMusicTrack>>(() => ResolveLibraryTrackStreamAsync(track),
+                LazyThreadSafetyMode.ExecutionAndPublication));
+        try { return await prepared.Value; }
+        catch
+        {
+            _preparedLibraryTrackStreams.TryRemove(key, out _);
+            throw;
+        }
+    }
+
+    private async Task<VkMusicTrack> ResolveLibraryTrackStreamAsync(VkMusicTrack track)
+    {
+        if (_vkMusicLibrary is null)
+            throw new InvalidOperationException("VK music session is not ready.");
+        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+        string streamUrl = resolved.StreamUrl ?? "";
+        if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+        {
+            long userId = await _vkMusicLibrary.GetUserIdAsync();
+            streamUrl = VkAudioUrlDecoder.Decode(streamUrl, userId);
+            resolved = resolved with { StreamUrl = streamUrl };
+        }
+        if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out Uri? uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
+        return resolved;
+    }
+
     private async Task PlayLibraryTrackAsync(VkMusicTrack track)
     {
         if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
@@ -3502,19 +3544,14 @@ public partial class MainWindow : Window
         // audio.getById request for every ordinary track.
         VkMusicTrack resolved = track;
         string streamUrl = track.StreamUrl ?? "";
-        bool needsUserId = streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
         bool hasDirectStream = Uri.TryCreate(streamUrl, UriKind.Absolute, out var directUri) &&
             (directUri.Scheme == Uri.UriSchemeHttps || directUri.Scheme == Uri.UriSchemeHttp) &&
-            !needsUserId;
+            !streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
         if (!hasDirectStream)
         {
-            _vkCurrentUserId = await _vkMusicLibrary.GetUserIdAsync();
-            if (generation != _vkPendingTrackGeneration) return;
-            resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
+            resolved = await PrepareLibraryTrackStreamAsync(track);
             if (generation != _vkPendingTrackGeneration) return;
             streamUrl = resolved.StreamUrl;
-            if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
-                streamUrl = VkAudioUrlDecoder.Decode(streamUrl, _vkCurrentUserId);
         }
         if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out var streamUri) ||
             (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
