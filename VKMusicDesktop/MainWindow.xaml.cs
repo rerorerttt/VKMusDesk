@@ -2618,6 +2618,7 @@ public partial class MainWindow : Window
         if (section == 4 && previousSection != 4)
             _settingsScrollOffset = 0;
         _activeSection = section;
+        MusicProvidersPanel.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (previousSection != section)
             LogActivity("SECTION_CHANGED");
         UpdateIdleModuleTracking(section);
@@ -3892,6 +3893,20 @@ public partial class MainWindow : Window
     }
 
     private void Music_Click(object sender, RoutedEventArgs e) => VkTest_Click(sender, e);
+
+    private void VkProvider_Click(object sender, RoutedEventArgs e) => SelectMusicProvider("vk");
+    private void YandexProvider_Click(object sender, RoutedEventArgs e) => SelectMusicProvider("yandex");
+
+    private void SelectMusicProvider(string provider)
+    {
+        bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
+        _vkMusicWorkspace?.SelectProvider(isVk ? "vk" : "yandex");
+        VkProviderButton.Background = new SolidColorBrush(isVk ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
+        VkProviderButton.Foreground = new SolidColorBrush(isVk ? Colors.White : Color.FromRgb(189, 189, 189));
+        YandexProviderButton.Background = new SolidColorBrush(isVk ? Colors.Transparent : Color.FromRgb(41, 41, 41));
+        YandexProviderButton.Foreground = new SolidColorBrush(isVk ? Color.FromRgb(189, 189, 189) : Colors.White);
+    }
+
     private async void Messages_Click(object sender, RoutedEventArgs e)
     {
         SetActiveSection(1);
