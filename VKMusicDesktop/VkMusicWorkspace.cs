@@ -21,7 +21,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly VkMusicLibraryService _library;
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
-    private readonly Func<VkMusicTrack, int, int, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
+    private readonly Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
@@ -1324,7 +1324,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 IReadOnlyList<VkMusicTrack> page;
                 try
                 {
-                    page = await _getSimilarTracks(_similarSeedTrack, requestedOffset, 100);
+                    page = await _getSimilarTracks(_similarSeedTrack, requestedOffset, 100, operationId);
                 }
                 catch (Exception pageError)
                 {
