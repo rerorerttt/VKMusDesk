@@ -1265,7 +1265,7 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateSimilarSaveButton();
         try
         {
-            SetStatus("Собираем до 600 уникальных композиций; создаём плейлист одним запросом с проверкой состава…");
+            SetStatus("Собираем до " + _library.SimilarPlaylistMaxTracks + " уникальных композиций; создаём плейлист одним запросом…");
             var tracks = new List<VkMusicTrack>(_similarQueue.Count);
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
@@ -1283,7 +1283,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     string identity = track.OwnerId + "_" + track.Id;
                     string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
                     string decision;
-                    if (tracks.Count >= VkMusicLibraryService.SimilarPlaylistMaxTracks)
+                    if (tracks.Count >= _library.SimilarPlaylistMaxTracks)
                     {
                         decision = "limit_reached";
                     }
@@ -1323,7 +1323,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
             AddUniqueTracks(_similarQueue, "INITIAL_QUEUE");
 
-            while (tracks.Count < VkMusicLibraryService.SimilarPlaylistMaxTracks && _similarHasMorePages && _getSimilarTracks is not null)
+            while (tracks.Count < _library.SimilarPlaylistMaxTracks && _similarHasMorePages && _getSimilarTracks is not null)
             {
                 int requestedOffset = _similarOffset;
                 Log("RECOMMENDATION_PAGE_REQUEST", new
@@ -1454,22 +1454,9 @@ internal sealed class VkMusicWorkspace : UserControl
             if (!saveResult.Created)
                 throw new InvalidOperationException("VK не подтвердил создание плейлиста. Повторный запрос заблокирован.");
 
-            _similarSelectionSaved = saveResult.Verified;
-            if (saveResult.Verified)
-            {
-                SetStatus(title + " · " + saveResult.TrackCount + " уникальных треков сохранено и проверено");
-                Log("SAVE_COMPLETED", new { title, unique_count = saveResult.TrackCount });
-            }
-            else
-            {
-                SetStatus(saveResult.Message + " Повторно создавать плейлист нельзя.");
-                Log("SAVE_CREATED_UNVERIFIED", new
-                {
-                    title,
-                    unique_count = saveResult.TrackCount,
-                    verification_message = saveResult.Message
-                });
-            }
+            _similarSelectionSaved = true;
+            SetStatus(title + " · " + saveResult.TrackCount + " уникальных треков сохранено");
+            Log("SAVE_COMPLETED", new { title, unique_count = saveResult.TrackCount });
         }
         catch (Exception ex)
         {

@@ -35,6 +35,10 @@ public partial class MainWindow : Window
     private AudioOutputSettings _audioOutputSettings = new();
     private bool _loadingAudioOutputSettingsUi;
     private const string AudioOutputSettingsPath = "audio-output-settings.json";
+    private const string VkMusicSettingsPath = "vk-music-settings.json";
+    private sealed class VkMusicSettings { public int SimilarPlaylistTrackLimit { get; set; } = 600; }
+    private VkMusicSettings _vkMusicSettings = new();
+    private bool _loadingVkMusicSettingsUi;
     private sealed record VkApiAudioTrack(string Url, string Title, string Artist);
     private string _vkPendingTrackId = "";
     private string _vkPendingTrackTitle = "";
@@ -2438,6 +2442,8 @@ public partial class MainWindow : Window
                 VkDarkThemeScript + Environment.NewLine + VkTestCaptureScript, blockVkAds: true);
             _vkTestInitialized = true;
             _vkMusicLibrary = new VkMusicLibraryService(VkTestBrowser.CoreWebView2);
+            _vkMusicSettings = LoadVkMusicSettings();
+            _vkMusicLibrary.SimilarPlaylistMaxTracks = _vkMusicSettings.SimilarPlaylistTrackLimit;
             _vkMusicWorkspace = new VkMusicWorkspace(
                 _vkMusicLibrary,
                 PlayLibraryTrackAsync,
@@ -2747,7 +2753,66 @@ public partial class MainWindow : Window
         {
             _loadingAudioOutputSettingsUi = false;
         }
+        _loadingVkMusicSettingsUi = true;
+        try
+        {
+            _vkMusicSettings = LoadVkMusicSettings();
+            VkMusicTrackLimitSlider.Value = _vkMusicSettings.SimilarPlaylistTrackLimit;
+            VkMusicTrackLimitValue.Text = _vkMusicSettings.SimilarPlaylistTrackLimit + " треков";
+            if (_vkMusicLibrary is not null)
+                _vkMusicLibrary.SimilarPlaylistMaxTracks = _vkMusicSettings.SimilarPlaylistTrackLimit;
+        }
+        finally { _loadingVkMusicSettingsUi = false; }
         SetActiveSection(4);
+    }
+
+    private static string VkMusicSettingsFile =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusicDesktop", VkMusicSettingsPath);
+
+    private VkMusicSettings LoadVkMusicSettings()
+    {
+        try
+        {
+            if (File.Exists(VkMusicSettingsFile))
+            {
+                VkMusicSettings loaded = JsonSerializer.Deserialize<VkMusicSettings>(
+                    File.ReadAllText(VkMusicSettingsFile)) ?? new();
+                loaded.SimilarPlaylistTrackLimit = NormalizeVkMusicTrackLimit(loaded.SimilarPlaylistTrackLimit);
+                return loaded;
+            }
+        }
+        catch { }
+        return new VkMusicSettings();
+    }
+
+    private static int NormalizeVkMusicTrackLimit(int value) =>
+        Math.Clamp((int)Math.Round(value / 10.0) * 10, 10, 1000);
+
+    private void VkMusicTrackLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        int limit = NormalizeVkMusicTrackLimit((int)Math.Round(VkMusicTrackLimitSlider.Value));
+        if (Math.Abs(VkMusicTrackLimitSlider.Value - limit) > 0.01)
+        {
+            VkMusicTrackLimitSlider.Value = limit;
+            return;
+        }
+        VkMusicTrackLimitValue.Text = limit + " треков";
+        _vkMusicSettings.SimilarPlaylistTrackLimit = limit;
+        if (_vkMusicLibrary is not null)
+            _vkMusicLibrary.SimilarPlaylistMaxTracks = limit;
+        if (_loadingVkMusicSettingsUi) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(VkMusicSettingsFile)!);
+            File.WriteAllText(VkMusicSettingsFile, JsonSerializer.Serialize(_vkMusicSettings));
+        }
+        catch (Exception ex)
+        {
+            VkMusicTrackLimitStatus.Text = "Не удалось сохранить настройку: " + ex.Message;
+            return;
+        }
+        VkMusicTrackLimitStatus.Text = "Настройка сохранена автоматически.";
     }
 
     private static string AudioOutputSettingsFile =>

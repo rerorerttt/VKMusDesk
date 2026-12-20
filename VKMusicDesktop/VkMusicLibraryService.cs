@@ -18,7 +18,7 @@ internal sealed record VkMusicPlaylist(
     string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false,
     string FullCoverUrl = "", string Artist = "");
 
-internal sealed record PlaylistSaveResult(bool Created, bool Verified, int TrackCount, string Message);
+internal sealed record PlaylistSaveResult(bool Created, int TrackCount, string Message);
 
 /// <summary>
 /// VK-specific data adapter. All VK web API calls execute in the authenticated
@@ -26,7 +26,12 @@ internal sealed record PlaylistSaveResult(bool Created, bool Verified, int Track
 /// </summary>
 internal sealed class VkMusicLibraryService
 {
-    public const int SimilarPlaylistMaxTracks = 600;
+    private int _similarPlaylistMaxTracks = 600;
+    public int SimilarPlaylistMaxTracks
+    {
+        get => _similarPlaylistMaxTracks;
+        set => _similarPlaylistMaxTracks = Math.Clamp((int)Math.Round(value / 10.0) * 10, 10, 1000);
+    }
 
     private readonly CoreWebView2 _web;
     private readonly SemaphoreSlim _apiReadyGate = new(1, 1);
@@ -935,14 +940,15 @@ internal sealed class VkMusicLibraryService
             if (string.IsNullOrWhiteSpace(title))
                 throw new ArgumentException("Название плейлиста не может быть пустым.", nameof(title));
 
-            var uniqueTracks = new List<VkMusicTrack>();
+            int maximumTracks = SimilarPlaylistMaxTracks;
+            var uniqueTracks = new List<VkMusicTrack>(maximumTracks);
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             int invalid = 0, duplicateIds = 0, duplicateSongs = 0;
             foreach (VkMusicTrack track in tracks)
             {
                 string identity = track.OwnerId + "_" + track.Id;
-                if (uniqueTracks.Count >= SimilarPlaylistMaxTracks) continue;
+                if (uniqueTracks.Count >= maximumTracks) continue;
                 if (!long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
                     !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
                 {
@@ -1048,85 +1054,19 @@ internal sealed class VkMusicLibraryService
                     detail, createError);
             }
 
-            IReadOnlyList<VkMusicTrack> savedTracks;
-            try
-            {
-                savedTracks = await GetPlaylistTracksAsync(
-                    playlistId, operationId, "AFTER_AUDIO_CREATE_PLAYLIST", cancellationToken);
-            }
-            catch (Exception verificationError)
-            {
-                WritePlaylistDiagnostic(operationId, "PLAYLIST_VERIFICATION_UNAVAILABLE", new
-                {
-                    playlist_id = playlistId,
-                    created_track_count = uniqueTracks.Count,
-                    error_type = verificationError.GetType().FullName,
-                    error = verificationError.ToString()
-                });
-                WritePlaylistDiagnostic(operationId, "OPERATION_CREATED_UNVERIFIED", new
-                {
-                    playlist_id = playlistId,
-                    input_count = tracks.Count,
-                    unique_input_count = uniqueTracks.Count,
-                    mutating_api_calls = 1,
-                    written_count = uniqueTracks.Count,
-                    verification = "unavailable"
-                });
-                return new PlaylistSaveResult(true, false, uniqueTracks.Count,
-                    "Плейлист создан, но VK не позволил проверить его состав: " + verificationError.Message);
-            }
-
-            var expectedKeys = uniqueTracks.Select(GetTrackDeduplicationKey)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var actualGroups = savedTracks
-                .GroupBy(GetTrackDeduplicationKey, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
-            int duplicateGroups = actualGroups.Count(group => group.Value > 1);
-            int missingCount = expectedKeys.Count(key =>
-                !actualGroups.TryGetValue(key, out int count) || count != 1);
-            int unexpectedCount = actualGroups.Keys.Count(key => !expectedKeys.Contains(key));
-
-            WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_FINAL_VERIFICATION", new
-            {
-                playlist_id = playlistId,
-                requested_count = uniqueTracks.Count,
-                returned_count = savedTracks.Count,
-                duplicate_song_groups = FindDuplicateSongGroups(savedTracks),
-                missing_song_count = missingCount,
-                unexpected_song_count = unexpectedCount
-            });
-
-            if (savedTracks.Count != uniqueTracks.Count ||
-                duplicateGroups > 0 || missingCount > 0 || unexpectedCount > 0)
-            {
-                string mismatch = "VK создал плейлист, но состав не совпал: отправлено " +
-                    uniqueTracks.Count + ", получено " + savedTracks.Count +
-                    ", групп повторов " + duplicateGroups +
-                    ", отсутствует " + missingCount +
-                    ", лишних " + unexpectedCount + ". Ничего не удалено.";
-                WritePlaylistDiagnostic(operationId, "OPERATION_CREATED_UNVERIFIED", new
-                {
-                    playlist_id = playlistId,
-                    input_count = tracks.Count,
-                    unique_input_count = uniqueTracks.Count,
-                    mutating_api_calls = 1,
-                    written_count = uniqueTracks.Count,
-                    verification = "mismatch",
-                    mismatch
-                });
-                return new PlaylistSaveResult(true, false, uniqueTracks.Count, mismatch);
-            }
-
+            // The create response is the only success confirmation used here.
+            // Do not call execute.getPlaylist after the write: that readback was
+            // failing after VK had already created the playlist.
             WritePlaylistDiagnostic(operationId, "OPERATION_COMPLETED", new
             {
                 playlist_id = playlistId,
                 input_count = tracks.Count,
                 unique_input_count = uniqueTracks.Count,
                 mutating_api_calls = 1,
-                written_count = savedTracks.Count,
-                duplicate_song_groups = 0
+                written_count = uniqueTracks.Count,
+                verification = "disabled"
             });
-            return new PlaylistSaveResult(true, true, savedTracks.Count, "");
+            return new PlaylistSaveResult(true, uniqueTracks.Count, "");
         }
         catch (Exception ex)
         {

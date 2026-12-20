@@ -521,6 +521,23 @@
                     <Border HorizontalAlignment="Stretch" Background="Transparent">
                 <StackPanel x:Name="SettingsContentStack" MaxWidth="720" HorizontalAlignment="Left">
                 <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
+                <TextBlock Text="ВК Музыка" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <TextBlock Text="Количество треков для плейлиста «Сохранить подборку»" Foreground="#D4D4D4" Margin="0,0,0,8"/>
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Slider x:Name="VkMusicTrackLimitSlider" Minimum="10" Maximum="1000" Value="600"
+                            TickFrequency="10" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
+                            SmallChange="10" LargeChange="50" VerticalAlignment="Center"
+                            ValueChanged="VkMusicTrackLimitSlider_ValueChanged"/>
+                    <TextBlock x:Name="VkMusicTrackLimitValue" Grid.Column="1" Text="600 треков"
+                               Foreground="#F5F5F5" FontWeight="SemiBold" Margin="18,0,0,0"
+                               VerticalAlignment="Center" MinWidth="82" TextAlignment="Right"/>
+                </Grid>
+                <TextBlock Text="От 10 до 1000 треков, шаг 10. Настройка сохраняется автоматически."
+                           Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <TextBlock x:Name="VkMusicTrackLimitStatus" Text="Настройка сохраняется автоматически."
+                           Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,6,0,18"/>
+                <Border Height="1" Background="#333333" Margin="0,8,0,22"/>
                 <TextBlock Text="Защищённый DNS (DNS-over-HTTPS)" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <TextBlock Text="Настройка DNS только для встроенного браузера. Системный DNS Windows не меняется."
                            Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,0,0,16"/>
