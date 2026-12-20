@@ -176,7 +176,15 @@ internal sealed class VkMusicLibraryService
             count = Math.Clamp(count, 1, 200),
             offset = Math.Max(0, offset)
         }, cancellationToken);
-        return ParseTracks(result.RootElement);
+
+        // audio.get can return a sizeable collection. Keep JSON traversal and
+        // track normalization off the WPF dispatcher.
+        string responseJson = result.RootElement.GetRawText();
+        return await Task.Run(() =>
+        {
+            using JsonDocument parsed = JsonDocument.Parse(responseJson);
+            return ParseTracks(parsed.RootElement);
+        }, cancellationToken);
     }
 
     // VK's private music catalog exposes the user's "Recently listened" section.
@@ -690,9 +698,17 @@ internal sealed class VkMusicLibraryService
     {
         IReadOnlyList<VkMusicTrack> raw = await GetRecommendationsAsync(
             sourceTrack, offset, count, cancellationToken, diagnosticOperationId);
-        MusicGenreCompatibilityService.FilterResult filtered =
-            await _genreCompatibility.FilterAsync(sourceTrack, raw, cancellationToken);
-        return new VkMusicRecommendationPage(filtered.Tracks, raw.Count, filtered.RejectedCount, filtered.Profile);
+
+        // Genre lookup includes cache access, JSON parsing and rate-limited
+        // metadata requests. Run the complete filter without capturing WPF's
+        // dispatcher so the player and navigation stay interactive.
+        return await Task.Run(async () =>
+        {
+            MusicGenreCompatibilityService.FilterResult filtered =
+                await _genreCompatibility.FilterAsync(sourceTrack, raw, cancellationToken);
+            return new VkMusicRecommendationPage(
+                filtered.Tracks, raw.Count, filtered.RejectedCount, filtered.Profile);
+        }, cancellationToken);
     }
 
     private async Task<IReadOnlyList<T>> RunSearchRequestsAsync<T>(
