@@ -15,7 +15,8 @@ internal sealed record VkMusicArtist(string Id, string Name, string PhotoUrl = "
 
 internal sealed record VkMusicArtistMix(
     string MixId, string Title, string Subtitle, string ImageUrl,
-    string EntityId = "", string TrackCode = "");
+    string EntityId = "", string TrackCode = "",
+    string BackgroundImageUrl = "", string ForegroundImageUrl = "");
 
 internal sealed record VkMusicPlaylist(
     string Id, string OwnerId, string Title, string Description,
@@ -848,45 +849,16 @@ internal sealed class VkMusicLibraryService
     public async Task<IReadOnlyList<VkMusicArtistMix>> GetArtistMixesAsync(
         CancellationToken cancellationToken = default)
     {
-        // The official "Mix by artists" row is part of VK's music catalog.
-        // Resolve its section from the catalog instead of guessing a permanent
-        // section/block ID: VK issues opaque IDs per account/session.
-        using JsonDocument catalogDocument = await CallApiAsync(
-            "catalog.getAudio", new { extended = 1 }, cancellationToken);
-        JsonElement catalogResponse = UnwrapResponse(catalogDocument.RootElement);
-        JsonElement section = FindCatalogSection(catalogResponse);
-
-        if (section.ValueKind != JsonValueKind.Object)
+        await EnsureUserAsync();
+        using JsonDocument catalogDocument = await CallApiAsync("catalog.getAudio", new
         {
-            string sectionId = FindArtistMixHomeSectionId(catalogResponse);
-            if (string.IsNullOrWhiteSpace(sectionId))
-            {
-                using JsonDocument homeDocument = await CallApiAsync("catalog.getAudio", new
-                {
-                    url = "https://vk.com/audio?section=general",
-                    extended = 1
-                }, cancellationToken);
-                JsonElement homeResponse = UnwrapResponse(homeDocument.RootElement);
-                section = FindCatalogSection(homeResponse);
-                if (section.ValueKind == JsonValueKind.Object)
-                    return ParseArtistMixes(homeResponse);
-
-                sectionId = FindArtistMixHomeSectionId(homeResponse);
-            }
-
-            if (string.IsNullOrWhiteSpace(sectionId))
-                throw new InvalidOperationException("VK не предоставил раздел главной музыкальной витрины.");
-
-            using JsonDocument sectionDocument = await CallApiAsync("catalog.getSection", new
-            {
-                section_id = sectionId,
-                need_blocks = 1,
-                extended = 1
-            }, cancellationToken);
-            return ParseArtistMixes(sectionDocument.RootElement);
-        }
-
-        return ParseArtistMixes(catalogResponse);
+            owner_id = _userId,
+            url = $"https://vk.ru/audios{_userId}?section=general",
+            need_blocks = 1,
+            extended = 1,
+            fields = "photo_50,photo_100"
+        }, cancellationToken);
+        return ParseArtistMixes(catalogDocument.RootElement);
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetArtistMixTracksAsync(
@@ -1453,181 +1425,79 @@ internal sealed class VkMusicLibraryService
         return default;
     }
 
-    private static string FindArtistMixHomeSectionId(JsonElement response)
-    {
-        if (response.ValueKind != JsonValueKind.Object ||
-            !response.TryGetProperty("catalog", out JsonElement catalog) ||
-            catalog.ValueKind != JsonValueKind.Object)
-            return "";
-
-        if (catalog.TryGetProperty("sections", out JsonElement sections) &&
-            sections.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement item in sections.EnumerateArray())
-            {
-                string title = FirstString(item, "title", "name");
-                string url = FirstString(item, "url");
-                if (title.Contains("Главная", StringComparison.OrdinalIgnoreCase) ||
-                    title.Contains("Home", StringComparison.OrdinalIgnoreCase) ||
-                    url.Contains("section=general", StringComparison.OrdinalIgnoreCase))
-                    return FirstString(item, "id", "section_id");
-            }
-        }
-
-        if (catalog.TryGetProperty("default_section", out JsonElement defaultSection))
-        {
-            if (defaultSection.ValueKind == JsonValueKind.String)
-                return defaultSection.GetString() ?? "";
-            return FirstString(defaultSection, "id", "section_id");
-        }
-        return "";
-    }
-
     private static IReadOnlyList<VkMusicArtistMix> ParseArtistMixes(JsonElement root)
     {
         JsonElement response = UnwrapResponse(root);
         JsonElement section = FindCatalogSection(response);
+        if (section.ValueKind != JsonValueKind.Object ||
+            !section.TryGetProperty("blocks", out JsonElement blocks) ||
+            blocks.ValueKind != JsonValueKind.Array)
+            return Array.Empty<VkMusicArtistMix>();
+
         var mixes = new List<VkMusicArtistMix>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        JsonElement mixPackage = default;
-        if (response.ValueKind == JsonValueKind.Object &&
-            response.TryGetProperty("audio_stream_mixes", out JsonElement package) &&
-            package.ValueKind == JsonValueKind.Array)
-            mixPackage = package;
-
-        bool foundMixBlock = false;
-        if (section.ValueKind == JsonValueKind.Object &&
-            section.TryGetProperty("blocks", out JsonElement blocks) &&
-            blocks.ValueKind == JsonValueKind.Array)
+        foreach (JsonElement block in blocks.EnumerateArray())
         {
-            foreach (JsonElement block in blocks.EnumerateArray())
+            if (!string.Equals(FirstString(block, "title"), "Микс по артистам",
+                    StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(FirstString(block, "data_type"), "action",
+                    StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (!block.TryGetProperty("layout", out JsonElement layout) ||
+                !string.Equals(FirstString(layout, "name"), "large_slider",
+                    StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (!block.TryGetProperty("actions", out JsonElement actions) ||
+                actions.ValueKind != JsonValueKind.Array)
+                continue;
+
+            foreach (JsonElement card in actions.EnumerateArray())
             {
-                string dataType = FirstString(block, "data_type");
-                string layoutName = "";
-                if (block.TryGetProperty("layout", out JsonElement layout))
-                    layoutName = FirstString(layout, "name");
-                // VK may expose the artist selector as a separate "artist"
-                // block, not as part of the audio_stream_mix block.
-                AddArtistMixChips(block, mixes, seen);
+                if (card.ValueKind != JsonValueKind.Object ||
+                    !card.TryGetProperty("action", out JsonElement action) ||
+                    action.ValueKind != JsonValueKind.Object ||
+                    !string.Equals(FirstString(action, "type"), "play_vk_mix",
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
 
-                bool isMixBlock =
-                    dataType.Contains("audio_stream_mix", StringComparison.OrdinalIgnoreCase) ||
-                    layoutName.Contains("audio_stream_mix", StringComparison.OrdinalIgnoreCase);
-                if (!isMixBlock) continue;
+                string mixId = FirstString(card, "mix_id");
+                string entityId = FirstString(card, "entity_id");
+                string title = FirstString(card, "title");
+                if (!string.Equals(mixId, "artist_mix", StringComparison.Ordinal) ||
+                    string.IsNullOrWhiteSpace(entityId) ||
+                    string.IsNullOrWhiteSpace(title))
+                    continue;
 
-                foundMixBlock = true;
-                var orderedIds = new List<string>();
-                if (block.TryGetProperty("audio_stream_mixes_ids", out JsonElement ids) &&
-                    ids.ValueKind == JsonValueKind.Array)
-                    foreach (JsonElement id in ids.EnumerateArray())
-                    {
-                        string value = id.ValueKind == JsonValueKind.String ? id.GetString() ?? "" : id.ToString();
-                        if (!string.IsNullOrWhiteSpace(value)) orderedIds.Add(value);
-                    }
+                string key = mixId + "|" + entityId;
+                if (!seen.Add(key)) continue;
 
-                if (mixPackage.ValueKind == JsonValueKind.Array)
-                {
-                    if (orderedIds.Count == 0)
-                    {
-                        foreach (JsonElement item in mixPackage.EnumerateArray())
-                            AddArtistMix(item, "", mixes, seen);
-                    }
-                    else
-                    {
-                        foreach (string id in orderedIds)
-                        {
-                            foreach (JsonElement item in mixPackage.EnumerateArray())
-                            {
-                                string itemId = FirstString(item, "id");
-                                string streamMixId = "";
-                                if (item.TryGetProperty("stream_mix", out JsonElement streamMix))
-                                    streamMixId = FirstString(streamMix, "id");
-                                if (string.Equals(itemId, id, StringComparison.Ordinal) ||
-                                    string.Equals(streamMixId, id, StringComparison.Ordinal))
-                                {
-                                    AddArtistMix(item, id, mixes, seen);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
+                string backgroundImage = card.TryGetProperty("images", out JsonElement images)
+                    ? FindCoverUrl(images) : "";
+                string foregroundImage = card.TryGetProperty("foreground_images", out JsonElement foregroundImages)
+                    ? FindCoverUrl(foregroundImages) : "";
+                string fallbackImage = !string.IsNullOrWhiteSpace(foregroundImage)
+                    ? foregroundImage : backgroundImage;
 
+                mixes.Add(new VkMusicArtistMix(
+                    mixId,
+                    title,
+                    FirstString(card, "subtitle", "description"),
+                    fallbackImage,
+                    entityId,
+                    FirstString(card, "track_code"),
+                    backgroundImage,
+                    foregroundImage));
             }
-        }
 
-        // Some VK catalog revisions put the card payload directly into
-        // artist_info instead of returning audio_stream_mixes_ids.
-        if (mixes.Count == 0 && !foundMixBlock)
-        {
-            if (mixPackage.ValueKind == JsonValueKind.Array)
-                foreach (JsonElement item in mixPackage.EnumerateArray())
-                    AddArtistMix(item, "", mixes, seen);
-
-            if (section.ValueKind == JsonValueKind.Object &&
-                section.TryGetProperty("blocks", out JsonElement fallbackBlocks) &&
-                fallbackBlocks.ValueKind == JsonValueKind.Array)
-                foreach (JsonElement block in fallbackBlocks.EnumerateArray())
-                    AddArtistMixChips(block, mixes, seen);
+            // The official artist mix is one ordered slider; do not merge
+            // similarly named cards from unrelated catalog blocks.
+            if (mixes.Count > 0) break;
         }
 
         return mixes;
-    }
-
-    private static void AddArtistMix(JsonElement item, string fallbackId,
-        List<VkMusicArtistMix> mixes, HashSet<string> seen)
-    {
-        if (item.ValueKind != JsonValueKind.Object) return;
-        // audio.getStreamMixAudios expects the catalog package's mix ID.
-        // stream_mix.id is retained as a fallback for older payload variants.
-        string mixId = FirstString(item, "id", "mix_id");
-        if (string.IsNullOrWhiteSpace(mixId) &&
-            item.TryGetProperty("stream_mix", out JsonElement streamMix))
-            mixId = FirstString(streamMix, "id");
-        if (string.IsNullOrWhiteSpace(mixId)) mixId = fallbackId;
-
-        string title = FirstString(item, "title", "name");
-        if (string.IsNullOrWhiteSpace(mixId) || string.IsNullOrWhiteSpace(title)) return;
-        string entityId = FirstString(item, "entity_id");
-        string key = mixId + "|" + entityId;
-        if (!seen.Add(key)) return;
-
-        string image = FirstString(item, "image_url", "cover_url");
-        if (string.IsNullOrWhiteSpace(image)) image = FindCoverUrl(item);
-        mixes.Add(new VkMusicArtistMix(mixId, title,
-            FirstString(item, "description", "subtitle"), image, entityId,
-            FirstString(item, "track_code")));
-    }
-
-    private static void AddArtistMixChips(JsonElement block,
-        List<VkMusicArtistMix> mixes, HashSet<string> seen)
-    {
-        if (!block.TryGetProperty("artist_info", out JsonElement chips) ||
-            chips.ValueKind != JsonValueKind.Array)
-            return;
-
-        foreach (JsonElement chip in chips.EnumerateArray())
-        {
-            if (chip.ValueKind != JsonValueKind.Object) continue;
-            JsonElement action = default;
-            if (chip.TryGetProperty("action", out JsonElement actionValue) &&
-                actionValue.ValueKind == JsonValueKind.Object)
-                action = actionValue;
-
-            string mixId = FirstString(chip, "mix_id");
-            if (string.IsNullOrWhiteSpace(mixId)) mixId = FirstString(action, "mix_id");
-            string entityId = FirstString(chip, "entity_id");
-            if (string.IsNullOrWhiteSpace(entityId)) entityId = FirstString(action, "entity_id");
-            string title = FirstString(chip, "title", "name");
-            if (string.IsNullOrWhiteSpace(mixId) || string.IsNullOrWhiteSpace(title)) continue;
-
-            string key = mixId + "|" + entityId;
-            if (!seen.Add(key)) continue;
-            mixes.Add(new VkMusicArtistMix(mixId, title,
-                FirstString(chip, "description", "subtitle"),
-                FindCoverUrl(chip), entityId, FirstString(chip, "track_code")));
-        }
     }
 
     private static IReadOnlyList<VkMusicArtist> ParseArtists(JsonElement root)
