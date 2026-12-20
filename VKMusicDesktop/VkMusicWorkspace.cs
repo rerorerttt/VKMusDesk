@@ -2359,7 +2359,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(-113.4, 10, 0, 22),
+            Margin = new Thickness(-226.8, 10, 0, 22),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
