@@ -308,10 +308,14 @@ internal sealed class VkMusicLibraryService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 JsonElement post = item;
-                bool hasNestedPost = item.ValueKind == JsonValueKind.Object &&
+                bool hasNestedPost = false;
+                if (item.ValueKind == JsonValueKind.Object &&
                     item.TryGetProperty("post", out JsonElement nestedPost) &&
-                    nestedPost.ValueKind == JsonValueKind.Object;
-                if (hasNestedPost) post = nestedPost;
+                    nestedPost.ValueKind == JsonValueKind.Object)
+                {
+                    post = nestedPost;
+                    hasNestedPost = true;
+                }
 
                 IReadOnlyList<VkMusicTrack> tracks = ParseTracks(post);
                 IReadOnlyList<VkMusicPlaylist> playlists = ParseFeedPlaylists(post);
