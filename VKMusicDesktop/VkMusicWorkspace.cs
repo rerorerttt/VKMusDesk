@@ -2233,6 +2233,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _newsFeedHasMorePages = false;
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
+        _playlistPageRetryCount = 0;
+        _playlistPageRetryTicket++;
         _openedPlaylist = null;
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
