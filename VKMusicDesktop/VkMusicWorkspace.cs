@@ -164,7 +164,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Action<double> seek,
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null,
-        Func<VkMusicTrack, int, int, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null)
+        Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null)
     {
         _library = library;
         _playTrack = playTrack;
@@ -1107,7 +1107,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             for (int attempt = 0; attempt < 4; attempt++)
             {
-                IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
+                IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100, "queue-" + Guid.NewGuid().ToString("N"));
                 _similarOffset += page.Count;
                 foreach (VkMusicTrack track in page)
                 {
@@ -1168,7 +1168,7 @@ internal sealed class VkMusicWorkspace : UserControl
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
-            IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(sourceTrack, 0, 100);
+            IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(sourceTrack, 0, 100, "initial-similar-" + Guid.NewGuid().ToString("N"));
             _similarOffset = page.Count;
             foreach (VkMusicTrack track in page)
             {
