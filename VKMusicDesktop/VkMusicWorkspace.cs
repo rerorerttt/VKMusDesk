@@ -1538,7 +1538,7 @@ internal sealed class VkMusicWorkspace : UserControl
         void Log(string stage, object details) => AppLog.Write(
             "ARTIST_MIX_PLAYLIST_DIAGNOSTICS",
             JsonSerializer.Serialize(new { operation_id = operationId, stage, details }));
-        VkMusicArtistMix mix = _activeArtistMix;
+        VkMusicArtistMix mix = _activeArtistMix!;
         try
         {
             SetStatus("Собираем до " + _library.SimilarPlaylistMaxTracks +
