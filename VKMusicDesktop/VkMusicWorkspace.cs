@@ -2236,6 +2236,11 @@ internal sealed class VkMusicWorkspace : UserControl
         _playlistWrapHost = null;
         _newsFeedHost = null;
         _newsFeedHasMorePages = false;
+        _trackIds.Clear();
+        _trackPlayButtons.Clear();
+        _trackRowVisuals.Clear();
+        _trackSaveButtons.Clear();
+        _trackSaveButtonTracks.Clear();
         _backButton.Visibility = Visibility.Collapsed;
 
         if (_artistMixesLoaded)
@@ -2253,7 +2258,10 @@ internal sealed class VkMusicWorkspace : UserControl
                 });
             _content.Children.Add(BuildNewsFeedSection());
             if (_newsFeedEntries.Count > 0)
+            {
+                RefreshNewsFeedPlaybackQueue();
                 _ = AppendNewsFeedEntriesAsync(_newsFeedHost!, _newsFeedEntries.ToArray(), generation);
+            }
             else if (_newsFeedLoaded)
                 ShowNewsFeedEmptyState();
             else
@@ -2529,12 +2537,22 @@ internal sealed class VkMusicWorkspace : UserControl
         content.Children.Add(header);
 
         if (!string.IsNullOrWhiteSpace(entry.Text))
-            content.Children.Add(new TextBlock
+        {
+            var postText = new TextBlock
             {
-                Text = entry.Text.Trim(), FontSize = 11, Foreground = Brush("#B8B8B8"),
+                Text = entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
                 TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxHeight = 58, Margin = new Thickness(0, 0, 0, 9)
+                MaxHeight = 72, LineHeight = 16, HorizontalAlignment = HorizontalAlignment.Stretch,
+                ToolTip = entry.Text.Trim()
+            };
+            content.Children.Add(new Border
+            {
+                Background = Brush("#1D1D1D"), BorderBrush = Brush("#2B2B2B"),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 10),
+                HorizontalAlignment = HorizontalAlignment.Stretch, Child = postText
             });
+        }
 
         if (entry.Tracks.Count > 0)
         {
@@ -2542,8 +2560,10 @@ internal sealed class VkMusicWorkspace : UserControl
             for (int i = 0; i < entry.Tracks.Count; i++)
             {
                 VkMusicTrack track = entry.Tracks[i];
-                AddTrackRow(tracks, track, i, compact: true, registerInMainList: false,
-                    playAction: () => PlayNewsFeedTrackAsync(track));
+                int queueIndex = _visibleQueue.FindIndex(item =>
+                    item.OwnerId == track.OwnerId && item.Id == track.Id);
+                AddTrackRow(tracks, track, queueIndex, compact: true, registerInMainList: true,
+                    playAction: () => PlayNewsFeedTrackAtAsync(track));
             }
             content.Children.Add(tracks);
         }
@@ -2557,7 +2577,14 @@ internal sealed class VkMusicWorkspace : UserControl
             });
             var playlists = new WrapPanel { Orientation = Orientation.Horizontal };
             foreach (VkMusicPlaylist playlist in entry.Playlists)
-                AddPlaylistCard(playlists, playlist);
+            {
+                VkMusicPlaylist largeCoverPlaylist = playlist with
+                {
+                    CoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
+                        ? playlist.CoverUrl : playlist.FullCoverUrl
+                };
+                AddPlaylistCard(playlists, largeCoverPlaylist, coverSizeOverride: 200);
+            }
             content.Children.Add(playlists);
         }
 
@@ -2572,47 +2599,32 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void RefreshNewsFeedPlaybackQueue()
     {
-        if (!_isNewsFeedPlaybackMode) return;
         string currentIdentity = _currentPlaybackTrack is null
-            ? "" : _currentPlaybackTrack.OwnerId + "_" + _currentPlaybackTrack.Id;
+            ? "" : TrackIdentity(_currentPlaybackTrack);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        _queue = _newsFeedEntries
+        _visibleQueue = _newsFeedEntries
             .SelectMany(entry => entry.Tracks)
-            .Where(track => seen.Add(track.OwnerId + "_" + track.Id))
+            .Where(track => seen.Add(TrackIdentity(track)))
             .ToList();
-        _visibleQueue = _queue;
-        _queueIndex = string.IsNullOrWhiteSpace(currentIdentity)
-            ? -1
-            : _queue.FindIndex(track => track.OwnerId + "_" + track.Id == currentIdentity);
+
+        if (_isNewsFeedPlaybackMode)
+        {
+            _queue = _visibleQueue;
+            _queueIndex = string.IsNullOrWhiteSpace(currentIdentity)
+                ? -1
+                : _queue.FindIndex(track => TrackIdentity(track) == currentIdentity);
+        }
     }
 
-    private async Task PlayNewsFeedTrackAsync(VkMusicTrack track)
+    private async Task PlayNewsFeedTrackAtAsync(VkMusicTrack track)
     {
-        string identity = track.OwnerId + "_" + track.Id;
-        if (_currentTrackId == identity && !_currentTrackStopped)
-        {
-            _playPause();
-            return;
-        }
-
         _isNewsFeedPlaybackMode = true;
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
         RefreshNewsFeedPlaybackQueue();
-        _queueIndex = _queue.FindIndex(item => item.OwnerId + "_" + item.Id == identity);
-        _currentPlaybackTrack = track;
-        UpdateCurrentTrackSaveButton();
-        try
-        {
-            SetStatus("Подготовка потока…");
-            await _playTrack(track);
-            RegisterPlaybackTrackIdentity(track);
-            RecordPlaybackHistory(track);
-            RefreshTrackSaveButtons(track);
-            SetStatus("Воспроизведение из новостной ленты");
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Не удалось запустить трек из ленты: " + ex.Message);
-        }
+        int index = _visibleQueue.FindIndex(item => TrackIdentity(item) == TrackIdentity(track));
+        if (index >= 0)
+            await PlayVisibleAtAsync(index);
     }
 
     private async Task SelectArtistMixAsync(VkMusicArtistMix mix)
@@ -2626,10 +2638,7 @@ internal sealed class VkMusicWorkspace : UserControl
         int selectionGeneration = ++_artistMixSelectionGeneration;
         _isSimilarMode = false;
         _similarSeedTrack = null;
-        _isArtistMixCatalogView = false;
         _isNewsFeedPlaybackMode = false;
-        _newsFeedHost = null;
-        _newsFeedHasMorePages = false;
         _isArtistMixMode = true;
         _activeArtistMix = mix;
         _artistMixQueue.Clear();
@@ -2643,8 +2652,11 @@ internal sealed class VkMusicWorkspace : UserControl
         _similarQueueIndex = -1;
         UpdateSimilarSaveButton();
         SetStatus("Запускаем микс VK: " + mix.Title + "…");
-        _content.Children.Clear();
-        _content.Children.Add(BuildArtistMixCards(mix));
+        UIElement selectedArtistCards = BuildArtistMixCards(mix);
+        if (_content.Children.Count > 0)
+            _content.Children[0] = selectedArtistCards;
+        else
+            _content.Children.Add(selectedArtistCards);
         try
         {
             IReadOnlyList<VkMusicTrack> first = await _library.GetArtistMixTracksAsync(mix);
@@ -4499,10 +4511,11 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
-    private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist, bool compact = false)
+    private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist,
+        bool compact = false, double coverSizeOverride = 0)
     {
-        double cardWidth = compact ? 82 : 184;
-        double coverSize = compact ? 72 : 168;
+        double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
+        double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
         var image = CreateCoverImage(playlist.CoverUrl, coverSize);
         if (image.Source is null) image.Visibility = Visibility.Collapsed;
