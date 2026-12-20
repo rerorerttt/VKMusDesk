@@ -4680,8 +4680,8 @@ internal sealed class VkMusicWorkspace : UserControl
         double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
-        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
-        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl);
+        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.CoverUrl) ? playlist.FullCoverUrl : playlist.CoverUrl;
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.FullCoverUrl);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
