@@ -1592,6 +1592,7 @@ internal sealed class VkMusicLibraryService
 
         foreach (JsonElement chip in chips.EnumerateArray())
         {
+            if (chip.ValueKind != JsonValueKind.Object) continue;
             JsonElement action = default;
             if (chip.TryGetProperty("action", out JsonElement actionValue) &&
                 actionValue.ValueKind == JsonValueKind.Object)
