@@ -1020,7 +1020,7 @@ internal sealed class VkMusicLibraryService
                 WritePlaylistDiagnostic(operationId, "CREATE_PLAYLIST_RESPONSE", new
                 {
                     playlist_id = playlistId,
-                    response = created.RootElement.ToString()
+                    response = SanitizeVkPayload(created.RootElement)
                 });
             }
             catch (Exception createError) when (IsTransientNetworkFailure(createError))
@@ -1141,7 +1141,7 @@ internal sealed class VkMusicLibraryService
                     WritePlaylistDiagnostic(operationId, "ADD_TO_PLAYLIST_RESPONSE", new
                     {
                         batch = batchNumber,
-                        response = response.RootElement.ToString()
+                        response = SanitizeVkPayload(response.RootElement)
                     });
                 }
                 catch (Exception writeError)
