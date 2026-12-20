@@ -1265,6 +1265,7 @@ internal sealed class VkMusicWorkspace : UserControl
             void AddUniqueTracks(IEnumerable<VkMusicTrack> candidates, string source)
             {
                 int candidateIndex = 0;
+                var decisions = new List<object>();
                 foreach (VkMusicTrack track in candidates)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
@@ -1295,9 +1296,8 @@ internal sealed class VkMusicWorkspace : UserControl
                         decision = "accepted";
                     }
 
-                    Log("RECOMMENDATION_TRACK_DECISION", new
+                    decisions.Add(new
                     {
-                        source,
                         candidate_index = candidateIndex++,
                         decision,
                         identity,
@@ -1306,6 +1306,7 @@ internal sealed class VkMusicWorkspace : UserControl
                         title = track.Title
                     });
                 }
+                Log("RECOMMENDATION_TRACK_DECISIONS", new { source, decisions });
             }
 
             AddUniqueTracks(_similarQueue, "INITIAL_QUEUE");
@@ -1359,6 +1360,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 _similarOffset += page.Count;
                 _similarHasMorePages = page.Count >= 100;
 
+                var queueDecisions = new List<object>(page.Count);
                 foreach (VkMusicTrack track in page)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
@@ -1366,7 +1368,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     if (identity != seedIdentity && addedToQueue)
                         _similarQueue.Add(track);
 
-                    Log("QUEUE_TRACK_DECISION", new
+                    queueDecisions.Add(new
                     {
                         identity,
                         added_to_queue = identity != seedIdentity && addedToQueue,
@@ -1375,6 +1377,11 @@ internal sealed class VkMusicWorkspace : UserControl
                         title = track.Title
                     });
                 }
+                Log("QUEUE_TRACK_DECISIONS", new
+                {
+                    requested_offset = requestedOffset,
+                    decisions = queueDecisions
+                });
 
                 AddUniqueTracks(page, "RECOMMENDATION_PAGE_OFFSET_" + requestedOffset);
                 Log("PAGE_PROCESSING_COMPLETE", new
