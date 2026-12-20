@@ -80,6 +80,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private string _similarWarmupIdentity = "";
     private Task<IReadOnlyList<VkMusicTrack>>? _similarWarmupTask;
     private static long _coverLoadSequence;
+    private const int MyPlaylistPageSize = 200;
+    private int _playlistPageRetryCount;
+    private int _playlistPageRetryTicket;
     private static readonly HttpClient CoverHttpClient = new();
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
@@ -258,8 +261,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _scrollViewer.ScrollChanged += (_, e) =>
         {
             ScrollMetricsChanged?.Invoke(_scrollViewer.VerticalOffset, _scrollViewer.ScrollableHeight);
-            if (e.VerticalChange != 0 && _scrollViewer.VerticalOffset > 0)
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            if ((e.VerticalChange != 0 || e.ExtentHeightChange != 0) && _scrollViewer.VerticalOffset > 0)
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
         };
         _scrollViewer.PreviewMouseWheel += (_, _) =>
             _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
@@ -2234,12 +2237,12 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
-            const int firstPage = 50;
+            const int firstPage = MyPlaylistPageSize;
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
             _playlistPageOffset = playlists.Count;
-            _hasMorePlaylistPages = playlists.Count > 0;
+            _hasMorePlaylistPages = playlists.Count >= firstPage;
             // Start pagination after the first layout pass as well: when the
             // initial cards fit in the viewport, no user scroll event occurs.
             _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
@@ -2517,7 +2520,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             _loadingNewsFeedPage = false;
             if (generation == _renderGeneration && _isArtistMixCatalogView && _newsFeedHasMorePages)
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
         }
     }
 
@@ -3159,7 +3162,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             await _playlistRenderTask;
             if (generation != _renderGeneration) return;
-            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: 50);
+            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: MyPlaylistPageSize);
             if (generation != _renderGeneration) return;
             if (page.Count == 0)
             {
@@ -3173,7 +3176,9 @@ internal sealed class VkMusicWorkspace : UserControl
             var unseen = page
                 .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
                 .ToArray();
-            _hasMorePlaylistPages = page.Count >= 50;
+            _hasMorePlaylistPages = page.Count >= MyPlaylistPageSize;
+            _playlistPageRetryCount = 0;
+            _playlistPageRetryTicket++;
             if (unseen.Length > 0)
             {
                 _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, unseen, 0, generation);
@@ -3183,19 +3188,40 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
                 // Keep filling the viewport until a real scroll is needed.
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
             }
         }
         catch (Exception ex)
         {
             if (generation == _renderGeneration)
+            {
                 SetStatus("Не удалось загрузить следующую страницу плейлистов: " + ex.Message);
+                int retry = ++_playlistPageRetryCount;
+                if (retry <= 3)
+                {
+                    int ticket = ++_playlistPageRetryTicket;
+                    int delayMs = 750 * (1 << (retry - 1));
+                    _ = RetryPlaylistPageAsync(generation, ticket, delayMs);
+                }
+            }
         }
         finally
         {
             _loadingPlaylistPage = false;
             // Further pages are requested only after an explicit user scroll gesture.
         }
+    }
+
+    private async Task RetryPlaylistPageAsync(int generation, int ticket, int delayMs)
+    {
+        await Task.Delay(delayMs);
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (ticket != _playlistPageRetryTicket || generation != _renderGeneration ||
+                !_isMyPlaylistsView || !_hasMorePlaylistPages)
+                return;
+            RequestMoreLibraryItems();
+        }, DispatcherPriority.Background);
     }
 
     // The visible state is the latest user intent. The actual state remains
@@ -4667,7 +4693,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddPlaylistCard(wrap, playlists[i]);
-            if ((i - start + 1) % 50 == 0)
+            if ((i - start + 1) % 24 == 0)
                 await Dispatcher.Yield(DispatcherPriority.Background);
         }
     }
@@ -4680,7 +4706,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
         // Use the compact cover URL first; the full-size image is fallback only.
         string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.CoverUrl) ? playlist.FullCoverUrl : playlist.CoverUrl;
-        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.FullCoverUrl, compact ? coverSize * 2 : 256);
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.FullCoverUrl, compact ? coverSize * 2 : 504);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
