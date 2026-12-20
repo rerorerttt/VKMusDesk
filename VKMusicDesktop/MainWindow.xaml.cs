@@ -39,6 +39,9 @@ public partial class MainWindow : Window
     private sealed class VkMusicSettings { public int SimilarPlaylistTrackLimit { get; set; } = 600; }
     private VkMusicSettings _vkMusicSettings = new();
     private bool _loadingVkMusicSettingsUi;
+    private Slider _vkMusicTrackLimitSlider = null!;
+    private TextBlock _vkMusicTrackLimitValue = null!;
+    private TextBlock _vkMusicTrackLimitStatus = null!;
     private sealed record VkApiAudioTrack(string Url, string Title, string Artist);
     private string _vkPendingTrackId = "";
     private string _vkPendingTrackTitle = "";
@@ -2061,7 +2064,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        VkMusicTrackLimitSlider.ValueChanged += VkMusicTrackLimitSlider_ValueChanged;
+        _vkMusicTrackLimitSlider = FindName("VkMusicTrackLimitSlider") as Slider
+            ?? throw new InvalidOperationException("Не найден ползунок лимита ВК Музыки в MainWindow.xaml.");
+        _vkMusicTrackLimitValue = FindName("VkMusicTrackLimitValue") as TextBlock
+            ?? throw new InvalidOperationException("Не найден текст лимита ВК Музыки в MainWindow.xaml.");
+        _vkMusicTrackLimitStatus = FindName("VkMusicTrackLimitStatus") as TextBlock
+            ?? throw new InvalidOperationException("Не найден статус настройки ВК Музыки в MainWindow.xaml.");
+        _vkMusicTrackLimitSlider.ValueChanged += VkMusicTrackLimitSlider_ValueChanged;
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
             if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
@@ -2758,8 +2767,8 @@ public partial class MainWindow : Window
         try
         {
             _vkMusicSettings = LoadVkMusicSettings();
-            VkMusicTrackLimitSlider.Value = _vkMusicSettings.SimilarPlaylistTrackLimit;
-            VkMusicTrackLimitValue.Text = _vkMusicSettings.SimilarPlaylistTrackLimit + " треков";
+            _vkMusicTrackLimitSlider.Value = _vkMusicSettings.SimilarPlaylistTrackLimit;
+            _vkMusicTrackLimitValue.Text = _vkMusicSettings.SimilarPlaylistTrackLimit + " треков";
             if (_vkMusicLibrary is not null)
                 _vkMusicLibrary.SimilarPlaylistMaxTracks = _vkMusicSettings.SimilarPlaylistTrackLimit;
         }
@@ -2792,13 +2801,13 @@ public partial class MainWindow : Window
 
     private void VkMusicTrackLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        int limit = NormalizeVkMusicTrackLimit((int)Math.Round(VkMusicTrackLimitSlider.Value));
-        if (Math.Abs(VkMusicTrackLimitSlider.Value - limit) > 0.01)
+        int limit = NormalizeVkMusicTrackLimit((int)Math.Round(_vkMusicTrackLimitSlider.Value));
+        if (Math.Abs(_vkMusicTrackLimitSlider.Value - limit) > 0.01)
         {
-            VkMusicTrackLimitSlider.Value = limit;
+            _vkMusicTrackLimitSlider.Value = limit;
             return;
         }
-        VkMusicTrackLimitValue.Text = limit + " треков";
+        _vkMusicTrackLimitValue.Text = limit + " треков";
         _vkMusicSettings.SimilarPlaylistTrackLimit = limit;
         if (_vkMusicLibrary is not null)
             _vkMusicLibrary.SimilarPlaylistMaxTracks = limit;
@@ -2810,10 +2819,10 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            VkMusicTrackLimitStatus.Text = "Не удалось сохранить настройку: " + ex.Message;
+            _vkMusicTrackLimitStatus.Text = "Не удалось сохранить настройку: " + ex.Message;
             return;
         }
-        VkMusicTrackLimitStatus.Text = "Настройка сохранена автоматически.";
+        _vkMusicTrackLimitStatus.Text = "Настройка сохранена автоматически.";
     }
 
     private static string AudioOutputSettingsFile =>
