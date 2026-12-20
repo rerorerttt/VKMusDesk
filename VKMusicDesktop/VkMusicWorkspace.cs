@@ -1211,7 +1211,26 @@ internal sealed class VkMusicWorkspace : UserControl
     private void BeginSimilarWarmup(VkMusicTrack track)
     {
         if (_getSimilarTracks is null) return;
-        _ = GetOrStartSimilarWarmup(track);
+        _ = ObserveSimilarWarmupAsync(track);
+    }
+
+    private async Task ObserveSimilarWarmupAsync(VkMusicTrack track)
+    {
+        string identity = track.OwnerId + "_" + track.Id;
+        try
+        {
+            await GetOrStartSimilarWarmup(track);
+        }
+        catch
+        {
+            // Prefetch is optional. Leave playback unaffected and let an explicit
+            // request retry instead of surfacing an unobserved background exception.
+            if (string.Equals(_similarWarmupIdentity, identity, StringComparison.Ordinal))
+            {
+                _similarWarmupTask = null;
+                _similarWarmupIdentity = "";
+            }
+        }
     }
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
