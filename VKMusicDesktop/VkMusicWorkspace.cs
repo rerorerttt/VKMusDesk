@@ -1160,13 +1160,13 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
     {
-        _isArtistMixMode = false;
-        _activeArtistMix = null;
         if (_savingSimilarSelection || _savingArtistMixSelection)
         {
             SetStatus("Дождитесь завершения сохранения текущей подборки.");
             return;
         }
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
         _isHistoryView = false;
         if (_getSimilarTracks is null)
         {
