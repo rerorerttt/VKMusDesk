@@ -349,7 +349,7 @@ public partial class App : Application
         {
             AppLog.Write("FATAL_DISPATCHER_UNHANDLED_EXCEPTION", args.Exception.ToString());
             args.Handled = true;
-            try { MessageBox.Show("Произошла необработанная ошибка. Диагностическое логирование отключено.\n\n" + args.Exception.Message, "VK Music Desktop — ошибка", MessageBoxButton.OK, MessageBoxImage.Error); } catch { }
+            try { MessageBox.Show("Произошла необработанная ошибка. Лог: " + AppLog.LogPath + "\n\n" + args.Exception.Message, "VK Music Desktop — ошибка", MessageBoxButton.OK, MessageBoxImage.Error); } catch { }
             Shutdown(-1);
         };
         TaskScheduler.UnobservedTaskException += (_, args) => { AppLog.Write("UNOBSERVED_TASK_EXCEPTION", args.Exception.ToString()); args.SetObserved(); };
