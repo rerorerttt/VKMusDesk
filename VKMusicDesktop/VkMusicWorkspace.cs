@@ -1228,37 +1228,20 @@ internal sealed class VkMusicWorkspace : UserControl
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
-            // Start with a deliberately small first batch: the user only needs one
-            // genre-verified result to begin playback. Further pages are requested
-            // only when the current verified queue is consumed.
-            const int initialBatchSize = 20;
+            // Request only the first recommendation needed for playback.
+            // Do not wait for a large page or several fallback pages before starting.
+            const int initialBatchSize = 1;
             VkMusicRecommendationPage page = await _getSimilarTracks(sourceTrack, 0, initialBatchSize, "initial-similar-" + Guid.NewGuid().ToString("N"));
             _similarOffset = page.RawCount;
             int rejectedCount = page.RejectedCount;
             string styleProfile = page.StyleProfile;
-
-            void AddFilteredPage(VkMusicRecommendationPage filteredPage)
+            foreach (VkMusicTrack track in page.Tracks)
             {
-                foreach (VkMusicTrack track in filteredPage.Tracks)
-                {
-                    string key = track.OwnerId + "_" + track.Id;
-                    if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
-                    if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
-                }
+                string key = track.OwnerId + "_" + track.Id;
+                if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
+                if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
             }
-
-            AddFilteredPage(page);
             _similarHasMorePages = page.RawCount >= initialBatchSize;
-            for (int attempt = 0; _similarQueue.Count == 0 && _similarHasMorePages && attempt < 3; attempt++)
-            {
-                page = await _getSimilarTracks(sourceTrack, _similarOffset, initialBatchSize,
-                    "initial-similar-more-" + Guid.NewGuid().ToString("N"));
-                _similarOffset += page.RawCount;
-                rejectedCount += page.RejectedCount;
-                styleProfile = page.StyleProfile;
-                AddFilteredPage(page);
-                _similarHasMorePages = page.RawCount >= initialBatchSize;
-            }
 
             if (_similarQueue.Count == 0)
             {
@@ -2547,12 +2530,12 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             var heroImage = CreateCoverImage(heroCoverUrl, 694);
             heroImage.Width = 694;
-            heroImage.Height = 360;
-            heroImage.Stretch = Stretch.UniformToFill;
+            heroImage.Height = 694;
+            heroImage.Stretch = Stretch.Uniform;
             content.Children.Add(new Border
             {
                 Width = 694,
-                Height = 360,
+                Height = 694,
                 Margin = new Thickness(0, 0, 0, 12),
                 CornerRadius = new CornerRadius(8),
                 Background = Brush("#202020"),
@@ -3573,6 +3556,12 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             Keyboard.ClearFocus();
             ShowTracks(tracks, playlist.Title);
+            // A newly opened playlist always starts at its first track. The
+            // workspace can retain the previous catalog's scroll offset while
+            // the new rows are appended in background batches.
+            _scrollViewer.ScrollToVerticalOffset(0);
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+                _scrollViewer.ScrollToVerticalOffset(0)), DispatcherPriority.Loaded);
         }, "Загрузка плейлиста…");
     }
 
