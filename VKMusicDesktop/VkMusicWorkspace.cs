@@ -312,6 +312,14 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void SelectProvider(string provider) => ShowProvider(provider);
 
+    public async Task SelectProviderAsync(string provider)
+    {
+        ShowProvider(provider);
+        if (!string.Equals(provider, "yandex", StringComparison.OrdinalIgnoreCase)) return;
+        if (_yandexContent is YandexMusicWorkspace yandex)
+            await yandex.EnsureAuthenticatedAsync();
+    }
+
     private void ShowProvider(string provider)
     {
         bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
