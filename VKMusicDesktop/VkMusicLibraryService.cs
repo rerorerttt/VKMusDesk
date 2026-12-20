@@ -24,6 +24,8 @@ internal sealed record VkMusicPlaylist(
 /// </summary>
 internal sealed class VkMusicLibraryService
 {
+    public const int SimilarPlaylistMaxTracks = 20;
+
     private readonly CoreWebView2 _web;
     private readonly SemaphoreSlim _apiReadyGate = new(1, 1);
     private readonly SemaphoreSlim _userGate = new(1, 1);
@@ -952,7 +954,7 @@ internal sealed class VkMusicLibraryService
                 string songKey = GetTrackDeduplicationKey(track);
                 string decision;
 
-                if (uniqueTracks.Count >= 200)
+                if (uniqueTracks.Count >= SimilarPlaylistMaxTracks)
                     decision = "limit_reached";
                 else if (!long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
                          !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))

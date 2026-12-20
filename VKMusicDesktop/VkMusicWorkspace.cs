@@ -1265,7 +1265,7 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateSimilarSaveButton();
         try
         {
-            SetStatus("Собираем все страницы подборки и удаляем повторы по исполнителю и названию…");
+            SetStatus("Собираем до 20 уникальных композиций и удаляем повторы по исполнителю и названию…");
             var tracks = new List<VkMusicTrack>(_similarQueue.Count);
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
@@ -1283,7 +1283,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     string identity = track.OwnerId + "_" + track.Id;
                     string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
                     string decision;
-                    if (tracks.Count >= 200)
+                    if (tracks.Count >= VkMusicLibraryService.SimilarPlaylistMaxTracks)
                     {
                         decision = "limit_reached";
                     }
@@ -1323,7 +1323,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
             AddUniqueTracks(_similarQueue, "INITIAL_QUEUE");
 
-            while (tracks.Count < 200 && _similarHasMorePages && _getSimilarTracks is not null)
+            while (tracks.Count < VkMusicLibraryService.SimilarPlaylistMaxTracks && _similarHasMorePages && _getSimilarTracks is not null)
             {
                 int requestedOffset = _similarOffset;
                 Log("RECOMMENDATION_PAGE_REQUEST", new
