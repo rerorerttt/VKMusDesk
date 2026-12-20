@@ -159,20 +159,31 @@ internal sealed class YandexMusicLibraryService : IDisposable
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
     {
-        long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        const string quality = "lossless";
         const string transport = "raw";
-        string signingText = ts.ToString() + track.Id + quality + FileInfoCodecs.Replace(",", "") + transport;
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
-        string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
-        string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct);
-        JsonElement result = GetResult(doc.RootElement);
-        string url = FindString(result, "url");
-        if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(result, out string found)) url = found;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("Яндекс не вернул прямой HTTPS-поток для этого трека.");
-        return track with { StreamUrl = url };
+        string lastError = "";
+        foreach (string quality in new[] { "lossless", "nq", "lq" })
+        {
+            long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            string signingText = ts.ToString() + track.Id + quality + FileInfoCodecs.Replace(",", "") + transport;
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
+            string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
+            string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
+            try
+            {
+                using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct);
+                JsonElement result = GetResult(doc.RootElement);
+                string url = FindString(result, "url");
+                if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(result, out string found)) url = found;
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                    return track with { StreamUrl = url };
+                lastError = "ответ не содержит HTTPS URL";
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                lastError = ex.Message;
+            }
+        }
+        throw new InvalidOperationException("Не удалось получить прямой поток Яндекс Музыки: " + lastError);
     }
 
     private static JsonElement GetResult(JsonElement root) =>
@@ -207,7 +218,22 @@ internal sealed class YandexMusicLibraryService : IDisposable
             if (node.TryGetProperty("id", out var id) && id.ValueKind is JsonValueKind.String or JsonValueKind.Number &&
                 (node.TryGetProperty("albumId", out _) || node.TryGetProperty("trackId", out _)))
                 ids.Add(id.ToString());
-            foreach (JsonProperty p in node.EnumerateObject()) CollectTrackIds(p.Value, ids);
+            foreach (JsonProperty p in node.EnumerateObject())
+            {
+                if (p.NameEquals("trackIds") && p.Value.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in p.Value.EnumerateArray())
+                    {
+                        if (item.ValueKind is JsonValueKind.String or JsonValueKind.Number) ids.Add(item.ToString());
+                        else if (item.ValueKind == JsonValueKind.Object)
+                        {
+                            string trackId = FindDirect(item, "id", "trackId");
+                            if (!string.IsNullOrWhiteSpace(trackId)) ids.Add(trackId);
+                        }
+                    }
+                }
+                else CollectTrackIds(p.Value, ids);
+            }
         }
         else if (node.ValueKind == JsonValueKind.Array)
             foreach (var item in node.EnumerateArray()) CollectTrackIds(item, ids);
