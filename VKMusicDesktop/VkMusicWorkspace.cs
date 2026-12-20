@@ -167,6 +167,13 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly List<VkMusicPlaylist> _playlistCatalogItems = new();
     private int _playlistRenderedCount;
     private const int PlaylistRenderBatchSize = 36;
+
+    private void ResetPlaylistCatalog()
+    {
+        _playlistWrapHost = null;
+        _playlistCatalogItems.Clear();
+        _playlistRenderedCount = 0;
+    }
     private Task _trackRenderTask = Task.CompletedTask;
     private Task _playlistRenderTask = Task.CompletedTask;
     private readonly TextBlock _formatInfo = new();
@@ -1003,6 +1010,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _searchPreviewTimer?.Stop();
         _searchPreviewCancellation?.Cancel();
         ++_searchPreviewGeneration;
+        ResetPlaylistCatalog();
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
@@ -2064,6 +2072,7 @@ internal sealed class VkMusicWorkspace : UserControl
         // Keep the independent artist-mix playback queue alive while navigating catalog pages.
         UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
+        ResetPlaylistCatalog();
         _isHistoryView = false;
         _isMyMusicView = true;
         _isMyPlaylistsView = false;
@@ -2116,6 +2125,7 @@ internal sealed class VkMusicWorkspace : UserControl
         // Keep the independent artist-mix playback queue alive while navigating catalog pages.
         UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
+        ResetPlaylistCatalog();
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
         _isArtistMixCatalogView = false;
@@ -2323,7 +2333,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
-        _playlistWrapHost = null;
+        ResetPlaylistCatalog();
         _newsFeedHost = null;
         _newsFeedHasMorePages = false;
         _trackIds.Clear();
@@ -3102,18 +3112,16 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void RequestMoreLibraryItems()
     {
-        if (!_isMyMusicView && !_isMyPlaylistsView && !_isArtistMixCatalogView) return;
+        if (!_isMyMusicView && !_isMyPlaylistsView && !_isArtistMixCatalogView && _playlistWrapHost is null) return;
         double remaining = _scrollViewer.ScrollableHeight - _scrollViewer.VerticalOffset;
         double threshold = Math.Max(520, _scrollViewer.ViewportHeight * 0.8);
         if (remaining > threshold) return;
         if (_isMyMusicView && _hasMoreTrackPages && !_loadingTrackPage)
             _ = LoadNextTrackPageAsync();
-        if (_isMyPlaylistsView)
-        {
+        if (_playlistWrapHost is not null)
             RenderNextPlaylistBatch();
-            if (_hasMorePlaylistPages && !_loadingPlaylistPage)
-                _ = LoadNextPlaylistPageAsync();
-        }
+        if (_isMyPlaylistsView && _hasMorePlaylistPages && !_loadingPlaylistPage)
+            _ = LoadNextPlaylistPageAsync();
         if (_isArtistMixCatalogView && _newsFeedHasMorePages && !_loadingNewsFeedPage)
             _ = LoadNextNewsFeedPageAsync();
     }
