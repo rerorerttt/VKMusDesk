@@ -1181,7 +1181,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
                 if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
             }
-            _similarHasMorePages = page.Count >= 100;
+            _similarHasMorePages = page.RawCount >= 100;
             if (_similarQueue.Count == 0)
             {
                 _isSimilarMode = false;
