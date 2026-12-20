@@ -562,32 +562,108 @@ internal sealed class VkMusicLibraryService
         finally { foreach (JsonDocument page in pages) page.Dispose(); }
     }
 
-    public async Task<IReadOnlyList<VkMusicTrack>> GetRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default)
+    private static object? SanitizeVkPayload(JsonElement node)
     {
-        if (!long.TryParse(sourceTrack.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
-            !long.TryParse(sourceTrack.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
-            throw new InvalidOperationException("VK вернул некорректный ID исходной аудиозаписи.");
+        switch (node.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var properties = new Dictionary<string, object?>(StringComparer.Ordinal);
+                foreach (JsonProperty property in node.EnumerateObject())
+                {
+                    string name = property.Name;
+                    string lowerName = name.ToLowerInvariant();
+                    if (lowerName.Contains("access_key") || lowerName.Contains("token") ||
+                        lowerName.Contains("secret") || lowerName.Contains("authorization") ||
+                        lowerName == "url" || lowerName.EndsWith("_url", StringComparison.Ordinal))
+                        properties[name] = "[REDACTED]";
+                    else
+                        properties[name] = SanitizeVkPayload(property.Value);
+                }
+                return properties;
+            case JsonValueKind.Array:
+                return node.EnumerateArray().Select(SanitizeVkPayload).ToArray();
+            case JsonValueKind.String:
+                return node.GetString();
+            case JsonValueKind.Number:
+                return node.TryGetInt64(out long integer) ? integer : node.GetDouble();
+            case JsonValueKind.True:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            default:
+                return null;
+        }
+    }
 
-        string targetAudio = sourceTrack.OwnerId + "_" + sourceTrack.Id;
-        using JsonDocument result = await CallApiAsync("audio.getRecommendations", new
+    public async Task<IReadOnlyList<VkMusicTrack>> GetRecommendationsAsync(
+        VkMusicTrack sourceTrack, int offset = 0, int count = 100,
+        CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
+    {
+        string operationId = string.IsNullOrWhiteSpace(diagnosticOperationId)
+            ? "recommendations-" + Guid.NewGuid().ToString("N") : diagnosticOperationId;
+        int safeOffset = Math.Max(0, offset);
+        int safeCount = Math.Clamp(count, 1, 1000);
+
+        try
         {
-            target_audio = targetAudio,
-            count = Math.Clamp(count, 1, 1000),
-            offset = Math.Max(0, offset),
-            shuffle = 0
-        }, cancellationToken);
-        string responseJson = result.RootElement.GetRawText();
-        // Recommendation responses can be relatively large. Parse and normalize them
-        // away from the WPF dispatcher so the first request cannot stall the interface.
-        return await Task.Run(() =>
+            if (!long.TryParse(sourceTrack.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
+                !long.TryParse(sourceTrack.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                throw new InvalidOperationException("VK вернул некорректный ID исходной аудиозаписи.");
+
+            string targetAudio = sourceTrack.OwnerId + "_" + sourceTrack.Id;
+            WritePlaylistDiagnostic(operationId, "RECOMMENDATIONS_REQUEST", new
+            {
+                target_audio = targetAudio,
+                offset = safeOffset,
+                count = safeCount,
+                shuffle = 0
+            });
+
+            using JsonDocument result = await CallApiAsync("audio.getRecommendations", new
+            {
+                target_audio = targetAudio,
+                count = safeCount,
+                offset = safeOffset,
+                shuffle = 0
+            }, cancellationToken);
+
+            string responseJson = result.RootElement.GetRawText();
+            object? sanitizedRawResponse = SanitizeVkPayload(result.RootElement);
+            // Recommendation responses can be relatively large. Parse and normalize them
+            // away from the WPF dispatcher so the first request cannot stall the interface.
+            IReadOnlyList<VkMusicTrack> parsedTracks = await Task.Run(() =>
+            {
+                using JsonDocument response = JsonDocument.Parse(responseJson);
+                // Preserve repeated raw entries so callers can advance VK offsets by the
+                // actual page size; playback and playlist saving deduplicate separately.
+                return (IReadOnlyList<VkMusicTrack>)ParseTracks(response.RootElement, deduplicate: false)
+                    .Where(track => !string.IsNullOrWhiteSpace(track.Id) && !string.IsNullOrWhiteSpace(track.OwnerId))
+                    .ToArray();
+            }, cancellationToken);
+
+            WritePlaylistDiagnostic(operationId, "RECOMMENDATIONS_RESPONSE", new
+            {
+                target_audio = targetAudio,
+                offset = safeOffset,
+                requested_count = safeCount,
+                parsed_count = parsedTracks.Count,
+                raw_sanitized_response = sanitizedRawResponse,
+                parsed_tracks = parsedTracks.Select(TrackDiagnostic).ToArray()
+            });
+            return parsedTracks;
+        }
+        catch (Exception ex)
         {
-            using JsonDocument response = JsonDocument.Parse(responseJson);
-            // Preserve repeated raw entries so callers can advance VK offsets by the
-            // actual page size; playback and playlist saving deduplicate separately.
-            return (IReadOnlyList<VkMusicTrack>)ParseTracks(response.RootElement, deduplicate: false)
-                .Where(track => !string.IsNullOrWhiteSpace(track.Id) && !string.IsNullOrWhiteSpace(track.OwnerId))
-                .ToArray();
-        }, cancellationToken);
+            WritePlaylistDiagnostic(operationId, "RECOMMENDATIONS_ERROR", new
+            {
+                target_audio = sourceTrack.OwnerId + "_" + sourceTrack.Id,
+                offset = safeOffset,
+                count = safeCount,
+                error_type = ex.GetType().FullName,
+                error = ex.ToString()
+            });
+            throw;
+        }
     }
 
     private async Task<IReadOnlyList<T>> RunSearchRequestsAsync<T>(
