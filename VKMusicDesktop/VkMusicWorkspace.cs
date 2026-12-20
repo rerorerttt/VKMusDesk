@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
@@ -81,9 +82,14 @@ internal sealed class VkMusicWorkspace : UserControl
     private Task<IReadOnlyList<VkMusicTrack>>? _similarWarmupTask;
     private static long _coverLoadSequence;
     private const int MyPlaylistPageSize = 100;
+    private const int MaxCachedCoverBitmaps = 96;
     private int _playlistPageRetryCount;
     private int _playlistPageRetryTicket;
     private static readonly HttpClient CoverHttpClient = new();
+    private static readonly SemaphoreSlim CoverDownloadGate = new(24);
+    private static readonly ConcurrentDictionary<string, Lazy<Task<BitmapSource?>>> CoverBitmapCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentQueue<string> CoverBitmapCacheOrder = new();
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
@@ -2240,14 +2246,16 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             const int firstPage = MyPlaylistPageSize;
-            var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
+            var firstResult = await _library.GetMyPlaylistsPageAsync(count: firstPage);
+            IReadOnlyList<VkMusicPlaylist> playlists = firstResult.Items;
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
-            _playlistPageOffset = playlists.Count;
-            _hasMorePlaylistPages = playlists.Count >= firstPage;
-            // Start pagination after the first layout pass as well: when the
-            // initial cards fit in the viewport, no user scroll event occurs.
-            _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            _playlistPageOffset = Math.Max(firstResult.RawCount, playlists.Count);
+            // VK can return fewer parsed records than requested. Keep paging while
+            // any raw playlist records were present; one empty response confirms the end.
+            _hasMorePlaylistPages = firstResult.RawCount > 0 || playlists.Count > 0;
+            if (_hasMorePlaylistPages)
+                _ = Dispatcher.BeginInvoke(new Action(() => _ = LoadNextPlaylistPageAsync()), DispatcherPriority.Background);
         }, "Загрузка плейлистов…");
     }
 
@@ -3164,21 +3172,27 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             await _playlistRenderTask;
             if (generation != _renderGeneration) return;
-            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: MyPlaylistPageSize);
+            var pageResult = await _library.GetMyPlaylistsPageAsync(
+                offset: _playlistPageOffset, count: MyPlaylistPageSize);
             if (generation != _renderGeneration) return;
-            if (page.Count == 0)
+            IReadOnlyList<VkMusicPlaylist> page = pageResult.Items;
+            int consumed = Math.Max(pageResult.RawCount, page.Count);
+            if (consumed == 0)
             {
                 _hasMorePlaylistPages = false;
+                if (generation == _renderGeneration)
+                    SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
                 return;
             }
 
-            _playlistPageOffset += page.Count;
+            _playlistPageOffset += consumed;
             foreach (var playlist in page)
                 _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             var unseen = page
                 .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
                 .ToArray();
-            _hasMorePlaylistPages = page.Count >= MyPlaylistPageSize;
+            // A short parsed page is not proof of the end. The next empty page confirms it.
+            _hasMorePlaylistPages = true;
             _playlistPageRetryCount = 0;
             _playlistPageRetryTicket++;
             if (unseen.Length > 0)
@@ -3189,8 +3203,8 @@ internal sealed class VkMusicWorkspace : UserControl
             if (generation == _renderGeneration)
             {
                 SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
-                // Keep filling the viewport until a real scroll is needed.
-                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
+                // Continue fetching the complete catalog in the background without requiring scrolling.
+                _ = Dispatcher.BeginInvoke(new Action(() => _ = LoadNextPlaylistPageAsync()), DispatcherPriority.ContextIdle);
             }
         }
         catch (Exception ex)
@@ -4255,42 +4269,20 @@ internal sealed class VkMusicWorkspace : UserControl
     private static async Task LoadCoverImageAsync(
         Image image, string[] candidates, long requestId, double size)
     {
+        int decodeWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
         foreach (string candidate in candidates)
         {
-            if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) ||
-                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-                continue;
-            try
+            BitmapSource? bitmap = await GetCoverBitmapAsync(candidate, decodeWidth).ConfigureAwait(false);
+            if (bitmap is null) continue;
+            await image.Dispatcher.InvokeAsync(() =>
             {
-                // Shared HttpClient starts all card requests concurrently, avoiding
-                // WPF's per-URI image download queue. Decode off the UI thread.
-                byte[] bytes = await CoverHttpClient.GetByteArrayAsync(uri).ConfigureAwait(false);
-                BitmapSource bitmap = await Task.Run(() =>
+                if (image.Tag is long current && current == requestId)
                 {
-                    using var stream = new MemoryStream(bytes, writable: false);
-                    var decoded = new BitmapImage();
-                    decoded.BeginInit();
-                    decoded.CacheOption = BitmapCacheOption.OnLoad;
-                    decoded.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
-                    decoded.StreamSource = stream;
-                    decoded.EndInit();
-                    decoded.Freeze();
-                    return (BitmapSource)decoded;
-                }).ConfigureAwait(false);
-                await image.Dispatcher.InvokeAsync(() =>
-                {
-                    if (image.Tag is long current && current == requestId)
-                    {
-                        image.Source = bitmap;
-                        image.Opacity = 1;
-                    }
-                }, DispatcherPriority.Background);
-                return;
-            }
-            catch
-            {
-                // Try the alternate VK cover URL if the preferred image fails.
-            }
+                    image.Source = bitmap;
+                    image.Opacity = 1;
+                }
+            }, DispatcherPriority.Background);
+            return;
         }
         await image.Dispatcher.InvokeAsync(() =>
         {
@@ -4300,6 +4292,63 @@ internal sealed class VkMusicWorkspace : UserControl
                 image.Opacity = 0;
             }
         }, DispatcherPriority.Background);
+    }
+
+    private static async Task<BitmapSource?> GetCoverBitmapAsync(string url, int decodeWidth)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return null;
+
+        string key = uri.AbsoluteUri + "|" + decodeWidth.ToString(CultureInfo.InvariantCulture);
+        var created = new Lazy<Task<BitmapSource?>>(
+            () => DownloadCoverBitmapAsync(uri, decodeWidth),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+        Lazy<Task<BitmapSource?>> entry = CoverBitmapCache.GetOrAdd(key, created);
+        if (ReferenceEquals(entry, created))
+        {
+            CoverBitmapCacheOrder.Enqueue(key);
+            while (CoverBitmapCache.Count > MaxCachedCoverBitmaps &&
+                   CoverBitmapCacheOrder.TryDequeue(out string? expired))
+                CoverBitmapCache.TryRemove(expired, out _);
+        }
+
+        try
+        {
+            BitmapSource? bitmap = await entry.Value.ConfigureAwait(false);
+            if (bitmap is null) CoverBitmapCache.TryRemove(key, out _);
+            return bitmap;
+        }
+        catch
+        {
+            CoverBitmapCache.TryRemove(key, out _);
+            return null;
+        }
+    }
+
+    private static async Task<BitmapSource?> DownloadCoverBitmapAsync(Uri uri, int decodeWidth)
+    {
+        await CoverDownloadGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            byte[] bytes = await CoverHttpClient.GetByteArrayAsync(uri).ConfigureAwait(false);
+            return await Task.Run(() =>
+            {
+                using var stream = new MemoryStream(bytes, writable: false);
+                var decoded = new BitmapImage();
+                decoded.BeginInit();
+                decoded.CacheOption = BitmapCacheOption.OnLoad;
+                decoded.DecodePixelWidth = decodeWidth;
+                decoded.StreamSource = stream;
+                decoded.EndInit();
+                decoded.Freeze();
+                return (BitmapSource)decoded;
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            CoverDownloadGate.Release();
+        }
     }
 
     private void BuildCoverPreviewOverlay(Grid root)
