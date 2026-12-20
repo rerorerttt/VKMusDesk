@@ -2289,6 +2289,12 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
                 nextIndex = _artistMixQueue.Count - 1;
             }
+            else
+            {
+                // The prefetched item is now consumed; allow the following
+                // playback item to start a fresh one-track prefetch.
+                _artistMixPrefetchTask = null;
+            }
             await PlayArtistMixAtAsync(nextIndex);
         }
         finally { _loadingArtistMixTrack = false; }
