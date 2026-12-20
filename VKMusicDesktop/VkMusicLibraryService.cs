@@ -1132,13 +1132,11 @@ internal sealed class VkMusicLibraryService
 
                 try
                 {
-                    using JsonDocument response = await CallApiAsync("execute.savePlaylist", new
+                    using JsonDocument response = await CallApiAsync("audio.addToPlaylist", new
                     {
                         owner_id = _userId,
                         playlist_id = playlistId,
-                        title = title.Trim(),
-                        description = "",
-                        audio_ids_to_add = audioIds
+                        audio_ids = audioIds
                     }, cancellationToken, TimeSpan.FromSeconds(120));
                     WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_BATCH_RESPONSE", new
                     {
