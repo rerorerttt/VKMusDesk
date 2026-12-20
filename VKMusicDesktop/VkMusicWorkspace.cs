@@ -100,7 +100,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _playbackHistoryLoaded;
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
     private bool _artistMixesLoaded;
-    private bool _artistMixesRefreshAttempted;
+    private Task<IReadOnlyList<VkMusicArtistMix>>? _artistMixesLoadTask;
     private int _artistMixSelectionGeneration;
     private bool _isArtistMixMode;
     private VkMusicArtistMix? _activeArtistMix;
@@ -238,7 +238,13 @@ internal sealed class VkMusicWorkspace : UserControl
             UpdateCoverPreviewHeaderHeight();
         };
         _scrollViewer.SizeChanged += (_, _) => QueueScrollMetricsUpdate();
-        Loaded += async (_, _) => await LoadMyMusicAsync();
+        Loaded += async (_, _) =>
+        {
+            await LoadMyMusicAsync();
+            // Warm the small artist-mix catalog after the first screen is ready.
+            // The request runs in the background and is shared with an early user click.
+            _ = PreloadArtistMixesAsync();
+        };
     }
 
     public void AttachVuMeterHost(Border host)
@@ -2146,6 +2152,45 @@ internal sealed class VkMusicWorkspace : UserControl
         }, "Загрузка плейлистов…");
     }
 
+    private async Task PreloadArtistMixesAsync()
+    {
+        try
+        {
+            await EnsureArtistMixesLoadedAsync();
+        }
+        catch
+        {
+            // Keep startup independent from this optional catalog. Opening the
+            // section explicitly will retry the request and show the real error.
+        }
+    }
+
+    private async Task EnsureArtistMixesLoadedAsync()
+    {
+        if (_artistMixesLoaded) return;
+
+        Task<IReadOnlyList<VkMusicArtistMix>> loadTask =
+            _artistMixesLoadTask ??= _library.GetArtistMixesAsync();
+        try
+        {
+            IReadOnlyList<VkMusicArtistMix> loadedMixes = await loadTask;
+            if (loadedMixes.Count > 0)
+                _artistMixes = loadedMixes;
+            _artistMixesLoaded = true;
+        }
+        catch
+        {
+            if (ReferenceEquals(_artistMixesLoadTask, loadTask))
+                _artistMixesLoadTask = null;
+            throw;
+        }
+        finally
+        {
+            if (ReferenceEquals(_artistMixesLoadTask, loadTask) && loadTask.IsCompleted)
+                _artistMixesLoadTask = null;
+        }
+    }
+
     private async Task LoadArtistMixAsync()
     {
         ++_artistMixSelectionGeneration;
@@ -2169,10 +2214,14 @@ internal sealed class VkMusicWorkspace : UserControl
         _playlistWrapHost = null;
         _backButton.Visibility = Visibility.Collapsed;
 
-        if (_artistMixes.Count > 0)
+        // Once the catalog has been warmed, opening this section is purely local:
+        // no loading wrapper, duplicate tree construction, or network wait.
+        if (_artistMixesLoaded && _artistMixes.Count > 0)
         {
             _content.Children.Clear();
             _content.Children.Add(BuildArtistMixCards(null));
+            SetStatus(_artistMixes.Count + " миксов VK");
+            return;
         }
 
         await RunLoadAsync(async () =>
@@ -2200,21 +2249,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 await Dispatcher.Yield(DispatcherPriority.Render);
             }
 
-            if (!_artistMixesRefreshAttempted)
-            {
-                _artistMixesRefreshAttempted = true;
-                IReadOnlyList<VkMusicArtistMix> loadedMixes = await _library.GetArtistMixesAsync();
-                if (pageGeneration != _renderGeneration) return;
-                if (loadedMixes.Count > 0)
-                {
-                    _artistMixes = loadedMixes;
-                    _artistMixesLoaded = true;
-                }
-                else if (!_artistMixesLoaded)
-                {
-                    _artistMixesLoaded = true;
-                }
-            }
+            await EnsureArtistMixesLoadedAsync();
             if (pageGeneration != _renderGeneration) return;
             _content.Children.Clear();
             if (_artistMixes.Count == 0)
