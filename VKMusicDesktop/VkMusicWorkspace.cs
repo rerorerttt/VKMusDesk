@@ -539,7 +539,7 @@ internal sealed class VkMusicWorkspace : UserControl
         searchPanel.Children.Add(searchButton);
 
         Grid.SetRow(searchPanel, 1);
-        Grid.SetColumnSpan(searchPanel, 4);
+        Grid.SetColumnSpan(searchPanel, 5);
         grid.Children.Add(searchPanel);
 
         return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
