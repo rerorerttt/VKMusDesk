@@ -51,6 +51,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private Button _saveCurrentTrackButton = null!;
     private Button _saveSimilarSelectionButton = null!;
     private bool _similarSelectionSaved;
+    private bool _similarSelectionSaveAttempted;
+    private string _similarSelectionAttemptedSeedIdentity = "";
     private bool _savingSimilarSelection;
     private bool _saveCurrentTrackButtonHovered;
     private Slider _seekSlider = null!;
@@ -1157,7 +1159,13 @@ internal sealed class VkMusicWorkspace : UserControl
         _similarQueue.Clear();
         _similarQueueIndex = -1;
         _queueIndex = -1;
-        _similarSelectionSaved = false;
+        string seedIdentity = sourceTrack.OwnerId + "_" + sourceTrack.Id;
+        if (!string.Equals(_similarSelectionAttemptedSeedIdentity, seedIdentity, StringComparison.Ordinal))
+        {
+            _similarSelectionAttemptedSeedIdentity = seedIdentity;
+            _similarSelectionSaveAttempted = false;
+            _similarSelectionSaved = false;
+        }
         _savingSimilarSelection = false;
         UpdateSimilarSaveButton();
         SetStatus("Подбираем похожие треки…");
@@ -1208,16 +1216,23 @@ internal sealed class VkMusicWorkspace : UserControl
         bool visible = _isSimilarMode && _similarQueue.Count > 0;
         _saveSimilarSelectionButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         _saveSimilarSelectionButton.Content = _similarSelectionSaved
-            ? "Подборка сохранена" : "Сохранить подборку";
-        _saveSimilarSelectionButton.IsEnabled = visible && !_savingSimilarSelection && !_similarSelectionSaved;
+            ? "Подборка сохранена"
+            : _similarSelectionSaveAttempted ? "Сохранение уже запускалось" : "Сохранить подборку";
+        _saveSimilarSelectionButton.IsEnabled = visible && !_savingSimilarSelection &&
+            !_similarSelectionSaved && !_similarSelectionSaveAttempted;
         _saveSimilarSelectionButton.Opacity = _savingSimilarSelection ? 0.65 : 1;
     }
 
     private async Task SaveSimilarSelectionAsync()
     {
-        if (!_isSimilarMode || _similarSeedTrack is null || _savingSimilarSelection || _similarSelectionSaved)
+        if (!_isSimilarMode || _similarSeedTrack is null || _savingSimilarSelection ||
+            _similarSelectionSaved || _similarSelectionSaveAttempted)
             return;
 
+        // A non-idempotent VK create request must never be repeated after an
+        // ambiguous response. Keep this latch for the current seed, even on failure.
+        _similarSelectionSaveAttempted = true;
+        UpdateSimilarSaveButton();
         string operationId = Guid.NewGuid().ToString("N");
         void Log(string stage, object details) => AppLog.Write(
             "SIMILAR_PLAYLIST_DIAGNOSTICS",
