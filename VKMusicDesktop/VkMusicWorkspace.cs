@@ -24,6 +24,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
     private readonly Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? _getSimilarTracks;
     private readonly Action<string>? _statusChanged;
+    private readonly Func<VkMusicTrack, Task<VkMusicTrack>>? _prepareTrackStream;
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
@@ -77,7 +78,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private string _similarWarmupIdentity = "";
     private Task<VkMusicRecommendationPage>? _similarWarmupTask;
     private static readonly HttpClient CoverHttpClient = CreateCoverHttpClient();
-    private static readonly SemaphoreSlim CoverDownloadGate = new(6, 6);
+    private static readonly SemaphoreSlim CoverDownloadGate = new(12, 12);
+    private static readonly object CoverImageCacheLock = new();
+    private static readonly Dictionary<string, BitmapSource> CoverImageCache = new(StringComparer.OrdinalIgnoreCase);
     private static long _coverLoadSequence;
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
@@ -201,7 +204,8 @@ internal sealed class VkMusicWorkspace : UserControl
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null,
         Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? getSimilarTracks = null,
-        Action<string>? statusChanged = null)
+        Action<string>? statusChanged = null,
+        Func<VkMusicTrack, Task<VkMusicTrack>>? prepareTrackStream = null)
     {
         _library = library;
         _playTrack = playTrack;
@@ -215,6 +219,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _showSpectrogram = showSpectrogram;
         _getSimilarTracks = getSimilarTracks;
         _statusChanged = statusChanged;
+        _prepareTrackStream = prepareTrackStream;
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
@@ -1220,7 +1225,9 @@ internal sealed class VkMusicWorkspace : UserControl
         string identity = track.OwnerId + "_" + track.Id;
         try
         {
-            await GetOrStartSimilarWarmup(track);
+            VkMusicRecommendationPage page = await GetOrStartSimilarWarmup(track);
+            if (_prepareTrackStream is not null && page.Tracks.Count > 0)
+                _ = ObservePreparedSimilarTrackAsync(page.Tracks[0]);
         }
         catch
         {
@@ -1232,6 +1239,12 @@ internal sealed class VkMusicWorkspace : UserControl
                 _similarWarmupIdentity = "";
             }
         }
+    }
+
+    private async Task ObservePreparedSimilarTrackAsync(VkMusicTrack track)
+    {
+        try { await _prepareTrackStream!(track); }
+        catch { /* Stream prefetch is optional; playback retries on demand. */ }
     }
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
@@ -2346,7 +2359,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(-112, 10, 0, 22),
+            Margin = new Thickness(-113.4, 10, 0, 22),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
@@ -4164,7 +4177,12 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static HttpClient CreateCoverHttpClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            MaxConnectionsPerServer = 24
+        };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.00225");
         return client;
     }
@@ -4188,6 +4206,20 @@ internal sealed class VkMusicWorkspace : UserControl
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         if (candidates.Length == 0) return;
+
+        int decodeWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
+        foreach (string candidate in candidates)
+        {
+            string cacheKey = candidate + "|" + decodeWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            BitmapSource? cached = null;
+            lock (CoverImageCacheLock) CoverImageCache.TryGetValue(cacheKey, out cached);
+            if (cached is not null)
+            {
+                image.Source = cached;
+                image.Opacity = 1;
+                return;
+            }
+        }
 
         try
         {
@@ -4217,10 +4249,18 @@ internal sealed class VkMusicWorkspace : UserControl
                             bitmap = new BitmapImage();
                             bitmap.BeginInit();
                             bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                            bitmap.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
+                            bitmap.DecodePixelWidth = decodeWidth;
                             bitmap.StreamSource = stream;
                             bitmap.EndInit();
                             bitmap.Freeze();
+                        }
+
+                        string cacheKey = candidate + "|" + decodeWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        lock (CoverImageCacheLock)
+                        {
+                            if (CoverImageCache.Count >= 300)
+                                CoverImageCache.Remove(CoverImageCache.Keys.First());
+                            CoverImageCache[cacheKey] = bitmap;
                         }
 
                         await image.Dispatcher.InvokeAsync(() =>
