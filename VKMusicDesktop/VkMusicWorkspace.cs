@@ -2306,11 +2306,10 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             Width = 720,
             Margin = new Thickness(0, 10, 0, 22),
-            HorizontalAlignment = HorizontalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Left
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.Children.Add(new TextBlock
         {
             Text = "Музыка из новостной ленты",
@@ -2318,13 +2317,6 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#F0F0F0"),
             VerticalAlignment = VerticalAlignment.Center
         });
-        var refresh = MakeButton("↻", 34);
-        refresh.Height = 30;
-        refresh.FontSize = 17;
-        refresh.ToolTip = "Обновить аудиопубликации";
-        refresh.Click += async (_, _) => await LoadNewsFeedFirstPageAsync(_renderGeneration, refresh: true);
-        Grid.SetColumn(refresh, 1);
-        header.Children.Add(refresh);
         section.Children.Add(header);
         section.Children.Add(new TextBlock
         {
@@ -2555,7 +2547,7 @@ internal sealed class VkMusicWorkspace : UserControl
             var heroImage = CreateCoverImage(heroCoverUrl, 320);
             heroImage.Width = 694;
             heroImage.Height = 360;
-            heroImage.Stretch = Stretch.UniformToFill;
+            heroImage.Stretch = Stretch.Uniform;
             content.Children.Add(new Border
             {
                 Width = 694,
@@ -2573,8 +2565,7 @@ internal sealed class VkMusicWorkspace : UserControl
             var postText = new TextBlock
             {
                 Text = entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
-                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxHeight = 72, MaxWidth = 720, LineHeight = 16,
+                TextWrapping = TextWrapping.Wrap, MaxWidth = 720, LineHeight = 16,
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
             content.Children.Add(new Border
