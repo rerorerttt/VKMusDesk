@@ -72,7 +72,7 @@ public partial class MainWindow : Window
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
     private CoreWebView2Environment? _environment;
     private DohSocks5Proxy? _dohSocksProxy;
-    private void VkTestLog(string message) { }
+    private void VkTestLog(string message) => AppLog.Write("VK_TEST", message);
 
     private DispatcherTimer? _performanceTimer;
     private long _lastPerformanceTickTimestamp;
@@ -447,7 +447,7 @@ public partial class MainWindow : Window
         return name[..Math.Min(name.Length, 100)];
     }
 
-    private static void WriteDiagnostic(string message) { }
+    private static void WriteDiagnostic(string message) => AppLog.Write("APP_DIAGNOSTIC", message);
     private int _activeSection;
     private bool _wasWindowMinimized;
     private bool _youtubeInitialized;
