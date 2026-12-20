@@ -2327,7 +2327,7 @@ internal sealed class VkMusicWorkspace : UserControl
         section.Children.Add(header);
         section.Children.Add(new TextBlock
         {
-            Text = "Аудиозаписи и плейлисты из публикаций друзей и сообществ",
+            Text = "Аудиозаписи и плейлисты из публикаций сообществ VK",
             FontSize = 11, Foreground = Brush("#858585"),
             Margin = new Thickness(1, 0, 0, 13)
         });
