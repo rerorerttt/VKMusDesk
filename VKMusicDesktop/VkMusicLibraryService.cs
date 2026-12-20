@@ -1075,7 +1075,7 @@ internal sealed class VkMusicLibraryService
                 WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_ADD_BATCH_REQUEST", new
                 {
                     method = "execute.addAudioToPlaylist",
-                    parameter = "audios",
+                    parameter = "audio_ids",
                     playlist_id = playlistId,
                     batch_number = batchIndex + 1,
                     batch_count = batchCount,
@@ -1239,9 +1239,9 @@ internal sealed class VkMusicLibraryService
         }, cancellationToken, TimeSpan.FromSeconds(45));
 
         JsonElement response = UnwrapResponse(result.RootElement);
-        // audio.get may return playlist metadata alongside its authoritative
-        // "audios" page. Never recursively parse the whole envelope: doing so
-        // can count the same tracks again from nested playlist preview metadata.
+        // VK Official execute.getPlaylist returns the requested page as the
+        // top-level "audios" array. Ignore nested playlist preview metadata:
+        // it may contain a separate preview and must not be counted as page rows.
         JsonElement audioRecords = GetAudioRecordsPayload(response);
         IReadOnlyList<VkMusicTrack> tracks = ParseTracks(audioRecords, deduplicate: false);
         int rawCount = CountTrackRecords(audioRecords);
