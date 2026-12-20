@@ -4229,7 +4229,6 @@ internal sealed class VkMusicWorkspace : UserControl
     {
         foreach (string candidate in candidates)
         {
-            if (image.Tag is not long activeRequest || activeRequest != requestId) return;
             if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) ||
                 (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
                 continue;
