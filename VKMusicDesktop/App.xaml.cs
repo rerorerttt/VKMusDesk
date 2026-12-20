@@ -10,13 +10,52 @@ using System.Windows;
 
 namespace VKMusicDesktop;
 
-// General diagnostic logging is intentionally disabled. The only optional log is
-// the low-frequency performance sampler below.
+// Shared application log. It is always enabled so failures can be diagnosed
+// even when the optional performance sampler is disabled.
 internal static class AppLog
 {
-    public static bool IsEnabled => false;
+    private static readonly object Sync = new();
+    private const long MaxLogBytes = 16L * 1024 * 1024;
+    public static readonly string LogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusicDesktop", "VKMusDesk.log");
+
+    public static bool IsEnabled => true;
     public static void SetEnabled(bool enabled) { }
-    public static void Write(string source, string details) { }
+
+    public static void Write(string source, string details)
+    {
+        try
+        {
+            lock (Sync)
+            {
+                string? directory = Path.GetDirectoryName(LogPath);
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= MaxLogBytes)
+                    File.Move(LogPath, LogPath + ".1", overwrite: true);
+
+                string line = JsonSerializer.Serialize(new
+                {
+                    timestamp_utc = DateTimeOffset.UtcNow,
+                    process_id = Environment.ProcessId,
+                    thread_id = Environment.CurrentManagedThreadId,
+                    source,
+                    details
+                }) + Environment.NewLine;
+
+                using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.Write(line);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            try { Debug.WriteLine("AppLog write failed: " + ex); } catch { }
+        }
+    }
+
     public static void ConfigureNativeCrashDumps() { }
 }
 
