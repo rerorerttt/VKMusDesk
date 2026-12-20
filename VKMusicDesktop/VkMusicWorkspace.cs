@@ -109,7 +109,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _artistMixSelectionSaved;
     private bool _artistMixSelectionSaveAttempted;
     private bool _savingArtistMixSelection;
-    private string _artistMixSelectionAttemptedIdentity = "";
     private bool _isMyPlaylistsView;
     private bool _hasMoreTrackPages;
     private bool _hasMorePlaylistPages;
@@ -2191,7 +2190,6 @@ internal sealed class VkMusicWorkspace : UserControl
         _artistMixPrefetchTask = null;
         _artistMixSelectionSaved = false;
         _artistMixSelectionSaveAttempted = false;
-        _artistMixSelectionAttemptedIdentity = mix.MixId + "_" + mix.EntityId;
         _savingArtistMixSelection = false;
         _similarQueue.Clear();
         _similarQueueIndex = -1;
