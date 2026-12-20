@@ -1212,7 +1212,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         _similarWarmupIdentity = identity;
         // Use VK's native similar-track results without a second app-side genre filter.
-        const int warmupBatchSize = 20;
+        const int warmupBatchSize = 1;
         _similarWarmupTask = _getSimilarTracks!(track, 0, warmupBatchSize,
             "similar-warmup-" + Guid.NewGuid().ToString("N"));
         return _similarWarmupTask;
@@ -1291,7 +1291,7 @@ internal sealed class VkMusicWorkspace : UserControl
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
-            const int initialBatchSize = 20;
+            const int initialBatchSize = 1;
             const int maximumFallbackPages = 4;
             IReadOnlyList<VkMusicTrack> page;
             try
@@ -4640,7 +4640,7 @@ internal sealed class VkMusicWorkspace : UserControl
         VkMusicPlaylist[] snapshot = playlists
             .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
-        const int firstBatch = 10;
+        const int firstBatch = 20;
         int initialCount = Math.Min(firstBatch, snapshot.Length);
         for (int i = 0; i < initialCount; i++)
             AddPlaylistCard(wrap, snapshot[i]);
@@ -4656,7 +4656,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddPlaylistCard(wrap, playlists[i]);
-            if ((i - start + 1) % 10 == 0)
+            if ((i - start + 1) % 20 == 0)
                 await Dispatcher.Yield(DispatcherPriority.Background);
         }
     }
@@ -4668,7 +4668,7 @@ internal sealed class VkMusicWorkspace : UserControl
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
         string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
-        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl, coverSize * 3);
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl, compact ? coverSize * 2 : 256);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
