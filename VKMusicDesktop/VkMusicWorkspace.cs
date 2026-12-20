@@ -2544,7 +2544,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         if (!string.IsNullOrWhiteSpace(heroCoverUrl))
         {
-            var heroImage = CreateCoverImage(heroCoverUrl, 320);
+            var heroImage = CreateCoverImage(heroCoverUrl, 694);
             heroImage.Width = 694;
             heroImage.Height = 694;
             heroImage.Stretch = Stretch.Uniform;
