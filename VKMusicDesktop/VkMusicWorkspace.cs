@@ -2471,7 +2471,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var avatar = CreateCoverImage(avatarUrl, 100); // Fetch/decode a lightweight 100px avatar.
+            var avatar = CreateCoverImage(avatarUrl, 300); // Decode a crisp 300px source for the 158px card.
             avatar.Width = avatarSize;
             avatar.Height = avatarSize;
             avatar.Clip = new EllipseGeometry(new Rect(0, 0, avatarSize, avatarSize));
