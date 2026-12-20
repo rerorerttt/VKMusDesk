@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows.Media.Media3D;
 using System.Windows;
@@ -79,6 +80,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private string _similarWarmupIdentity = "";
     private Task<IReadOnlyList<VkMusicTrack>>? _similarWarmupTask;
     private static long _coverLoadSequence;
+    private static readonly HttpClient CoverHttpClient = new();
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
@@ -4219,50 +4221,58 @@ internal sealed class VkMusicWorkspace : UserControl
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        _ = LoadCoverImageAsync(image, candidates, requestId, size);
+    }
 
-        void TryLoad(int candidateIndex, bool bypassCache)
+    private static async Task LoadCoverImageAsync(
+        Image image, string[] candidates, long requestId, double size)
+    {
+        foreach (string candidate in candidates)
         {
-            if (image.Tag is not long activeRequest || activeRequest != requestId || candidateIndex >= candidates.Length)
-                return;
-            if (!Uri.TryCreate(candidates[candidateIndex], UriKind.Absolute, out Uri? uri) ||
+            if (image.Tag is not long activeRequest || activeRequest != requestId) return;
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) ||
                 (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-            {
-                TryLoad(candidateIndex + 1, false);
-                return;
-            }
+                continue;
             try
             {
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnDemand;
-                bitmap.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
-                if (bypassCache)
-                    bitmap.UriCachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.Reload);
-                bitmap.DownloadCompleted += (_, _) =>
-                    image.Dispatcher.BeginInvoke(new Action(() =>
+                // Shared HttpClient starts all card requests concurrently, avoiding
+                // WPF's per-URI image download queue. Decode off the UI thread.
+                byte[] bytes = await CoverHttpClient.GetByteArrayAsync(uri).ConfigureAwait(false);
+                BitmapSource bitmap = await Task.Run(() =>
+                {
+                    using var stream = new MemoryStream(bytes, writable: false);
+                    var decoded = new BitmapImage();
+                    decoded.BeginInit();
+                    decoded.CacheOption = BitmapCacheOption.OnLoad;
+                    decoded.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
+                    decoded.StreamSource = stream;
+                    decoded.EndInit();
+                    decoded.Freeze();
+                    return (BitmapSource)decoded;
+                }).ConfigureAwait(false);
+                await image.Dispatcher.InvokeAsync(() =>
+                {
+                    if (image.Tag is long current && current == requestId)
                     {
-                        if (image.Tag is long current && current == requestId && ReferenceEquals(image.Source, bitmap))
-                            image.Opacity = 1;
-                    }), DispatcherPriority.Background);
-                bitmap.DownloadFailed += (_, _) =>
-                    image.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (image.Tag is long current && current == requestId && ReferenceEquals(image.Source, bitmap))
-                        {
-                            image.Source = null;
-                            image.Opacity = 0;
-                            TryLoad(candidateIndex + 1, true);
-                        }
-                    }), DispatcherPriority.Background);
-                bitmap.UriSource = uri;
-                bitmap.EndInit();
-                image.Source = bitmap;
-                // Each BitmapImage downloads independently; no shared semaphore serializes covers.
-                image.Opacity = 1;
+                        image.Source = bitmap;
+                        image.Opacity = 1;
+                    }
+                }, DispatcherPriority.Background);
+                return;
             }
-            catch { TryLoad(candidateIndex + 1, true); }
+            catch
+            {
+                // Try the alternate VK cover URL if the preferred image fails.
+            }
         }
-        TryLoad(0, false);
+        await image.Dispatcher.InvokeAsync(() =>
+        {
+            if (image.Tag is long current && current == requestId)
+            {
+                image.Source = null;
+                image.Opacity = 0;
+            }
+        }, DispatcherPriority.Background);
     }
 
     private void BuildCoverPreviewOverlay(Grid root)
@@ -4640,13 +4650,11 @@ internal sealed class VkMusicWorkspace : UserControl
         VkMusicPlaylist[] snapshot = playlists
             .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
-        const int firstBatch = 20;
-        int initialCount = Math.Min(firstBatch, snapshot.Length);
-        for (int i = 0; i < initialCount; i++)
+        // Build the complete VK page in one UI pass so every cover request
+        // starts together instead of appearing as successive card batches.
+        for (int i = 0; i < snapshot.Length; i++)
             AddPlaylistCard(wrap, snapshot[i]);
-        _playlistRenderTask = initialCount < snapshot.Length
-            ? AppendPlaylistCardsAsync(wrap, snapshot, initialCount, generation)
-            : Task.CompletedTask;
+        _playlistRenderTask = Task.CompletedTask;
         SetStatus(snapshot.Length + (albums ? " альбомов" : " плейлистов"));
     }
 
@@ -4656,9 +4664,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddPlaylistCard(wrap, playlists[i]);
-            if ((i - start + 1) % 20 == 0)
-                await Dispatcher.Yield(DispatcherPriority.Background);
         }
+        await Task.CompletedTask;
     }
 
     private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist,
@@ -4667,8 +4674,9 @@ internal sealed class VkMusicWorkspace : UserControl
         double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
-        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
-        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl, compact ? coverSize * 2 : 256);
+        // Use the compact cover URL first; the full-size image is fallback only.
+        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.CoverUrl) ? playlist.FullCoverUrl : playlist.CoverUrl;
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.FullCoverUrl, compact ? coverSize * 2 : 256);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
