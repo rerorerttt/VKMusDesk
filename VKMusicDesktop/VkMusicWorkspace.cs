@@ -24,6 +24,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
     private readonly Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? _getSimilarTracks;
     private readonly Action<string>? _statusChanged;
+    private readonly Func<VkMusicTrack, Task<VkMusicTrack>>? _prepareTrackStream;
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
@@ -201,7 +202,8 @@ internal sealed class VkMusicWorkspace : UserControl
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null,
         Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? getSimilarTracks = null,
-        Action<string>? statusChanged = null)
+        Action<string>? statusChanged = null,
+        Func<VkMusicTrack, Task<VkMusicTrack>>? prepareTrackStream = null)
     {
         _library = library;
         _playTrack = playTrack;
@@ -215,6 +217,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _showSpectrogram = showSpectrogram;
         _getSimilarTracks = getSimilarTracks;
         _statusChanged = statusChanged;
+        _prepareTrackStream = prepareTrackStream;
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
@@ -1220,7 +1223,11 @@ internal sealed class VkMusicWorkspace : UserControl
         string identity = track.OwnerId + "_" + track.Id;
         try
         {
-            await GetOrStartSimilarWarmup(track);
+            VkMusicRecommendationPage page = await GetOrStartSimilarWarmup(track);
+            // Stream preparation is detached from recommendation loading.
+            // It must never change the queue or delay opening the similar-tracks view.
+            if (_prepareTrackStream is not null && page.Tracks.Count > 0)
+                _ = ObservePreparedSimilarTrackAsync(page.Tracks[0]);
         }
         catch
         {
@@ -1232,6 +1239,12 @@ internal sealed class VkMusicWorkspace : UserControl
                 _similarWarmupIdentity = "";
             }
         }
+    }
+
+    private async Task ObservePreparedSimilarTrackAsync(VkMusicTrack track)
+    {
+        try { await _prepareTrackStream!(track); }
+        catch { /* Stream prefetch is optional; playback retries on demand. */ }
     }
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
@@ -2346,8 +2359,9 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(-112, 10, 0, 22),
-            HorizontalAlignment = HorizontalAlignment.Center
+            Margin = new Thickness(0, 10, 0, 22),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            RenderTransform = new TranslateTransform(-189, 0)
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -4162,13 +4176,6 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(header);
     }
 
-    private static HttpClient CreateCoverHttpClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.00225");
-        return client;
-    }
-
     private static Image CreateCoverImage(string url, double size, string fallbackUrl = "")
     {
         var image = new Image { Width = size, Height = size, Stretch = Stretch.UniformToFill };
@@ -4176,78 +4183,60 @@ internal sealed class VkMusicWorkspace : UserControl
         return image;
     }
 
-    private static async void LoadCoverImage(Image image, string url, double size, string fallbackUrl = "")
+    private static void LoadCoverImage(Image image, string url, double size, string fallbackUrl = "")
     {
         long requestId = Interlocked.Increment(ref _coverLoadSequence);
         image.Tag = requestId;
         image.Opacity = 0;
         image.Source = null;
-
         string[] candidates = new[] { url, fallbackUrl }
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        if (candidates.Length == 0) return;
 
-        try
+        void TryLoad(int candidateIndex, bool bypassCache)
         {
-            await CoverDownloadGate.WaitAsync();
+            if (image.Tag is not long activeRequest || activeRequest != requestId || candidateIndex >= candidates.Length)
+                return;
+            if (!Uri.TryCreate(candidates[candidateIndex], UriKind.Absolute, out Uri? uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            {
+                TryLoad(candidateIndex + 1, false);
+                return;
+            }
             try
             {
-                foreach (string candidate in candidates)
-                {
-                    if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) ||
-                        (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-                        continue;
-
-                    try
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnDemand;
+                bitmap.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
+                if (bypassCache)
+                    bitmap.UriCachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.Reload);
+                bitmap.DownloadCompleted += (_, _) =>
+                    image.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        using HttpResponseMessage response = await CoverHttpClient.GetAsync(
-                            uri, HttpCompletionOption.ResponseHeadersRead);
-                        if (!response.IsSuccessStatusCode) continue;
-                        if (response.Content.Headers.ContentLength is long length && length > 20 * 1024 * 1024)
-                            continue;
-
-                        byte[] bytes = await response.Content.ReadAsByteArrayAsync();
-                        if (bytes.Length == 0 || bytes.Length > 20 * 1024 * 1024) continue;
-
-                        BitmapImage bitmap;
-                        using (var stream = new MemoryStream(bytes, writable: false))
+                        if (image.Tag is long current && current == requestId && ReferenceEquals(image.Source, bitmap))
+                            image.Opacity = 1;
+                    }), DispatcherPriority.Background);
+                bitmap.DownloadFailed += (_, _) =>
+                    image.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (image.Tag is long current && current == requestId && ReferenceEquals(image.Source, bitmap))
                         {
-                            bitmap = new BitmapImage();
-                            bitmap.BeginInit();
-                            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                            bitmap.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
-                            bitmap.StreamSource = stream;
-                            bitmap.EndInit();
-                            bitmap.Freeze();
+                            image.Source = null;
+                            image.Opacity = 0;
+                            TryLoad(candidateIndex + 1, true);
                         }
-
-                        await image.Dispatcher.InvokeAsync(() =>
-                        {
-                            if (image.Tag is long activeRequest && activeRequest == requestId)
-                            {
-                                image.Source = bitmap;
-                                image.Opacity = 1;
-                            }
-                        }, DispatcherPriority.Background);
-                        return;
-                    }
-                    catch
-                    {
-                        // Try the alternate VK cover URL before leaving the placeholder visible.
-                    }
-                }
+                    }), DispatcherPriority.Background);
+                bitmap.UriSource = uri;
+                bitmap.EndInit();
+                image.Source = bitmap;
+                // Each BitmapImage downloads independently; no shared semaphore serializes covers.
+                image.Opacity = 1;
             }
-            finally
-            {
-                CoverDownloadGate.Release();
-            }
+            catch { TryLoad(candidateIndex + 1, true); }
         }
-        catch
-        {
-            // A failed image request must not leave a black image surface or break the UI.
-        }
+        TryLoad(0, false);
     }
 
     private void BuildCoverPreviewOverlay(Grid root)
