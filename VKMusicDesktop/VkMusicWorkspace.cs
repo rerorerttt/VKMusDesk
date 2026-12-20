@@ -2514,7 +2514,7 @@ internal sealed class VkMusicWorkspace : UserControl
         source.Children.Add(new TextBlock
         {
             Text = entry.SourceName, FontSize = 12, FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("#EAEAEA"), TextTrimming = TextTrimming.CharacterEllipsis
+            Foreground = Brush("#EAEAEA"), TextWrapping = TextWrapping.Wrap
         });
         source.Children.Add(new TextBlock
         {
