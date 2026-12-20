@@ -572,7 +572,7 @@ internal sealed class VkMusicLibraryService
                 {
                     string name = property.Name;
                     string lowerName = name.ToLowerInvariant();
-                    if (lowerName.Contains("access_key") || lowerName.Contains("token") ||
+                    if (lowerName.Contains("access_key") || lowerName.Contains("accesskey") || lowerName.Contains("token") ||
                         lowerName.Contains("secret") || lowerName.Contains("authorization") ||
                         lowerName == "url" || lowerName.EndsWith("_url", StringComparison.Ordinal))
                         properties[name] = "[REDACTED]";
@@ -1268,6 +1268,7 @@ internal sealed class VkMusicLibraryService
                 offset,
                 raw_record_count = rawCount,
                 parsed_record_count = page.Count,
+                sanitized_raw_response = SanitizeVkPayload(response),
                 parsed_tracks = page.Select(TrackDiagnostic).ToArray()
             });
 
