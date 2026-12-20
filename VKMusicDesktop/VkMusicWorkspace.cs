@@ -97,6 +97,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private int _searchPreviewGeneration;
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
     private bool _playbackHistoryLoaded;
+    private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
+    private int _artistMixSelectionGeneration;
     private bool _isMyPlaylistsView;
     private bool _hasMoreTrackPages;
     private bool _hasMorePlaylistPages;
@@ -477,13 +479,16 @@ internal sealed class VkMusicWorkspace : UserControl
         var playlists = MakeNavButton("Плейлисты");
         playlists.Click += async (_, _) => await LoadPlaylistsAsync();
         Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
+        var artistMix = MakeNavButton("Микс по артистам");
+        artistMix.Click += async (_, _) => await LoadArtistMixAsync();
+        Grid.SetColumn(artistMix, 2); grid.Children.Add(artistMix);
         var history = MakeNavButton("История");
         history.Click += async (_, _) => await LoadHistoryAsync();
-        Grid.SetColumn(history, 2); grid.Children.Add(history);
+        Grid.SetColumn(history, 3); grid.Children.Add(history);
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
-        Grid.SetColumn(back, 3); grid.Children.Add(back);
+        Grid.SetColumn(back, 4); grid.Children.Add(back);
 
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
@@ -1950,6 +1955,142 @@ internal sealed class VkMusicWorkspace : UserControl
             _playlistPageOffset = playlists.Count;
             _hasMorePlaylistPages = playlists.Count > 0;
         }, "Загрузка плейлистов…");
+    }
+
+    private async Task LoadArtistMixAsync()
+    {
+        ++_artistMixSelectionGeneration;
+        _catalogBackStack.Clear();
+        _isHistoryView = false;
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _isSimilarMode = false;
+        _similarSeedTrack = null;
+        UpdateSimilarSaveButton();
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
+        _openedPlaylist = null;
+        _playlistWrapHost = null;
+        _backButton.Visibility = Visibility.Collapsed;
+
+        await RunLoadAsync(async () =>
+        {
+            _artistMixes = await _library.GetArtistMixesAsync();
+            if (_artistMixes.Count == 0)
+            {
+                _content.Children.Add(new TextBlock
+                {
+                    Text = "Микс по артистам", FontSize = 23,
+                    FontWeight = FontWeights.SemiBold, Foreground = Brush("#F5F5F5"),
+                    Margin = new Thickness(0, 0, 0, 18)
+                });
+                _content.Children.Add(new TextBlock
+                {
+                    Text = "VK пока не предоставил подборки исполнителей для этого аккаунта.",
+                    FontSize = 13, Foreground = Brush("#A1A1A1")
+                });
+                SetStatus("Нет доступных миксов по артистам");
+                return;
+            }
+
+            await SelectArtistMixAsync(_artistMixes[0]);
+        }, "Загрузка «Микс по артистам»…");
+    }
+
+    private async Task SelectArtistMixAsync(VkMusicArtistMix mix)
+    {
+        int selectionGeneration = ++_artistMixSelectionGeneration;
+        int pageGeneration = _renderGeneration;
+        SetStatus("Загрузка микса: " + mix.Title + "…");
+        try
+        {
+            IReadOnlyList<VkMusicTrack> tracks = await _library.GetArtistMixTracksAsync(
+                mix, append: 0, count: 100);
+            if (selectionGeneration != _artistMixSelectionGeneration ||
+                pageGeneration != _renderGeneration)
+                return;
+
+            ShowTracks(tracks, "Микс по артистам — " + mix.Title);
+            _content.Children.Insert(1, BuildArtistMixCards(mix));
+            SetStatus(mix.Title + " · " + tracks.Count + " треков");
+        }
+        catch (Exception ex)
+        {
+            if (selectionGeneration == _artistMixSelectionGeneration &&
+                pageGeneration == _renderGeneration)
+                SetStatus("Не удалось загрузить микс «" + mix.Title + "»: " + ex.Message);
+        }
+    }
+
+    private UIElement BuildArtistMixCards(VkMusicArtistMix selectedMix)
+    {
+        var strip = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (VkMusicArtistMix mix in _artistMixes)
+        {
+            bool selected = string.Equals(mix.MixId, selectedMix.MixId, StringComparison.Ordinal) &&
+                string.Equals(mix.EntityId, selectedMix.EntityId, StringComparison.Ordinal);
+            var tile = new StackPanel
+            {
+                Width = 194, Height = 238, Margin = new Thickness(0, 0, 12, 0)
+            };
+            tile.Children.Add(new TextBlock
+            {
+                Text = mix.Title, FontSize = 19, FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 54, TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(13, 12, 10, 4)
+            });
+            tile.Children.Add(new TextBlock
+            {
+                Text = mix.Subtitle, FontSize = 11, Foreground = Brush("#E4EEFF"),
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 34,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(13, 0, 10, 5)
+            });
+            tile.Children.Add(new Border { Height = 8, Background = Brushes.Transparent });
+            var image = CreateCoverImage(mix.ImageUrl, 112);
+            image.Clip = new EllipseGeometry(new Rect(0, 0, 112, 112));
+            tile.Children.Add(new Border
+            {
+                Width = 112, Height = 112, CornerRadius = new CornerRadius(56),
+                Background = Brush("#101010"), ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = image, Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var card = new Border
+            {
+                Width = 194, Height = 238, CornerRadius = new CornerRadius(12),
+                Background = Brush("#0752D2"),
+                BorderBrush = selected ? Brush("#FFFFFF") : Brush("#1D6CE8"),
+                BorderThickness = new Thickness(selected ? 2 : 1),
+                ClipToBounds = true, Child = tile
+            };
+            var choose = new Button
+            {
+                Content = card, Width = 194, Height = 238,
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                Padding = new Thickness(0), Cursor = Cursors.Hand,
+                ToolTip = "Открыть микс: " + mix.Title
+            };
+            choose.Click += async (_, _) => await SelectArtistMixAsync(mix);
+            strip.Children.Add(choose);
+        }
+
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Выберите исполнителя", FontSize = 13,
+            FontWeight = FontWeights.SemiBold, Foreground = Brush("#D8D8D8"),
+            Margin = new Thickness(0, 0, 0, 9)
+        });
+        panel.Children.Add(new ScrollViewer
+        {
+            Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Height = 250
+        });
+        return panel;
     }
 
     private void RequestMoreLibraryItems()
