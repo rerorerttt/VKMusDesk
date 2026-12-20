@@ -24,7 +24,7 @@ internal sealed record VkMusicPlaylist(
 /// </summary>
 internal sealed class VkMusicLibraryService
 {
-    public const int SimilarPlaylistMaxTracks = 80;
+    public const int SimilarPlaylistMaxTracks = 200;
     public const int SimilarPlaylistBatchSize = 20;
 
     private readonly CoreWebView2 _web;
