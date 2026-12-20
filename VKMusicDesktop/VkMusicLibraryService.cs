@@ -609,13 +609,21 @@ internal sealed class VkMusicLibraryService
             "Проверка наличия трека остановлена: библиотека VK превысила безопасный предел чтения.");
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(
+        int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
+    {
+        var page = await GetMyPlaylistsPageAsync(offset, count, cancellationToken, filters);
+        return page.Items;
+    }
+
+    public async Task<(IReadOnlyList<VkMusicPlaylist> Items, int RawCount)> GetMyPlaylistsPageAsync(
+        int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         await EnsureUserAsync();
         var parameters = new Dictionary<string, object?>
         {
             ["owner_id"] = _userId,
-            ["count"] = Math.Clamp(count, 1, 200),
+            ["count"] = Math.Clamp(count, 1, 100),
             ["offset"] = Math.Max(0, offset)
         };
         string normalizedFilter = (filters ?? "").Trim().ToLowerInvariant();
@@ -623,8 +631,11 @@ internal sealed class VkMusicLibraryService
             parameters["filters"] = normalizedFilter;
 
         using JsonDocument result = await CallApiAsync("audio.getPlaylists", parameters, cancellationToken);
-        return ParsePlaylists(UnwrapResponse(result.RootElement),
-            string.Equals(normalizedFilter, "albums", StringComparison.Ordinal));
+        JsonElement response = UnwrapResponse(result.RootElement);
+        int rawCount = CountPlaylistRecords(response);
+        IReadOnlyList<VkMusicPlaylist> items = ParsePlaylists(
+            response, string.Equals(normalizedFilter, "albums", StringComparison.Ordinal));
+        return (items, rawCount);
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -1962,6 +1973,26 @@ internal sealed class VkMusicLibraryService
         return result;
     }
 
+    private static int CountPlaylistRecords(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            int total = 0;
+            foreach (JsonElement child in node.EnumerateArray())
+                total += CountPlaylistRecords(child);
+            return total;
+        }
+        if (node.ValueKind != JsonValueKind.Object) return 0;
+        if (TryString(node, "id", out _) && TryString(node, "owner_id", out _))
+            return 1;
+
+        int nestedTotal = 0;
+        foreach (JsonProperty property in node.EnumerateObject())
+            if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                nestedTotal += CountPlaylistRecords(property.Value);
+        return nestedTotal;
+    }
+
     private static void CollectPlaylists(JsonElement node, List<VkMusicPlaylist> result, HashSet<string> seen, bool albums)
     {
         if (node.ValueKind == JsonValueKind.Array)
@@ -1980,7 +2011,7 @@ internal sealed class VkMusicLibraryService
             if (seen.Add(key))
             {
                 string cover = FindCoverUrl(node, thumbnail: true);
-                string fullCover = FindCoverUrl(node);
+                string fullCover = FindCoverUrl(node, minimumDimension: 504);
                 bool isAlbum = albums || IsAlbumEntry(node);
                 result.Add(new VkMusicPlaylist(id, owner, title,
                     FirstString(node, "description"), cover,
@@ -2064,8 +2095,8 @@ internal sealed class VkMusicLibraryService
                 : new[] { "photo_100", "photo_50", "photo_135", "photo_200", "photo_256", "photo_270",
                           "photo_300", "photo_600", "photo_807", "photo_1280", "photo_1600",
                           "photo_1920", "photo_2560", "url", "cover_url" }
-            : new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280", "photo_1200",
-                      "photo_807", "photo_600", "photo_300", "photo_270", "photo_200", "photo_135",
+            : new[] { "photo_600", "photo_807", "photo_1280", "photo_1200", "photo_1600", "photo_1920",
+                      "photo_2560", "photo_300", "photo_270", "photo_200", "photo_135",
                       "photo_100", "photo_50", "url", "cover_url" };
 
         foreach (string name in names)
