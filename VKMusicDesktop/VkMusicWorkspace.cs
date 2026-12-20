@@ -1175,22 +1175,41 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             VkMusicRecommendationPage page = await _getSimilarTracks(sourceTrack, 0, 100, "initial-similar-" + Guid.NewGuid().ToString("N"));
             _similarOffset = page.RawCount;
-            foreach (VkMusicTrack track in page.Tracks)
+            int rejectedCount = page.RejectedCount;
+            string styleProfile = page.StyleProfile;
+
+            void AddFilteredPage(VkMusicRecommendationPage filteredPage)
             {
-                string key = track.OwnerId + "_" + track.Id;
-                if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
-                if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
+                foreach (VkMusicTrack track in filteredPage.Tracks)
+                {
+                    string key = track.OwnerId + "_" + track.Id;
+                    if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
+                    if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
+                }
             }
+
+            AddFilteredPage(page);
             _similarHasMorePages = page.RawCount >= 100;
+            for (int attempt = 0; _similarQueue.Count == 0 && _similarHasMorePages && attempt < 3; attempt++)
+            {
+                page = await _getSimilarTracks(sourceTrack, _similarOffset, 100,
+                    "initial-similar-more-" + Guid.NewGuid().ToString("N"));
+                _similarOffset += page.RawCount;
+                rejectedCount += page.RejectedCount;
+                styleProfile = page.StyleProfile;
+                AddFilteredPage(page);
+                _similarHasMorePages = page.RawCount >= 100;
+            }
+
             if (_similarQueue.Count == 0)
             {
                 _isSimilarMode = false;
-                SetStatus("Не найдено треков с подтверждённым сходством по стилю: " + page.StyleProfile);
+                SetStatus("Не найдено треков с подтверждённым сходством по стилю: " + styleProfile);
                 return;
             }
 
             UpdateSimilarSaveButton();
-            SetStatus("Похожие по стилю · " + _similarQueue.Count + " найдено, исключено " + page.RejectedCount);
+            SetStatus("Похожие по стилю · " + _similarQueue.Count + " найдено, исключено " + rejectedCount);
             await PlaySimilarAtAsync(0);
         }
         catch (Exception ex)
