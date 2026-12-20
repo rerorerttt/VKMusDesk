@@ -1221,6 +1221,34 @@ internal sealed class VkMusicWorkspace : UserControl
         if (!_isSimilarMode || _similarSeedTrack is null || _savingSimilarSelection || _similarSelectionSaved)
             return;
 
+        string operationId = Guid.NewGuid().ToString("N");
+        void Log(string stage, object details) => AppLog.Write(
+            "SIMILAR_PLAYLIST_DIAGNOSTICS",
+            JsonSerializer.Serialize(new { operation_id = operationId, stage, details }));
+
+        Log("SAVE_CLICKED", new
+        {
+            queue_count = _similarQueue.Count,
+            offset = _similarOffset,
+            has_more_pages = _similarHasMorePages,
+            seed = new
+            {
+                owner_id = _similarSeedTrack.OwnerId,
+                audio_id = _similarSeedTrack.Id,
+                artist = _similarSeedTrack.Artist,
+                title = _similarSeedTrack.Title
+            },
+            initial_queue = _similarQueue.Select((track, index) => new
+            {
+                index,
+                owner_id = track.OwnerId,
+                audio_id = track.Id,
+                artist = track.Artist,
+                title = track.Title,
+                deduplication_key = VkMusicLibraryService.GetTrackDeduplicationKey(track)
+            }).ToArray()
+        });
+
         _savingSimilarSelection = true;
         UpdateSimilarSaveButton();
         try
@@ -1232,30 +1260,96 @@ internal sealed class VkMusicWorkspace : UserControl
             string seedIdentity = _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id;
             seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(_similarSeedTrack));
             seenTrackIdentities.Add(seedIdentity);
+            int duplicateIdentityCount = 0, duplicateSongCount = 0, seedRepeatCount = 0;
 
-            void AddUniqueTracks(IEnumerable<VkMusicTrack> candidates)
+            void AddUniqueTracks(IEnumerable<VkMusicTrack> candidates, string source)
             {
+                int candidateIndex = 0;
                 foreach (VkMusicTrack track in candidates)
                 {
-                    if (tracks.Count >= 600) break;
                     string identity = track.OwnerId + "_" + track.Id;
-                    if (identity == seedIdentity || seenTrackIdentities.Contains(identity)) continue;
-                    if (seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(track)))
+                    string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
+                    string decision;
+                    if (tracks.Count >= 600)
                     {
-                        seenTrackIdentities.Add(identity);
-                        tracks.Add(track);
+                        decision = "limit_reached";
                     }
+                    else if (identity == seedIdentity)
+                    {
+                        seedRepeatCount++;
+                        decision = "seed_track";
+                    }
+                    else if (!seenTrackIdentities.Add(identity))
+                    {
+                        duplicateIdentityCount++;
+                        decision = "duplicate_vk_identity";
+                    }
+                    else if (!seenSongs.Add(songKey))
+                    {
+                        duplicateSongCount++;
+                        decision = "duplicate_artist_title";
+                    }
+                    else
+                    {
+                        tracks.Add(track);
+                        decision = "accepted";
+                    }
+
+                    Log("RECOMMENDATION_TRACK_DECISION", new
+                    {
+                        source,
+                        candidate_index = candidateIndex++,
+                        decision,
+                        identity,
+                        song_key = songKey,
+                        artist = track.Artist,
+                        title = track.Title
+                    });
                 }
             }
 
-            AddUniqueTracks(_similarQueue);
+            AddUniqueTracks(_similarQueue, "INITIAL_QUEUE");
 
-            // Save at most 600 unique tracks; keep fetching only while the cap
-            // has not been reached. Raw page counts still drive the VK offset.
             while (tracks.Count < 600 && _similarHasMorePages && _getSimilarTracks is not null)
             {
-                IReadOnlyList<VkMusicTrack> page =
-                    await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100);
+                int requestedOffset = _similarOffset;
+                Log("RECOMMENDATION_PAGE_REQUEST", new
+                {
+                    offset = requestedOffset,
+                    count = 100,
+                    unique_collected = tracks.Count
+                });
+
+                IReadOnlyList<VkMusicTrack> page;
+                try
+                {
+                    page = await _getSimilarTracks(_similarSeedTrack, requestedOffset, 100);
+                }
+                catch (Exception pageError)
+                {
+                    Log("RECOMMENDATION_PAGE_ERROR", new
+                    {
+                        offset = requestedOffset,
+                        error = pageError.ToString()
+                    });
+                    throw;
+                }
+
+                Log("RECOMMENDATION_PAGE_RESPONSE", new
+                {
+                    requested_offset = requestedOffset,
+                    raw_page_count = page.Count,
+                    tracks = page.Select((track, index) => new
+                    {
+                        index,
+                        owner_id = track.OwnerId,
+                        audio_id = track.Id,
+                        artist = track.Artist,
+                        title = track.Title,
+                        deduplication_key = VkMusicLibraryService.GetTrackDeduplicationKey(track)
+                    }).ToArray()
+                });
+
                 if (page.Count == 0)
                 {
                     _similarHasMorePages = false;
@@ -1268,12 +1362,50 @@ internal sealed class VkMusicWorkspace : UserControl
                 foreach (VkMusicTrack track in page)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
-                    if (identity == seedIdentity) continue;
-                    if (_similarSeenTrackIds.Add(identity))
+                    bool addedToQueue = _similarSeenTrackIds.Add(identity);
+                    if (identity != seedIdentity && addedToQueue)
                         _similarQueue.Add(track);
+
+                    Log("QUEUE_TRACK_DECISION", new
+                    {
+                        identity,
+                        added_to_queue = identity != seedIdentity && addedToQueue,
+                        is_seed = identity == seedIdentity,
+                        artist = track.Artist,
+                        title = track.Title
+                    });
                 }
-                AddUniqueTracks(page);
+
+                AddUniqueTracks(page, "RECOMMENDATION_PAGE_OFFSET_" + requestedOffset);
+                Log("PAGE_PROCESSING_COMPLETE", new
+                {
+                    requested_offset = requestedOffset,
+                    next_offset = _similarOffset,
+                    has_more_pages = _similarHasMorePages,
+                    unique_collected = tracks.Count,
+                    queue_count = _similarQueue.Count,
+                    duplicate_vk_identity = duplicateIdentityCount,
+                    duplicate_artist_title = duplicateSongCount,
+                    seed_repeats = seedRepeatCount
+                });
             }
+
+            Log("SELECTION_FILTER_COMPLETE", new
+            {
+                unique_count = tracks.Count,
+                duplicate_vk_identity = duplicateIdentityCount,
+                duplicate_artist_title = duplicateSongCount,
+                seed_repeats = seedRepeatCount,
+                tracks = tracks.Select((track, index) => new
+                {
+                    index,
+                    owner_id = track.OwnerId,
+                    audio_id = track.Id,
+                    artist = track.Artist,
+                    title = track.Title,
+                    deduplication_key = VkMusicLibraryService.GetTrackDeduplicationKey(track)
+                }).ToArray()
+            });
 
             if (tracks.Count == 0)
                 throw new InvalidOperationException("VK не вернул уникальные треки для сохранения этой подборки.");
@@ -1287,13 +1419,26 @@ internal sealed class VkMusicWorkspace : UserControl
             string date = DateTime.Now.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
             string title = $"Подборка №{nextNumber} ({date})";
 
+            Log("PLAYLIST_CREATE_HANDOFF", new
+            {
+                title,
+                unique_count = tracks.Count,
+                existing_similar_playlist_titles = ownedPlaylists
+                    .Where(playlist => playlist.Title.StartsWith("Подборка", StringComparison.OrdinalIgnoreCase))
+                    .Select(playlist => new { playlist.Id, playlist.OwnerId, playlist.Title, playlist.TrackCount })
+                    .ToArray()
+            });
+
             SetStatus("Сохраняем " + tracks.Count + " уникальных треков в VK…");
-            await _library.CreatePlaylistWithTracksAsync(title, tracks);
+            await _library.CreatePlaylistWithTracksAsync(
+                title, tracks, diagnosticOperationId: operationId);
             _similarSelectionSaved = true;
             SetStatus(title + " · " + tracks.Count + " уникальных треков сохранено");
+            Log("SAVE_COMPLETED", new { title, unique_count = tracks.Count });
         }
         catch (Exception ex)
         {
+            Log("SAVE_FAILED", new { error_type = ex.GetType().FullName, error = ex.ToString() });
             SetStatus("Не удалось сохранить подборку: " + ex.Message);
         }
         finally
