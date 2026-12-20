@@ -1049,7 +1049,7 @@ internal sealed class VkMusicLibraryService
             WritePlaylistDiagnostic(operationId, "PLAYLIST_READY", new { playlist_id = playlistId, target_count = uniqueTracks.Count });
 
             int writtenCount = 0, skippedCount = 0, batchNumber = 0;
-            foreach (VkMusicTrack[] sourceBatch in uniqueTracks.Chunk(50))
+            foreach (VkMusicTrack[] sourceBatch in uniqueTracks.Chunk(200))
             {
                 batchNumber++;
                 cancellationToken.ThrowIfCancellationRequested();
