@@ -1413,11 +1413,11 @@ internal sealed class VkMusicLibraryService
             if (node.TryGetProperty("section", out JsonElement section) &&
                 section.ValueKind == JsonValueKind.Object &&
                 section.TryGetProperty("blocks", out JsonElement sectionBlocks) &&
-                sectionBlocks.ValueKind == JsonValueKind.Array)
+                sectionBlocks.ValueKind == JsonValueKind.Array && sectionBlocks.GetArrayLength() > 0)
                 return section;
 
             if (node.TryGetProperty("blocks", out JsonElement blocks) &&
-                blocks.ValueKind == JsonValueKind.Array &&
+                blocks.ValueKind == JsonValueKind.Array && blocks.GetArrayLength() > 0 &&
                 node.TryGetProperty("id", out _))
                 return node;
 
