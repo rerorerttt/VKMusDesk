@@ -77,8 +77,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly HashSet<string> _similarSeenTrackIds = new(StringComparer.Ordinal);
     private string _similarWarmupIdentity = "";
     private Task<VkMusicRecommendationPage>? _similarWarmupTask;
-    private static readonly HttpClient CoverHttpClient = CreateCoverHttpClient();
-    private static readonly SemaphoreSlim CoverDownloadGate = new(6, 6);
     private static long _coverLoadSequence;
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
