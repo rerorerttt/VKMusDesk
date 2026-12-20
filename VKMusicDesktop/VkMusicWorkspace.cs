@@ -2455,9 +2455,9 @@ internal sealed class VkMusicWorkspace : UserControl
             var choose = new Button
             {
                 Content = cardSurface,
-                Width = 236,
-                Height = 82,
-                Margin = new Thickness(0, 0, 10, 10),
+                Width = 246,
+                Height = 92,
+                Margin = new Thickness(0),
                 Padding = new Thickness(0),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
