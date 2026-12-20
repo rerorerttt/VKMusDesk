@@ -367,8 +367,10 @@ internal sealed class VkMusicLibraryService
             }
         }
 
-        string nextFrom = FirstString(response, "next_from");
-        return new VkMusicNewsFeedPage(entries, nextFrom, !string.IsNullOrWhiteSpace(nextFrom));
+        string nextFrom = FirstString(response, "next_from", "new_offset");
+        bool hasMore = !string.IsNullOrWhiteSpace(nextFrom) &&
+            !string.Equals(nextFrom, startFrom, StringComparison.Ordinal);
+        return new VkMusicNewsFeedPage(entries, nextFrom, hasMore);
     }
 
     private static IReadOnlyList<VkMusicPlaylist> ParseFeedPlaylists(JsonElement root)
