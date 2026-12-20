@@ -2627,6 +2627,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _isSimilarMode = false;
         _similarSeedTrack = null;
         _isArtistMixCatalogView = false;
+        _isNewsFeedPlaybackMode = false;
         _newsFeedHost = null;
         _newsFeedHasMorePages = false;
         _isArtistMixMode = true;
