@@ -395,7 +395,9 @@ internal sealed class VkMusicLibraryService
         string type = FirstString(node, "type", "attachment_type");
         bool isAudioPlaylistAttachment =
             type.Equals("audio_playlist", StringComparison.OrdinalIgnoreCase) ||
-            type.Equals("playlist", StringComparison.OrdinalIgnoreCase);
+            type.Equals("audio_album", StringComparison.OrdinalIgnoreCase) ||
+            type.Equals("playlist", StringComparison.OrdinalIgnoreCase) ||
+            type.Equals("album", StringComparison.OrdinalIgnoreCase);
 
         if (isAudioPlaylistAttachment && TryCreateFeedPlaylist(node, out VkMusicPlaylist? direct))
             AddFeedPlaylist(direct!, playlists, seen);
@@ -406,10 +408,14 @@ internal sealed class VkMusicLibraryService
                 continue;
 
             if (property.NameEquals("audio_playlist") ||
-                (isAudioPlaylistAttachment && property.NameEquals("playlist")))
+                property.NameEquals("audio_album") ||
+                (isAudioPlaylistAttachment &&
+                    (property.NameEquals("playlist") || property.NameEquals("album"))))
             {
                 if (TryCreateFeedPlaylist(property.Value, out VkMusicPlaylist? nested))
                     AddFeedPlaylist(nested!, playlists, seen);
+                else
+                    CollectFeedPlaylists(property.Value, playlists, seen);
             }
             else
             {
@@ -422,7 +428,7 @@ internal sealed class VkMusicLibraryService
     {
         playlist = null;
         if (node.ValueKind != JsonValueKind.Object) return false;
-        string id = FirstString(node, "id", "playlist_id");
+        string id = FirstString(node, "id", "playlist_id", "album_id");
         string ownerId = FirstString(node, "owner_id");
         string title = FirstString(node, "title", "name");
         if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
