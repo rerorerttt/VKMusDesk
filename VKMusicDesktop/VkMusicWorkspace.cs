@@ -2144,7 +2144,12 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadPlaylistsAsync()
     {
-        // Keep the independent artist-mix playback queue alive while navigating catalog pages.
+        // Restore the pre-artist-mix catalog transition: leaving an artist mix
+        // must stop its prefetch state before loading the ordinary playlist page.
+        _artistMixSelectionGeneration++;
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
+        _artistMixPrefetchTask = null;
         UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isHistoryView = false;
