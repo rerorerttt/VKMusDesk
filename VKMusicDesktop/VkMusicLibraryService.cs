@@ -1507,6 +1507,10 @@ internal sealed class VkMusicLibraryService
                 string layoutName = "";
                 if (block.TryGetProperty("layout", out JsonElement layout))
                     layoutName = FirstString(layout, "name");
+                // VK may expose the artist selector as a separate "artist"
+                // block, not as part of the audio_stream_mix block.
+                AddArtistMixChips(block, mixes, seen);
+
                 bool isMixBlock =
                     dataType.Contains("audio_stream_mix", StringComparison.OrdinalIgnoreCase) ||
                     layoutName.Contains("audio_stream_mix", StringComparison.OrdinalIgnoreCase);
@@ -1550,7 +1554,6 @@ internal sealed class VkMusicLibraryService
                     }
                 }
 
-                AddArtistMixChips(block, mixes, seen);
             }
         }
 
