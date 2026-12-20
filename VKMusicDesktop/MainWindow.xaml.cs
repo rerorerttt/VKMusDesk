@@ -85,6 +85,11 @@ public partial class MainWindow : Window
         PerformanceLogToggleButton.Content = enabled ? "Логи: вкл" : "Логи: выкл";
         if (enabled)
         {
+            AppLog.Write("PLAYLIST_DIAGNOSTICS", JsonSerializer.Serialize(new
+            {
+                stage = "LOGGER_ENABLED",
+                log_path = AppLog.LogPath
+            }));
             PerformanceLog.WriteHardwareInfo();
             LogActivity("LOGGING_ENABLED");
             _lastPerformanceTickTimestamp = Stopwatch.GetTimestamp();
@@ -2073,6 +2078,14 @@ public partial class MainWindow : Window
             finally { _updatingGlobalScrollBar = false; }
         };
         PerformanceLogToggleButton.Content = PerformanceLog.IsEnabled ? "Логи: вкл" : "Логи: выкл";
+        if (PerformanceLog.IsEnabled)
+        {
+            AppLog.Write("PLAYLIST_DIAGNOSTICS", JsonSerializer.Serialize(new
+            {
+                stage = "LOGGER_READY",
+                log_path = AppLog.LogPath
+            }));
+        }
         _performanceTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromSeconds(5)
