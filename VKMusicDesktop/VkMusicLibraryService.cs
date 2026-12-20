@@ -258,7 +258,7 @@ internal sealed class VkMusicLibraryService
         await EnsureUserAsync();
         var parameters = new Dictionary<string, object>
         {
-            ["filters"] = "audio",
+            ["filters"] = "audio,audio_playlist",
             ["count"] = Math.Clamp(count, 1, 100),
             ["start_time"] = 1,
             ["fields"] = "photo_50,photo_100,first_name,last_name"
