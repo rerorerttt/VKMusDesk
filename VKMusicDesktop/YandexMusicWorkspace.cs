@@ -163,6 +163,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
         if (_currentTracks.Count == 0) return;
         int next = _currentIndex < 0 ? (direction >= 0 ? 0 : _currentTracks.Count - 1) : _currentIndex + Math.Sign(direction);
         if (next < 0 || next >= _currentTracks.Count) return;
+        if (_waveMode && _currentIndex >= 0 && _service is not null)
+            _ = _service.SendWaveFeedbackAsync("skip", _currentTracks[_currentIndex].Id);
         _ = PlayAsync(_currentTracks[next]);
     }
 
@@ -170,6 +172,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
 
     private async Task AdvanceAfterEndAsync()
     {
+        if (_waveMode && _service is not null && _currentIndex >= 0 && _currentIndex < _currentTracks.Count)
+            await _service.SendWaveFeedbackAsync("trackFinished", _currentTracks[_currentIndex].Id,
+                _currentTracks[_currentIndex].Duration);
         if (_currentIndex + 1 < _currentTracks.Count)
         {
             await PlayAsync(_currentTracks[_currentIndex + 1]);
@@ -178,8 +183,6 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
         if (!_waveMode || _service is null || _currentTracks.Count == 0) return;
         try
         {
-            await _service.SendWaveFeedbackAsync("trackFinished", _currentTracks[_currentIndex].Id,
-                _currentTracks[_currentIndex].Duration);
             _status.Text = "Загрузка следующей партии «Моей волны»…";
             var next = await _service.GetNextWaveBatchAsync(_currentTracks.Select(t => t.Id));
             if (next.Count == 0) { _status.Text = "Яндекс не вернул следующую партию волны."; return; }
