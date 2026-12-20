@@ -2200,6 +2200,8 @@ internal sealed class VkMusicWorkspace : UserControl
         _similarQueueIndex = -1;
         UpdateSimilarSaveButton();
         SetStatus("Запускаем микс VK: " + mix.Title + "…");
+        _content.Children.Clear();
+        _content.Children.Add(BuildArtistMixCards(mix));
         try
         {
             IReadOnlyList<VkMusicTrack> first = await _library.GetArtistMixTracksAsync(mix);
@@ -2339,7 +2341,7 @@ internal sealed class VkMusicWorkspace : UserControl
             var cardContent = new Grid { Width = 198, Height = 240 };
             cardContent.Children.Add(new Border
             {
-                Background = Brush("#0752D2"),
+                Background = Brush("#252525"),
                 CornerRadius = new CornerRadius(12)
             });
 
@@ -2351,11 +2353,22 @@ internal sealed class VkMusicWorkspace : UserControl
                 cardContent.Children.Add(backgroundImage);
             }
 
-            cardContent.Children.Add(new Border
+            var imageDimmer = new Border
             {
-                Background = Brush("#770052C5"),
-                CornerRadius = new CornerRadius(12)
-            });
+                Background = Brush("#77000000"),
+                CornerRadius = new CornerRadius(12),
+                IsHitTestVisible = false
+            };
+            cardContent.Children.Add(imageDimmer);
+
+            var hoverOverlay = new Border
+            {
+                Background = Brush("#CC000000"),
+                CornerRadius = new CornerRadius(12),
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+            cardContent.Children.Add(hoverOverlay);
 
             var content = new Grid { Margin = new Thickness(13, 11, 13, 8) };
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -2380,7 +2393,7 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 Text = mix.Subtitle,
                 FontSize = 11,
-                Foreground = Brush("#E4EEFF"),
+                Foreground = Brush("#C8C8C8"),
                 TextWrapping = TextWrapping.Wrap,
                 MaxHeight = 28,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -2420,8 +2433,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 Width = 137,
                 Height = 137,
                 CornerRadius = new CornerRadius(68.5),
-                Background = Brush("#102D68"),
-                BorderBrush = Brush("#99FFFFFF"),
+                Background = Brush("#292929"),
+                BorderBrush = Brush("#777777"),
                 BorderThickness = new Thickness(1),
                 ClipToBounds = true,
                 Child = portraitHost,
@@ -2438,7 +2451,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 Width = 198,
                 Height = 240,
                 CornerRadius = new CornerRadius(12),
-                BorderBrush = selected ? Brushes.White : Brush("#1D6CE8"),
+                Background = Brush("#252525"),
+                BorderBrush = selected ? Brush("#D0D0D0") : Brush("#383838"),
                 BorderThickness = new Thickness(selected ? 2 : 1),
                 ClipToBounds = true,
                 Child = cardContent
@@ -2454,6 +2468,10 @@ internal sealed class VkMusicWorkspace : UserControl
                 Cursor = Cursors.Hand,
                 ToolTip = "Открыть микс: " + mix.Title
             };
+            choose.MouseEnter += (_, _) => hoverOverlay.Opacity = 0.34;
+            choose.MouseLeave += (_, _) => hoverOverlay.Opacity = 0;
+            choose.PreviewMouseDown += (_, _) => hoverOverlay.Opacity = 0.52;
+            choose.PreviewMouseUp += (_, _) => hoverOverlay.Opacity = choose.IsMouseOver ? 0.34 : 0;
             choose.Click += async (_, _) => await SelectArtistMixAsync(mix);
             strip.Children.Add(choose);
         }
@@ -2467,13 +2485,26 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#D8D8D8"),
             Margin = new Thickness(0, 0, 0, 9)
         });
-        panel.Children.Add(new ScrollViewer
+        var horizontalScroll = new ScrollViewer
         {
             Content = strip,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Height = 250
-        });
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            CanContentScroll = false,
+            PanningMode = PanningMode.HorizontalOnly,
+            Focusable = true,
+            Height = 258
+        };
+        horizontalScroll.PreviewMouseWheel += (_, e) =>
+        {
+            if (horizontalScroll.ScrollableWidth <= 0) return;
+            double target = horizontalScroll.HorizontalOffset - e.Delta;
+            horizontalScroll.ScrollToHorizontalOffset(Math.Max(0,
+                Math.Min(horizontalScroll.ScrollableWidth, target)));
+            e.Handled = true;
+        };
+        panel.Children.Add(horizontalScroll);
         return panel;
     }
 
