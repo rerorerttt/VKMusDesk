@@ -393,3 +393,10 @@
 - Исправлено диагностическое поле имени параметра для `execute.addAudioToPlaylist`: теперь отображается фактически отправляемое `audio_ids`, а не прежнее `audios`.
 - Комментарий чтения обновлён: для `execute.getPlaylist` authoritative page — верхнеуровневый `audios`; вложенный preview плейлиста не является частью текущей страницы.
 - Функциональная логика не менялась.
+
+### 2026-12-20 — единый запрос execute.savePlaylist
+- Воспроизведён подтверждённый контракт VK Official: `execute.savePlaylist`, `playlist_id=0` создаёт плейлист; все аудио ID передаются одной строкой `audio_ids_to_add` в формате owner_id_audio_id_access_key.
+- Пакетное создание и десять последующих write-вызовов удалены. Теперь приложение дедуплицирует список локально, вызывает `execute.savePlaylist` ровно один раз с максимум 200 ID, затем выполняет readback и точную проверку.
+- При неоднозначном ответе запрос не повторяется, второй плейлист не создаётся, ничего не удаляется.
+- Источник контракта: https://github.com/vodka2/vk-audio-token/blob/master/docs/src/newmethod/execute.savePlaylist.mdx . Пример применения: https://github.com/kinsoRick/partysound/blob/main/backend/internal_api.py .
+- Статус: требуется CI и реальный тест текущей VK-сессии; до этого отсутствие дублей не подтверждено.
