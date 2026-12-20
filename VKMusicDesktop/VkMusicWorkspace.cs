@@ -240,8 +240,12 @@ internal sealed class VkMusicWorkspace : UserControl
         _rootGrid.SizeChanged += (_, _) => UpdateCoverPreviewLayout();
         BuildCoverPreviewOverlay(_rootGrid);
         Content = _rootGrid;
-        _scrollViewer.ScrollChanged += (_, _) =>
+        _scrollViewer.ScrollChanged += (_, e) =>
+        {
             ScrollMetricsChanged?.Invoke(_scrollViewer.VerticalOffset, _scrollViewer.ScrollableHeight);
+            if (e.VerticalChange != 0 && _scrollViewer.VerticalOffset > 0)
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+        };
         _scrollViewer.PreviewMouseWheel += (_, _) =>
             _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         _pageContent.SizeChanged += (_, _) =>
@@ -1973,10 +1977,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadMyMusicAsync()
     {
-        _artistMixSelectionGeneration++;
-        _isArtistMixMode = false;
-        _activeArtistMix = null;
-        _artistMixPrefetchTask = null;
+        // Keep the independent artist-mix playback queue alive while navigating catalog pages.
         UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isHistoryView = false;
@@ -2028,10 +2029,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadHistoryAsync()
     {
-        _artistMixSelectionGeneration++;
-        _isArtistMixMode = false;
-        _activeArtistMix = null;
-        _artistMixPrefetchTask = null;
+        // Keep the independent artist-mix playback queue alive while navigating catalog pages.
         UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isMyMusicView = false;
@@ -2146,10 +2144,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadPlaylistsAsync()
     {
-        _artistMixSelectionGeneration++;
-        _isArtistMixMode = false;
-        _activeArtistMix = null;
-        _artistMixPrefetchTask = null;
+        // Keep the independent artist-mix playback queue alive while navigating catalog pages.
         UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isHistoryView = false;
@@ -2304,7 +2299,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(-48, 10, 0, 22),
+            Margin = new Thickness(-72, 10, 0, 22),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
@@ -2562,8 +2557,8 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             var postText = new TextBlock
             {
-                Text = "\u2003\u2003" + entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
-                TextWrapping = TextWrapping.Wrap, MaxWidth = 720, LineHeight = 16,
+                Text = entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
+                TextWrapping = TextWrapping.Wrap, Width = 674, LineHeight = 16,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 TextAlignment = TextAlignment.Left
             };
@@ -2572,7 +2567,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 Background = Brush("#1D1D1D"), BorderBrush = Brush("#2B2B2B"),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 10),
-                MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Center, Child = postText
+                Width = 694, HorizontalAlignment = HorizontalAlignment.Center, Child = postText
             });
         }
 
@@ -2835,6 +2830,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
         var cards = new WrapPanel
         {
+            Width = 1100,
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top
@@ -3566,6 +3562,7 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             Keyboard.ClearFocus();
             ShowTracks(tracks, playlist.Title);
+            await _trackRenderTask;
             _scrollViewer.ScrollToVerticalOffset(0);
         }, "Загрузка плейлиста…");
     }
