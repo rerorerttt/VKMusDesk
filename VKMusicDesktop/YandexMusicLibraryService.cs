@@ -15,6 +15,8 @@ internal sealed class YandexMusicLibraryService : IDisposable
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "7tvSmFbyf5hJnIHhCimDDD";
     private const string FileInfoCodecs = "flac,flac-mp4,mp3,aac,he-aac,aac-mp4";
+    private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.13.2";
+    private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
     private string _token;
     private string _uid = "";
@@ -27,7 +29,6 @@ internal sealed class YandexMusicLibraryService : IDisposable
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.29");
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Yandex-Music-Client", "YandexMusicDesktopAppWindows/5.13.2");
     }
 
     public string UserId => _uid;
@@ -39,10 +40,21 @@ internal sealed class YandexMusicLibraryService : IDisposable
             throw new InvalidOperationException("Введите OAuth-токен Яндекс Музыки.");
     }
 
-    private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body = null, CancellationToken ct = default)
+    private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body = null,
+        CancellationToken ct = default, string? clientHeader = null, bool webRequest = false)
     {
         EnsureToken();
         using var request = new HttpRequestMessage(method, ApiBase + path);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", clientHeader ?? DesktopClientHeader);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        if (webRequest)
+        {
+            request.Headers.TryAddWithoutValidation("Origin", "https://music.yandex.ru");
+            request.Headers.TryAddWithoutValidation("Referer", "https://music.yandex.ru/");
+            request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
+            request.Headers.TryAddWithoutValidation("X-Retpath-Y", "https://music.yandex.ru/");
+            request.Headers.TryAddWithoutValidation("x-request-id", Guid.NewGuid().ToString());
+        }
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         if (body is not null)
             request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
@@ -170,7 +182,7 @@ internal sealed class YandexMusicLibraryService : IDisposable
             string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
             try
             {
-                using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct);
+                using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct, clientHeader: WebClientHeader, webRequest: true);
                 JsonElement result = GetResult(doc.RootElement);
                 string url = FindString(result, "url");
                 if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(result, out string found)) url = found;
