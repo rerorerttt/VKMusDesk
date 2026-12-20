@@ -3562,8 +3562,6 @@ internal sealed class VkMusicWorkspace : UserControl
             }
             Keyboard.ClearFocus();
             ShowTracks(tracks, playlist.Title);
-            await _trackRenderTask;
-            _scrollViewer.ScrollToVerticalOffset(0);
         }, "Загрузка плейлиста…");
     }
 
