@@ -3895,7 +3895,21 @@ public partial class MainWindow : Window
     private void Music_Click(object sender, RoutedEventArgs e) => VkTest_Click(sender, e);
 
     private void VkProvider_Click(object sender, RoutedEventArgs e) => SelectMusicProvider("vk");
-    private void YandexProvider_Click(object sender, RoutedEventArgs e) => SelectMusicProvider("yandex");
+    private async void YandexProvider_Click(object sender, RoutedEventArgs e)
+    {
+        SelectMusicProvider("yandex");
+        try
+        {
+            if (_vkMusicWorkspace is not null)
+                await _vkMusicWorkspace.SelectProviderAsync("yandex");
+        }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось авторизоваться в Яндексе";
+            MessageBox.Show(ex.Message, "Яндекс Музыка", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     private void SelectMusicProvider(string provider)
     {
