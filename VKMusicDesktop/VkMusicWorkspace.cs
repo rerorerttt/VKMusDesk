@@ -80,7 +80,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private string _similarWarmupIdentity = "";
     private Task<IReadOnlyList<VkMusicTrack>>? _similarWarmupTask;
     private static long _coverLoadSequence;
-    private const int MyPlaylistPageSize = 200;
+    private const int MyPlaylistPageSize = 100;
     private int _playlistPageRetryCount;
     private int _playlistPageRetryTicket;
     private static readonly HttpClient CoverHttpClient = new();
@@ -4706,9 +4706,9 @@ internal sealed class VkMusicWorkspace : UserControl
         double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
-        // Use the compact cover URL first; the full-size image is fallback only.
-        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.CoverUrl) ? playlist.FullCoverUrl : playlist.CoverUrl;
-        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.FullCoverUrl, compact ? coverSize * 2 : 504);
+        // Prefer VK's full-resolution artwork for playlist cards. CoverUrl is only a fallback because it may be a small thumbnail.
+        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl, compact ? coverSize * 2 : 504);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
