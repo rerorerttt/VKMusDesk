@@ -952,7 +952,7 @@ internal sealed class VkMusicLibraryService
                 string songKey = GetTrackDeduplicationKey(track);
                 string decision;
 
-                if (uniqueTracks.Count >= 600)
+                if (uniqueTracks.Count >= 200)
                     decision = "limit_reached";
                 else if (!long.TryParse(track.OwnerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ||
                          !long.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
@@ -1048,201 +1048,63 @@ internal sealed class VkMusicLibraryService
 
             WritePlaylistDiagnostic(operationId, "PLAYLIST_READY", new { playlist_id = playlistId, target_count = uniqueTracks.Count });
 
-            int writtenCount = 0, skippedCount = 0, batchNumber = 0;
-            foreach (VkMusicTrack[] sourceBatch in uniqueTracks.Chunk(200))
+            int writtenCount = 0, skippedCount = 0;
+            var audioIdsToAdd = string.Join(",", uniqueTracks.Select(track =>
+                track.OwnerId + "_" + track.Id +
+                (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
+
+            WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_SINGLE_REQUEST", new
             {
-                batchNumber++;
-                cancellationToken.ThrowIfCancellationRequested();
+                playlist_id = playlistId,
+                count = uniqueTracks.Count,
+                tracks = uniqueTracks.Select(TrackDiagnostic).ToArray()
+            });
 
-                IReadOnlyList<VkMusicTrack> currentTracks =
-                    await GetPlaylistTracksAsync(playlistId, operationId, "BEFORE_BATCH_" + batchNumber, cancellationToken);
-
-                var seenPlaylistSongs = new HashSet<string>(
-                    currentTracks.Select(GetTrackDeduplicationKey), StringComparer.OrdinalIgnoreCase);
-                var seenPlaylistTrackIdentities = new HashSet<string>(
-                    currentTracks.Select(track => track.OwnerId + "_" + track.Id), StringComparer.Ordinal);
-
-                WritePlaylistDiagnostic(operationId, "BEFORE_BATCH_STATE", new
+            try
+            {
+                using JsonDocument response = await CallApiAsync("audio.addToPlaylist", new
                 {
-                    batch = batchNumber,
-                    playlist_count = currentTracks.Count,
-                    duplicate_song_groups = FindDuplicateSongGroups(currentTracks),
-                    duplicate_vk_id_groups = currentTracks
-                        .GroupBy(track => track.OwnerId + "_" + track.Id, StringComparer.Ordinal)
-                        .Where(group => group.Count() > 1)
-                        .Select(group => new { identity = group.Key, count = group.Count() }).ToArray(),
-                    playlist_tracks = currentTracks.Select(TrackDiagnostic).ToArray()
-                });
-
-                var batch = new List<VkMusicTrack>(sourceBatch.Length);
-                var batchDecisions = new List<object>(sourceBatch.Length);
-                foreach (VkMusicTrack candidate in sourceBatch)
-                {
-                    string identity = candidate.OwnerId + "_" + candidate.Id;
-                    string songKey = GetTrackDeduplicationKey(candidate);
-                    string decision;
-                    if (seenPlaylistTrackIdentities.Contains(identity) || seenPlaylistSongs.Contains(songKey))
-                    {
-                        skippedCount++;
-                        decision = seenPlaylistTrackIdentities.Contains(identity)
-                            ? "already_in_playlist_vk_identity"
-                            : "already_in_playlist_artist_title";
-                    }
-                    else
-                    {
-                        seenPlaylistTrackIdentities.Add(identity);
-                        seenPlaylistSongs.Add(songKey);
-                        batch.Add(candidate);
-                        decision = "send";
-                    }
-
-                    batchDecisions.Add(new
-                    {
-                        decision,
-                        identity,
-                        song_key = songKey,
-                        track = TrackDiagnostic(candidate)
-                    });
-                }
-
-                WritePlaylistDiagnostic(operationId, "BATCH_TRACK_DECISIONS", new
-                {
-                    batch = batchNumber,
-                    decisions = batchDecisions
-                });
-
-                if (batch.Count == 0)
-                {
-                    WritePlaylistDiagnostic(operationId, "BATCH_SKIPPED_EMPTY", new { batch = batchNumber });
-                    continue;
-                }
-
-                string audioIds = string.Join(",", batch.Select(track =>
-                    track.OwnerId + "_" + track.Id +
-                    (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
-
-                WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_BATCH_REQUEST", new
-                {
-                    batch = batchNumber,
+                    owner_id = _userId,
                     playlist_id = playlistId,
-                    count = batch.Count,
-                    identities = batch.Select(track => track.OwnerId + "_" + track.Id).ToArray(),
-                    tracks = batch.Select(TrackDiagnostic).ToArray()
+                    audio_ids = audioIdsToAdd
+                }, cancellationToken, TimeSpan.FromSeconds(120));
+                WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_SINGLE_RESPONSE", new
+                {
+                    count = uniqueTracks.Count,
+                    response = SanitizeVkPayload(response.RootElement)
                 });
-
+                writtenCount = uniqueTracks.Count;
+            }
+            catch (Exception writeError)
+            {
+                WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_SINGLE_ERROR", new
+                {
+                    count = uniqueTracks.Count,
+                    error_type = writeError.GetType().FullName,
+                    error = writeError.ToString()
+                });
                 try
                 {
-                    using JsonDocument response = await CallApiAsync("audio.addToPlaylist", new
+                    IReadOnlyList<VkMusicTrack> afterFailure =
+                        await GetPlaylistTracksAsync(playlistId, operationId, "AFTER_FAILED_SINGLE_WRITE", CancellationToken.None);
+                    WritePlaylistDiagnostic(operationId, "AFTER_FAILED_SINGLE_WRITE_STATE", new
                     {
-                        owner_id = _userId,
-                        playlist_id = playlistId,
-                        audio_ids = audioIds
-                    }, cancellationToken, TimeSpan.FromSeconds(120));
-                    WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_BATCH_RESPONSE", new
-                    {
-                        batch = batchNumber,
-                        response = SanitizeVkPayload(response.RootElement)
+                        count = afterFailure.Count,
+                        duplicate_song_groups = FindDuplicateSongGroups(afterFailure),
+                        tracks = afterFailure.Select(TrackDiagnostic).ToArray()
                     });
                 }
-                catch (Exception writeError)
+                catch (Exception readError)
                 {
-                    WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_BATCH_ERROR", new
+                    WritePlaylistDiagnostic(operationId, "AFTER_FAILED_SINGLE_WRITE_READ_ERROR", new
                     {
-                        batch = batchNumber,
-                        error_type = writeError.GetType().FullName,
-                        error = writeError.ToString()
+                        error = readError.ToString()
                     });
-                    try
-                    {
-                        IReadOnlyList<VkMusicTrack> afterFailure =
-                            await GetPlaylistTracksAsync(playlistId, operationId, "AFTER_FAILED_BATCH_" + batchNumber, CancellationToken.None);
-                        WritePlaylistDiagnostic(operationId, "AFTER_FAILED_BATCH_STATE", new
-                        {
-                            batch = batchNumber,
-                            count = afterFailure.Count,
-                            duplicate_song_groups = FindDuplicateSongGroups(afterFailure),
-                            tracks = afterFailure.Select(TrackDiagnostic).ToArray()
-                        });
-                    }
-                    catch (Exception readError)
-                    {
-                        WritePlaylistDiagnostic(operationId, "AFTER_FAILED_BATCH_READ_ERROR", new
-                        {
-                            batch = batchNumber,
-                            error = readError.ToString()
-                        });
-                    }
-
-                    throw new InvalidOperationException(
-                        "Запись остановлена после неоднозначного ответа VK. Повтор пачки запрещён. " +
-                        "Подробности записаны в общий лог. Ошибка: " + writeError.Message, writeError);
                 }
 
-                IReadOnlyList<VkMusicTrack> afterWrite =
-                    await GetPlaylistTracksAsync(playlistId, operationId, "AFTER_BATCH_" + batchNumber, cancellationToken);
-
-                // VK copies public/community audios into the user's playlist and assigns
-                // new owner_id/audio_id values. Verify by the stable artist+title key,
-                // never by the source VK identity.
-                var duplicateSongs = afterWrite
-                    .GroupBy(GetTrackDeduplicationKey, StringComparer.OrdinalIgnoreCase)
-                    .SelectMany(group => group.Skip(1))
-                    .ToArray();
-                if (duplicateSongs.Length > 0)
-                {
-                    string duplicateAudioIds = string.Join(",", duplicateSongs.Select(track =>
-                        track.OwnerId + "_" + track.Id +
-                        (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey)));
-                    WritePlaylistDiagnostic(operationId, "DUPLICATE_CLEANUP_REQUEST", new
-                    {
-                        batch = batchNumber,
-                        duplicate_count = duplicateSongs.Length,
-                        duplicates = duplicateSongs.Select(TrackDiagnostic).ToArray()
-                    });
-                    using JsonDocument removed = await CallApiAsync("audio.removeFromPlaylist", new
-                    {
-                        owner_id = _userId,
-                        playlist_id = playlistId,
-                        audio_ids = duplicateAudioIds
-                    }, cancellationToken, TimeSpan.FromSeconds(45));
-                    WritePlaylistDiagnostic(operationId, "DUPLICATE_CLEANUP_RESPONSE", new
-                    {
-                        batch = batchNumber,
-                        response = SanitizeVkPayload(removed.RootElement)
-                    });
-                    afterWrite = await GetPlaylistTracksAsync(
-                        playlistId, operationId, "AFTER_DUPLICATE_CLEANUP_" + batchNumber, cancellationToken);
-                }
-
-                var afterSongCounts = afterWrite
-                    .GroupBy(GetTrackDeduplicationKey, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
-                var afterSongGroups = FindDuplicateSongGroups(afterWrite);
-                var batchVerification = batch.Select(track =>
-                {
-                    string songKey = GetTrackDeduplicationKey(track);
-                    afterSongCounts.TryGetValue(songKey, out int occurrences);
-                    return new { song_key = songKey, occurrences, track = TrackDiagnostic(track) };
-                }).ToArray();
-
-                WritePlaylistDiagnostic(operationId, "BATCH_VERIFICATION", new
-                {
-                    batch = batchNumber,
-                    before_count = currentTracks.Count,
-                    after_count = afterWrite.Count,
-                    sent_count = batch.Count,
-                    sent_songs = batchVerification,
-                    duplicate_song_groups = afterSongGroups
-                });
-
-                var notConfirmed = batchVerification.Where(item => item.occurrences == 0).ToArray();
-                var duplicatedSongs = batchVerification.Where(item => item.occurrences > 1).ToArray();
-                if (notConfirmed.Length > 0 || duplicatedSongs.Length > 0 || afterSongGroups.Length > 0)
-                    throw new InvalidOperationException(
-                        "Проверка VK обнаружила неполную запись или повторы после пачки №" + batchNumber +
-                        ". Следующие пачки остановлены. Подробности записаны в общий лог.");
-
-                writtenCount += batch.Count;
+                throw new InvalidOperationException(
+                    "Запись остановлена после неоднозначного ответа VK. Повторная отправка запрещена. " +
+                    "Подробности записаны в общий лог. Ошибка: " + writeError.Message, writeError);
             }
 
             WritePlaylistDiagnostic(operationId, "OPERATION_COMPLETED", new
@@ -1252,7 +1114,7 @@ internal sealed class VkMusicLibraryService
                 unique_input_count = uniqueTracks.Count,
                 written_count = writtenCount,
                 skipped_existing_count = skippedCount,
-                final_count = (await GetPlaylistTracksAsync(playlistId, operationId, "FINAL_VERIFICATION", cancellationToken)).Count
+                submitted_count = writtenCount
             });
 
             if (writtenCount == 0 && skippedCount > 0)
