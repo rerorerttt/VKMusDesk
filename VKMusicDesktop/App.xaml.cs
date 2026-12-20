@@ -49,14 +49,18 @@ internal static class AppLog
         catch { }
     }
 
+    private static bool IsAllowedSource(string source) =>
+        source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS";
+
     public static void Write(string source, string details)
     {
-        if (!IsEnabled) return;
+        // Keep only the end-to-end diagnostics needed to investigate playlist saving.
+        if (!IsEnabled || !IsAllowedSource(source)) return;
         try
         {
             lock (Sync)
             {
-                if (!IsEnabled) return;
+                if (!IsEnabled || !IsAllowedSource(source)) return;
                 string? directory = Path.GetDirectoryName(LogPath);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= MaxLogBytes)
