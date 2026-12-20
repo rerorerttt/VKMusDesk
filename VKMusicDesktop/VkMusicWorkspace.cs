@@ -71,6 +71,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private int _similarOffset;
     private bool _similarHasMorePages;
     private bool _loadingSimilarPage;
+    private Task? _similarPagePrefetchTask;
     private readonly HashSet<string> _similarSeenTrackIds = new(StringComparer.Ordinal);
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
@@ -1109,6 +1110,13 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task AdvanceSimilarQueueAfterEndAsync()
     {
+        // If a background page is already being filtered, wait for it rather
+        // than dropping the end-of-track event and leaving playback stopped.
+        if (_similarPagePrefetchTask is { } prefetch)
+        {
+            try { await prefetch; }
+            catch { /* The foreground paging path below will report/retry. */ }
+        }
         if (_loadingSimilarPage) return;
         int nextIndex = _similarQueueIndex + 1;
         if (nextIndex < _similarQueue.Count)
@@ -1239,6 +1247,7 @@ internal sealed class VkMusicWorkspace : UserControl
             UpdateSimilarSaveButton();
             SetStatus("Похожие по стилю · " + _similarQueue.Count + " найдено, исключено " + rejectedCount);
             await PlaySimilarAtAsync(0);
+            _ = EnsureSimilarPagePrefetchAsync();
         }
         catch (Exception ex)
         {
@@ -4148,11 +4157,54 @@ internal sealed class VkMusicWorkspace : UserControl
             RecordPlaybackHistory(_similarQueue[index]);
             RefreshTrackSaveButtons(_similarQueue[index]);
             SetStatus("Воспроизведение похожих треков");
+            if (index >= _similarQueue.Count - 3)
+                _ = EnsureSimilarPagePrefetchAsync();
         }
         catch (Exception ex)
         {
             SetStatus("Не удалось воспроизвести: " + ex.Message);
             await AdvanceSimilarQueueAfterEndAsync();
+        }
+    }
+
+    private Task EnsureSimilarPagePrefetchAsync()
+    {
+        if (!_isSimilarMode || !_similarHasMorePages || _similarSeedTrack is null ||
+            _getSimilarTracks is null || _similarPagePrefetchTask is not null)
+            return _similarPagePrefetchTask ?? Task.CompletedTask;
+        _similarPagePrefetchTask = PrefetchSimilarPageAsync(_similarSeedTrack);
+        return _similarPagePrefetchTask;
+    }
+
+    private async Task PrefetchSimilarPageAsync(VkMusicTrack seedTrack)
+    {
+        _loadingSimilarPage = true;
+        try
+        {
+            if (!_similarHasMorePages || !_isSimilarMode || !ReferenceEquals(_similarSeedTrack, seedTrack))
+                return;
+            VkMusicRecommendationPage page = await _getSimilarTracks!(seedTrack, _similarOffset, 100,
+                "background-similar-" + Guid.NewGuid().ToString("N"));
+            if (!_isSimilarMode || !ReferenceEquals(_similarSeedTrack, seedTrack)) return;
+            _similarOffset += page.RawCount;
+            foreach (VkMusicTrack track in page.Tracks)
+            {
+                string key = track.OwnerId + "_" + track.Id;
+                if (key == seedTrack.OwnerId + "_" + seedTrack.Id) continue;
+                if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
+            }
+            _similarHasMorePages = page.RawCount >= 100;
+            UpdateSimilarSaveButton();
+        }
+        catch (Exception ex)
+        {
+            if (_isSimilarMode && ReferenceEquals(_similarSeedTrack, seedTrack))
+                SetStatus("Не удалось заранее загрузить следующую страницу похожих треков: " + ex.Message);
+        }
+        finally
+        {
+            _loadingSimilarPage = false;
+            _similarPagePrefetchTask = null;
         }
     }
 
