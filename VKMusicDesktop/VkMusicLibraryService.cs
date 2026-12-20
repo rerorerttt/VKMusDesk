@@ -1080,7 +1080,7 @@ internal sealed class VkMusicLibraryService
             var actualGroups = savedTracks
                 .GroupBy(GetTrackDeduplicationKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
-            int duplicateSongCount = actualGroups.Count(group => group.Value > 1);
+            int validationDuplicateSongCount = actualGroups.Count(group => group.Value > 1);
             int missingSongCount = expectedKeys.Count(key =>
                 !actualGroups.TryGetValue(key, out int count) || count != 1);
             int unexpectedSongCount = actualGroups.Keys.Count(key => !expectedKeys.Contains(key));
@@ -1098,14 +1098,14 @@ internal sealed class VkMusicLibraryService
             });
 
             if (savedTracks.Count != uniqueTracks.Count ||
-                duplicateSongCount > 0 ||
+                validationDuplicateSongCount > 0 ||
                 missingSongCount > 0 ||
                 unexpectedSongCount > 0)
             {
                 throw new InvalidOperationException(
                     "VK создал подборку, но проверка обнаружила несоответствие: отправлено " +
                     uniqueTracks.Count + ", получено " + savedTracks.Count +
-                    ", групп повторов " + duplicateSongCount +
+                    ", групп повторов " + validationDuplicateSongCount +
                     ", отсутствует " + missingSongCount +
                     ", лишних " + unexpectedSongCount +
                     ". Ничего не удалено и повторная отправка не выполнялась.");
