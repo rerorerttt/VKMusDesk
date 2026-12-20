@@ -2331,8 +2331,8 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private UIElement BuildArtistMixCards(VkMusicArtistMix? selectedMix)
     {
-        // VK supplies only the artist portrait and text. All card surfaces,
-        // spacing, states and responsive layout belong to VKMusDesk.
+        // Artist data (portrait and text) comes from VK; visual design is native
+        // to VKMusDesk. Cards are portrait-oriented and wrap onto new rows.
         var panel = new StackPanel
         {
             Margin = new Thickness(0, 0, 0, 18),
@@ -2360,27 +2360,31 @@ internal sealed class VkMusicWorkspace : UserControl
                 string.Equals(mix.MixId, selectedMix.MixId, StringComparison.Ordinal) &&
                 string.Equals(mix.EntityId, selectedMix.EntityId, StringComparison.Ordinal);
 
+            const double cardWidth = 218;
+            const double cardHeight = 258;
+            const double avatarSize = 158;
+
+            string avatarUrl = string.IsNullOrWhiteSpace(mix.ForegroundImageUrl)
+                ? mix.ImageUrl : mix.ForegroundImageUrl;
             var avatarHost = new Grid
             {
-                Width = 58,
-                Height = 58,
+                Width = avatarSize,
+                Height = avatarSize,
                 ClipToBounds = true,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            string avatarUrl = string.IsNullOrWhiteSpace(mix.ForegroundImageUrl)
-                ? mix.ImageUrl : mix.ForegroundImageUrl;
-            var avatar = CreateCoverImage(avatarUrl, 58);
-            avatar.Width = 58;
-            avatar.Height = 58;
-            avatar.Clip = new EllipseGeometry(new Rect(0, 0, 58, 58));
+            var avatar = CreateCoverImage(avatarUrl, (int)avatarSize);
+            avatar.Width = avatarSize;
+            avatar.Height = avatarSize;
+            avatar.Clip = new EllipseGeometry(new Rect(0, 0, avatarSize, avatarSize));
             avatarHost.Children.Add(avatar);
             if (string.IsNullOrWhiteSpace(avatarUrl))
             {
                 avatarHost.Children.Add(new TextBlock
                 {
                     Text = mix.Title.Length > 0 ? mix.Title[..1].ToUpperInvariant() : "♪",
-                    FontSize = 23,
+                    FontSize = 58,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = Brush("#E8E8E8"),
                     HorizontalAlignment = HorizontalAlignment.Center,
@@ -2390,64 +2394,69 @@ internal sealed class VkMusicWorkspace : UserControl
 
             var avatarFrame = new Border
             {
-                Width = 62,
-                Height = 62,
-                CornerRadius = new CornerRadius(31),
+                Width = avatarSize + 8,
+                Height = avatarSize + 8,
+                CornerRadius = new CornerRadius((avatarSize + 8) / 2),
                 Background = Brush("#242424"),
                 BorderBrush = Brush(selected ? "#BEBEBE" : "#414141"),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(1),
+                BorderThickness = new Thickness(selected ? 2 : 1),
+                Padding = new Thickness(3),
                 Child = avatarHost,
+                HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
 
             var labels = new StackPanel
             {
                 Orientation = Orientation.Vertical,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(13, 0, 4, 0)
+                Margin = new Thickness(12, 12, 12, 0)
             };
             labels.Children.Add(new TextBlock
             {
                 Text = mix.Title,
-                FontSize = 13,
+                FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brush("#F2F2F2"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                TextWrapping = TextWrapping.NoWrap,
-                MaxWidth = 142
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 42,
+                TextTrimming = TextTrimming.CharacterEllipsis
             });
             if (!string.IsNullOrWhiteSpace(mix.Subtitle))
             {
                 labels.Children.Add(new TextBlock
                 {
                     Text = mix.Subtitle,
-                    FontSize = 11,
+                    FontSize = 12,
                     Foreground = Brush("#999999"),
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxHeight = 34,
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                    TextWrapping = TextWrapping.NoWrap,
-                    MaxWidth = 142,
-                    Margin = new Thickness(0, 4, 0, 0)
+                    Margin = new Thickness(0, 5, 0, 0)
                 });
             }
 
-            var cardContent = new Grid { Margin = new Thickness(11, 9, 12, 9) };
-            cardContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            cardContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Grid.SetColumn(avatarFrame, 0);
-            Grid.SetColumn(labels, 1);
+            var cardContent = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 14, 12, 13)
+            };
             cardContent.Children.Add(avatarFrame);
             cardContent.Children.Add(labels);
 
             var cardSurface = new Border
             {
-                Width = 236,
-                Height = 82,
-                Margin = new Thickness(0, 0, 10, 10),
-                CornerRadius = new CornerRadius(9),
+                Width = cardWidth,
+                Height = cardHeight,
+                CornerRadius = new CornerRadius(11),
                 Background = Brush(selected ? "#292929" : "#1B1B1B"),
                 BorderBrush = Brush(selected ? "#BEBEBE" : "#353535"),
-                BorderThickness = new Thickness(selected ? 1.5 : 1),
+                BorderThickness = new Thickness(selected ? 1.8 : 1),
                 SnapsToDevicePixels = true,
                 Child = cardContent
             };
@@ -2455,9 +2464,9 @@ internal sealed class VkMusicWorkspace : UserControl
             var choose = new Button
             {
                 Content = cardSurface,
-                Width = 246,
-                Height = 92,
-                Margin = new Thickness(0),
+                Width = cardWidth,
+                Height = cardHeight,
+                Margin = new Thickness(0, 0, 12, 12),
                 Padding = new Thickness(0),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
@@ -2467,8 +2476,8 @@ internal sealed class VkMusicWorkspace : UserControl
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalContentAlignment = VerticalAlignment.Stretch
             };
-            // Keep selection visible after the pointer leaves; hover and press
-            // are transient states layered over the persistent selected state.
+            // Hover and press darken the surface; the selected state remains
+            // visible after the pointer leaves the card.
             choose.MouseEnter += (_, _) =>
             {
                 cardSurface.Background = Brush(selected ? "#303030" : "#282828");
@@ -2482,9 +2491,7 @@ internal sealed class VkMusicWorkspace : UserControl
             choose.PreviewMouseLeftButtonDown += (_, _) =>
                 cardSurface.Background = Brush("#343434");
             choose.PreviewMouseLeftButtonUp += (_, _) =>
-            {
                 cardSurface.Background = Brush(selected ? "#303030" : "#282828");
-            };
             choose.Click += async (_, _) => await SelectArtistMixAsync(mix);
             cards.Children.Add(choose);
         }
