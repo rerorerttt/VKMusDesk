@@ -82,7 +82,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private Task<IReadOnlyList<VkMusicTrack>>? _similarWarmupTask;
     private static long _coverLoadSequence;
     private const int MyPlaylistPageSize = 100;
-    private const int MaxCachedCoverBitmaps = 96;
+    private const int MaxCachedCoverBitmaps = 32;
     private int _playlistPageRetryCount;
     private int _playlistPageRetryTicket;
     private static readonly HttpClient CoverHttpClient = new();
@@ -164,6 +164,9 @@ internal sealed class VkMusicWorkspace : UserControl
     private int _renderGeneration;
     private StackPanel? _trackRowsHost;
     private WrapPanel? _playlistWrapHost;
+    private readonly List<VkMusicPlaylist> _playlistCatalogItems = new();
+    private int _playlistRenderedCount;
+    private const int PlaylistRenderBatchSize = 36;
     private Task _trackRenderTask = Task.CompletedTask;
     private Task _playlistRenderTask = Task.CompletedTask;
     private readonly TextBlock _formatInfo = new();
@@ -184,6 +187,8 @@ internal sealed class VkMusicWorkspace : UserControl
         bool IsHistoryView,
         VkMusicPlaylist? OpenedPlaylist,
         string[] LoadedPlaylistKeys,
+        VkMusicPlaylist[] PlaylistCatalogItems,
+        int PlaylistRenderedCount,
         bool HasMoreTrackPages,
         bool HasMorePlaylistPages,
         int TrackPageOffset,
@@ -3103,8 +3108,12 @@ internal sealed class VkMusicWorkspace : UserControl
         if (remaining > threshold) return;
         if (_isMyMusicView && _hasMoreTrackPages && !_loadingTrackPage)
             _ = LoadNextTrackPageAsync();
-        if (_isMyPlaylistsView && _hasMorePlaylistPages && !_loadingPlaylistPage)
-            _ = LoadNextPlaylistPageAsync();
+        if (_isMyPlaylistsView)
+        {
+            RenderNextPlaylistBatch();
+            if (_hasMorePlaylistPages && !_loadingPlaylistPage)
+                _ = LoadNextPlaylistPageAsync();
+        }
         if (_isArtistMixCatalogView && _newsFeedHasMorePages && !_loadingNewsFeedPage)
             _ = LoadNextNewsFeedPageAsync();
     }
@@ -3196,13 +3205,11 @@ internal sealed class VkMusicWorkspace : UserControl
             _playlistPageRetryCount = 0;
             _playlistPageRetryTicket++;
             if (unseen.Length > 0)
-            {
-                _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, unseen, 0, generation);
-                await _playlistRenderTask;
-            }
+                _playlistCatalogItems.AddRange(unseen);
             if (generation == _renderGeneration)
             {
                 SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
                 // Continue fetching the complete catalog in the background without requiring scrolling.
                 _ = Dispatcher.BeginInvoke(new Action(() => _ = LoadNextPlaylistPageAsync()), DispatcherPriority.ContextIdle);
             }
@@ -3637,6 +3644,8 @@ internal sealed class VkMusicWorkspace : UserControl
             _isHistoryView,
             _openedPlaylist,
             _loadedPlaylistKeys.ToArray(),
+            _playlistCatalogItems.ToArray(),
+            _playlistRenderedCount,
             _hasMoreTrackPages,
             _hasMorePlaylistPages,
             _trackPageOffset,
@@ -3670,6 +3679,9 @@ internal sealed class VkMusicWorkspace : UserControl
         _loadedPlaylistKeys.Clear();
         foreach (string key in previous.LoadedPlaylistKeys)
             _loadedPlaylistKeys.Add(key);
+        _playlistCatalogItems.Clear();
+        _playlistCatalogItems.AddRange(previous.PlaylistCatalogItems);
+        _playlistRenderedCount = previous.PlaylistRenderedCount;
         _hasMoreTrackPages = previous.HasMoreTrackPages;
         _hasMorePlaylistPages = previous.HasMorePlaylistPages;
         _trackPageOffset = previous.TrackPageOffset;
@@ -4708,11 +4720,13 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void ShowPlaylists(IEnumerable<VkMusicPlaylist> playlists, bool albums, string? heading = null, bool append = false)
     {
-        int generation = append ? _renderGeneration : ++_renderGeneration;
         if (!append)
         {
+            ++_renderGeneration;
             _content.Children.Clear();
             _loadedPlaylistKeys.Clear();
+            _playlistCatalogItems.Clear();
+            _playlistRenderedCount = 0;
         }
         _content.Children.Add(new TextBlock
         {
@@ -4726,27 +4740,28 @@ internal sealed class VkMusicWorkspace : UserControl
         VkMusicPlaylist[] snapshot = playlists
             .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
-        // Build the first VK page in one pass so all of its cover requests
-        // start together; keep larger search results responsive.
-        const int firstBatch = 50;
-        int initialCount = Math.Min(firstBatch, snapshot.Length);
-        for (int i = 0; i < initialCount; i++)
-            AddPlaylistCard(wrap, snapshot[i]);
-        _playlistRenderTask = initialCount < snapshot.Length
-            ? AppendPlaylistCardsAsync(wrap, snapshot, initialCount, generation)
-            : Task.CompletedTask;
-        SetStatus(snapshot.Length + (albums ? " альбомов" : " плейлистов"));
+        _playlistCatalogItems.AddRange(snapshot);
+        // Keep the complete catalog data, but create only enough WPF cards to
+        // fill the initial viewport. Further cards are realized as the user scrolls.
+        RenderNextPlaylistBatch(50);
+        _playlistRenderTask = Task.CompletedTask;
+        SetStatus(_playlistCatalogItems.Count + (albums ? " альбомов загружено" : " плейлистов загружено"));
+        _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
     }
 
-    private async Task AppendPlaylistCardsAsync(WrapPanel wrap, VkMusicPlaylist[] playlists, int start, int generation)
+    private void RenderNextPlaylistBatch(int batchSize = PlaylistRenderBatchSize)
     {
-        for (int i = start; i < playlists.Length; i++)
-        {
-            if (generation != _renderGeneration) return;
-            AddPlaylistCard(wrap, playlists[i]);
-            if ((i - start + 1) % 24 == 0)
-                await Dispatcher.Yield(DispatcherPriority.Background);
-        }
+        if (_playlistWrapHost is null || _playlistRenderedCount >= _playlistCatalogItems.Count)
+            return;
+
+        int end = Math.Min(_playlistRenderedCount + Math.Max(1, batchSize), _playlistCatalogItems.Count);
+        while (_playlistRenderedCount < end)
+            AddPlaylistCard(_playlistWrapHost, _playlistCatalogItems[_playlistRenderedCount++]);
+
+        // Re-check after layout has updated the scroll extent. This fills an
+        // initially short viewport without eagerly realizing the entire library.
+        if (_playlistRenderedCount < _playlistCatalogItems.Count)
+            _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
     }
 
     private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist,
