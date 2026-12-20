@@ -32,6 +32,8 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Action<double> _seek;
     private readonly Action<double> _volume;
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
+    private WrapPanel? _artistMixCardsHost;
+    private StackPanel? _artistMixCardsSection;
     private readonly StackPanel _pageContent = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
     private ScrollViewer _scrollViewer = null!;
     private Grid _rootGrid = null!;
@@ -243,7 +245,12 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         _rootGrid = new Grid { Background = Brush("#090909"), ClipToBounds = true };
         _rootGrid.Children.Add(_scrollViewer);
-        _rootGrid.SizeChanged += (_, _) => UpdateCoverPreviewLayout();
+        _rootGrid.SizeChanged += (_, _) =>
+        {
+            UpdateCoverPreviewLayout();
+            UpdateArtistMixCardsWidth();
+        };
+        _scrollViewer.SizeChanged += (_, _) => UpdateArtistMixCardsWidth();
         BuildCoverPreviewOverlay(_rootGrid);
         Content = _rootGrid;
         _scrollViewer.ScrollChanged += (_, e) =>
@@ -2901,6 +2908,15 @@ internal sealed class VkMusicWorkspace : UserControl
         finally { _loadingArtistMixTrack = false; }
     }
 
+    private void UpdateArtistMixCardsWidth()
+    {
+        if (_artistMixCardsHost is null || _artistMixCardsSection is null) return;
+        double availableWidth = _scrollViewer.ViewportWidth;
+        if (availableWidth <= 0) return;
+        _artistMixCardsSection.Width = availableWidth;
+        _artistMixCardsHost.Width = availableWidth;
+    }
+
     private UIElement BuildArtistMixCards(VkMusicArtistMix? selectedMix)
     {
         // Artist data (portrait and text) comes from VK; visual design is native
@@ -2925,6 +2941,9 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Top
         };
+        _artistMixCardsSection = panel;
+        _artistMixCardsHost = cards;
+        UpdateArtistMixCardsWidth();
 
         foreach (VkMusicArtistMix mix in _artistMixes)
         {
