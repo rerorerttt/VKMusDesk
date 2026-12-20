@@ -430,15 +430,17 @@ internal sealed class VkMusicLibraryService
             throw new InvalidOperationException($"VK вернул некорректный ID владельца плейлиста: '{playlist.OwnerId}'.");
         if (!long.TryParse(playlist.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long albumId))
             throw new InvalidOperationException($"VK вернул некорректный ID плейлиста: '{playlist.Id}'.");
-        using JsonDocument result = await CallApiAsync("audio.get", new
+        var parameters = new Dictionary<string, object?>
         {
-            owner_id = ownerId,
-            album_id = albumId,
-            access_key = playlist.AccessKey,
-            count = Math.Clamp(count, 1, 200),
-            offset = Math.Max(0, offset)
-        }, cancellationToken);
-        return ParseTracks(result.RootElement);
+            ["owner_id"] = ownerId,
+            [playlist.IsAlbum ? "album_id" : "playlist_id"] = albumId,
+            ["access_key"] = playlist.AccessKey,
+            ["count"] = Math.Clamp(count, 1, 200),
+            ["offset"] = Math.Max(0, offset)
+        };
+        using JsonDocument result = await CallApiAsync("audio.get", parameters, cancellationToken);
+        JsonElement response = UnwrapResponse(result.RootElement);
+        return ParseTracks(GetAudioRecordsPayload(response));
     }
 
     private async Task<List<JsonDocument>> GetNativeSearchSectionsAsync(
@@ -1229,15 +1231,19 @@ internal sealed class VkMusicLibraryService
         using JsonDocument result = await CallApiAsync("audio.get", new
         {
             owner_id = _userId,
-            album_id = playlistId,
+            playlist_id = playlistId,
             count = pageSize,
             offset = 0,
             extended = 1
         }, cancellationToken, TimeSpan.FromSeconds(45));
 
         JsonElement response = UnwrapResponse(result.RootElement);
-        IReadOnlyList<VkMusicTrack> tracks = ParseTracks(response, deduplicate: false);
-        int rawCount = CountTrackRecords(response);
+        // audio.get may return playlist metadata alongside its authoritative
+        // "audios" page. Never recursively parse the whole envelope: doing so
+        // can count the same tracks again from nested playlist preview metadata.
+        JsonElement audioRecords = GetAudioRecordsPayload(response);
+        IReadOnlyList<VkMusicTrack> tracks = ParseTracks(audioRecords, deduplicate: false);
+        int rawCount = CountTrackRecords(audioRecords);
         int apiCount = response.ValueKind == JsonValueKind.Object &&
             response.TryGetProperty("count", out JsonElement countValue) &&
             countValue.TryGetInt32(out int parsedCount) ? parsedCount : rawCount;
@@ -1600,6 +1606,14 @@ internal sealed class VkMusicLibraryService
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                 CollectArtists(property.Value, artists, seen);
+    }
+
+    private static JsonElement GetAudioRecordsPayload(JsonElement response)
+    {
+        if (response.ValueKind == JsonValueKind.Object &&
+            response.TryGetProperty("audios", out JsonElement audios))
+            return audios;
+        return response;
     }
 
     private static IReadOnlyList<VkMusicTrack> ParseTracks(JsonElement root, bool deduplicate = true)
