@@ -71,6 +71,8 @@ public partial class MainWindow : Window
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
+    private Task _standardPlayerStopTask = Task.CompletedTask;
+    private readonly SemaphoreSlim _standardPlayerGate = new(1, 1);
     private DnsSettings _dnsSettings = new();
     private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
@@ -3257,7 +3259,7 @@ public partial class MainWindow : Window
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
-        await _asioStopTask;
+        await Task.WhenAll(_asioStopTask, _standardPlayerStopTask);
         if (generation != _vkPendingTrackGeneration) return;
         _vkCurrentPlaybackGeneration = generation;
         LoadAudioOutputSettings();
@@ -3270,9 +3272,14 @@ public partial class MainWindow : Window
 
             try
             {
-                try { _vkTestMediaPlayer?.Dispose(); } catch { }
-                _vkTestMediaPlayer = null;
-                try { _vkTestAsioOutput?.Dispose(); } catch { }
+                await _standardPlayerGate.WaitAsync();
+                try
+                {
+                    try { _vkTestMediaPlayer?.Dispose(); } catch { }
+                    _vkTestMediaPlayer = null;
+                }
+                finally { _standardPlayerGate.Release(); }
+
                 _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
                 _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
                 {
@@ -3357,24 +3364,37 @@ public partial class MainWindow : Window
             }
         }
 
-        _vuMeterCapture?.Start();
-        VkTestOutputInfo.Text = "Windows · " + GetStandardAudioOutputName();
-        VkTestLog("PLAYBACK_STAGE libvlc_initialize_begin");
-        Core.Initialize();
-        _vkTestLibVlc ??= new LibVLC();
-        VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
-        EnsureVkTestMediaPlayer();
-        _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
-        VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
+        await Task.Run(() => _vuMeterCapture?.Start());
+        string outputName = await Task.Run(GetStandardAudioOutputName);
+        VkTestOutputInfo.Text = "Windows · " + outputName;
 
-        _vkTestMedia = new Media(_vkTestLibVlc, new Uri(url));
-        _vkTestMedia.AddOption(":http-referrer=https://vk.com/");
-        _vkTestMedia.AddOption(":network-caching=800");
-        _ = InspectVkTestMediaAsync(_vkTestMedia, generation);
-        VkTestLog($"LIBVLC_PLAY_CALL playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)} mode=standard");
-        if (!_vkTestMediaPlayer.Play(_vkTestMedia))
-            throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
-        VkTestLog("LIBVLC_PLAY_RETURNED_TRUE mode=standard");
+        Media media;
+        await _standardPlayerGate.WaitAsync();
+        try
+        {
+            if (generation != _vkPendingTrackGeneration) return;
+            VkTestLog("PLAYBACK_STAGE libvlc_initialize_begin");
+            await Task.Run(() =>
+            {
+                Core.Initialize();
+                _vkTestLibVlc ??= new LibVLC();
+                EnsureVkTestMediaPlayer();
+                _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
+                media = new Media(_vkTestLibVlc, new Uri(url));
+                media.AddOption(":http-referrer=https://vk.com/");
+                media.AddOption(":network-caching=800");
+                _vkTestMedia = media;
+                VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
+                VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
+                VkTestLog($"LIBVLC_PLAY_CALL playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)} mode=standard");
+                if (!_vkTestMediaPlayer.Play(media))
+                    throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
+                VkTestLog("LIBVLC_PLAY_RETURNED_TRUE mode=standard");
+            });
+        }
+        finally { _standardPlayerGate.Release(); }
+
+        _ = InspectVkTestMediaAsync(media, generation);
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
@@ -3753,9 +3773,21 @@ public partial class MainWindow : Window
                 finally { try { asioToStop.Dispose(); } catch { } }
             });
         }
-        try { _vkTestMediaPlayer?.Stop(); } catch { }
-        try { _vkTestMedia?.Dispose(); } catch { }
+        var playerToStop = _vkTestMediaPlayer;
+        var mediaToDispose = _vkTestMedia;
         _vkTestMedia = null;
+        Task previousStop = _standardPlayerStopTask;
+        _standardPlayerStopTask = Task.Run(async () =>
+        {
+            try { await previousStop.ConfigureAwait(false); } catch { }
+            await _standardPlayerGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                try { playerToStop?.Stop(); } catch { }
+                try { mediaToDispose?.Dispose(); } catch { }
+            }
+            finally { _standardPlayerGate.Release(); }
+        });
         UpdateVkPlayerUi();
     }
 
