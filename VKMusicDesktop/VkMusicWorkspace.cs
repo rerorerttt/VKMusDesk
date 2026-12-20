@@ -2563,7 +2563,12 @@ internal sealed class VkMusicWorkspace : UserControl
                 int queueIndex = _visibleQueue.FindIndex(item =>
                     item.OwnerId == track.OwnerId && item.Id == track.Id);
                 AddTrackRow(tracks, track, queueIndex, compact: true, registerInMainList: true,
-                    playAction: () => PlayNewsFeedTrackAtAsync(track));
+                    playAction: () => PlayNewsFeedTrackAtAsync(track),
+                    preparePlayback: () =>
+                    {
+                        _isNewsFeedPlaybackMode = true;
+                        RefreshNewsFeedPlaybackQueue();
+                    });
             }
             content.Children.Add(tracks);
         }
@@ -3610,7 +3615,8 @@ internal sealed class VkMusicWorkspace : UserControl
     }
 
     private void AddTrackRow(Panel rows, VkMusicTrack track, int index,
-        bool compact = false, bool registerInMainList = true, Func<Task>? playAction = null)
+        bool compact = false, bool registerInMainList = true, Func<Task>? playAction = null,
+        Action? preparePlayback = null)
     {
         string trackId = track.OwnerId + "_" + track.Id;
         if (registerInMainList) _loadedTrackKeys.Add(trackId);
@@ -3640,6 +3646,7 @@ internal sealed class VkMusicWorkspace : UserControl
         };
         playButton.Click += async (_, _) =>
         {
+            preparePlayback?.Invoke();
             if (_currentTrackId == trackId && !_currentTrackStopped)
                 _playPause();
             else if (playAction is not null)
@@ -3796,6 +3803,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 IsVisualChildOf(source, playButton))
                 return;
             e.Handled = true;
+            preparePlayback?.Invoke();
             if (playAction is not null)
                 await playAction();
             else
