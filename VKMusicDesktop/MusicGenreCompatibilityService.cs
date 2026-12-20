@@ -211,7 +211,7 @@ internal sealed class MusicGenreCompatibilityService
         await RequestGate.WaitAsync(cancellationToken);
         try
         {
-            const int maximumAttempts = 4;
+            const int maximumAttempts = 12;
             for (int attempt = 1; attempt <= maximumAttempts; attempt++)
             {
                 TimeSpan spacing = _nextRequestUtc - DateTime.UtcNow;
@@ -226,14 +226,14 @@ internal sealed class MusicGenreCompatibilityService
                     response.StatusCode == HttpStatusCode.TooManyRequests;
                 if (temporaryFailure && attempt < maximumAttempts)
                 {
+                    // MusicBrainz documents 503 as both per-IP throttling and global overload.
+                    // When Retry-After is absent, retry at the documented normal request pace.
                     TimeSpan retryDelay = response.Headers.RetryAfter?.Delta
                         ?? (response.Headers.RetryAfter?.Date is DateTimeOffset retryDate
                             ? retryDate - DateTimeOffset.UtcNow
-                            : TimeSpan.FromSeconds(Math.Pow(2, attempt + 1)));
-                    if (retryDelay < TimeSpan.FromSeconds(1))
-                        retryDelay = TimeSpan.FromSeconds(1);
-                    if (retryDelay > TimeSpan.FromSeconds(30))
-                        retryDelay = TimeSpan.FromSeconds(30);
+                            : TimeSpan.FromSeconds(1.2));
+                    if (retryDelay < TimeSpan.FromSeconds(1.2))
+                        retryDelay = TimeSpan.FromSeconds(1.2);
 
                     _nextRequestUtc = DateTime.UtcNow.Add(retryDelay);
                     await Task.Delay(retryDelay, cancellationToken);
@@ -242,7 +242,7 @@ internal sealed class MusicGenreCompatibilityService
 
                 if (temporaryFailure)
                     throw new HttpRequestException(
-                        $"MusicBrainz временно недоступен после {maximumAttempts} попыток (HTTP {(int)response.StatusCode}). Повторите подбор позже.");
+                        $"MusicBrainz остаётся недоступен после {maximumAttempts} попыток (HTTP {(int)response.StatusCode}). Сервис отклоняет запросы; повторите подбор позже.");
 
                 response.EnsureSuccessStatusCode();
                 await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
