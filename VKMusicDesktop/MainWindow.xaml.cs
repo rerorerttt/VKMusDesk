@@ -2061,15 +2061,33 @@ public partial class MainWindow : Window
 })();
 """;
 
+    private static T? FindLogicalChild<T>(DependencyObject parent, string name) where T : FrameworkElement
+    {
+        foreach (object child in LogicalTreeHelper.GetChildren(parent))
+        {
+            if (child is T element && element.Name == name)
+                return element;
+
+            if (child is DependencyObject dependency)
+            {
+                T? nested = FindLogicalChild<T>(dependency, name);
+                if (nested is not null)
+                    return nested;
+            }
+        }
+
+        return null;
+    }
+
     public MainWindow()
     {
         InitializeComponent();
-        _vkMusicTrackLimitSlider = FindName("VkMusicTrackLimitSlider") as Slider
-            ?? throw new InvalidOperationException("Не найден ползунок лимита ВК Музыки в MainWindow.xaml.");
-        _vkMusicTrackLimitValue = FindName("VkMusicTrackLimitValue") as TextBlock
-            ?? throw new InvalidOperationException("Не найден текст лимита ВК Музыки в MainWindow.xaml.");
-        _vkMusicTrackLimitStatus = FindName("VkMusicTrackLimitStatus") as TextBlock
-            ?? throw new InvalidOperationException("Не найден статус настройки ВК Музыки в MainWindow.xaml.");
+        _vkMusicTrackLimitSlider = FindLogicalChild<Slider>(this, "VkMusicTrackLimitSlider")
+            ?? throw new InvalidOperationException("Элемент VkMusicTrackLimitSlider не найден в логическом дереве MainWindow.");
+        _vkMusicTrackLimitValue = FindLogicalChild<TextBlock>(this, "VkMusicTrackLimitValue")
+            ?? throw new InvalidOperationException("Элемент VkMusicTrackLimitValue не найден в логическом дереве MainWindow.");
+        _vkMusicTrackLimitStatus = FindLogicalChild<TextBlock>(this, "VkMusicTrackLimitStatus")
+            ?? throw new InvalidOperationException("Элемент VkMusicTrackLimitStatus не найден в логическом дереве MainWindow.");
         _vkMusicTrackLimitSlider.ValueChanged += VkMusicTrackLimitSlider_ValueChanged;
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
