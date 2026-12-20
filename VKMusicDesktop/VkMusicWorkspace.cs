@@ -4106,6 +4106,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private static void LoadCoverImage(Image image, string url, double size)
     {
+        image.Visibility = Visibility.Collapsed;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
@@ -4114,7 +4115,6 @@ internal sealed class VkMusicWorkspace : UserControl
         }
 
         int retryCount = 0;
-        image.Visibility = Visibility.Collapsed;
         void LoadBitmap(bool bypassCache)
         {
             try
