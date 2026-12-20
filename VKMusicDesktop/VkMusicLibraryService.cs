@@ -1523,9 +1523,9 @@ internal sealed class VkMusicLibraryService
                 if (!seen.Add(key)) continue;
 
                 string backgroundImage = card.TryGetProperty("images", out JsonElement images)
-                    ? FindCoverUrl(images, thumbnail: true) : "";
+                    ? FindCoverUrl(images, thumbnail: true, minimumDimension: 300) : "";
                 string foregroundImage = card.TryGetProperty("foreground_images", out JsonElement foregroundImages)
-                    ? FindCoverUrl(foregroundImages, thumbnail: true) : "";
+                    ? FindCoverUrl(foregroundImages, thumbnail: true, minimumDimension: 300) : "";
                 string fallbackImage = !string.IsNullOrWhiteSpace(foregroundImage)
                     ? foregroundImage : backgroundImage;
 
@@ -1843,11 +1843,11 @@ internal sealed class VkMusicLibraryService
         value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
         value.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
 
-    private static string FindCoverUrl(JsonElement element, bool thumbnail = false)
+    private static string FindCoverUrl(JsonElement element, bool thumbnail = false, int minimumDimension = 100)
     {
         if (element.ValueKind == JsonValueKind.Array)
         {
-            string selected = SelectCoverVariant(element, thumbnail);
+            string selected = SelectCoverVariant(element, thumbnail, minimumDimension);
             if (!string.IsNullOrWhiteSpace(selected)) return selected;
             foreach (JsonElement item in element.EnumerateArray())
             {
@@ -1860,14 +1860,18 @@ internal sealed class VkMusicLibraryService
 
         if (element.TryGetProperty("sizes", out JsonElement sizes) && sizes.ValueKind == JsonValueKind.Array)
         {
-            string selected = SelectCoverVariant(sizes, thumbnail);
+            string selected = SelectCoverVariant(sizes, thumbnail, minimumDimension);
             if (!string.IsNullOrWhiteSpace(selected)) return selected;
         }
 
         string[] names = thumbnail
-            ? new[] { "photo_100", "photo_50", "photo_135", "photo_200", "photo_256", "photo_270",
-                      "photo_300", "photo_600", "photo_807", "photo_1280", "photo_1600",
-                      "photo_1920", "photo_2560", "url", "cover_url" }
+            ? minimumDimension >= 300
+                ? new[] { "photo_300", "photo_270", "photo_256", "photo_600", "photo_807",
+                          "photo_1280", "photo_1600", "photo_1920", "photo_2560",
+                          "photo_200", "photo_135", "photo_100", "photo_50", "url", "cover_url" }
+                : new[] { "photo_100", "photo_50", "photo_135", "photo_200", "photo_256", "photo_270",
+                          "photo_300", "photo_600", "photo_807", "photo_1280", "photo_1600",
+                          "photo_1920", "photo_2560", "url", "cover_url" }
             : new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280", "photo_1200",
                       "photo_807", "photo_600", "photo_300", "photo_270", "photo_200", "photo_135",
                       "photo_100", "photo_50", "url", "cover_url" };
@@ -1886,14 +1890,14 @@ internal sealed class VkMusicLibraryService
             if (!element.TryGetProperty(name, out JsonElement nested)) continue;
             if (nested.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
             {
-                string found = FindCoverUrl(nested, thumbnail);
+                string found = FindCoverUrl(nested, thumbnail, minimumDimension);
                 if (!string.IsNullOrEmpty(found)) return found;
             }
         }
         return "";
     }
 
-    private static string SelectCoverVariant(JsonElement variants, bool thumbnail)
+    private static string SelectCoverVariant(JsonElement variants, bool thumbnail, int minimumDimension)
     {
         string largestUrl = "";
         long largestArea = -1;
@@ -1917,10 +1921,9 @@ internal sealed class VkMusicLibraryService
                 largestUrl = candidate;
             }
 
-            // Artist-mix portraits are displayed at 158px but decoded at
-            // 100px to keep the catalog lightweight. Prefer the smallest
-            // available rendition that still covers a 100x100 thumbnail.
-            if (thumbnail && width >= 100 && height >= 100 && area < smallestAdequateArea)
+            // Artist-mix portraits are displayed at 158px. Prefer a rendition
+            // of at least 300x300 for crisp display on high-density screens.
+            if (thumbnail && width >= minimumDimension && height >= minimumDimension && area < smallestAdequateArea)
             {
                 smallestAdequateArea = area;
                 smallestAdequateUrl = candidate;
