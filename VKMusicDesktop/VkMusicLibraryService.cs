@@ -1075,7 +1075,7 @@ internal sealed class VkMusicLibraryService
                 WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_ADD_BATCH_REQUEST", new
                 {
                     method = "audio.addToPlaylist",
-                    parameter = "audio_ids",
+                    parameter = "audios",
                     playlist_id = playlistId,
                     batch_number = batchIndex + 1,
                     batch_count = batchCount,
@@ -1092,7 +1092,7 @@ internal sealed class VkMusicLibraryService
                     {
                         owner_id = _userId,
                         playlist_id = playlistId,
-                        audio_ids = audioIdsToAdd
+                        audios = audioIdsToAdd
                     }, cancellationToken, TimeSpan.FromSeconds(120));
                 }
                 catch (Exception addError)
