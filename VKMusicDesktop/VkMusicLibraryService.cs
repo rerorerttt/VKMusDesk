@@ -318,10 +318,9 @@ internal sealed class VkMusicLibraryService
                 if (long.TryParse(sourceId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numericSource))
                     lookupId = Math.Abs(numericSource).ToString(CultureInfo.InvariantCulture);
 
-                string sourceName = "Источник VK";
+                string sourceName = "Сообщество VK";
                 string sourcePhoto = "";
-                if (sourceId.StartsWith("-", StringComparison.Ordinal) &&
-                    groups.TryGetValue(lookupId, out var groupInfo))
+                if (groups.TryGetValue(lookupId, out var groupInfo))
                 {
                     sourceName = string.IsNullOrWhiteSpace(groupInfo.Name) ? "Сообщество VK" : groupInfo.Name;
                     sourcePhoto = groupInfo.Photo;
