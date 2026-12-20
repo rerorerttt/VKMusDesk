@@ -2089,7 +2089,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brushes.White,
                 TextWrapping = TextWrapping.Wrap,
-                MaxHeight = 52,
+                MaxHeight = 44,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             Grid.SetRow(title, 0);
@@ -2101,7 +2101,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 FontSize = 11,
                 Foreground = Brush("#E4EEFF"),
                 TextWrapping = TextWrapping.Wrap,
-                MaxHeight = 34,
+                MaxHeight = 28,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 3, 0, 0)
             };
