@@ -4183,7 +4183,7 @@ internal sealed class VkMusicWorkspace : UserControl
             MaxConnectionsPerServer = 24
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.00225");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.00226");
         return client;
     }
 
