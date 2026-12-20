@@ -261,7 +261,7 @@ internal sealed class VkMusicLibraryService
             ["filters"] = "audio,audio_playlist",
             ["count"] = Math.Clamp(count, 1, 100),
             ["start_time"] = 1,
-            ["fields"] = "photo_50,photo_100,first_name,last_name"
+            ["fields"] = "photo_50,photo_100"
         };
         if (!string.IsNullOrWhiteSpace(startFrom))
             parameters["start_from"] = startFrom;
@@ -285,20 +285,6 @@ internal sealed class VkMusicLibraryService
             }
         }
 
-        var profiles = new Dictionary<string, (string Name, string Photo)>(StringComparer.Ordinal);
-        if (response.TryGetProperty("profiles", out JsonElement profileArray) &&
-            profileArray.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement profile in profileArray.EnumerateArray())
-            {
-                string id = FirstString(profile, "id");
-                if (string.IsNullOrWhiteSpace(id)) continue;
-                string name = (FirstString(profile, "first_name") + " " +
-                    FirstString(profile, "last_name")).Trim();
-                profiles[id] = (name, FindCoverUrl(profile, thumbnail: true));
-            }
-        }
-
         var entries = new List<VkMusicNewsFeedEntry>();
         var seenEntries = new HashSet<string>(StringComparer.Ordinal);
         if (response.TryGetProperty("items", out JsonElement items) &&
@@ -317,13 +303,17 @@ internal sealed class VkMusicLibraryService
                     hasNestedPost = true;
                 }
 
-                IReadOnlyList<VkMusicTrack> tracks = ParseTracks(post);
-                IReadOnlyList<VkMusicPlaylist> playlists = ParseFeedPlaylists(post);
-                if (tracks.Count == 0 && playlists.Count == 0) continue;
-
                 string sourceId = FirstString(item, "source_id", "owner_id");
                 if (string.IsNullOrWhiteSpace(sourceId))
                     sourceId = FirstString(post, "owner_id", "from_id");
+
+                // Keep community publications only. VK represents group sources
+                // with a negative source_id; positive IDs belong to user profiles.
+                if (!sourceId.StartsWith("-", StringComparison.Ordinal)) continue;
+
+                IReadOnlyList<VkMusicTrack> tracks = ParseTracks(post);
+                IReadOnlyList<VkMusicPlaylist> playlists = ParseFeedPlaylists(post);
+                if (tracks.Count == 0 && playlists.Count == 0) continue;
                 string lookupId = sourceId;
                 if (long.TryParse(sourceId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numericSource))
                     lookupId = Math.Abs(numericSource).ToString(CultureInfo.InvariantCulture);
@@ -336,12 +326,6 @@ internal sealed class VkMusicLibraryService
                     sourceName = string.IsNullOrWhiteSpace(groupInfo.Name) ? "Сообщество VK" : groupInfo.Name;
                     sourcePhoto = groupInfo.Photo;
                 }
-                else if (profiles.TryGetValue(lookupId, out var profileInfo))
-                {
-                    sourceName = string.IsNullOrWhiteSpace(profileInfo.Name) ? "Пользователь VK" : profileInfo.Name;
-                    sourcePhoto = profileInfo.Photo;
-                }
-
                 string text = FirstString(post, "text", "description");
                 if (string.IsNullOrWhiteSpace(text) && hasNestedPost)
                     text = FirstString(item, "text", "description");
