@@ -1936,6 +1936,11 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadMyMusicAsync()
     {
+        _artistMixSelectionGeneration++;
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
+        _artistMixPrefetchTask = null;
+        UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isHistoryView = false;
         _isMyMusicView = true;
@@ -1977,6 +1982,11 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadHistoryAsync()
     {
+        _artistMixSelectionGeneration++;
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
+        _artistMixPrefetchTask = null;
+        UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
@@ -2087,6 +2097,11 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task LoadPlaylistsAsync()
     {
+        _artistMixSelectionGeneration++;
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
+        _artistMixPrefetchTask = null;
+        UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isHistoryView = false;
         _isMyMusicView = false;
@@ -2214,23 +2229,32 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task<VkMusicTrack?> FetchNextArtistMixTrackAsync(VkMusicArtistMix mix, int generation)
     {
-        for (int attempt = 0; attempt < 8; attempt++)
+        try
         {
-            IReadOnlyList<VkMusicTrack> page = await _library.GetArtistMixTracksAsync(mix);
-            if (!_isArtistMixMode || generation != _artistMixSelectionGeneration ||
-                !ReferenceEquals(_activeArtistMix, mix))
-                return null;
-            foreach (VkMusicTrack track in page)
+            for (int attempt = 0; attempt < 8; attempt++)
             {
-                string key = track.OwnerId + "_" + track.Id;
-                if (!_artistMixSeenTrackIds.Add(key)) continue;
-                _artistMixQueue.Add(track);
-                UpdateSimilarSaveButton();
-                return track;
+                IReadOnlyList<VkMusicTrack> page = await _library.GetArtistMixTracksAsync(mix);
+                if (!_isArtistMixMode || generation != _artistMixSelectionGeneration ||
+                    !ReferenceEquals(_activeArtistMix, mix))
+                    return null;
+                foreach (VkMusicTrack track in page)
+                {
+                    string key = track.OwnerId + "_" + track.Id;
+                    if (!_artistMixSeenTrackIds.Add(key)) continue;
+                    _artistMixQueue.Add(track);
+                    UpdateSimilarSaveButton();
+                    return track;
+                }
+                if (page.Count == 0) return null;
             }
-            if (page.Count == 0) return null;
+            return null;
         }
-        return null;
+        catch (Exception ex)
+        {
+            if (_isArtistMixMode && generation == _artistMixSelectionGeneration)
+                SetStatus("Не удалось получить следующий трек микса: " + ex.Message);
+            return null;
+        }
     }
 
     private Task<VkMusicTrack?> EnsureArtistMixPrefetchAsync()
