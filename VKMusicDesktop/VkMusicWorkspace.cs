@@ -2543,8 +2543,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 Text = entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
                 TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
                 MaxHeight = 72, MaxWidth = 720, LineHeight = 16,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                ToolTip = entry.Text.Trim()
+                HorizontalAlignment = HorizontalAlignment.Stretch
             };
             content.Children.Add(new Border
             {
@@ -2589,7 +2588,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     CoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
                         ? playlist.CoverUrl : playlist.FullCoverUrl
                 };
-                AddPlaylistCard(playlists, largeCoverPlaylist, coverSizeOverride: 260);
+                AddPlaylistCard(playlists, largeCoverPlaylist, coverSizeOverride: 320);
             }
             content.Children.Add(playlists);
         }
