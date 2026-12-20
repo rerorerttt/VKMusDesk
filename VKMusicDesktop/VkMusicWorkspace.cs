@@ -3706,6 +3706,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task OpenPlaylistAsync(VkMusicPlaylist playlist)
     {
         SaveCatalogPageForBack();
+        _playlistWrapHost = null;
         _isHistoryView = false;
         _isMyMusicView = false;
         _isMyPlaylistsView = false;
