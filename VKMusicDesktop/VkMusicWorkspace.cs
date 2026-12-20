@@ -99,6 +99,17 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _playbackHistoryLoaded;
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
     private int _artistMixSelectionGeneration;
+    private bool _isArtistMixMode;
+    private VkMusicArtistMix? _activeArtistMix;
+    private readonly List<VkMusicTrack> _artistMixQueue = new();
+    private readonly HashSet<string> _artistMixSeenTrackIds = new(StringComparer.Ordinal);
+    private int _artistMixQueueIndex = -1;
+    private bool _loadingArtistMixTrack;
+    private Task<VkMusicTrack?>? _artistMixPrefetchTask;
+    private bool _artistMixSelectionSaved;
+    private bool _artistMixSelectionSaveAttempted;
+    private bool _savingArtistMixSelection;
+    private string _artistMixSelectionAttemptedIdentity = "";
     private bool _isMyPlaylistsView;
     private bool _hasMoreTrackPages;
     private bool _hasMorePlaylistPages;
@@ -379,7 +390,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _saveSimilarSelectionButton.HorizontalAlignment = HorizontalAlignment.Center;
         _saveSimilarSelectionButton.VerticalAlignment = VerticalAlignment.Center;
         _saveSimilarSelectionButton.Visibility = Visibility.Collapsed;
-        _saveSimilarSelectionButton.Click += async (_, _) => await SaveSimilarSelectionAsync();
+        _saveSimilarSelectionButton.Click += async (_, _) => await SaveCurrentSelectionAsync();
         Grid.SetRow(_saveSimilarSelectionButton, 1);
         Grid.SetColumn(_saveSimilarSelectionButton, 1);
         Grid.SetColumnSpan(_saveSimilarSelectionButton, 3);
@@ -1080,6 +1091,11 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void PlayNextAfterEnd()
     {
+        if (_isArtistMixMode)
+        {
+            _ = AdvanceArtistMixQueueAfterEndAsync();
+            return;
+        }
         if (_isSimilarMode)
         {
             if (_similarQueue.Count == 0) return;
@@ -1145,7 +1161,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
     {
-        if (_savingSimilarSelection)
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
+        if (_savingSimilarSelection || _savingArtistMixSelection)
         {
             SetStatus("Дождитесь завершения сохранения текущей подборки.");
             return;
@@ -1228,6 +1246,8 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async Task PlayVisibleAtAsync(int index)
     {
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
         _isSimilarMode = false;
         _similarSeedTrack = null;
         UpdateSimilarSaveButton();
@@ -1238,15 +1258,23 @@ internal sealed class VkMusicWorkspace : UserControl
     private void UpdateSimilarSaveButton()
     {
         if (_saveSimilarSelectionButton is null) return;
-        bool visible = _isSimilarMode && _similarQueue.Count > 0;
+        bool artistMix = _isArtistMixMode && _artistMixQueue.Count > 0;
+        bool similar = _isSimilarMode && _similarQueue.Count > 0;
+        bool visible = artistMix || similar;
+        bool saved = artistMix ? _artistMixSelectionSaved : _similarSelectionSaved;
+        bool attempted = artistMix ? _artistMixSelectionSaveAttempted : _similarSelectionSaveAttempted;
+        bool saving = artistMix ? _savingArtistMixSelection : _savingSimilarSelection;
         _saveSimilarSelectionButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        _saveSimilarSelectionButton.Content = _similarSelectionSaved
+        _saveSimilarSelectionButton.Content = saved
             ? "Подборка сохранена"
-            : _similarSelectionSaveAttempted ? "Сохранение уже запускалось" : "Сохранить подборку";
-        _saveSimilarSelectionButton.IsEnabled = visible && !_savingSimilarSelection &&
-            !_similarSelectionSaved && !_similarSelectionSaveAttempted;
-        _saveSimilarSelectionButton.Opacity = _savingSimilarSelection ? 0.65 : 1;
+            : attempted ? "Сохранение уже запускалось" : "Сохранить подборку";
+        _saveSimilarSelectionButton.IsEnabled = visible && !saving && !saved && !attempted;
+        _saveSimilarSelectionButton.Opacity = saving ? 0.65 : 1;
     }
+
+    private Task SaveCurrentSelectionAsync() => _isArtistMixMode
+        ? SaveArtistMixSelectionAsync()
+        : SaveSimilarSelectionAsync();
 
     private async Task SaveSimilarSelectionAsync()
     {
@@ -1498,6 +1526,101 @@ internal sealed class VkMusicWorkspace : UserControl
         }
     }
 
+    private async Task SaveArtistMixSelectionAsync()
+    {
+        if (!_isArtistMixMode || _activeArtistMix is null || _savingArtistMixSelection ||
+            _artistMixSelectionSaved || _artistMixSelectionSaveAttempted)
+            return;
+
+        _artistMixSelectionSaveAttempted = true;
+        _savingArtistMixSelection = true;
+        UpdateSimilarSaveButton();
+        string operationId = Guid.NewGuid().ToString("N");
+        void Log(string stage, object details) => AppLog.Write(
+            "ARTIST_MIX_PLAYLIST_DIAGNOSTICS",
+            JsonSerializer.Serialize(new { operation_id = operationId, stage, details }));
+        VkMusicArtistMix mix = _activeArtistMix;
+        try
+        {
+            SetStatus("Собираем до " + _library.SimilarPlaylistMaxTracks +
+                " уникальных композиций из микса VK…");
+
+            // Finish any already-started one-track prefetch before making the
+            // save loop's sequential requests to the same VK stream.
+            if (_artistMixPrefetchTask is not null)
+            {
+                try { await _artistMixPrefetchTask; }
+                finally { _artistMixPrefetchTask = null; }
+            }
+
+            var tracks = new List<VkMusicTrack>(_library.SimilarPlaylistMaxTracks);
+            var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            void AddUnique(IEnumerable<VkMusicTrack> candidates)
+            {
+                foreach (VkMusicTrack track in candidates)
+                {
+                    string identity = track.OwnerId + "_" + track.Id;
+                    if (!seenIds.Add(identity)) continue;
+                    string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
+                    if (seenSongs.Add(songKey) && tracks.Count < _library.SimilarPlaylistMaxTracks)
+                        tracks.Add(track);
+                }
+            }
+
+            AddUnique(_artistMixQueue);
+            int duplicateStreak = 0;
+            int requestLimit = _library.SimilarPlaylistMaxTracks * 5;
+            while (tracks.Count < _library.SimilarPlaylistMaxTracks && requestLimit-- > 0)
+            {
+                IReadOnlyList<VkMusicTrack> page = await _library.GetArtistMixTracksAsync(mix);
+                if (page.Count == 0) break;
+                int previousCount = tracks.Count;
+                AddUnique(page);
+                duplicateStreak = tracks.Count == previousCount ? duplicateStreak + 1 : 0;
+                if (duplicateStreak >= 30) break;
+            }
+
+            if (tracks.Count == 0)
+                throw new InvalidOperationException("VK не вернул композиции для сохранения этой подборки.");
+
+            IReadOnlyList<VkMusicPlaylist> ownedPlaylists =
+                await _library.SearchMyPlaylistsAsync("Подборка", filters: "all");
+            int nextNumber = ownedPlaylists
+                .Select(playlist => GetSavedCollectionNumber(playlist.Title))
+                .DefaultIfEmpty(0).Max() + 1;
+            string title = $"Подборка №{nextNumber} ({DateTime.Now.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)})";
+            Log("PLAYLIST_CREATE_HANDOFF", new
+            {
+                title,
+                artist = mix.Title,
+                mix_id = mix.MixId,
+                entity_id = mix.EntityId,
+                unique_count = tracks.Count
+            });
+
+            PlaylistSaveResult saveResult = await _library.CreatePlaylistWithTracksAsync(
+                title, tracks, diagnosticOperationId: operationId);
+            if (!saveResult.Created)
+                throw new InvalidOperationException("VK не подтвердил создание плейлиста. Повторный запрос заблокирован.");
+
+            _artistMixSelectionSaved = true;
+            SetStatus(title + " · " + saveResult.TrackCount + " уникальных треков сохранено");
+            Log("SAVE_COMPLETED", new { title, unique_count = saveResult.TrackCount });
+        }
+        catch (Exception ex)
+        {
+            Log("SAVE_FAILED", new { error_type = ex.GetType().FullName, error = ex.ToString() });
+            SetStatus("Не удалось сохранить подборку: " + ex.Message);
+        }
+        finally
+        {
+            _savingArtistMixSelection = false;
+            UpdateSimilarSaveButton();
+            if (_isArtistMixMode) _ = EnsureArtistMixPrefetchAsync();
+        }
+    }
+
     private static int GetSavedCollectionNumber(string title)
     {
         const string prefix = "Подборка №";
@@ -1514,6 +1637,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private VkMusicTrack? GetCurrentQueueTrack()
     {
+        if (_isArtistMixMode && _artistMixQueueIndex >= 0 && _artistMixQueueIndex < _artistMixQueue.Count)
+            return _artistMixQueue[_artistMixQueueIndex];
+
         if (_isSimilarMode && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
             return _similarQueue[_similarQueueIndex];
 
@@ -1983,6 +2109,13 @@ internal sealed class VkMusicWorkspace : UserControl
     private async Task LoadArtistMixAsync()
     {
         ++_artistMixSelectionGeneration;
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
+        _artistMixPrefetchTask = null;
+        _artistMixQueue.Clear();
+        _artistMixSeenTrackIds.Clear();
+        _artistMixQueueIndex = -1;
+        UpdateSimilarSaveButton();
         _catalogBackStack.Clear();
         _isHistoryView = false;
         _isMyMusicView = false;
@@ -2018,41 +2151,156 @@ internal sealed class VkMusicWorkspace : UserControl
                 return;
             }
 
-            await SelectArtistMixAsync(_artistMixes[0]);
+            _content.Children.Clear();
+            _content.Children.Add(BuildArtistMixCards(null));
+            SetStatus(_artistMixes.Count + " миксов VK");
         }, "Загрузка «Микс по артистам»…");
     }
 
     private async Task SelectArtistMixAsync(VkMusicArtistMix mix)
     {
+        if (_savingSimilarSelection || _savingArtistMixSelection)
+        {
+            SetStatus("Дождитесь завершения сохранения текущей подборки.");
+            return;
+        }
+
         int selectionGeneration = ++_artistMixSelectionGeneration;
-        int pageGeneration = _renderGeneration;
-        SetStatus("Загрузка микса: " + mix.Title + "…");
+        _isSimilarMode = false;
+        _similarSeedTrack = null;
+        _isArtistMixMode = true;
+        _activeArtistMix = mix;
+        _artistMixQueue.Clear();
+        _artistMixSeenTrackIds.Clear();
+        _artistMixQueueIndex = -1;
+        _artistMixPrefetchTask = null;
+        _artistMixSelectionSaved = false;
+        _artistMixSelectionSaveAttempted = false;
+        _artistMixSelectionAttemptedIdentity = mix.MixId + "_" + mix.EntityId;
+        _savingArtistMixSelection = false;
+        _similarQueue.Clear();
+        _similarQueueIndex = -1;
+        UpdateSimilarSaveButton();
+        SetStatus("Запускаем микс VK: " + mix.Title + "…");
         try
         {
-            IReadOnlyList<VkMusicTrack> tracks = await _library.GetArtistMixTracksAsync(
-                mix, append: 0, count: 100);
-            if (selectionGeneration != _artistMixSelectionGeneration ||
-                pageGeneration != _renderGeneration)
+            IReadOnlyList<VkMusicTrack> first = await _library.GetArtistMixTracksAsync(mix);
+            if (selectionGeneration != _artistMixSelectionGeneration || !_isArtistMixMode)
                 return;
+            if (first.Count == 0)
+                throw new InvalidOperationException("VK пока не вернул трек для выбранного артиста.");
 
-            ShowTracks(tracks, "Микс по артистам — " + mix.Title);
-            _content.Children.Insert(1, BuildArtistMixCards(mix));
-            SetStatus(mix.Title + " · " + tracks.Count + " треков");
+            foreach (VkMusicTrack track in first)
+            {
+                string key = track.OwnerId + "_" + track.Id;
+                if (_artistMixSeenTrackIds.Add(key)) _artistMixQueue.Add(track);
+            }
+            if (_artistMixQueue.Count == 0)
+                throw new InvalidOperationException("VK не вернул корректную аудиозапись для микса.");
+
+            UpdateSimilarSaveButton();
+            await PlayArtistMixAtAsync(0);
         }
         catch (Exception ex)
         {
-            if (selectionGeneration == _artistMixSelectionGeneration &&
-                pageGeneration == _renderGeneration)
-                SetStatus("Не удалось загрузить микс «" + mix.Title + "»: " + ex.Message);
+            if (selectionGeneration == _artistMixSelectionGeneration)
+            {
+                _isArtistMixMode = false;
+                UpdateSimilarSaveButton();
+                SetStatus("Не удалось запустить микс «" + mix.Title + "»: " + ex.Message);
+            }
         }
     }
 
-    private UIElement BuildArtistMixCards(VkMusicArtistMix selectedMix)
+    private async Task<VkMusicTrack?> FetchNextArtistMixTrackAsync(VkMusicArtistMix mix, int generation)
+    {
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            IReadOnlyList<VkMusicTrack> page = await _library.GetArtistMixTracksAsync(mix);
+            if (!_isArtistMixMode || generation != _artistMixSelectionGeneration ||
+                !ReferenceEquals(_activeArtistMix, mix))
+                return null;
+            foreach (VkMusicTrack track in page)
+            {
+                string key = track.OwnerId + "_" + track.Id;
+                if (!_artistMixSeenTrackIds.Add(key)) continue;
+                _artistMixQueue.Add(track);
+                UpdateSimilarSaveButton();
+                return track;
+            }
+            if (page.Count == 0) return null;
+        }
+        return null;
+    }
+
+    private Task<VkMusicTrack?> EnsureArtistMixPrefetchAsync()
+    {
+        if (!_isArtistMixMode || _activeArtistMix is null || _savingArtistMixSelection)
+            return Task.FromResult<VkMusicTrack?>(null);
+        if (_artistMixPrefetchTask is not null) return _artistMixPrefetchTask;
+        _artistMixPrefetchTask = FetchNextArtistMixTrackAsync(
+            _activeArtistMix, _artistMixSelectionGeneration);
+        return _artistMixPrefetchTask;
+    }
+
+    private async Task PlayArtistMixAtAsync(int index)
+    {
+        if (index < 0 || index >= _artistMixQueue.Count || !_isArtistMixMode) return;
+        _artistMixQueueIndex = index;
+        _currentPlaybackTrack = _artistMixQueue[index];
+        UpdateSimilarSaveButton();
+        UpdateCurrentTrackSaveButton();
+        try
+        {
+            await _playTrack(_artistMixQueue[index]);
+            RegisterPlaybackTrackIdentity(_artistMixQueue[index]);
+            RecordPlaybackHistory(_artistMixQueue[index]);
+            RefreshTrackSaveButtons(_artistMixQueue[index]);
+            SetStatus("Микс VK · " + _activeArtistMix?.Title);
+            _ = EnsureArtistMixPrefetchAsync();
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось воспроизвести трек микса: " + ex.Message);
+        }
+    }
+
+    private async Task AdvanceArtistMixQueueAfterEndAsync()
+    {
+        if (_loadingArtistMixTrack || !_isArtistMixMode) return;
+        _loadingArtistMixTrack = true;
+        try
+        {
+            int nextIndex = _artistMixQueueIndex + 1;
+            if (nextIndex >= _artistMixQueue.Count)
+            {
+                if (_savingArtistMixSelection)
+                {
+                    SetStatus("Сохранение подборки…");
+                    return;
+                }
+                Task<VkMusicTrack?> pending = EnsureArtistMixPrefetchAsync();
+                VkMusicTrack? next = await pending;
+                _artistMixPrefetchTask = null;
+                if (next is null)
+                {
+                    SetStatus("VK пока не предоставил следующий трек микса.");
+                    return;
+                }
+                nextIndex = _artistMixQueue.Count - 1;
+            }
+            await PlayArtistMixAtAsync(nextIndex);
+        }
+        finally { _loadingArtistMixTrack = false; }
+    }
+
+    private UIElement BuildArtistMixCards(VkMusicArtistMix? selectedMix)
     {
         var strip = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (VkMusicArtistMix mix in _artistMixes)
         {
-            bool selected = string.Equals(mix.MixId, selectedMix.MixId, StringComparison.Ordinal) &&
+            bool selected = selectedMix is not null &&
+                string.Equals(mix.MixId, selectedMix.MixId, StringComparison.Ordinal) &&
                 string.Equals(mix.EntityId, selectedMix.EntityId, StringComparison.Ordinal);
 
             var cardContent = new Grid { Width = 198, Height = 240 };
@@ -3841,6 +4089,16 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private async void PlayRelative(int direction)
     {
+        if (_isArtistMixMode)
+        {
+            if (direction < 0)
+            {
+                if (_artistMixQueueIndex > 0) await PlayArtistMixAtAsync(_artistMixQueueIndex - 1);
+                return;
+            }
+            await AdvanceArtistMixQueueAfterEndAsync();
+            return;
+        }
         if (_isSimilarMode && _similarQueue.Count > 0)
         {
             int nextSimilar = _similarQueueIndex < 0 ? (direction > 0 ? 0 : _similarQueue.Count - 1) :
