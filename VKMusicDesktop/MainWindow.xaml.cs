@@ -3275,8 +3275,11 @@ public partial class MainWindow : Window
                 await _standardPlayerGate.WaitAsync();
                 try
                 {
-                    try { _vkTestMediaPlayer?.Dispose(); } catch { }
-                    _vkTestMediaPlayer = null;
+                    await Task.Run(() =>
+                    {
+                        try { _vkTestMediaPlayer?.Dispose(); } catch { }
+                        _vkTestMediaPlayer = null;
+                    });
                 }
                 finally { _standardPlayerGate.Release(); }
 
