@@ -211,15 +211,45 @@ internal sealed class MusicGenreCompatibilityService
         await RequestGate.WaitAsync(cancellationToken);
         try
         {
-            TimeSpan delay = _nextRequestUtc - DateTime.UtcNow;
-            if (delay > TimeSpan.Zero) await Task.Delay(delay, cancellationToken);
-            using HttpResponseMessage response = await Http.GetAsync(url, cancellationToken);
-            _nextRequestUtc = DateTime.UtcNow.AddSeconds(1.1);
-            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
-                throw new HttpRequestException("MusicBrainz временно ограничил частоту запросов (HTTP 503).");
-            response.EnsureSuccessStatusCode();
-            await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            const int maximumAttempts = 4;
+            for (int attempt = 1; attempt <= maximumAttempts; attempt++)
+            {
+                TimeSpan spacing = _nextRequestUtc - DateTime.UtcNow;
+                if (spacing > TimeSpan.Zero)
+                    await Task.Delay(spacing, cancellationToken);
+
+                using HttpResponseMessage response = await Http.GetAsync(url, cancellationToken);
+                DateTime requestFinishedUtc = DateTime.UtcNow;
+                _nextRequestUtc = requestFinishedUtc.AddSeconds(1.2);
+
+                bool temporaryFailure = response.StatusCode == HttpStatusCode.ServiceUnavailable ||
+                    response.StatusCode == HttpStatusCode.TooManyRequests;
+                if (temporaryFailure && attempt < maximumAttempts)
+                {
+                    TimeSpan retryDelay = response.Headers.RetryAfter?.Delta
+                        ?? (response.Headers.RetryAfter?.Date is DateTimeOffset retryDate
+                            ? retryDate - DateTimeOffset.UtcNow
+                            : TimeSpan.FromSeconds(Math.Pow(2, attempt + 1)));
+                    if (retryDelay < TimeSpan.FromSeconds(1))
+                        retryDelay = TimeSpan.FromSeconds(1);
+                    if (retryDelay > TimeSpan.FromSeconds(30))
+                        retryDelay = TimeSpan.FromSeconds(30);
+
+                    _nextRequestUtc = DateTime.UtcNow.Add(retryDelay);
+                    await Task.Delay(retryDelay, cancellationToken);
+                    continue;
+                }
+
+                if (temporaryFailure)
+                    throw new HttpRequestException(
+                        $"MusicBrainz временно недоступен после {maximumAttempts} попыток (HTTP {(int)response.StatusCode}). Повторите подбор позже.");
+
+                response.EnsureSuccessStatusCode();
+                await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            }
+
+            throw new HttpRequestException("MusicBrainz не ответил после повторных попыток.");
         }
         finally { RequestGate.Release(); }
     }
