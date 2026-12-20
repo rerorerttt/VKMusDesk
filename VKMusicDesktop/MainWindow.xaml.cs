@@ -2061,6 +2061,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        VkMusicTrackLimitSlider.ValueChanged += VkMusicTrackLimitSlider_ValueChanged;
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
             if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
