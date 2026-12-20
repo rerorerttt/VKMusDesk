@@ -98,6 +98,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
     private bool _playbackHistoryLoaded;
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
+    private bool _artistMixesLoaded;
     private int _artistMixSelectionGeneration;
     private bool _isArtistMixMode;
     private VkMusicArtistMix? _activeArtistMix;
@@ -1196,7 +1197,11 @@ internal sealed class VkMusicWorkspace : UserControl
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
-            VkMusicRecommendationPage page = await _getSimilarTracks(sourceTrack, 0, 100, "initial-similar-" + Guid.NewGuid().ToString("N"));
+            // Start with a deliberately small first batch: the user only needs one
+            // genre-verified result to begin playback. Further pages are requested
+            // only when the current verified queue is consumed.
+            const int initialBatchSize = 20;
+            VkMusicRecommendationPage page = await _getSimilarTracks(sourceTrack, 0, initialBatchSize, "initial-similar-" + Guid.NewGuid().ToString("N"));
             _similarOffset = page.RawCount;
             int rejectedCount = page.RejectedCount;
             string styleProfile = page.StyleProfile;
@@ -1212,16 +1217,16 @@ internal sealed class VkMusicWorkspace : UserControl
             }
 
             AddFilteredPage(page);
-            _similarHasMorePages = page.RawCount >= 100;
+            _similarHasMorePages = page.RawCount >= initialBatchSize;
             for (int attempt = 0; _similarQueue.Count == 0 && _similarHasMorePages && attempt < 3; attempt++)
             {
-                page = await _getSimilarTracks(sourceTrack, _similarOffset, 100,
+                page = await _getSimilarTracks(sourceTrack, _similarOffset, initialBatchSize,
                     "initial-similar-more-" + Guid.NewGuid().ToString("N"));
                 _similarOffset += page.RawCount;
                 rejectedCount += page.RejectedCount;
                 styleProfile = page.StyleProfile;
                 AddFilteredPage(page);
-                _similarHasMorePages = page.RawCount >= 100;
+                _similarHasMorePages = page.RawCount >= initialBatchSize;
             }
 
             if (_similarQueue.Count == 0)
@@ -2157,8 +2162,31 @@ internal sealed class VkMusicWorkspace : UserControl
         await RunLoadAsync(async () =>
         {
             int pageGeneration = _renderGeneration;
-            _artistMixes = await _library.GetArtistMixesAsync();
+            // Paint the destination immediately; catalog requests must not leave
+            // the workspace looking blank while VK resolves its two-step catalog.
+            _content.Children.Add(new TextBlock
+            {
+                Text = "Микс по артистам", FontSize = 23,
+                FontWeight = FontWeights.SemiBold, Foreground = Brush("#F5F5F5"),
+                Margin = new Thickness(0, 0, 0, 18)
+            });
+            var loading = new TextBlock
+            {
+                Text = _artistMixesLoaded ? "Открываем сохранённые карточки…" : "Загружаем официальный блок VK…",
+                FontSize = 13, Foreground = Brush("#A1A1A1")
+            };
+            _content.Children.Add(loading);
+            await Dispatcher.Yield(DispatcherPriority.Render);
+
+            if (!_artistMixesLoaded)
+            {
+                IReadOnlyList<VkMusicArtistMix> loadedMixes = await _library.GetArtistMixesAsync();
+                if (pageGeneration != _renderGeneration) return;
+                _artistMixes = loadedMixes;
+                _artistMixesLoaded = true;
+            }
             if (pageGeneration != _renderGeneration) return;
+            _content.Children.Clear();
             if (_artistMixes.Count == 0)
             {
                 _content.Children.Add(new TextBlock
@@ -2175,8 +2203,6 @@ internal sealed class VkMusicWorkspace : UserControl
                 SetStatus("Нет доступных миксов по артистам");
                 return;
             }
-
-            _content.Children.Clear();
             _content.Children.Add(BuildArtistMixCards(null));
             SetStatus(_artistMixes.Count + " миксов VK");
         }, "Загрузка «Микс по артистам»…");
