@@ -4649,11 +4649,15 @@ internal sealed class VkMusicWorkspace : UserControl
         VkMusicPlaylist[] snapshot = playlists
             .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
-        // Build the complete VK page in one UI pass so every cover request
-        // starts together instead of appearing as successive card batches.
-        for (int i = 0; i < snapshot.Length; i++)
+        // Build the first VK page in one pass so all of its cover requests
+        // start together; keep larger search results responsive.
+        const int firstBatch = 50;
+        int initialCount = Math.Min(firstBatch, snapshot.Length);
+        for (int i = 0; i < initialCount; i++)
             AddPlaylistCard(wrap, snapshot[i]);
-        _playlistRenderTask = Task.CompletedTask;
+        _playlistRenderTask = initialCount < snapshot.Length
+            ? AppendPlaylistCardsAsync(wrap, snapshot, initialCount, generation)
+            : Task.CompletedTask;
         SetStatus(snapshot.Length + (albums ? " альбомов" : " плейлистов"));
     }
 
@@ -4663,8 +4667,9 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddPlaylistCard(wrap, playlists[i]);
+            if ((i - start + 1) % 50 == 0)
+                await Dispatcher.Yield(DispatcherPriority.Background);
         }
-        await Task.CompletedTask;
     }
 
     private void AddPlaylistCard(Panel wrap, VkMusicPlaylist playlist,
