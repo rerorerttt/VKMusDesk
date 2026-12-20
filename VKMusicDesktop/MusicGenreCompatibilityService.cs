@@ -98,6 +98,16 @@ internal sealed class MusicGenreCompatibilityService
         }
 
         if (selected.ValueKind != JsonValueKind.Object) return Array.Empty<string>();
+
+        // MusicBrainz search responses may already include artist tags/genres.
+        // Reuse them to avoid a second serialized request on the first lookup.
+        string[] searchTags = ReadTags(selected);
+        if (searchTags.Length > 0)
+        {
+            SetCache(cacheKey, searchTags);
+            return searchTags;
+        }
+
         string mbid = ReadString(selected, "id");
         if (mbid.Length == 0) return Array.Empty<string>();
 
