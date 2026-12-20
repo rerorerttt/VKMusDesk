@@ -518,8 +518,7 @@
             <ScrollViewer x:Name="SettingsScrollViewer" VerticalScrollBarVisibility="Hidden"
                           HorizontalScrollBarVisibility="Disabled" Padding="36,24,36,24">
                 <StackPanel x:Name="SettingsScrollContent" HorizontalAlignment="Stretch">
-                    <Border HorizontalAlignment="Stretch" Background="Transparent">
-                <StackPanel x:Name="SettingsContentStack" MaxWidth="720" HorizontalAlignment="Left">
+                <StackPanel x:Name="SettingsContentStack" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,12">
                 <TextBlock Text="ВК Музыка" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <TextBlock Text="Количество треков для плейлиста «Сохранить подборку»" Foreground="#D4D4D4" Margin="0,0,0,8"/>
                                 <Grid Width="620" Margin="0,0,0,4" HorizontalAlignment="Left">
@@ -597,7 +596,6 @@
                 <TextBlock Text="VK Test получает аудиопоток из авторизованной сессии VK автоматически. Пароль, cookies и токены не запрашиваются."
                            Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,0,0,12"/>
                 </StackPanel>
-                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </Border>
