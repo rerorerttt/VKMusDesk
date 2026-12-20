@@ -367,7 +367,7 @@ internal sealed class VkMusicLibraryService
             }
         }
 
-        string nextFrom = FirstString(response, "next_from", "new_offset");
+        string nextFrom = FirstString(response, "next_from");
         bool hasMore = !string.IsNullOrWhiteSpace(nextFrom) &&
             !string.Equals(nextFrom, startFrom, StringComparison.Ordinal);
         return new VkMusicNewsFeedPage(entries, nextFrom, hasMore);
