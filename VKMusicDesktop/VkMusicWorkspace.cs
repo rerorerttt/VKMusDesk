@@ -2539,12 +2539,12 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             var heroImage = CreateCoverImage(heroCoverUrl, 694);
             heroImage.Width = 694;
-            heroImage.Height = 694;
-            heroImage.Stretch = Stretch.Uniform;
+            heroImage.Height = 360;
+            heroImage.Stretch = Stretch.UniformToFill;
             content.Children.Add(new Border
             {
                 Width = 694,
-                Height = 694,
+                Height = 360,
                 Margin = new Thickness(0, 0, 0, 12),
                 CornerRadius = new CornerRadius(8),
                 Background = Brush("#202020"),
@@ -2830,9 +2830,8 @@ internal sealed class VkMusicWorkspace : UserControl
 
         var cards = new WrapPanel
         {
-            Width = 1100,
             Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Top
         };
 
