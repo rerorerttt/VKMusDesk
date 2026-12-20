@@ -2169,14 +2169,6 @@ internal sealed class VkMusicWorkspace : UserControl
         _playlistWrapHost = null;
         _backButton.Visibility = Visibility.Collapsed;
 
-        // Restore the last official catalog from disk before making any VK
-        // request. This makes the cards themselves available on the first frame
-        // after opening, including after an application restart.
-        if (!_artistMixesLoaded)
-        {
-            _artistMixes = ReadArtistMixCache();
-            _artistMixesLoaded = _artistMixes.Count > 0;
-        }
         if (_artistMixes.Count > 0)
         {
             _content.Children.Clear();
@@ -2217,7 +2209,6 @@ internal sealed class VkMusicWorkspace : UserControl
                 {
                     _artistMixes = loadedMixes;
                     _artistMixesLoaded = true;
-                    WriteArtistMixCache(_artistMixes);
                 }
                 else if (!_artistMixesLoaded)
                 {
@@ -2398,36 +2389,6 @@ internal sealed class VkMusicWorkspace : UserControl
             await PlayArtistMixAtAsync(nextIndex);
         }
         finally { _loadingArtistMixTrack = false; }
-    }
-
-    private static string ArtistMixCachePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusDesk", "artist-mixes.json");
-
-    private static IReadOnlyList<VkMusicArtistMix> ReadArtistMixCache()
-    {
-        try
-        {
-            string path = ArtistMixCachePath;
-            if (!File.Exists(path)) return Array.Empty<VkMusicArtistMix>();
-            return JsonSerializer.Deserialize<VkMusicArtistMix[]>(File.ReadAllText(path))
-                ?? Array.Empty<VkMusicArtistMix>();
-        }
-        catch { return Array.Empty<VkMusicArtistMix>(); }
-    }
-
-    private static void WriteArtistMixCache(IReadOnlyList<VkMusicArtistMix> mixes)
-    {
-        try
-        {
-            string path = ArtistMixCachePath;
-            string? directory = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-            string temporaryPath = path + ".tmp";
-            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(mixes));
-            File.Move(temporaryPath, path, true);
-        }
-        catch { /* The live VK catalog remains usable if local caching fails. */ }
     }
 
     private UIElement BuildArtistMixCards(VkMusicArtistMix? selectedMix)
