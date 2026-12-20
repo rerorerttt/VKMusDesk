@@ -2054,48 +2054,123 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             bool selected = string.Equals(mix.MixId, selectedMix.MixId, StringComparison.Ordinal) &&
                 string.Equals(mix.EntityId, selectedMix.EntityId, StringComparison.Ordinal);
-            var tile = new StackPanel
+
+            var cardContent = new Grid { Width = 198, Height = 240 };
+            cardContent.Children.Add(new Border
             {
-                Width = 194, Height = 238, Margin = new Thickness(0, 0, 12, 0)
+                Background = Brush("#0752D2"),
+                CornerRadius = new CornerRadius(12)
+            });
+
+            if (!string.IsNullOrWhiteSpace(mix.BackgroundImageUrl))
+            {
+                var backgroundImage = CreateCoverImage(mix.BackgroundImageUrl, 240);
+                backgroundImage.Width = 198;
+                backgroundImage.Height = 240;
+                cardContent.Children.Add(backgroundImage);
+            }
+
+            cardContent.Children.Add(new Border
+            {
+                Background = Brush("#770052C5"),
+                CornerRadius = new CornerRadius(12)
+            });
+
+            var content = new Grid { Margin = new Thickness(13, 11, 13, 8) };
+            content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var title = new TextBlock
+            {
+                Text = mix.Title,
+                FontSize = 19,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White,
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 52,
+                TextTrimming = TextTrimming.CharacterEllipsis
             };
-            tile.Children.Add(new TextBlock
+            Grid.SetRow(title, 0);
+            content.Children.Add(title);
+
+            var subtitle = new TextBlock
             {
-                Text = mix.Title, FontSize = 19, FontWeight = FontWeights.SemiBold,
-                Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
-                MaxHeight = 54, TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(13, 12, 10, 4)
-            });
-            tile.Children.Add(new TextBlock
-            {
-                Text = mix.Subtitle, FontSize = 11, Foreground = Brush("#E4EEFF"),
-                TextWrapping = TextWrapping.Wrap, MaxHeight = 34,
+                Text = mix.Subtitle,
+                FontSize = 11,
+                Foreground = Brush("#E4EEFF"),
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 34,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(13, 0, 10, 5)
-            });
-            tile.Children.Add(new Border { Height = 8, Background = Brushes.Transparent });
-            var image = CreateCoverImage(mix.ImageUrl, 112);
-            image.Clip = new EllipseGeometry(new Rect(0, 0, 112, 112));
-            tile.Children.Add(new Border
+                Margin = new Thickness(0, 3, 0, 0)
+            };
+            Grid.SetRow(subtitle, 1);
+            content.Children.Add(subtitle);
+
+            var portraitHost = new Grid
             {
-                Width = 112, Height = 112, CornerRadius = new CornerRadius(56),
-                Background = Brush("#101010"), ClipToBounds = true,
+                Width = 137,
+                Height = 137,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Child = image, Margin = new Thickness(0, 0, 0, 10)
-            });
+                VerticalAlignment = VerticalAlignment.Bottom,
+                ClipToBounds = true
+            };
+            var portrait = CreateCoverImage(
+                string.IsNullOrWhiteSpace(mix.ForegroundImageUrl) ? mix.ImageUrl : mix.ForegroundImageUrl,
+                137);
+            portrait.Clip = new EllipseGeometry(new Rect(0, 0, 137, 137));
+            portraitHost.Children.Add(portrait);
+            if (string.IsNullOrWhiteSpace(mix.ForegroundImageUrl) &&
+                string.IsNullOrWhiteSpace(mix.ImageUrl))
+            {
+                portraitHost.Children.Add(new TextBlock
+                {
+                    Text = mix.Title.Length > 0 ? mix.Title[..1].ToUpperInvariant() : "♪",
+                    FontSize = 48,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            var portraitBorder = new Border
+            {
+                Width = 137,
+                Height = 137,
+                CornerRadius = new CornerRadius(68.5),
+                Background = Brush("#102D68"),
+                BorderBrush = Brush("#99FFFFFF"),
+                BorderThickness = new Thickness(1),
+                ClipToBounds = true,
+                Child = portraitHost,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 0, 1)
+            };
+            Grid.SetRow(portraitBorder, 3);
+            content.Children.Add(portraitBorder);
+            cardContent.Children.Add(content);
 
             var card = new Border
             {
-                Width = 194, Height = 238, CornerRadius = new CornerRadius(12),
-                Background = Brush("#0752D2"),
-                BorderBrush = selected ? Brush("#FFFFFF") : Brush("#1D6CE8"),
+                Width = 198,
+                Height = 240,
+                CornerRadius = new CornerRadius(12),
+                BorderBrush = selected ? Brushes.White : Brush("#1D6CE8"),
                 BorderThickness = new Thickness(selected ? 2 : 1),
-                ClipToBounds = true, Child = tile
+                ClipToBounds = true,
+                Child = cardContent
             };
             var choose = new Button
             {
-                Content = card, Width = 194, Height = 238,
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                Padding = new Thickness(0), Cursor = Cursors.Hand,
+                Content = card,
+                Width = 198,
+                Height = 240,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                Cursor = Cursors.Hand,
                 ToolTip = "Открыть микс: " + mix.Title
             };
             choose.Click += async (_, _) => await SelectArtistMixAsync(mix);
@@ -2105,13 +2180,16 @@ internal sealed class VkMusicWorkspace : UserControl
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
         panel.Children.Add(new TextBlock
         {
-            Text = "Выберите исполнителя", FontSize = 13,
-            FontWeight = FontWeights.SemiBold, Foreground = Brush("#D8D8D8"),
+            Text = "Микс по артистам",
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#D8D8D8"),
             Margin = new Thickness(0, 0, 0, 9)
         });
         panel.Children.Add(new ScrollViewer
         {
-            Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = strip,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Height = 250
         });
