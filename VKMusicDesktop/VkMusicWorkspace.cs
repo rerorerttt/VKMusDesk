@@ -77,7 +77,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private string _similarWarmupIdentity = "";
     private Task<VkMusicRecommendationPage>? _similarWarmupTask;
     private static readonly HttpClient CoverHttpClient = CreateCoverHttpClient();
-    private static readonly SemaphoreSlim CoverDownloadGate = new(6, 6);
+    private static readonly SemaphoreSlim CoverDownloadGate = new(12, 12);
     private static long _coverLoadSequence;
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
@@ -1204,7 +1204,7 @@ internal sealed class VkMusicWorkspace : UserControl
             return _similarWarmupTask;
 
         _similarWarmupIdentity = identity;
-        _similarWarmupTask = _getSimilarTracks!(track, 0, 1,
+        _similarWarmupTask = _getSimilarTracks!(track, 0, 10,
             "similar-warmup-" + Guid.NewGuid().ToString("N"));
         return _similarWarmupTask;
     }
@@ -1268,13 +1268,15 @@ internal sealed class VkMusicWorkspace : UserControl
         _savingSimilarSelection = false;
         UpdateSimilarSaveButton();
         SetStatus("Подбираем похожие треки…");
-        // Let WPF paint the loading state before starting the first VK request.
-        await Dispatcher.Yield(DispatcherPriority.Background);
+        // A completed warmup can be consumed immediately; yield only while it is still running,
+        // so WPF can paint the loading state without adding a frame delay to a warm result.
+        if (_similarWarmupTask is null || !_similarWarmupTask.IsCompleted)
+            await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
             // Request only the first recommendation needed for playback.
             // Do not wait for a large page or several fallback pages before starting.
-            const int initialBatchSize = 1;
+            const int initialBatchSize = 10;
             VkMusicRecommendationPage page;
             try
             {
@@ -2346,7 +2348,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(-112, 10, 0, 22),
+            Margin = new Thickness(-180, 10, 0, 22),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
@@ -4165,7 +4167,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private static HttpClient CreateCoverHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.00225");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.00226");
         return client;
     }
 
@@ -4652,8 +4654,10 @@ internal sealed class VkMusicWorkspace : UserControl
         double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
-        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
-        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl);
+        // Playlist cards need only a thumbnail. Requesting FullCoverUrl first made every
+        // small card download a much larger image; keep the full image as a fallback.
+        string cardCoverUrl = playlist.CoverUrl;
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.FullCoverUrl);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
