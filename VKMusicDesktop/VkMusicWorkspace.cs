@@ -21,7 +21,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly VkMusicLibraryService _library;
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
-    private readonly Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? _getSimilarTracks;
+    private readonly Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
     private readonly Action<string>? _statusChanged;
     private readonly Func<VkMusicTrack, Task<VkMusicTrack>>? _prepareTrackStream;
     private readonly Action _playPause;
@@ -77,7 +77,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private Task? _similarPagePrefetchTask;
     private readonly HashSet<string> _similarSeenTrackIds = new(StringComparer.Ordinal);
     private string _similarWarmupIdentity = "";
-    private Task<VkMusicRecommendationPage>? _similarWarmupTask;
+    private Task<IReadOnlyList<VkMusicTrack>>? _similarWarmupTask;
     private static long _coverLoadSequence;
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
@@ -200,7 +200,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Action<double> seek,
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null,
-        Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? getSimilarTracks = null,
+        Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null,
         Action<string>? statusChanged = null,
         Func<VkMusicTrack, Task<VkMusicTrack>>? prepareTrackStream = null)
     {
@@ -1180,7 +1180,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     if (key == _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id) continue;
                     if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
                 }
-                _similarHasMorePages = page.RawCount >= 100;
+                _similarHasMorePages = page.Count >= 100;
                 if (_similarQueue.Count > nextIndex)
                 {
                     await PlaySimilarAtAsync(nextIndex);
@@ -1203,7 +1203,7 @@ internal sealed class VkMusicWorkspace : UserControl
         finally { _loadingSimilarPage = false; }
     }
 
-    private Task<VkMusicRecommendationPage> GetOrStartSimilarWarmup(VkMusicTrack track)
+    private Task<IReadOnlyList<VkMusicTrack>> GetOrStartSimilarWarmup(VkMusicTrack track)
     {
         string identity = track.OwnerId + "_" + track.Id;
         if (_similarWarmupTask is not null &&
@@ -1211,8 +1211,7 @@ internal sealed class VkMusicWorkspace : UserControl
             return _similarWarmupTask;
 
         _similarWarmupIdentity = identity;
-        // Warm several candidates so the first rejected recommendation cannot
-        // incorrectly make the whole genre-based selection appear empty.
+        // Use VK's native similar-track results without a second app-side genre filter.
         const int warmupBatchSize = 20;
         _similarWarmupTask = _getSimilarTracks!(track, 0, warmupBatchSize,
             "similar-warmup-" + Guid.NewGuid().ToString("N"));
@@ -1230,11 +1229,11 @@ internal sealed class VkMusicWorkspace : UserControl
         string identity = track.OwnerId + "_" + track.Id;
         try
         {
-            VkMusicRecommendationPage page = await GetOrStartSimilarWarmup(track);
+            IReadOnlyList<VkMusicTrack> tracks = await GetOrStartSimilarWarmup(track);
             // Stream preparation is detached from recommendation loading.
             // It must never change the queue or delay opening the similar-tracks view.
-            if (_prepareTrackStream is not null && page.Tracks.Count > 0)
-                _ = ObservePreparedSimilarTrackAsync(page.Tracks[0]);
+            if (_prepareTrackStream is not null && tracks.Count > 0)
+                _ = ObservePreparedSimilarTrackAsync(tracks[0]);
         }
         catch
         {
@@ -1292,16 +1291,12 @@ internal sealed class VkMusicWorkspace : UserControl
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
-            // Check a useful first batch instead of a single arbitrary VK result.
-            // If all candidates fail the genre filter, continue through recommendation
-            // pages until the first compatible track is found or VK reaches the end.
             const int initialBatchSize = 20;
             const int maximumFallbackPages = 4;
-            VkMusicRecommendationPage page;
+            IReadOnlyList<VkMusicTrack> page;
             try
             {
-                // Normally this task was started while the source track was playing,
-                // so the VK response and genre check are already warm when the user clicks.
+                // VK supplies the recommendations. Do not wait for third-party genre metadata.
                 page = await GetOrStartSimilarWarmup(sourceTrack);
             }
             catch
@@ -1311,12 +1306,10 @@ internal sealed class VkMusicWorkspace : UserControl
                 throw;
             }
 
-            _similarOffset = page.RawCount;
-            int rejectedCount = page.RejectedCount;
-            string styleProfile = page.StyleProfile;
-            void AppendCompatibleTracks(VkMusicRecommendationPage batch)
+            _similarOffset = page.Count;
+            void AppendRecommendations(IEnumerable<VkMusicTrack> tracks)
             {
-                foreach (VkMusicTrack candidate in batch.Tracks)
+                foreach (VkMusicTrack candidate in tracks)
                 {
                     string key = candidate.OwnerId + "_" + candidate.Id;
                     if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
@@ -1324,30 +1317,28 @@ internal sealed class VkMusicWorkspace : UserControl
                 }
             }
 
-            AppendCompatibleTracks(page);
-            _similarHasMorePages = page.RawCount >= initialBatchSize;
+            AppendRecommendations(page);
+            _similarHasMorePages = page.Count >= initialBatchSize;
             for (int fallbackPage = 0;
                  _similarQueue.Count == 0 && _similarHasMorePages && fallbackPage < maximumFallbackPages;
                  fallbackPage++)
             {
                 page = await _getSimilarTracks(sourceTrack, _similarOffset, 100,
-                    "similar-first-match-" + Guid.NewGuid().ToString("N"));
-                _similarOffset += page.RawCount;
-                rejectedCount += page.RejectedCount;
-                styleProfile = page.StyleProfile;
-                AppendCompatibleTracks(page);
-                _similarHasMorePages = page.RawCount >= 100;
+                    "similar-first-page-" + Guid.NewGuid().ToString("N"));
+                _similarOffset += page.Count;
+                AppendRecommendations(page);
+                _similarHasMorePages = page.Count >= 100;
             }
 
             if (_similarQueue.Count == 0)
             {
                 _isSimilarMode = false;
-                SetStatus("Не найдено треков с подтверждённым сходством по стилю: " + styleProfile);
+                SetStatus("VK не вернул похожие треки для этой композиции");
                 return;
             }
 
             UpdateSimilarSaveButton();
-            SetStatus("Похожие по стилю · " + _similarQueue.Count + " найдено, исключено " + rejectedCount);
+            SetStatus("Похожие треки VK · " + _similarQueue.Count + " загружено");
             await PlaySimilarAtAsync(0);
             _ = EnsureSimilarPagePrefetchAsync();
         }
@@ -2243,7 +2234,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
-            const int firstPage = 20;
+            const int firstPage = 50;
             var playlists = await _library.GetMyPlaylistsAsync(count: firstPage);
             foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
@@ -3168,7 +3159,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             await _playlistRenderTask;
             if (generation != _renderGeneration) return;
-            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: 20);
+            var page = await _library.GetMyPlaylistsAsync(offset: _playlistPageOffset, count: 50);
             if (generation != _renderGeneration) return;
             if (page.Count == 0)
             {
@@ -3182,14 +3173,12 @@ internal sealed class VkMusicWorkspace : UserControl
             var unseen = page
                 .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
                 .ToArray();
-            if (unseen.Length == 0)
+            _hasMorePlaylistPages = page.Count >= 50;
+            if (unseen.Length > 0)
             {
-                _hasMorePlaylistPages = false;
-                return;
+                _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, unseen, 0, generation);
+                await _playlistRenderTask;
             }
-
-            _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, unseen, 0, generation);
-            await _playlistRenderTask;
             if (generation == _renderGeneration)
             {
                 SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
@@ -4215,10 +4204,10 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(header);
     }
 
-    private static Image CreateCoverImage(string url, double size, string fallbackUrl = "")
+    private static Image CreateCoverImage(string url, double size, string fallbackUrl = "", double decodePixelWidth = 0)
     {
         var image = new Image { Width = size, Height = size, Stretch = Stretch.UniformToFill };
-        LoadCoverImage(image, url, size, fallbackUrl);
+        LoadCoverImage(image, url, decodePixelWidth > 0 ? decodePixelWidth : size, fallbackUrl);
         return image;
     }
 
@@ -4653,7 +4642,7 @@ internal sealed class VkMusicWorkspace : UserControl
         VkMusicPlaylist[] snapshot = playlists
             .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
-        const int firstBatch = 5;
+        const int firstBatch = 10;
         int initialCount = Math.Min(firstBatch, snapshot.Length);
         for (int i = 0; i < initialCount; i++)
             AddPlaylistCard(wrap, snapshot[i]);
@@ -4669,7 +4658,7 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (generation != _renderGeneration) return;
             AddPlaylistCard(wrap, playlists[i]);
-            if ((i - start + 1) % 5 == 0)
+            if ((i - start + 1) % 10 == 0)
                 await Dispatcher.Yield(DispatcherPriority.Background);
         }
     }
@@ -4680,8 +4669,8 @@ internal sealed class VkMusicWorkspace : UserControl
         double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
-        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.CoverUrl) ? playlist.FullCoverUrl : playlist.CoverUrl;
-        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.FullCoverUrl);
+        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl, coverSize * 3);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
@@ -4779,11 +4768,11 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             if (!_similarHasMorePages || !_isSimilarMode || !ReferenceEquals(_similarSeedTrack, seedTrack))
                 return;
-            VkMusicRecommendationPage page = await _getSimilarTracks!(seedTrack, _similarOffset, 100,
+            IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks!(seedTrack, _similarOffset, 100,
                 "background-similar-" + Guid.NewGuid().ToString("N"));
             if (!_isSimilarMode || !ReferenceEquals(_similarSeedTrack, seedTrack)) return;
-            _similarOffset += page.RawCount;
-            foreach (VkMusicTrack track in page.Tracks)
+            _similarOffset += page.Count;
+            foreach (VkMusicTrack track in page)
             {
                 string key = track.OwnerId + "_" + track.Id;
                 if (key == seedTrack.OwnerId + "_" + seedTrack.Id) continue;
