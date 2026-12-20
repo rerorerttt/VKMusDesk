@@ -1074,7 +1074,7 @@ internal sealed class VkMusicLibraryService
 
                 WritePlaylistDiagnostic(operationId, "SAVE_PLAYLIST_ADD_BATCH_REQUEST", new
                 {
-                    method = "audio.addToPlaylist",
+                    method = "execute.addAudioToPlaylist",
                     parameter = "audios",
                     playlist_id = playlistId,
                     batch_number = batchIndex + 1,
@@ -1088,11 +1088,11 @@ internal sealed class VkMusicLibraryService
                 try
                 {
                     // One bulk request for this batch; never send tracks individually.
-                    addResponse = await CallApiAsync("audio.addToPlaylist", new
+                    addResponse = await CallApiAsync("execute.addAudioToPlaylist", new
                     {
                         owner_id = _userId,
                         playlist_id = playlistId,
-                        audios = audioIdsToAdd
+                        audio_ids = audioIdsToAdd
                     }, cancellationToken, TimeSpan.FromSeconds(120));
                 }
                 catch (Exception addError)
@@ -1228,13 +1228,14 @@ internal sealed class VkMusicLibraryService
         // snapshot so offsets cannot overlap while VK is still updating the list.
         const int pageSize = 600;
         cancellationToken.ThrowIfCancellationRequested();
-        using JsonDocument result = await CallApiAsync("audio.get", new
+        using JsonDocument result = await CallApiAsync("execute.getPlaylist", new
         {
             owner_id = _userId,
-            playlist_id = playlistId,
-            count = pageSize,
-            offset = 0,
-            extended = 1
+            id = playlistId,
+            audio_count = pageSize,
+            audio_offset = 0,
+            need_playlist = 0,
+            need_owner = 0
         }, cancellationToken, TimeSpan.FromSeconds(45));
 
         JsonElement response = UnwrapResponse(result.RootElement);
