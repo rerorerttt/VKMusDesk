@@ -102,6 +102,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _artistMixesLoaded;
     private Task<IReadOnlyList<VkMusicArtistMix>>? _artistMixesLoadTask;
     private bool _isArtistMixCatalogView;
+    private bool _isNewsFeedPlaybackMode;
     private StackPanel? _newsFeedHost;
     private bool _newsFeedLoaded;
     private bool _newsFeedHasMorePages;
@@ -2373,7 +2374,10 @@ internal sealed class VkMusicWorkspace : UserControl
             }
 
             if (fresh.Count > 0)
+            {
+                RefreshNewsFeedPlaybackQueue();
                 await InsertNewsFeedEntriesAsync(_newsFeedHost, fresh, generation);
+            }
             else if (_newsFeedEntries.Count == 0)
                 ShowNewsFeedEmptyState();
             SetStatus(_newsFeedEntries.Count + " публикаций с аудио в ленте");
@@ -2423,7 +2427,10 @@ internal sealed class VkMusicWorkspace : UserControl
             }
 
             if (fresh.Count > 0)
+            {
+                RefreshNewsFeedPlaybackQueue();
                 await AppendNewsFeedEntriesAsync(_newsFeedHost, fresh, generation);
+            }
             if (!_newsFeedHasMorePages && _newsFeedEntries.Count == 0)
                 ShowNewsFeedEmptyState();
             SetStatus(_newsFeedEntries.Count + " публикаций с аудио в ленте");
@@ -2563,6 +2570,22 @@ internal sealed class VkMusicWorkspace : UserControl
         };
     }
 
+    private void RefreshNewsFeedPlaybackQueue()
+    {
+        if (!_isNewsFeedPlaybackMode) return;
+        string currentIdentity = _currentPlaybackTrack is null
+            ? "" : _currentPlaybackTrack.OwnerId + "_" + _currentPlaybackTrack.Id;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        _queue = _newsFeedEntries
+            .SelectMany(entry => entry.Tracks)
+            .Where(track => seen.Add(track.OwnerId + "_" + track.Id))
+            .ToList();
+        _visibleQueue = _queue;
+        _queueIndex = string.IsNullOrWhiteSpace(currentIdentity)
+            ? -1
+            : _queue.FindIndex(track => track.OwnerId + "_" + track.Id == currentIdentity);
+    }
+
     private async Task PlayNewsFeedTrackAsync(VkMusicTrack track)
     {
         string identity = track.OwnerId + "_" + track.Id;
@@ -2572,6 +2595,9 @@ internal sealed class VkMusicWorkspace : UserControl
             return;
         }
 
+        _isNewsFeedPlaybackMode = true;
+        RefreshNewsFeedPlaybackQueue();
+        _queueIndex = _queue.FindIndex(item => item.OwnerId + "_" + item.Id == identity);
         _currentPlaybackTrack = track;
         UpdateCurrentTrackSaveButton();
         try
@@ -3511,6 +3537,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private void ShowTracks(IEnumerable<VkMusicTrack> tracks, string title)
     {
+        _isNewsFeedPlaybackMode = false;
         int generation = ++_renderGeneration;
         _queue = tracks.ToList();
         _visibleQueue = _queue;
