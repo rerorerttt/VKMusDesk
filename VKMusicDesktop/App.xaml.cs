@@ -10,25 +10,53 @@ using System.Windows;
 
 namespace VKMusicDesktop;
 
-// Shared application log. It is always enabled so failures can be diagnosed
-// even when the optional performance sampler is disabled.
+// One application-wide logging switch and one shared JSONL destination.
 internal static class AppLog
 {
     private static readonly object Sync = new();
     private const long MaxLogBytes = 16L * 1024 * 1024;
+    private static readonly string SettingsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusicDesktop", "performance-log-enabled.txt");
+    private static int _enabled = LoadEnabled() ? 1 : 0;
     public static readonly string LogPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "VKMusDesk.log");
 
-    public static bool IsEnabled => true;
-    public static void SetEnabled(bool enabled) { }
+    public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
+
+    private static bool LoadEnabled()
+    {
+        try
+        {
+            return File.Exists(SettingsPath) &&
+                bool.TryParse(File.ReadAllText(SettingsPath).Trim(), out bool enabled) && enabled;
+        }
+        catch { return false; }
+    }
+
+    public static void SetEnabled(bool enabled)
+    {
+        System.Threading.Volatile.Write(ref _enabled, enabled ? 1 : 0);
+        try
+        {
+            string? directory = Path.GetDirectoryName(SettingsPath);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            string temporaryPath = SettingsPath + ".tmp";
+            File.WriteAllText(temporaryPath, enabled ? "true" : "false", new UTF8Encoding(false));
+            File.Move(temporaryPath, SettingsPath, overwrite: true);
+        }
+        catch { }
+    }
 
     public static void Write(string source, string details)
     {
+        if (!IsEnabled) return;
         try
         {
             lock (Sync)
             {
+                if (!IsEnabled) return;
                 string? directory = Path.GetDirectoryName(LogPath);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= MaxLogBytes)
@@ -61,13 +89,9 @@ internal static class AppLog
 
 internal static class PerformanceLog
 {
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusicDesktop", "performance-log-enabled.txt");
-    public static readonly string LogPath = Path.Combine(AppContext.BaseDirectory, "Performance.log");
+    public static readonly string LogPath = AppLog.LogPath;
     private static readonly object Sync = new();
     private static readonly Dictionary<int, long> PreviousCpuTicks = new();
-    private static int _enabled = LoadEnabled() ? 1 : 0;
     private static long _lastSampleTimestamp;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
@@ -88,36 +112,16 @@ internal static class PerformanceLog
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatusEx buffer);
 
-    public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
-
-    private static bool LoadEnabled()
-    {
-        try
-        {
-            return File.Exists(SettingsPath) &&
-                bool.TryParse(File.ReadAllText(SettingsPath).Trim(), out bool enabled) && enabled;
-        }
-        catch { return false; }
-    }
+    public static bool IsEnabled => AppLog.IsEnabled;
 
     public static void SetEnabled(bool enabled)
     {
-        System.Threading.Volatile.Write(ref _enabled, enabled ? 1 : 0);
+        AppLog.SetEnabled(enabled);
         lock (Sync)
         {
             PreviousCpuTicks.Clear();
             _lastSampleTimestamp = 0;
         }
-
-        try
-        {
-            string? directory = Path.GetDirectoryName(SettingsPath);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            string temporaryPath = SettingsPath + ".tmp";
-            File.WriteAllText(temporaryPath, enabled ? "true" : "false", new UTF8Encoding(false));
-            File.Move(temporaryPath, SettingsPath, overwrite: true);
-        }
-        catch { }
     }
 
     public static void WriteEvent(string eventName, object? details = null)
@@ -198,20 +202,7 @@ internal static class PerformanceLog
     private static void WriteJsonLine<T>(T entry)
     {
         if (!IsEnabled) return;
-        try
-        {
-            lock (Sync)
-            {
-                if (!IsEnabled) return;
-                if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= 8 * 1024 * 1024)
-                    File.Move(LogPath, LogPath + ".1", overwrite: true);
-                string json = JsonSerializer.Serialize(entry) + Environment.NewLine;
-                using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(json);
-            }
-        }
-        catch { }
+        AppLog.Write("PERFORMANCE", JsonSerializer.Serialize(entry));
     }
 
     public static void WriteSample(int appProcessId, int[] webViewProcessIds, double uiDelayMs, JsonElement uiState)
