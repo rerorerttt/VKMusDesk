@@ -45,7 +45,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private DispatcherTimer? _coverPreviewTimer;
     private bool _coverPreviewFullScreen;
     private double _coverPreviewPreviousScrollOffset;
-    private readonly TextBlock _status = new();
     private readonly TextBlock _nowPlaying = new();
     private readonly TextBlock _artist = new();
     private Button _playPauseButton = null!;
@@ -187,10 +186,6 @@ internal sealed class VkMusicWorkspace : UserControl
         var navigation = BuildNavigation(out _searchBox, out _backButton);
         _content.Background = Brush("#090909");
 
-        _status.Foreground = Brush("#A1A1A1");
-        _status.FontSize = 11;
-        _status.VerticalAlignment = VerticalAlignment.Center;
-        _status.Margin = new Thickness(20, 10, 20, 14);
 
         var contentLayer = new Grid { Background = Brush("#090909") };
         contentLayer.Children.Add(_content);
@@ -200,7 +195,6 @@ internal sealed class VkMusicWorkspace : UserControl
         _pageContent.Children.Add(player);
         _pageContent.Children.Add(navigation);
         _pageContent.Children.Add(contentLayer);
-        _pageContent.Children.Add(_status);
 
         _scrollViewer = new ScrollViewer
         {
@@ -1734,7 +1728,6 @@ internal sealed class VkMusicWorkspace : UserControl
 
     public void SetStatus(string message)
     {
-        _status.Text = message;
         _statusChanged?.Invoke(message);
     }
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
