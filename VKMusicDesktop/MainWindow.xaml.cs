@@ -2609,6 +2609,8 @@ public partial class MainWindow : Window
         // Keep the VK global offset when switching tabs; the VU and workspace
         // are re-positioned from this single saved value when Music is shown again.
         int previousSection = _activeSection;
+        if (section == 4 && previousSection != 4)
+            _settingsScrollOffset = 0;
         _activeSection = section;
         if (previousSection != section)
             LogActivity("SECTION_CHANGED");
