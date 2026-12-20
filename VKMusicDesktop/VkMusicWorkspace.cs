@@ -36,8 +36,6 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
     private Grid? _providerContentLayer;
     private UserControl? _yandexContent;
-    private Button? _vkProviderButton;
-    private Button? _yandexProviderButton;
     private WrapPanel? _artistMixCardsHost;
     private StackPanel? _artistMixCardsSection;
     private readonly StackPanel _pageContent = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
@@ -255,11 +253,8 @@ internal sealed class VkMusicWorkspace : UserControl
         var contentLayer = new Grid { Background = Brush("#090909") };
         _providerContentLayer = contentLayer;
         contentLayer.Children.Add(_content);
-        var providerTabs = BuildProviderTabs();
-
         _playerPanel = player;
         _pageContent.Margin = new Thickness(0, 0, 0, 80);
-        _pageContent.Children.Add(providerTabs);
         _pageContent.Children.Add(player);
         _pageContent.Children.Add(navigation);
         _pageContent.Children.Add(contentLayer);
@@ -306,36 +301,6 @@ internal sealed class VkMusicWorkspace : UserControl
         };
     }
 
-    private StackPanel BuildProviderTabs()
-    {
-        var tabs = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(22, 14, 22, 4),
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        _vkProviderButton = CreateProviderButton("ВК", true);
-        _yandexProviderButton = CreateProviderButton("Яндекс", false);
-        _vkProviderButton.Click += (_, _) => ShowProvider("vk");
-        _yandexProviderButton.Click += (_, _) => ShowProvider("yandex");
-        tabs.Children.Add(_vkProviderButton);
-        tabs.Children.Add(_yandexProviderButton);
-        return tabs;
-    }
-
-    private static Button CreateProviderButton(string title, bool selected) => new()
-    {
-        Content = title,
-        Padding = new Thickness(18, 8, 18, 8),
-        Margin = new Thickness(0, 0, 8, 0),
-        Background = Brush(selected ? "#E5E5E5" : "#202020"),
-        Foreground = Brush(selected ? "#111111" : "#D0D0D0"),
-        BorderBrush = Brush("#454545"),
-        BorderThickness = new Thickness(1),
-        FontSize = 13,
-        Cursor = Cursors.Hand
-    };
-
     public void AttachYandexWorkspace(UserControl workspace)
     {
         if (_providerContentLayer is null) throw new InvalidOperationException("Music provider host is not initialized.");
@@ -345,22 +310,14 @@ internal sealed class VkMusicWorkspace : UserControl
         _providerContentLayer.Children.Add(workspace);
     }
 
+    public void SelectProvider(string provider) => ShowProvider(provider);
+
     private void ShowProvider(string provider)
     {
-        bool isVk = provider == "vk";
+        bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
         _content.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
         if (_yandexContent is not null)
             _yandexContent.Visibility = isVk ? Visibility.Collapsed : Visibility.Visible;
-        if (_vkProviderButton is not null)
-        {
-            _vkProviderButton.Background = Brush(isVk ? "#E5E5E5" : "#202020");
-            _vkProviderButton.Foreground = Brush(isVk ? "#111111" : "#D0D0D0");
-        }
-        if (_yandexProviderButton is not null)
-        {
-            _yandexProviderButton.Background = Brush(isVk ? "#202020" : "#E5E5E5");
-            _yandexProviderButton.Foreground = Brush(isVk ? "#D0D0D0" : "#111111");
-        }
         _statusChanged?.Invoke(isVk ? "Музыка · ВК" : "Музыка · Яндекс");
     }
 
