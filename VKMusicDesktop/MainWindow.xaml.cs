@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     private string _vkPendingTrackTitle = "";
     private string _vkPendingTrackArtist = "";
     private long _vkCurrentUserId;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<VkMusicTrack>>> _preparedLibraryTrackStreams = new(StringComparer.Ordinal);
     private TaskCompletionSource<VkApiAudioTrack>? _vkPendingTrackCompletion;
     private long _vkPendingTrackGeneration;
     private string _vkCurrentStreamUrl = "";
@@ -69,7 +70,6 @@ public partial class MainWindow : Window
     private double _vkWorkspaceGlobalScrollOffset;
     private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<VkMusicTrack>>> _preparedLibraryTrackStreams = new(StringComparer.Ordinal);
     private VkMusicWorkspace? _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
@@ -3484,7 +3484,6 @@ public partial class MainWindow : Window
 
     private async Task<VkMusicTrack> PrepareLibraryTrackStreamAsync(VkMusicTrack track)
     {
-        string key = track.OwnerId + "_" + track.Id;
         string existingUrl = track.StreamUrl ?? "";
         bool hasDirectStream = Uri.TryCreate(existingUrl, UriKind.Absolute, out Uri? existingUri) &&
             (existingUri.Scheme == Uri.UriSchemeHttps || existingUri.Scheme == Uri.UriSchemeHttp) &&
@@ -3493,6 +3492,7 @@ public partial class MainWindow : Window
         if (_vkMusicLibrary is null)
             throw new InvalidOperationException("VK music session is not ready.");
 
+        string key = track.OwnerId + "_" + track.Id;
         Lazy<Task<VkMusicTrack>> prepared = _preparedLibraryTrackStreams.GetOrAdd(key,
             _ => new Lazy<Task<VkMusicTrack>>(() => ResolveLibraryTrackStreamAsync(track),
                 LazyThreadSafetyMode.ExecutionAndPublication));
@@ -3508,11 +3508,14 @@ public partial class MainWindow : Window
     {
         if (_vkMusicLibrary is null)
             throw new InvalidOperationException("VK music session is not ready.");
+
+        // Resolve the session identity first, matching the established playback path.
+        // The service caches the user ID for subsequent tracks.
+        long userId = await _vkMusicLibrary.GetUserIdAsync();
         VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(track);
         string streamUrl = resolved.StreamUrl ?? "";
         if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
         {
-            long userId = await _vkMusicLibrary.GetUserIdAsync();
             streamUrl = VkAudioUrlDecoder.Decode(streamUrl, userId);
             resolved = resolved with { StreamUrl = streamUrl };
         }
