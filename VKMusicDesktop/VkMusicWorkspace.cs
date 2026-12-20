@@ -2308,7 +2308,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Foreground = Brush("#F0F0F0"),
             VerticalAlignment = VerticalAlignment.Center
         });
-        var refresh = MakeButton("↻", 34, true);
+        var refresh = MakeButton("↻", 34);
         refresh.Height = 30;
         refresh.FontSize = 17;
         refresh.ToolTip = "Обновить аудиопубликации";
@@ -3404,6 +3404,9 @@ internal sealed class VkMusicWorkspace : UserControl
 
     private Task SearchAsync()
     {
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
         string query = _searchBox.Text.Trim();
         if (query.Length == 0)
         {
