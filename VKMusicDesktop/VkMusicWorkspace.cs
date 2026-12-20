@@ -1206,7 +1206,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _similarWarmupIdentity = identity;
         // Warm several candidates so the first rejected recommendation cannot
         // incorrectly make the whole genre-based selection appear empty.
-        const int warmupBatchSize = 20;
+        const int warmupBatchSize = 80;
         _similarWarmupTask = _getSimilarTracks!(track, 0, warmupBatchSize,
             "similar-warmup-" + Guid.NewGuid().ToString("N"));
         return _similarWarmupTask;
