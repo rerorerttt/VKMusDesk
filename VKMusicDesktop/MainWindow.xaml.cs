@@ -3368,7 +3368,7 @@ public partial class MainWindow : Window
         string outputName = await Task.Run(GetStandardAudioOutputName);
         VkTestOutputInfo.Text = "Windows · " + outputName;
 
-        Media media;
+        Media? media = null;
         await _standardPlayerGate.WaitAsync();
         try
         {
@@ -3394,7 +3394,7 @@ public partial class MainWindow : Window
         }
         finally { _standardPlayerGate.Release(); }
 
-        _ = InspectVkTestMediaAsync(media, generation);
+        _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation);
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
