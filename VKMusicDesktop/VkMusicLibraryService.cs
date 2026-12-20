@@ -869,8 +869,8 @@ internal sealed class VkMusicLibraryService
 
         // The playlist writer is the final authority for uniqueness. Re-read the
         // destination before every batch and filter both song keys and VK identities.
-        var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
+        var seenPlaylistSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenPlaylistTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
         int writtenCount = 0;
         int skippedCount = 0;
 
@@ -880,12 +880,12 @@ internal sealed class VkMusicLibraryService
             IReadOnlyList<VkMusicTrack> currentTracks =
                 await GetPlaylistTracksAsync(playlistId, cancellationToken);
 
-            seenSongs.Clear();
-            seenTrackIdentities.Clear();
+            seenPlaylistSongs.Clear();
+            seenPlaylistTrackIdentities.Clear();
             foreach (VkMusicTrack existingTrack in currentTracks)
             {
-                seenSongs.Add(GetTrackDeduplicationKey(existingTrack));
-                seenTrackIdentities.Add(existingTrack.OwnerId + "_" + existingTrack.Id);
+                seenPlaylistSongs.Add(GetTrackDeduplicationKey(existingTrack));
+                seenPlaylistTrackIdentities.Add(existingTrack.OwnerId + "_" + existingTrack.Id);
             }
 
             var batch = new List<VkMusicTrack>(sourceBatch.Length);
@@ -893,14 +893,14 @@ internal sealed class VkMusicLibraryService
             {
                 string identity = candidate.OwnerId + "_" + candidate.Id;
                 string songKey = GetTrackDeduplicationKey(candidate);
-                if (seenTrackIdentities.Contains(identity) || seenSongs.Contains(songKey))
+                if (seenPlaylistTrackIdentities.Contains(identity) || seenPlaylistSongs.Contains(songKey))
                 {
                     skippedCount++;
                     continue;
                 }
 
-                seenTrackIdentities.Add(identity);
-                seenSongs.Add(songKey);
+                seenPlaylistTrackIdentities.Add(identity);
+                seenPlaylistSongs.Add(songKey);
                 batch.Add(candidate);
             }
 
