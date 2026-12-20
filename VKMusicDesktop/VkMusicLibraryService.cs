@@ -1231,19 +1231,15 @@ internal sealed class VkMusicLibraryService
         using JsonDocument result = await CallApiAsync("audio.get", new
         {
             owner_id = _userId,
-            playlist_id = playlistId,
+            album_id = playlistId,
             count = pageSize,
             offset = 0,
             extended = 1
         }, cancellationToken, TimeSpan.FromSeconds(45));
 
         JsonElement response = UnwrapResponse(result.RootElement);
-        // audio.get may return playlist metadata alongside its authoritative
-        // "audios" page. Never recursively parse the whole envelope: doing so
-        // can count the same tracks again from nested playlist preview metadata.
-        JsonElement audioRecords = GetAudioRecordsPayload(response);
-        IReadOnlyList<VkMusicTrack> tracks = ParseTracks(audioRecords, deduplicate: false);
-        int rawCount = CountTrackRecords(audioRecords);
+        IReadOnlyList<VkMusicTrack> tracks = ParseTracks(response, deduplicate: false);
+        int rawCount = CountTrackRecords(response);
         int apiCount = response.ValueKind == JsonValueKind.Object &&
             response.TryGetProperty("count", out JsonElement countValue) &&
             countValue.TryGetInt32(out int parsedCount) ? parsedCount : rawCount;
