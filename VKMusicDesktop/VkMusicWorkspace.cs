@@ -1172,9 +1172,9 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             for (int attempt = 0; attempt < 4; attempt++)
             {
-                VkMusicRecommendationPage page = await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100, "queue-" + Guid.NewGuid().ToString("N"));
-                _similarOffset += page.RawCount;
-                foreach (VkMusicTrack track in page.Tracks)
+                IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100, "queue-" + Guid.NewGuid().ToString("N"));
+                _similarOffset += page.Count;
+                foreach (VkMusicTrack track in page)
                 {
                     string key = track.OwnerId + "_" + track.Id;
                     if (key == _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id) continue;
@@ -1492,7 +1492,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     unique_collected = tracks.Count
                 });
 
-                VkMusicRecommendationPage page;
+                IReadOnlyList<VkMusicTrack> page;
                 try
                 {
                     page = await _getSimilarTracks(_similarSeedTrack, requestedOffset, 100, operationId);
@@ -1510,11 +1510,9 @@ internal sealed class VkMusicWorkspace : UserControl
                 Log("RECOMMENDATION_PAGE_RESPONSE", new
                 {
                     requested_offset = requestedOffset,
-                    raw_page_count = page.RawCount,
-                    filtered_count = page.Tracks.Count,
-                    rejected_count = page.RejectedCount,
-                    style_profile = page.StyleProfile,
-                    tracks = page.Tracks.Select((track, index) => new
+                    raw_page_count = page.Count,
+                    returned_count = page.Count,
+                    tracks = page.Select((track, index) => new
                     {
                         index,
                         owner_id = track.OwnerId,
@@ -1525,17 +1523,17 @@ internal sealed class VkMusicWorkspace : UserControl
                     }).ToArray()
                 });
 
-                if (page.RawCount == 0)
+                if (page.Count == 0)
                 {
                     _similarHasMorePages = false;
                     break;
                 }
 
-                _similarOffset += page.RawCount;
-                _similarHasMorePages = page.RawCount >= 100;
+                _similarOffset += page.Count;
+                _similarHasMorePages = page.Count >= 100;
 
-                var queueDecisions = new List<object>(page.Tracks.Count);
-                foreach (VkMusicTrack track in page.Tracks)
+                var queueDecisions = new List<object>(page.Count);
+                foreach (VkMusicTrack track in page)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
                     bool addedToQueue = _similarSeenTrackIds.Add(identity);
@@ -1557,7 +1555,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     decisions = queueDecisions
                 });
 
-                AddUniqueTracks(page.Tracks, "RECOMMENDATION_PAGE_OFFSET_" + requestedOffset);
+                AddUniqueTracks(page, "RECOMMENDATION_PAGE_OFFSET_" + requestedOffset);
                 Log("PAGE_PROCESSING_COMPLETE", new
                 {
                     requested_offset = requestedOffset,
@@ -4778,7 +4776,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 if (key == seedTrack.OwnerId + "_" + seedTrack.Id) continue;
                 if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
             }
-            _similarHasMorePages = page.RawCount >= 100;
+            _similarHasMorePages = page.Count >= 100;
             UpdateSimilarSaveButton();
         }
         catch (Exception ex)
