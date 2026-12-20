@@ -57,16 +57,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = _tracks,
-            Background = Brush("#090909")
+            Background = Brush("#090909"),
+            MaxHeight = 600
         };
         _root.Children.Add(scroll);
         Content = _root;
         _tokenBox.Text = LoadToken();
-        Loaded += async (_, _) =>
-        {
-            if (!string.IsNullOrWhiteSpace(_tokenBox.Text))
-                await ConnectAsync();
-        };
     }
 
     private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
