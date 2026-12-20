@@ -22,6 +22,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
     private YandexMusicLibraryService? _service;
     private IReadOnlyList<VkMusicTrack> _currentTracks = Array.Empty<VkMusicTrack>();
     private bool _waveMode;
+    private int _currentIndex = -1;
 
     public YandexMusicWorkspace(Func<VkMusicTrack, Task> playTrack)
     {
@@ -112,6 +113,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
         _waveMode = false;
         _status.Text = "Загрузка личной коллекции…";
         _currentTracks = await _service!.GetLikedTracksAsync();
+        _currentIndex = -1;
         RenderTracks(_currentTracks);
         _status.Text = $"Моя музыка · {_currentTracks.Count} треков";
     }
@@ -122,6 +124,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
         _waveMode = true;
         _status.Text = "Получение сессии «Моей волны»…";
         _currentTracks = await _service!.StartWaveAsync();
+        _currentIndex = -1;
         RenderTracks(_currentTracks);
         _status.Text = _currentTracks.Count == 0
             ? "Яндекс не вернул треки для «Моей волны»."
@@ -136,6 +139,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
         _waveMode = false;
         _status.Text = "Поиск…";
         _currentTracks = await _service!.SearchTracksAsync(query);
+        _currentIndex = -1;
         RenderTracks(_currentTracks);
         _status.Text = $"Найдено: {_currentTracks.Count}";
     }
@@ -143,12 +147,49 @@ internal sealed class YandexMusicWorkspace : UserControl, IDisposable
     private async Task PlayAsync(VkMusicTrack track)
     {
         EnsureConnected();
+        _currentIndex = -1;
+        for (int i = 0; i < _currentTracks.Count; i++)
+            if (_currentTracks[i].Id == track.Id) { _currentIndex = i; break; }
         _status.Text = "Получение прямого аудиопотока…";
         VkMusicTrack playable = await _service!.ResolveDirectStreamAsync(track);
         if (_waveMode)
             await _service.SendWaveFeedbackAsync("trackStarted", track.Id);
         await _playTrack(playable);
         _status.Text = "Воспроизведение: " + track.Artist + " — " + track.Title;
+    }
+
+    public void SelectRelative(int direction)
+    {
+        if (_currentTracks.Count == 0) return;
+        int next = _currentIndex < 0 ? (direction >= 0 ? 0 : _currentTracks.Count - 1) : _currentIndex + Math.Sign(direction);
+        if (next < 0 || next >= _currentTracks.Count) return;
+        _ = PlayAsync(_currentTracks[next]);
+    }
+
+    public void PlayNextAfterEnd() => _ = AdvanceAfterEndAsync();
+
+    private async Task AdvanceAfterEndAsync()
+    {
+        if (_currentIndex + 1 < _currentTracks.Count)
+        {
+            await PlayAsync(_currentTracks[_currentIndex + 1]);
+            return;
+        }
+        if (!_waveMode || _service is null || _currentTracks.Count == 0) return;
+        try
+        {
+            await _service.SendWaveFeedbackAsync("trackFinished", _currentTracks[_currentIndex].Id,
+                _currentTracks[_currentIndex].Duration);
+            _status.Text = "Загрузка следующей партии «Моей волны»…";
+            var next = await _service.GetNextWaveBatchAsync(_currentTracks.Select(t => t.Id));
+            if (next.Count == 0) { _status.Text = "Яндекс не вернул следующую партию волны."; return; }
+            int oldCount = _currentTracks.Count;
+            _currentTracks = _currentTracks.Concat(next).GroupBy(t => t.Id).Select(g => g.First()).ToArray();
+            RenderTracks(_currentTracks);
+            if (_currentTracks.Count > oldCount)
+                await PlayAsync(_currentTracks[oldCount]);
+        }
+        catch (Exception ex) { _status.Text = "Ошибка продолжения волны: " + ex.Message; }
     }
 
     private void RenderTracks(IReadOnlyList<VkMusicTrack> tracks)
