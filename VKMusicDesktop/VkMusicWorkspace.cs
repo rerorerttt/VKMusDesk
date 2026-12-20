@@ -2305,8 +2305,8 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(0, 10, 0, 22),
-            HorizontalAlignment = HorizontalAlignment.Left
+            Margin = new Thickness(-24, 10, 0, 22),
+            HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2546,12 +2546,12 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             var heroImage = CreateCoverImage(heroCoverUrl, 320);
             heroImage.Width = 694;
-            heroImage.Height = 360;
+            heroImage.Height = 694;
             heroImage.Stretch = Stretch.Uniform;
             content.Children.Add(new Border
             {
                 Width = 694,
-                Height = 360,
+                Height = 694,
                 Margin = new Thickness(0, 0, 0, 12),
                 CornerRadius = new CornerRadius(8),
                 Background = Brush("#202020"),
@@ -2566,14 +2566,15 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 Text = entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
                 TextWrapping = TextWrapping.Wrap, MaxWidth = 720, LineHeight = 16,
-                HorizontalAlignment = HorizontalAlignment.Stretch
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                TextAlignment = TextAlignment.Center
             };
             content.Children.Add(new Border
             {
                 Background = Brush("#1D1D1D"), BorderBrush = Brush("#2B2B2B"),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 10),
-                MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Left, Child = postText
+                MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Center, Child = postText
             });
         }
 
