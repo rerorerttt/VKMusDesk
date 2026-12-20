@@ -858,7 +858,31 @@ internal sealed class VkMusicLibraryService
             extended = 1,
             fields = "photo_50,photo_100"
         }, cancellationToken);
-        return ParseArtistMixes(catalogDocument.RootElement);
+
+        JsonElement catalogResponse = UnwrapResponse(catalogDocument.RootElement);
+        string sectionId = "";
+        if (catalogResponse.ValueKind == JsonValueKind.Object &&
+            catalogResponse.TryGetProperty("catalog", out JsonElement catalog) &&
+            catalog.ValueKind == JsonValueKind.Object &&
+            catalog.TryGetProperty("sections", out JsonElement sections) &&
+            sections.ValueKind == JsonValueKind.Array &&
+            sections.GetArrayLength() > 0)
+        {
+            JsonElement firstSection = sections[0];
+            sectionId = FirstString(firstSection, "id");
+        }
+
+        if (string.IsNullOrWhiteSpace(sectionId))
+            return ParseArtistMixes(catalogResponse);
+
+        using JsonDocument sectionDocument = await CallApiAsync("catalog.getSection", new
+        {
+            section_id = sectionId,
+            need_blocks = 1,
+            extended = 1,
+            fields = "photo_50,photo_100"
+        }, cancellationToken);
+        return ParseArtistMixes(sectionDocument.RootElement);
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetArtistMixTracksAsync(
