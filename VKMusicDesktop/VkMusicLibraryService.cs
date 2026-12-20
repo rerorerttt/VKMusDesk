@@ -876,6 +876,13 @@ internal sealed class VkMusicLibraryService
         }, cancellationToken);
 
         JsonElement catalogResponse = UnwrapResponse(catalogDocument.RootElement);
+
+        // Some VK responses already contain the complete official artist-mix
+        // block. Use it immediately instead of making a redundant section call.
+        IReadOnlyList<VkMusicArtistMix> catalogMixes = ParseArtistMixes(catalogResponse);
+        if (catalogMixes.Count > 0)
+            return catalogMixes;
+
         string sectionId = "";
         if (catalogResponse.ValueKind == JsonValueKind.Object &&
             catalogResponse.TryGetProperty("catalog", out JsonElement catalog) &&
