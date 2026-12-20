@@ -21,7 +21,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly VkMusicLibraryService _library;
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
-    private readonly Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
+    private readonly Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? _getSimilarTracks;
     private readonly Action<string>? _statusChanged;
     private readonly Action _playPause;
     private readonly Action _stop;
@@ -166,7 +166,7 @@ internal sealed class VkMusicWorkspace : UserControl
         Action<double> seek,
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null,
-        Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null,
+        Func<VkMusicTrack, int, int, string, Task<VkMusicRecommendationPage>>? getSimilarTracks = null,
         Action<string>? statusChanged = null)
     {
         _library = library;
@@ -1106,9 +1106,9 @@ internal sealed class VkMusicWorkspace : UserControl
         {
             for (int attempt = 0; attempt < 4; attempt++)
             {
-                IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100, "queue-" + Guid.NewGuid().ToString("N"));
-                _similarOffset += page.Count;
-                foreach (VkMusicTrack track in page)
+                VkMusicRecommendationPage page = await _getSimilarTracks(_similarSeedTrack, _similarOffset, 100, "queue-" + Guid.NewGuid().ToString("N"));
+                _similarOffset += page.RawCount;
+                foreach (VkMusicTrack track in page.Tracks)
                 {
                     string key = track.OwnerId + "_" + track.Id;
                     if (key == _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id) continue;
@@ -1173,9 +1173,9 @@ internal sealed class VkMusicWorkspace : UserControl
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
-            IReadOnlyList<VkMusicTrack> page = await _getSimilarTracks(sourceTrack, 0, 100, "initial-similar-" + Guid.NewGuid().ToString("N"));
-            _similarOffset = page.Count;
-            foreach (VkMusicTrack track in page)
+            VkMusicRecommendationPage page = await _getSimilarTracks(sourceTrack, 0, 100, "initial-similar-" + Guid.NewGuid().ToString("N"));
+            _similarOffset = page.RawCount;
+            foreach (VkMusicTrack track in page.Tracks)
             {
                 string key = track.OwnerId + "_" + track.Id;
                 if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
@@ -1185,12 +1185,12 @@ internal sealed class VkMusicWorkspace : UserControl
             if (_similarQueue.Count == 0)
             {
                 _isSimilarMode = false;
-                SetStatus("VK не вернул похожие треки для этой композиции");
+                SetStatus("Не найдено треков с подтверждённым сходством по стилю: " + page.StyleProfile);
                 return;
             }
 
             UpdateSimilarSaveButton();
-            SetStatus("Похожие треки · " + _similarQueue.Count + " найдено");
+            SetStatus("Похожие по стилю · " + _similarQueue.Count + " найдено, исключено " + page.RejectedCount);
             await PlaySimilarAtAsync(0);
         }
         catch (Exception ex)
@@ -1333,7 +1333,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     unique_collected = tracks.Count
                 });
 
-                IReadOnlyList<VkMusicTrack> page;
+                VkMusicRecommendationPage page;
                 try
                 {
                     page = await _getSimilarTracks(_similarSeedTrack, requestedOffset, 100, operationId);
@@ -1351,8 +1351,11 @@ internal sealed class VkMusicWorkspace : UserControl
                 Log("RECOMMENDATION_PAGE_RESPONSE", new
                 {
                     requested_offset = requestedOffset,
-                    raw_page_count = page.Count,
-                    tracks = page.Select((track, index) => new
+                    raw_page_count = page.RawCount,
+                    filtered_count = page.Tracks.Count,
+                    rejected_count = page.RejectedCount,
+                    style_profile = page.StyleProfile,
+                    tracks = page.Tracks.Select((track, index) => new
                     {
                         index,
                         owner_id = track.OwnerId,
@@ -1363,17 +1366,17 @@ internal sealed class VkMusicWorkspace : UserControl
                     }).ToArray()
                 });
 
-                if (page.Count == 0)
+                if (page.RawCount == 0)
                 {
                     _similarHasMorePages = false;
                     break;
                 }
 
-                _similarOffset += page.Count;
-                _similarHasMorePages = page.Count >= 100;
+                _similarOffset += page.RawCount;
+                _similarHasMorePages = page.RawCount >= 100;
 
-                var queueDecisions = new List<object>(page.Count);
-                foreach (VkMusicTrack track in page)
+                var queueDecisions = new List<object>(page.Tracks.Count);
+                foreach (VkMusicTrack track in page.Tracks)
                 {
                     string identity = track.OwnerId + "_" + track.Id;
                     bool addedToQueue = _similarSeenTrackIds.Add(identity);
@@ -1395,7 +1398,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     decisions = queueDecisions
                 });
 
-                AddUniqueTracks(page, "RECOMMENDATION_PAGE_OFFSET_" + requestedOffset);
+                AddUniqueTracks(page.Tracks, "RECOMMENDATION_PAGE_OFFSET_" + requestedOffset);
                 Log("PAGE_PROCESSING_COMPLETE", new
                 {
                     requested_offset = requestedOffset,
