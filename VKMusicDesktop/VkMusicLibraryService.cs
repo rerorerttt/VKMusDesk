@@ -1563,11 +1563,12 @@ internal sealed class VkMusicLibraryService
         List<VkMusicArtistMix> mixes, HashSet<string> seen)
     {
         if (item.ValueKind != JsonValueKind.Object) return;
-        string mixId = "";
-        if (item.TryGetProperty("stream_mix", out JsonElement streamMix))
+        // audio.getStreamMixAudios expects the catalog package's mix ID.
+        // stream_mix.id is retained as a fallback for older payload variants.
+        string mixId = FirstString(item, "id", "mix_id");
+        if (string.IsNullOrWhiteSpace(mixId) &&
+            item.TryGetProperty("stream_mix", out JsonElement streamMix))
             mixId = FirstString(streamMix, "id");
-        if (string.IsNullOrWhiteSpace(mixId))
-            mixId = FirstString(item, "mix_id", "id");
         if (string.IsNullOrWhiteSpace(mixId)) mixId = fallbackId;
 
         string title = FirstString(item, "title", "name");
