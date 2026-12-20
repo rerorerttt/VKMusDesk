@@ -1204,7 +1204,10 @@ internal sealed class VkMusicWorkspace : UserControl
             return _similarWarmupTask;
 
         _similarWarmupIdentity = identity;
-        _similarWarmupTask = _getSimilarTracks!(track, 0, 1,
+        // Warm several candidates so the first rejected recommendation cannot
+        // incorrectly make the whole genre-based selection appear empty.
+        const int warmupBatchSize = 20;
+        _similarWarmupTask = _getSimilarTracks!(track, 0, warmupBatchSize,
             "similar-warmup-" + Guid.NewGuid().ToString("N"));
         return _similarWarmupTask;
     }
@@ -1282,9 +1285,11 @@ internal sealed class VkMusicWorkspace : UserControl
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
         {
-            // Request only the first recommendation needed for playback.
-            // Do not wait for a large page or several fallback pages before starting.
-            const int initialBatchSize = 1;
+            // Check a useful first batch instead of a single arbitrary VK result.
+            // If all candidates fail the genre filter, continue through recommendation
+            // pages until the first compatible track is found or VK reaches the end.
+            const int initialBatchSize = 20;
+            const int maximumFallbackPages = 4;
             VkMusicRecommendationPage page;
             try
             {
@@ -1298,16 +1303,34 @@ internal sealed class VkMusicWorkspace : UserControl
                 _similarWarmupIdentity = "";
                 throw;
             }
+
             _similarOffset = page.RawCount;
             int rejectedCount = page.RejectedCount;
             string styleProfile = page.StyleProfile;
-            foreach (VkMusicTrack track in page.Tracks)
+            void AppendCompatibleTracks(VkMusicRecommendationPage batch)
             {
-                string key = track.OwnerId + "_" + track.Id;
-                if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
-                if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
+                foreach (VkMusicTrack candidate in batch.Tracks)
+                {
+                    string key = candidate.OwnerId + "_" + candidate.Id;
+                    if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
+                    if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(candidate);
+                }
             }
+
+            AppendCompatibleTracks(page);
             _similarHasMorePages = page.RawCount >= initialBatchSize;
+            for (int fallbackPage = 0;
+                 _similarQueue.Count == 0 && _similarHasMorePages && fallbackPage < maximumFallbackPages;
+                 fallbackPage++)
+            {
+                page = await _getSimilarTracks(sourceTrack, _similarOffset, 100,
+                    "similar-first-match-" + Guid.NewGuid().ToString("N"));
+                _similarOffset += page.RawCount;
+                rejectedCount += page.RejectedCount;
+                styleProfile = page.StyleProfile;
+                AppendCompatibleTracks(page);
+                _similarHasMorePages = page.RawCount >= 100;
+            }
 
             if (_similarQueue.Count == 0)
             {
