@@ -1177,8 +1177,7 @@ internal sealed class VkMusicLibraryService
                 returned_count = savedTracks.Count,
                 duplicate_song_groups = FindDuplicateSongGroups(savedTracks),
                 missing_song_count = missingSongCount,
-                unexpected_song_count = unexpectedSongCount,
-                response = SanitizeVkPayload(addBody)
+                unexpected_song_count = unexpectedSongCount
             });
 
             if (savedTracks.Count != uniqueTracks.Count ||
