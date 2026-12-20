@@ -2542,7 +2542,8 @@ internal sealed class VkMusicWorkspace : UserControl
             {
                 Text = entry.Text.Trim(), FontSize = 12, Foreground = Brush("#C2C2C2"),
                 TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxHeight = 72, LineHeight = 16, HorizontalAlignment = HorizontalAlignment.Stretch,
+                MaxHeight = 72, MaxWidth = 720, LineHeight = 16,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 ToolTip = entry.Text.Trim()
             };
             content.Children.Add(new Border
@@ -2550,7 +2551,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 Background = Brush("#1D1D1D"), BorderBrush = Brush("#2B2B2B"),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 10),
-                HorizontalAlignment = HorizontalAlignment.Stretch, Child = postText
+                MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Left, Child = postText
             });
         }
 
@@ -2588,7 +2589,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     CoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
                         ? playlist.CoverUrl : playlist.FullCoverUrl
                 };
-                AddPlaylistCard(playlists, largeCoverPlaylist, coverSizeOverride: 200);
+                AddPlaylistCard(playlists, largeCoverPlaylist, coverSizeOverride: 260);
             }
             content.Children.Add(playlists);
         }
@@ -2659,7 +2660,11 @@ internal sealed class VkMusicWorkspace : UserControl
         SetStatus("Запускаем микс VK: " + mix.Title + "…");
         UIElement selectedArtistCards = BuildArtistMixCards(mix);
         if (_content.Children.Count > 0)
-            _content.Children[0] = selectedArtistCards;
+        {
+            // Detach the current visual child before inserting its replacement.
+            _content.Children.RemoveAt(0);
+            _content.Children.Insert(0, selectedArtistCards);
+        }
         else
             _content.Children.Add(selectedArtistCards);
         try
