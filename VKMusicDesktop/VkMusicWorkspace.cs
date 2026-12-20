@@ -22,6 +22,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
     private readonly Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
+    private readonly Action<string>? _statusChanged;
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
@@ -164,7 +165,8 @@ internal sealed class VkMusicWorkspace : UserControl
         Action<double> seek,
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null,
-        Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null)
+        Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null,
+        Action<string>? statusChanged = null)
     {
         _library = library;
         _playTrack = playTrack;
@@ -177,6 +179,7 @@ internal sealed class VkMusicWorkspace : UserControl
         _volume = volume;
         _showSpectrogram = showSpectrogram;
         _getSimilarTracks = getSimilarTracks;
+        _statusChanged = statusChanged;
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
@@ -1271,7 +1274,7 @@ internal sealed class VkMusicWorkspace : UserControl
                     string identity = track.OwnerId + "_" + track.Id;
                     string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
                     string decision;
-                    if (tracks.Count >= 600)
+                    if (tracks.Count >= 200)
                     {
                         decision = "limit_reached";
                     }
@@ -1311,7 +1314,7 @@ internal sealed class VkMusicWorkspace : UserControl
 
             AddUniqueTracks(_similarQueue, "INITIAL_QUEUE");
 
-            while (tracks.Count < 600 && _similarHasMorePages && _getSimilarTracks is not null)
+            while (tracks.Count < 200 && _similarHasMorePages && _getSimilarTracks is not null)
             {
                 int requestedOffset = _similarOffset;
                 Log("RECOMMENDATION_PAGE_REQUEST", new
@@ -1729,7 +1732,11 @@ internal sealed class VkMusicWorkspace : UserControl
         return await ToggleTrackSavedAsync(track);
     }
 
-    public void SetStatus(string message) => _status.Text = message;
+    public void SetStatus(string message)
+    {
+        _status.Text = message;
+        _statusChanged?.Invoke(message);
+    }
     public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
     public void SetDownloadText(string text) => _downloadButton.Content = text;
     public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);

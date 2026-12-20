@@ -573,10 +573,15 @@
                 </StackPanel>
             </ScrollViewer>
         </Border>
-        <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#111111" BorderThickness="0" >
-            <DockPanel Margin="22,0">
+        <Border x:Name="FooterBorder" Grid.Column="1" Grid.Row="3" Background="#111111" BorderThickness="0">
+            <DockPanel Margin="22,0" LastChildFill="True">
                 <TextBlock Text="VK MUSIC DESKTOP" Foreground="#888888" FontSize="10"
-                           FontWeight="Bold" VerticalAlignment="Center"/>
+                           FontWeight="Bold" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                <TextBlock x:Name="FooterStatusText"
+                           Text="{Binding Text, ElementName=StatusText}"
+                           Foreground="#A1A1A1" FontSize="11" VerticalAlignment="Center"
+                           Margin="18,0,0,0" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, ElementName=StatusText}"/>
             </DockPanel>
         </Border>
     </Grid>
