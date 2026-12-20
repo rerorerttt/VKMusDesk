@@ -841,9 +841,11 @@ internal sealed class VkMusicLibraryService
             .ToArray();
 
     public async Task CreatePlaylistWithTracksAsync(
-        string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default)
+        string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default,
+        string? diagnosticOperationId = null)
     {
-        string operationId = Guid.NewGuid().ToString("N");
+        string operationId = string.IsNullOrWhiteSpace(diagnosticOperationId)
+            ? Guid.NewGuid().ToString("N") : diagnosticOperationId;
         WritePlaylistDiagnostic(operationId, "OPERATION_START", new
         {
             title,
