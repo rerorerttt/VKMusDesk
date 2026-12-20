@@ -2170,6 +2170,9 @@ internal sealed class VkMusicWorkspace : UserControl
             ShowPlaylists(playlists, false);
             _playlistPageOffset = playlists.Count;
             _hasMorePlaylistPages = playlists.Count > 0;
+            // Start pagination after the first layout pass as well: when the
+            // initial cards fit in the viewport, no user scroll event occurs.
+            _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
         }, "Загрузка плейлистов…");
     }
 
@@ -3086,7 +3089,11 @@ internal sealed class VkMusicWorkspace : UserControl
             _playlistRenderTask = AppendPlaylistCardsAsync(_playlistWrapHost, unseen, 0, generation);
             await _playlistRenderTask;
             if (generation == _renderGeneration)
+            {
                 SetStatus(_loadedPlaylistKeys.Count + " плейлистов загружено");
+                // Keep filling the viewport until a real scroll is needed.
+                _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.Background);
+            }
         }
         catch (Exception ex)
         {
