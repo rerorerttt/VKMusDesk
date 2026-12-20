@@ -523,27 +523,30 @@
                 <TextBlock Text="Настройки" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,28"/>
                 <TextBlock Text="ВК Музыка" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <TextBlock Text="Количество треков для плейлиста «Сохранить подборку»" Foreground="#D4D4D4" Margin="0,0,0,8"/>
-                <Border Background="#171717" BorderBrush="#383838" BorderThickness="1"
-                            CornerRadius="8" Padding="14,12" Margin="0,0,0,4"
-                            HorizontalAlignment="Left" Width="620">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="500"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Slider x:Name="VkMusicTrackLimitSlider" Grid.Column="0"
-                                    Minimum="10" Maximum="1000" Value="600"
-                                    Width="480" Height="30" HorizontalAlignment="Left"
-                                    Style="{StaticResource VolumeSliderStyle}"
-                                    TickFrequency="10" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
-                                    SmallChange="10" LargeChange="50"
-                                    Loaded="VkMusicTrackLimitSlider_Loaded"/>
-                            <TextBlock x:Name="VkMusicTrackLimitValue" Grid.Column="1" Text="600 треков"
-                                       Foreground="#F5F5F5" FontWeight="SemiBold" Margin="12,0,0,0"
-                                       VerticalAlignment="Center" MinWidth="82" TextAlignment="Right"/>
-                            <TextBlock x:Name="VkMusicTrackLimitStatus" Grid.Row="1" Grid.ColumnSpan="2"
-                                       Text="Настройка сохраняется автоматически."
-                                       Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                        </Grid>
-                    </Border>
+                                <Grid Width="620" Margin="0,0,0,4" HorizontalAlignment="Left">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider x:Name="VkMusicTrackLimitSlider" Grid.Column="0"
+                            Minimum="10" Maximum="1000" Value="600"
+                            Height="28" Margin="0,0,16,0"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                            TickFrequency="10" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
+                            SmallChange="10" LargeChange="50"
+                            Loaded="VkMusicTrackLimitSlider_Loaded"/>
+                    <TextBlock x:Name="VkMusicTrackLimitValue" Grid.Column="1" Text="600 треков"
+                               Foreground="#F5F5F5" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Width="100" TextAlignment="Right"
+                               ClipToBounds="False"/>
+                    <TextBlock x:Name="VkMusicTrackLimitStatus" Grid.Row="1" Grid.ColumnSpan="2"
+                               Text="Настройка сохраняется автоматически."
+                               Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </Grid>
                 <TextBlock Text="От 10 до 1000 треков, шаг 10. Настройка сохраняется автоматически."
                            Foreground="#A1A1A1" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 <Border Height="1" Background="#333333" Margin="0,8,0,22"/>
