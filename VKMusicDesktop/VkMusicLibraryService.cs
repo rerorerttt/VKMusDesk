@@ -19,6 +19,7 @@ internal sealed record VkMusicPlaylist(
     string FullCoverUrl = "", string Artist = "");
 
 internal sealed record PlaylistSaveResult(bool Created, int TrackCount, string Message);
+internal sealed record VkMusicRecommendationPage(IReadOnlyList<VkMusicTrack> Tracks, int RawCount, int RejectedCount, string StyleProfile);
 
 /// <summary>
 /// VK-specific data adapter. All VK web API calls execute in the authenticated
@@ -37,6 +38,7 @@ internal sealed class VkMusicLibraryService
     private readonly SemaphoreSlim _apiReadyGate = new(1, 1);
     private readonly SemaphoreSlim _userGate = new(1, 1);
     private readonly SemaphoreSlim _searchRequestGate = new(4, 4);
+    private readonly MusicGenreCompatibilityService _genreCompatibility = new();
     private long _userId;
     private bool _apiReady;
 
@@ -675,6 +677,17 @@ internal sealed class VkMusicLibraryService
             });
             throw;
         }
+    }
+
+    public async Task<VkMusicRecommendationPage> GetFilteredRecommendationsAsync(
+        VkMusicTrack sourceTrack, int offset = 0, int count = 100,
+        CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
+    {
+        IReadOnlyList<VkMusicTrack> raw = await GetRecommendationsAsync(
+            sourceTrack, offset, count, cancellationToken, diagnosticOperationId);
+        MusicGenreCompatibilityService.FilterResult filtered =
+            await _genreCompatibility.FilterAsync(sourceTrack, raw, cancellationToken);
+        return new VkMusicRecommendationPage(filtered.Tracks, raw.Count, filtered.RejectedCount, filtered.Profile);
     }
 
     private async Task<IReadOnlyList<T>> RunSearchRequestsAsync<T>(
