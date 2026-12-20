@@ -100,6 +100,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _playbackHistoryLoaded;
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
     private bool _artistMixesLoaded;
+    private bool _artistMixesRefreshAttempted;
     private int _artistMixSelectionGeneration;
     private bool _isArtistMixMode;
     private VkMusicArtistMix? _activeArtistMix;
@@ -2168,31 +2169,60 @@ internal sealed class VkMusicWorkspace : UserControl
         _playlistWrapHost = null;
         _backButton.Visibility = Visibility.Collapsed;
 
+        // Restore the last official catalog from disk before making any VK
+        // request. This makes the cards themselves available on the first frame
+        // after opening, including after an application restart.
+        if (!_artistMixesLoaded)
+        {
+            _artistMixes = ReadArtistMixCache();
+            _artistMixesLoaded = _artistMixes.Count > 0;
+        }
+        if (_artistMixes.Count > 0)
+        {
+            _content.Children.Clear();
+            _content.Children.Add(BuildArtistMixCards(null));
+        }
+
         await RunLoadAsync(async () =>
         {
             int pageGeneration = _renderGeneration;
-            // Paint the destination immediately; catalog requests must not leave
-            // the workspace looking blank while VK resolves its two-step catalog.
-            _content.Children.Add(new TextBlock
+            if (_artistMixes.Count == 0)
             {
-                Text = "Микс по артистам", FontSize = 23,
-                FontWeight = FontWeights.SemiBold, Foreground = Brush("#F5F5F5"),
-                Margin = new Thickness(0, 0, 0, 18)
-            });
-            var loading = new TextBlock
+                _content.Children.Clear();
+                _content.Children.Add(new TextBlock
+                {
+                    Text = "Микс по артистам", FontSize = 23,
+                    FontWeight = FontWeights.SemiBold, Foreground = Brush("#F5F5F5"),
+                    Margin = new Thickness(0, 0, 0, 18)
+                });
+                _content.Children.Add(new TextBlock
+                {
+                    Text = "Загружаем официальный блок VK…",
+                    FontSize = 13, Foreground = Brush("#A1A1A1")
+                });
+                await Dispatcher.Yield(DispatcherPriority.Render);
+            }
+            else
             {
-                Text = _artistMixesLoaded ? "Открываем сохранённые карточки…" : "Загружаем официальный блок VK…",
-                FontSize = 13, Foreground = Brush("#A1A1A1")
-            };
-            _content.Children.Add(loading);
-            await Dispatcher.Yield(DispatcherPriority.Render);
+                SetStatus("Обновляем миксы VK…");
+                await Dispatcher.Yield(DispatcherPriority.Render);
+            }
 
-            if (!_artistMixesLoaded)
+            if (!_artistMixesRefreshAttempted)
             {
+                _artistMixesRefreshAttempted = true;
                 IReadOnlyList<VkMusicArtistMix> loadedMixes = await _library.GetArtistMixesAsync();
                 if (pageGeneration != _renderGeneration) return;
-                _artistMixes = loadedMixes;
-                _artistMixesLoaded = true;
+                if (loadedMixes.Count > 0)
+                {
+                    _artistMixes = loadedMixes;
+                    _artistMixesLoaded = true;
+                    WriteArtistMixCache(_artistMixes);
+                }
+                else if (!_artistMixesLoaded)
+                {
+                    _artistMixesLoaded = true;
+                }
             }
             if (pageGeneration != _renderGeneration) return;
             _content.Children.Clear();
@@ -2370,6 +2400,36 @@ internal sealed class VkMusicWorkspace : UserControl
         finally { _loadingArtistMixTrack = false; }
     }
 
+    private static string ArtistMixCachePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusDesk", "artist-mixes.json");
+
+    private static IReadOnlyList<VkMusicArtistMix> ReadArtistMixCache()
+    {
+        try
+        {
+            string path = ArtistMixCachePath;
+            if (!File.Exists(path)) return Array.Empty<VkMusicArtistMix>();
+            return JsonSerializer.Deserialize<VkMusicArtistMix[]>(File.ReadAllText(path))
+                ?? Array.Empty<VkMusicArtistMix>();
+        }
+        catch { return Array.Empty<VkMusicArtistMix>(); }
+    }
+
+    private static void WriteArtistMixCache(IReadOnlyList<VkMusicArtistMix> mixes)
+    {
+        try
+        {
+            string path = ArtistMixCachePath;
+            string? directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+            string temporaryPath = path + ".tmp";
+            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(mixes));
+            File.Move(temporaryPath, path, true);
+        }
+        catch { /* The live VK catalog remains usable if local caching fails. */ }
+    }
+
     private UIElement BuildArtistMixCards(VkMusicArtistMix? selectedMix)
     {
         // Artist data (portrait and text) comes from VK; visual design is native
@@ -2415,7 +2475,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var avatar = CreateCoverImage(avatarUrl, (int)avatarSize);
+            var avatar = CreateCoverImage(avatarUrl, 100); // Fetch/decode a lightweight 100px avatar.
             avatar.Width = avatarSize;
             avatar.Height = avatarSize;
             avatar.Clip = new EllipseGeometry(new Rect(0, 0, avatarSize, avatarSize));
