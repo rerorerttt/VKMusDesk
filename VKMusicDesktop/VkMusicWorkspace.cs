@@ -73,6 +73,11 @@ internal sealed class VkMusicWorkspace : UserControl
     private bool _loadingSimilarPage;
     private Task? _similarPagePrefetchTask;
     private readonly HashSet<string> _similarSeenTrackIds = new(StringComparer.Ordinal);
+    private string _similarWarmupIdentity = "";
+    private Task<VkMusicRecommendationPage>? _similarWarmupTask;
+    private static readonly HttpClient CoverHttpClient = CreateCoverHttpClient();
+    private static readonly SemaphoreSlim CoverDownloadGate = new(6, 6);
+    private static long _coverLoadSequence;
     private readonly List<Grid> _trackRowVisuals = new();
     private readonly List<Button> _trackPlayButtons = new();
     private readonly List<string> _trackIds = new();
@@ -1190,6 +1195,25 @@ internal sealed class VkMusicWorkspace : UserControl
         finally { _loadingSimilarPage = false; }
     }
 
+    private Task<VkMusicRecommendationPage> GetOrStartSimilarWarmup(VkMusicTrack track)
+    {
+        string identity = track.OwnerId + "_" + track.Id;
+        if (_similarWarmupTask is not null &&
+            string.Equals(_similarWarmupIdentity, identity, StringComparison.Ordinal))
+            return _similarWarmupTask;
+
+        _similarWarmupIdentity = identity;
+        _similarWarmupTask = _getSimilarTracks!(track, 0, 1,
+            "similar-warmup-" + Guid.NewGuid().ToString("N"));
+        return _similarWarmupTask;
+    }
+
+    private void BeginSimilarWarmup(VkMusicTrack track)
+    {
+        if (_getSimilarTracks is null) return;
+        _ = GetOrStartSimilarWarmup(track);
+    }
+
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
     {
         if (_savingSimilarSelection || _savingArtistMixSelection)
@@ -1231,7 +1255,19 @@ internal sealed class VkMusicWorkspace : UserControl
             // Request only the first recommendation needed for playback.
             // Do not wait for a large page or several fallback pages before starting.
             const int initialBatchSize = 1;
-            VkMusicRecommendationPage page = await _getSimilarTracks(sourceTrack, 0, initialBatchSize, "initial-similar-" + Guid.NewGuid().ToString("N"));
+            VkMusicRecommendationPage page;
+            try
+            {
+                // Normally this task was started while the source track was playing,
+                // so the VK response and genre check are already warm when the user clicks.
+                page = await GetOrStartSimilarWarmup(sourceTrack);
+            }
+            catch
+            {
+                _similarWarmupTask = null;
+                _similarWarmupIdentity = "";
+                throw;
+            }
             _similarOffset = page.RawCount;
             int rejectedCount = page.RejectedCount;
             string styleProfile = page.StyleProfile;
@@ -2290,7 +2326,7 @@ internal sealed class VkMusicWorkspace : UserControl
         var section = new StackPanel
         {
             Width = 720,
-            Margin = new Thickness(-72, 10, 0, 22),
+            Margin = new Thickness(-112, 10, 0, 22),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var header = new Grid { Margin = new Thickness(1, 0, 0, 4) };
@@ -2526,9 +2562,18 @@ internal sealed class VkMusicWorkspace : UserControl
             heroCoverUrl = entry.Tracks.Select(track => track.CoverUrl)
                 .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
 
+        string heroCoverFallbackUrl = entry.Playlists
+            .Select(playlist => playlist.CoverUrl)
+            .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url) &&
+                !string.Equals(url, heroCoverUrl, StringComparison.OrdinalIgnoreCase)) ?? "";
+        if (string.IsNullOrWhiteSpace(heroCoverFallbackUrl))
+            heroCoverFallbackUrl = entry.Tracks.Select(track => track.CoverUrl)
+                .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url) &&
+                    !string.Equals(url, heroCoverUrl, StringComparison.OrdinalIgnoreCase)) ?? "";
+
         if (!string.IsNullOrWhiteSpace(heroCoverUrl))
         {
-            var heroImage = CreateCoverImage(heroCoverUrl, 694);
+            var heroImage = CreateCoverImage(heroCoverUrl, 694, heroCoverFallbackUrl);
             heroImage.Width = 694;
             heroImage.Height = 694;
             heroImage.Stretch = Stretch.Uniform;
@@ -2753,6 +2798,7 @@ internal sealed class VkMusicWorkspace : UserControl
         UpdateCurrentTrackSaveButton();
         try
         {
+            BeginSimilarWarmup(_artistMixQueue[index]);
             await _playTrack(_artistMixQueue[index]);
             RegisterPlaybackTrackIdentity(_artistMixQueue[index]);
             RecordPlaybackHistory(_artistMixQueue[index]);
@@ -2846,7 +2892,7 @@ internal sealed class VkMusicWorkspace : UserControl
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var avatar = CreateCoverImage(avatarUrl, 300); // Decode a crisp 300px source for the 158px card.
+            var avatar = CreateCoverImage(avatarUrl, 300, mix.ImageUrl); // Prefer foreground portrait, fall back to the base artist image.
             avatar.Width = avatarSize;
             avatar.Height = avatarSize;
             avatar.Clip = new EllipseGeometry(new Rect(0, 0, avatarSize, avatarSize));
@@ -3993,7 +4039,8 @@ internal sealed class VkMusicWorkspace : UserControl
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var coverImage = CreateCoverImage(playlist.CoverUrl, 124);
+        string headerCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
+        var coverImage = CreateCoverImage(headerCoverUrl, 124, playlist.CoverUrl);
         var coverSurface = new Border
         {
             Width = 124, Height = 124, CornerRadius = new CornerRadius(10),
@@ -4095,60 +4142,92 @@ internal sealed class VkMusicWorkspace : UserControl
         _content.Children.Add(header);
     }
 
-    private static Image CreateCoverImage(string url, double size)
+    private static HttpClient CreateCoverHttpClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.00225");
+        return client;
+    }
+
+    private static Image CreateCoverImage(string url, double size, string fallbackUrl = "")
     {
         var image = new Image { Width = size, Height = size, Stretch = Stretch.UniformToFill };
-        LoadCoverImage(image, url, size);
+        LoadCoverImage(image, url, size, fallbackUrl);
         return image;
     }
 
-    private static void LoadCoverImage(Image image, string url, double size)
+    private static async void LoadCoverImage(Image image, string url, double size, string fallbackUrl = "")
     {
+        long requestId = Interlocked.Increment(ref _coverLoadSequence);
+        image.Tag = requestId;
         image.Opacity = 0;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-        {
-            image.Source = null;
-            return;
-        }
+        image.Source = null;
 
-        int retryCount = 0;
-        void LoadBitmap(bool bypassCache)
+        string[] candidates = new[] { url, fallbackUrl }
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (candidates.Length == 0) return;
+
+        try
         {
+            await CoverDownloadGate.WaitAsync();
             try
             {
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnDemand;
-                bitmap.DecodePixelWidth = Math.Max(1, (int)Math.Ceiling(size));
-                if (bypassCache)
-                    bitmap.UriCachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.Reload);
-                bitmap.DownloadCompleted += (_, _) =>
-                    image.Dispatcher.BeginInvoke(new Action(() => image.Opacity = 1),
-                        DispatcherPriority.Background);
-                bitmap.DownloadFailed += (_, _) =>
+                foreach (string candidate in candidates)
                 {
-                    image.Dispatcher.BeginInvoke(new Action(() => image.Opacity = 0),
-                        DispatcherPriority.Background);
-                    if (retryCount >= 2) return;
-                    retryCount++;
-                    image.Dispatcher.BeginInvoke(new Action(() => LoadBitmap(true)), DispatcherPriority.Background);
-                };
-                bitmap.UriSource = uri;
-                bitmap.EndInit();
-                image.Source = bitmap;
+                    if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) ||
+                        (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                        continue;
+
+                    try
+                    {
+                        using HttpResponseMessage response = await CoverHttpClient.GetAsync(
+                            uri, HttpCompletionOption.ResponseHeadersRead);
+                        if (!response.IsSuccessStatusCode) continue;
+                        if (response.Content.Headers.ContentLength is long length && length > 20 * 1024 * 1024)
+                            continue;
+
+                        byte[] bytes = await response.Content.ReadAsByteArrayAsync();
+                        if (bytes.Length == 0 || bytes.Length > 20 * 1024 * 1024) continue;
+
+                        BitmapImage bitmap;
+                        using (var stream = new MemoryStream(bytes, writable: false))
+                        {
+                            bitmap = new BitmapImage();
+                            bitmap.BeginInit();
+                            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                            bitmap.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
+                            bitmap.StreamSource = stream;
+                            bitmap.EndInit();
+                            bitmap.Freeze();
+                        }
+
+                        await image.Dispatcher.InvokeAsync(() =>
+                        {
+                            if (image.Tag is long activeRequest && activeRequest == requestId)
+                            {
+                                image.Source = bitmap;
+                                image.Opacity = 1;
+                            }
+                        }, DispatcherPriority.Background);
+                        return;
+                    }
+                    catch
+                    {
+                        // Try the alternate VK cover URL before leaving the placeholder visible.
+                    }
+                }
             }
-            catch
+            finally
             {
-                image.Opacity = 0;
-                if (retryCount >= 2) return;
-                retryCount++;
-                image.Dispatcher.BeginInvoke(new Action(() => LoadBitmap(true)), DispatcherPriority.Background);
+                CoverDownloadGate.Release();
             }
         }
-
-        image.Source = null;
-        LoadBitmap(false);
+        catch
+        {
+            // A failed image request must not leave a black image surface or break the UI.
+        }
     }
 
     private void BuildCoverPreviewOverlay(Grid root)
@@ -4462,7 +4541,7 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         string fullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
             ? playlist.CoverUrl : playlist.FullCoverUrl;
-        LoadCoverImage(_coverPreviewImage, fullCoverUrl, 1600);
+        LoadCoverImage(_coverPreviewImage, fullCoverUrl, 1600, playlist.CoverUrl);
         ExitCoverFullScreen();
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
@@ -4553,8 +4632,8 @@ internal sealed class VkMusicWorkspace : UserControl
         double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
-        var image = CreateCoverImage(playlist.CoverUrl, coverSize);
-        if (image.Source is null) image.Visibility = Visibility.Collapsed;
+        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
+        var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl);
         var cover = new Border
         {
             Width = coverSize, Height = coverSize, CornerRadius = new CornerRadius(compact ? 7 : 10),
@@ -4620,6 +4699,7 @@ internal sealed class VkMusicWorkspace : UserControl
         try
         {
             SetStatus("Подготовка потока…");
+            BeginSimilarWarmup(_similarQueue[index]);
             await _playTrack(_similarQueue[index]);
             RegisterPlaybackTrackIdentity(_similarQueue[index]);
             RecordPlaybackHistory(_similarQueue[index]);
@@ -4684,6 +4764,7 @@ internal sealed class VkMusicWorkspace : UserControl
         try
         {
             SetStatus("Подготовка потока…");
+            BeginSimilarWarmup(_queue[index]);
             await _playTrack(_queue[index]);
             RegisterPlaybackTrackIdentity(_queue[index]);
             if (!_isHistoryView) RecordPlaybackHistory(_queue[index]);
