@@ -23,6 +23,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private string _sessionId = "";
     private string _batchId = "";
     private readonly List<string> _waveQueueIds = new();
+    private string _activeStationSeed = "";
     private int _similarPlaylistMaxTracks = 600;
     public int SimilarPlaylistMaxTracks { get => _similarPlaylistMaxTracks; set => _similarPlaylistMaxTracks = Math.Clamp((int)Math.Round(value / 10.0) * 10, 10, 1000); }
 
@@ -172,6 +173,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         var tracks = ParseTracks(result);
         _waveQueueIds.Clear();
         _waveQueueIds.AddRange(tracks.Select(t => t.Id));
+        _activeStationSeed = "user:onyourwave";
         if (tracks.Count > 0 && !string.IsNullOrWhiteSpace(_sessionId))
             await SendWaveFeedbackAsync("radioStarted", tracks[0].Id, 0, ct);
         return tracks;
@@ -537,13 +539,29 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return ParsePlaylists(GetResult(doc.RootElement), true).Take(Math.Clamp(count, 1, 500)).ToArray();
     }
 
-    public Task<IReadOnlyList<VkMusicArtistMix>> GetArtistMixesAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<VkMusicArtistMix>>(Array.Empty<VkMusicArtistMix>());
+    public async Task<IReadOnlyList<VkMusicArtistMix>> GetArtistMixesAsync(CancellationToken cancellationToken = default)
+    {
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, "/rotor/stations/dashboard", ct: cancellationToken);
+        return ParseArtistMixes(GetResult(doc.RootElement));
+    }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetArtistMixTracksAsync(VkMusicArtistMix mix, CancellationToken cancellationToken = default)
     {
-        using JsonDocument doc = await SendAsync(HttpMethod.Post, "/rotor/station/artist:" + Uri.EscapeDataString(mix.EntityId) + "/tracks", new { queue = Array.Empty<string>() }, cancellationToken);
-        return ParseTracks(GetResult(doc.RootElement));
+        if (!string.Equals(_activeStationSeed, mix.MixId, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(_sessionId))
+        {
+            using JsonDocument session = await SendAsync(HttpMethod.Post, "/rotor/session/new",
+                new { seeds = new[] { mix.MixId }, includeTracksInResponse = true }, cancellationToken);
+            JsonElement result = GetResult(session.RootElement);
+            _sessionId = FindString(result, "radioSessionId", "radio_session_id");
+            _batchId = FindString(result, "batchId", "batch_id");
+            _activeStationSeed = mix.MixId;
+            var first = ParseTracks(result);
+            _waveQueueIds.Clear();
+            _waveQueueIds.AddRange(first.Select(t => t.Id));
+            if (first.Count > 0) await SendWaveFeedbackAsync("radioStarted", first[0].Id, 0, cancellationToken);
+            return first;
+        }
+        return await GetNextWaveBatchAsync(_waveQueueIds, cancellationToken);
     }
 
     public async Task<PlaylistSaveResult> CreatePlaylistWithTracksAsync(string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
@@ -585,6 +603,55 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     public Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default) =>
         ResolveDirectStreamAsync(track, cancellationToken);
+
+    private static List<VkMusicArtistMix> ParseArtistMixes(JsonElement node)
+    {
+        var mixes = new List<VkMusicArtistMix>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(JsonElement current)
+        {
+            if (current.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in current.EnumerateArray()) Walk(item);
+                return;
+            }
+            if (current.ValueKind != JsonValueKind.Object) return;
+
+            JsonElement station = current;
+            if (current.TryGetProperty("station", out JsonElement nestedStation) && nestedStation.ValueKind == JsonValueKind.Object)
+                station = nestedStation;
+
+            string stationId = "";
+            if (station.TryGetProperty("id", out JsonElement idValue))
+            {
+                if (idValue.ValueKind == JsonValueKind.Object)
+                {
+                    string type = FindDirect(idValue, "type");
+                    string tag = FindDirect(idValue, "tag");
+                    if (!string.IsNullOrWhiteSpace(type) && !string.IsNullOrWhiteSpace(tag))
+                        stationId = type + ":" + tag;
+                }
+                else if (idValue.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                    stationId = idValue.ToString();
+            }
+
+            string title = FindDirect(current, "title", "name");
+            if (string.IsNullOrWhiteSpace(title)) title = FindDirect(station, "title", "name");
+            if (!string.IsNullOrWhiteSpace(stationId) && !string.IsNullOrWhiteSpace(title) && seen.Add(stationId))
+            {
+                string subtitle = FindDirect(current, "subtitle", "description");
+                string image = FindString(current, "coverUri", "ogImage", "imageUrl");
+                if (image.StartsWith("//")) image = "https:" + image;
+                image = image.Replace("%%", "400x400", StringComparison.Ordinal);
+                mixes.Add(new VkMusicArtistMix(stationId, title, subtitle, image, stationId));
+            }
+
+            foreach (JsonProperty property in current.EnumerateObject())
+                if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) Walk(property.Value);
+        }
+        Walk(node);
+        return mixes;
+    }
 
     private static void CollectPlaylistKinds(JsonElement node, List<string> kinds)
     {
