@@ -2052,6 +2052,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 (current.TryGetProperty("kind", out _) ||
                  current.TryGetProperty("trackCount", out _) ||
                  current.TryGetProperty("tracksCount", out _) ||
+                 inheritedTrackCount > 0 || inheritedOwned ||
                  (albums && !current.TryGetProperty("durationMs", out _) && !current.TryGetProperty("duration", out _))))
             {
                 string owner = FindDirect(current, "uid", "ownerId", "userId");
