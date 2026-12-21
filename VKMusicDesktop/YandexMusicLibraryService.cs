@@ -618,7 +618,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
                 (current.TryGetProperty("trackCount", out _) || current.TryGetProperty("tracksCount", out _) || current.TryGetProperty("kind", out _) || (albums && !current.TryGetProperty("durationMs", out _) && !current.TryGetProperty("duration", out _))))
             {
-                string owner = FindDirect(current, "uid", "ownerId", "userId");
+                string owner = FindString(current, "uid", "ownerId", "userId");
                 string cover = FindString(current, "coverUri", "ogImage").Replace("%%", "400x400", StringComparison.Ordinal);
                 int.TryParse(FindDirect(current, "trackCount", "tracksCount"), out int trackCount);
                 if (seen.Add(id)) items.Add(new VkMusicPlaylist(id, owner, title, "", cover, trackCount, IsAlbum: albums));
