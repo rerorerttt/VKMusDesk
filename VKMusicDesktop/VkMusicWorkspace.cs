@@ -72,6 +72,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private TextBlock _durationLabel = null!;
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
+    private readonly List<VkMusicTrack> _qobuzPlaybackQueue = new();
+    private int _qobuzPlaybackQueueIndex = -1;
     private readonly List<VkMusicTrack> _similarQueue = new();
     private int _similarQueueIndex = -1;
     private List<VkMusicTrack> _visibleQueue = new();
@@ -997,6 +999,12 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private async Task PlaySearchPreviewTrackAsync(VkMusicTrack track)
     {
         _currentPlaybackTrack = track;
+        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
+        {
+            _qobuzPlaybackQueue.Clear();
+            _qobuzPlaybackQueue.Add(track);
+            _qobuzPlaybackQueueIndex = 0;
+        }
         UpdateCurrentTrackSaveButton();
         try
         {
@@ -1199,6 +1207,14 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         {
             if (_similarQueue.Count == 0) return;
             _ = AdvanceSimilarQueueAfterEndAsync();
+            return;
+        }
+        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
+        {
+            if (_qobuzPlaybackQueue.Count == 0) return;
+            int nextQobuzIndex = _qobuzPlaybackQueueIndex < 0
+                ? 0 : (_qobuzPlaybackQueueIndex + 1) % _qobuzPlaybackQueue.Count;
+            _ = PlayQobuzQueueAtAsync(nextQobuzIndex);
             return;
         }
         if (_queue.Count == 0) return;
@@ -5025,6 +5041,14 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private async Task PlayAtAsync(int index)
     {
         if (index < 0 || index >= _queue.Count) return;
+        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
+        {
+            _qobuzPlaybackQueue.Clear();
+            _qobuzPlaybackQueue.AddRange(_queue);
+            await PlayQobuzQueueAtAsync(index);
+            return;
+        }
+
         _queueIndex = index;
         _currentPlaybackTrack = _queue[index];
         try
@@ -5042,6 +5066,27 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             SetStatus("Не удалось воспроизвести: " + ex.Message);
             if (_isSimilarMode)
                 await AdvanceSimilarQueueAfterEndAsync();
+        }
+    }
+
+    private async Task PlayQobuzQueueAtAsync(int index)
+    {
+        if (index < 0 || index >= _qobuzPlaybackQueue.Count) return;
+        _qobuzPlaybackQueueIndex = index;
+        VkMusicTrack track = _qobuzPlaybackQueue[index];
+        _currentPlaybackTrack = track;
+        try
+        {
+            SetStatus("Подготовка потока…");
+            await _playTrack(track);
+            RegisterPlaybackTrackIdentity(track);
+            if (!_isHistoryView) RecordPlaybackHistory(track);
+            RefreshTrackSaveButtons(track);
+            SetStatus("Воспроизведение");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Не удалось воспроизвести: " + ex.Message);
         }
     }
 
@@ -5069,6 +5114,15 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             if (_providerFeedback is not null && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
                 await SendProviderFeedbackSafelyAsync(_similarQueue[_similarQueueIndex], "skip");
             await PlaySimilarAtAsync(nextSimilar);
+            return;
+        }
+        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
+        {
+            if (_qobuzPlaybackQueue.Count == 0) return;
+            int nextQobuz = _qobuzPlaybackQueueIndex < 0
+                ? (direction > 0 ? 0 : _qobuzPlaybackQueue.Count - 1)
+                : (_qobuzPlaybackQueueIndex + direction + _qobuzPlaybackQueue.Count) % _qobuzPlaybackQueue.Count;
+            await PlayQobuzQueueAtAsync(nextQobuz);
             return;
         }
         if (_queue.Count == 0) return;
