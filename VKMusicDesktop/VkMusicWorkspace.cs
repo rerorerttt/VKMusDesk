@@ -20,7 +20,8 @@ namespace VKMusicDesktop;
 /// <summary>App-owned VK Music screen. VK is used only through the library adapter.</summary>
 internal sealed class VkMusicWorkspace : UserControl
 {
-    private readonly VkMusicLibraryService _library;
+    private readonly IMusicLibraryService _library;
+    private readonly string _providerName;
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
     private readonly Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
@@ -215,7 +216,7 @@ internal sealed class VkMusicWorkspace : UserControl
     private int _coverPreviewVuOriginalIndex = -1;
 
     public VkMusicWorkspace(
-        VkMusicLibraryService library,
+        IMusicLibraryService library,
         Func<VkMusicTrack, Task> playTrack,
         Action playPause,
         Action stop,
@@ -227,9 +228,12 @@ internal sealed class VkMusicWorkspace : UserControl
         Func<VkMusicTrack, Task>? showSpectrogram = null,
         Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? getSimilarTracks = null,
         Action<string>? statusChanged = null,
-        Func<VkMusicTrack, Task<VkMusicTrack>>? prepareTrackStream = null)
+        Func<VkMusicTrack, Task<VkMusicTrack>>? prepareTrackStream = null,
+        bool autoLoadOnLoaded = true,
+        string providerName = "VK")
     {
         _library = library;
+        _providerName = providerName;
         _playTrack = playTrack;
         _playPause = playPause;
         _stop = stop;
@@ -292,14 +296,19 @@ internal sealed class VkMusicWorkspace : UserControl
             UpdateCoverPreviewHeaderHeight();
         };
         _scrollViewer.SizeChanged += (_, _) => QueueScrollMetricsUpdate();
-        Loaded += async (_, _) =>
+        if (autoLoadOnLoaded)
         {
-            await LoadMyMusicAsync();
-            // Warm the small artist-mix catalog after the first screen is ready.
-            // The request runs in the background and is shared with an early user click.
-            _ = PreloadArtistMixesAsync();
-        };
+            Loaded += async (_, _) => await InitializeAsync();
+        }
     }
+
+    public async Task InitializeAsync()
+    {
+        await LoadMyMusicAsync();
+        _ = PreloadArtistMixesAsync();
+    }
+
+    public void SelectRelative(int direction) => PlayRelative(direction);
 
     public void AttachYandexWorkspace(UserControl workspace)
     {
@@ -624,7 +633,7 @@ internal sealed class VkMusicWorkspace : UserControl
             Template = CreateSearchTextBoxTemplate()
         };
         search.Text = "";
-        search.ToolTip = "Поиск музыки VK";
+        search.ToolTip = "Поиск музыки";
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SearchAsync(); };
         search.MinWidth = 0;
         Grid.SetColumn(search, 1);
@@ -1345,7 +1354,7 @@ internal sealed class VkMusicWorkspace : UserControl
         }
         _savingSimilarSelection = false;
         UpdateSimilarSaveButton();
-        SetStatus("Подбираем похожие треки…");
+        SetStatus(_providerName == "Яндекс" ? "Запускаем «Мою волну»…" : "Подбираем похожие треки…");
         // Let WPF paint the loading state before starting the first VK request.
         await Dispatcher.Yield(DispatcherPriority.Background);
         try
@@ -1392,12 +1401,12 @@ internal sealed class VkMusicWorkspace : UserControl
             if (_similarQueue.Count == 0)
             {
                 _isSimilarMode = false;
-                SetStatus("VK не вернул похожие треки для этой композиции");
+                SetStatus(_providerName == "Яндекс" ? "Яндекс не вернул треки для «Моей волны»." : "VK не вернул похожие треки для этой композиции");
                 return;
             }
 
             UpdateSimilarSaveButton();
-            SetStatus("Похожие треки VK · " + _similarQueue.Count + " загружено");
+            SetStatus(_providerName == "Яндекс" ? "«Моя волна» · воспроизведение" : "Похожие треки VK · " + _similarQueue.Count + " загружено");
             await PlaySimilarAtAsync(0);
             _ = EnsureSimilarPagePrefetchAsync();
         }
@@ -3932,7 +3941,7 @@ internal sealed class VkMusicWorkspace : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
-            ToolTip = "Подобрать похожие треки",
+            ToolTip = _providerName == "Яндекс" ? "Запустить Мою волну" : "Подобрать похожие треки",
             IsEnabled = _getSimilarTracks is not null
         };
         similarButton.Click += async (_, e) =>
