@@ -22,6 +22,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private readonly HttpClient _http;
     private string _token;
     private string _uid = "";
+    private List<LikedTrackReference>? _likedTrackReferences;
     private string _sessionId = "";
     private string _batchId = "";
     private readonly List<string> _waveQueueIds = new();
@@ -34,11 +35,20 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         _token = (token ?? "").Trim();
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.32");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.33");
     }
 
     public string UserId => _uid;
-    public void SetToken(string token) => _token = (token ?? "").Trim();
+    public void SetToken(string token)
+    {
+        string nextToken = (token ?? "").Trim();
+        if (!string.Equals(_token, nextToken, StringComparison.Ordinal))
+        {
+            _token = nextToken;
+            _uid = "";
+            _likedTrackReferences = null;
+        }
+    }
 
     private void EnsureToken()
     {
@@ -149,36 +159,41 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(ct);
 
-        // Yandex first returns short liked-track references in result.library.tracks.
-        // Each reference must retain BOTH id and albumId for the subsequent POST /tracks.
-        using JsonDocument likesDocument = await SendAsync(HttpMethod.Get,
-            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks", ct: ct);
-        JsonElement result = GetResult(likesDocument.RootElement);
-        JsonElement library = result;
-        if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("library", out JsonElement libraryValue))
-            library = libraryValue;
-
-        if (library.ValueKind != JsonValueKind.Object ||
-            !library.TryGetProperty("tracks", out JsonElement likedItems) ||
-            likedItems.ValueKind != JsonValueKind.Array)
-            throw new InvalidOperationException("Яндекс вернул список понравившихся треков в неизвестном формате: отсутствует result.library.tracks.");
-
-        var references = new List<LikedTrackReference>(likedItems.GetArrayLength());
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (JsonElement item in likedItems.EnumerateArray())
+        // Cache the short references for this authenticated account. Scrolling
+        // through later pages must not re-download the entire likes index.
+        if (_likedTrackReferences is null)
         {
-            if (item.ValueKind != JsonValueKind.Object) continue;
-            string id = FindDirect(item, "id", "trackId");
-            string albumId = FindDirect(item, "albumId");
-            if (string.IsNullOrWhiteSpace(albumId) &&
-                item.TryGetProperty("albums", out JsonElement albums) &&
-                albums.ValueKind == JsonValueKind.Array && albums.GetArrayLength() > 0)
-                albumId = FindDirect(albums[0], "id");
+            using JsonDocument likesDocument = await SendAsync(HttpMethod.Get,
+                $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks", ct: ct);
+            JsonElement result = GetResult(likesDocument.RootElement);
+            JsonElement library = result;
+            if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("library", out JsonElement libraryValue))
+                library = libraryValue;
 
-            if (string.IsNullOrWhiteSpace(id)) continue;
-            var reference = new LikedTrackReference(id, albumId);
-            if (seen.Add(reference.ApiId)) references.Add(reference);
+            if (library.ValueKind != JsonValueKind.Object ||
+                !library.TryGetProperty("tracks", out JsonElement likedItems) ||
+                likedItems.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("Яндекс вернул список понравившихся треков в неизвестном формате: отсутствует result.library.tracks.");
+
+            var references = new List<LikedTrackReference>(likedItems.GetArrayLength());
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonElement item in likedItems.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                string id = FindDirect(item, "id", "trackId");
+                string albumId = FindDirect(item, "albumId");
+                if (string.IsNullOrWhiteSpace(albumId) &&
+                    item.TryGetProperty("albums", out JsonElement albums) &&
+                    albums.ValueKind == JsonValueKind.Array && albums.GetArrayLength() > 0)
+                    albumId = FindDirect(albums[0], "id");
+
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                var reference = new LikedTrackReference(id, albumId);
+                if (seen.Add(reference.ApiId)) references.Add(reference);
+            }
+            _likedTrackReferences = references;
         }
+        List<LikedTrackReference> references = _likedTrackReferences;
 
         int safeOffset = Math.Clamp(offset, 0, references.Count);
         int safeCount = Math.Clamp(count, 1, 200);
