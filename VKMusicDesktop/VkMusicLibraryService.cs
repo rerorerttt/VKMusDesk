@@ -1170,7 +1170,7 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
         artist = track.Artist,
         title = track.Title,
         duration = track.Duration,
-        deduplication_key = GetTrackDeduplicationKey(track)
+        deduplication_key = MusicTrackIdentity.GetDeduplicationKey(track)
     };
 
     public async Task<PlaylistSaveResult> CreatePlaylistWithTracksAsync(
@@ -1206,7 +1206,7 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                     duplicateIds++;
                     continue;
                 }
-                if (!seenSongs.Add(GetTrackDeduplicationKey(track)))
+                if (!seenSongs.Add(MusicTrackIdentity.GetDeduplicationKey(track)))
                 {
                     duplicateSongs++;
                     continue;
