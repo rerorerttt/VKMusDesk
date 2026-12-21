@@ -71,7 +71,10 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     public async Task<string> ConnectAsync(CancellationToken cancellationToken = default)
     {
         EnsureToken();
-        using JsonDocument document = await SendGetAsync("user/get", null, cancellationToken).ConfigureAwait(false);
+        using JsonDocument document = await SendGetAsync("user/get", new Dictionary<string, string>
+        {
+            ["user_id"] = "me"
+        }, cancellationToken).ConfigureAwait(false);
         JsonElement user = document.RootElement.TryGetProperty("user", out JsonElement nested)
             ? nested : document.RootElement;
         _userId = FindString(user, "id", "user_id");
@@ -375,7 +378,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         string queryText = string.Join("&", query.Select(pair =>
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
         var request = new HttpRequestMessage(method, ApiBase + endpoint + "?" + queryText);
-        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _token);
+        request.Headers.TryAddWithoutValidation("X-User-Auth-Token", _token);
         return request;
     }
 
@@ -619,8 +622,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         _sessionId = "";
         _sessionInfos = "";
         _sessionExpiresAt = default;
-        // Per-request Authorization: Bearer is added by CreateRequest; never keep
-        // a second copy in HttpClient defaults when switching Qobuz accounts.
+        // The Qobuz user token is sent only in X-User-Auth-Token on each API request.
     }
 
     private void EnsureToken()
