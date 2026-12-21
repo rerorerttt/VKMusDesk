@@ -3555,10 +3555,14 @@ public partial class MainWindow : Window
                     {
                         if (message.StartsWith("ASIO_HOST_READY", StringComparison.Ordinal))
                         {
-                            StatusText.Text = $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
+                            StatusText.Text = yandexMusic
+                                ? $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, LibVLC декодирует исходный аудиоформат в PCM."
+                                : $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
                             if (_vkCurrentPlaybackGeneration == generation)
                                 VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
                         }
+                        else if (message.StartsWith("ASIO_PCM_FORMAT", StringComparison.Ordinal))
+                            VkTestFormatInfo.Text = "PCM FL32 · " + message;
                         else if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
                             StatusText.Text = $"ASIO активен: PCM поступает напрямую в {_audioOutputSettings.AsioDriver}.";
                         else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
@@ -3584,13 +3588,13 @@ public partial class MainWindow : Window
                     }));
                 };
 
-                VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={(yandexMusic ? "YANDEX" : "VK")}_HTTP_MP3 decoder=NAudio.ACM output=isolated_ASIO_host");
-                VkTestFormatInfo.Text = "MP3 · ожидание данных потока";
+                VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={(yandexMusic ? "YANDEX" : "VK")} decoder={(yandexMusic ? "LibVLC-universal" : "NAudio.ACM-MP3")} output=isolated_ASIO_host");
+                VkTestFormatInfo.Text = yandexMusic ? "LibVLC · ожидание декодированного PCM" : "MP3 · ожидание данных потока";
                 _vkTestAsioOutput.Start(url,
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
                     sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
-                    useRangeSeek: yandexMusic,
-                    durationSeconds: yandexMusic ? yandexDurationSeconds : 0);
+                    useRangeSeek: false,
+                    durationSeconds: 0);
                 try
                 {
                     await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20));
