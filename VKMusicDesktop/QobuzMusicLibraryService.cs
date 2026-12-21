@@ -141,7 +141,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         using JsonDocument document = await SendGetAsync("album/get", new Dictionary<string, string>
         {
             ["album_id"] = albumId,
-            ["limit"] = "500",
+            ["limit"] = "50",
             ["offset"] = "0"
         }, cancellationToken).ConfigureAwait(false);
         JsonElement album = document.RootElement.TryGetProperty("album", out JsonElement nested)
