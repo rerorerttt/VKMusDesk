@@ -267,21 +267,31 @@ public partial class MainWindow : Window
 
     private async Task DownloadYandexTrackAsync(YandexMusicLibraryService library, VkMusicTrack track)
     {
-        VkMusicTrack resolved = await library.ResolveDirectStreamAsync(track);
+        // Save the exact stream selected for playback. A second file-info call can
+        // independently return another codec/fallback for the same track.
+        VkMusicTrack resolved = _activePlaybackProvider == "yandex" &&
+            _currentYandexTrack is { } playing &&
+            string.Equals(playing.Id, track.Id, StringComparison.Ordinal) &&
+            string.Equals(playing.ContextId ?? "", track.ContextId ?? "", StringComparison.Ordinal) &&
+            Uri.TryCreate(playing.StreamUrl, UriKind.Absolute, out Uri? playingUri) &&
+            playingUri.Scheme == Uri.UriSchemeHttps
+                ? playing
+                : await library.ResolveDirectStreamAsync(track);
         if (!Uri.TryCreate(resolved.StreamUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Яндекс не вернул прямую ссылку на аудиопоток.");
         string safeName = SanitizeDownloadName(string.Join(" - ",
             new[] { resolved.Artist, resolved.Title }.Where(value => !string.IsNullOrWhiteSpace(value))));
         if (string.IsNullOrWhiteSpace(safeName)) safeName = "Yandex audio";
         string extension = GetYandexAudioExtension(resolved);
+        string formatLabel = GetYandexAudioFormatLabel(resolved);
         var dialog = new SaveFileDialog
         {
-            Title = "Скачать аудиозапись",
+            Title = "Скачать аудиозапись · " + formatLabel,
             FileName = safeName + extension,
             DefaultExt = extension,
             AddExtension = true,
             OverwritePrompt = true,
-            Filter = $"Аудиофайл (*{extension})|*{extension}|Все файлы (*.*)|*.*"
+            Filter = $"{formatLabel} (*{extension})|*{extension}|Все файлы (*.*)|*.*"
         };
         if (dialog.ShowDialog(this) != true) throw new OperationCanceledException();
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -575,8 +585,21 @@ public partial class MainWindow : Window
             "flac" => ".flac",
             "mp3" => ".mp3",
             "aac" or "he-aac" => ".aac",
+            // MP4 variants keep the MP4 container extension. flac-mp4 is
+            // lossless audio, but renaming its container to .flac is incorrect.
             "flac-mp4" or "aac-mp4" or "he-aac-mp4" => ".m4a",
             _ => ".audio"
+        };
+
+    private static string GetYandexAudioFormatLabel(VkMusicTrack track) =>
+        (track.StreamCodec ?? "").ToLowerInvariant() switch
+        {
+            "flac" => "FLAC без потерь",
+            "flac-mp4" => "FLAC без потерь (MP4-контейнер)",
+            "mp3" => "MP3",
+            "aac" or "he-aac" => "AAC",
+            "aac-mp4" or "he-aac-mp4" => "AAC (MP4-контейнер)",
+            _ => "Аудио"
         };
 
     private static string SanitizeDownloadName(string value)
@@ -2545,6 +2568,8 @@ public partial class MainWindow : Window
 
             LoadDnsSettings();
             LoadAudioOutputSettings();
+            // Warm LibVLC/native audio before the first track is requested.
+            _ = WarmupStandardAudioPlayerAsync();
 
             // Keep persistent VK authentication, but make Chromium's disk caches
             // effectively zero-sized. Audio is streamed by the app-owned player.
@@ -3405,6 +3430,29 @@ public partial class MainWindow : Window
         return System.Net.WebUtility.HtmlDecode(plain).Trim();
     }
 
+    private async Task WarmupStandardAudioPlayerAsync()
+    {
+        try
+        {
+            await _standardPlayerGate.WaitAsync();
+            try
+            {
+                await Task.Run(() =>
+                {
+                    Core.Initialize();
+                    _vkTestLibVlc ??= new LibVLC();
+                });
+                EnsureVkTestMediaPlayer();
+                WriteDiagnostic("AUDIO_ENGINE_WARMED_UP before first playback");
+            }
+            finally { _standardPlayerGate.Release(); }
+        }
+        catch (Exception ex)
+        {
+            WriteDiagnostic("AUDIO_ENGINE_WARMUP_FAILED " + ex);
+        }
+    }
+
     private void EnsureVkTestMediaPlayer()
     {
         if (_vkTestMediaPlayer is not null && _vkTestPlayerOutputMode == "standard")
@@ -3576,7 +3624,7 @@ public partial class MainWindow : Window
                 _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
-                media.AddOption(":network-caching=800");
+                media.AddOption(":network-caching=" + (yandexMusic ? "250" : "800"));
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
