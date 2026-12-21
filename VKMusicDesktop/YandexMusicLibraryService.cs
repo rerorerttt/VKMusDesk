@@ -495,7 +495,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         {
             id = FindDirect230(nestedTrack, "id", "trackId");
             if (string.IsNullOrWhiteSpace(albumId))
+            {
                 albumId = FindDirect230(nestedTrack, "albumId");
+                if (string.IsNullOrWhiteSpace(albumId) &&
+                    nestedTrack.TryGetProperty("albums", out JsonElement nestedAlbums) &&
+                    nestedAlbums.ValueKind == JsonValueKind.Array && nestedAlbums.GetArrayLength() > 0)
+                    albumId = FindDirect230(nestedAlbums[0], "id");
+            }
         }
         if (!string.IsNullOrWhiteSpace(id))
         {
@@ -632,13 +638,20 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         string durationText = FindDirect230(node, "durationMs", "duration");
         bool hasDuration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
             System.Globalization.CultureInfo.InvariantCulture, out double durationValue) && durationValue > 0;
+        bool hasTrackShape = node.TryGetProperty("artists", out JsonElement trackArtists) &&
+            trackArtists.ValueKind == JsonValueKind.Array &&
+            ((node.TryGetProperty("albums", out JsonElement trackAlbumsShape) &&
+              trackAlbumsShape.ValueKind == JsonValueKind.Array) ||
+             node.TryGetProperty("available", out _) ||
+             node.TryGetProperty("durationMs", out _));
 
-        // Albums and artists also have id/title or id/name fields. Only a real
-        // track has a positive duration; never turn nested album/artist objects
-        // into playable rows.
-        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) && hasDuration)
+        // Some valid Yandex Track models omit durationMs. Accept the full
+        // track shape without allowing nested album models to become rows.
+        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) && (hasDuration || hasTrackShape))
         {
-            double duration = durationValue > 10000 ? durationValue / 1000d : durationValue;
+            double duration = hasDuration
+                ? (durationValue > 10000 ? durationValue / 1000d : durationValue)
+                : 0;
             string artist = "";
             if (node.TryGetProperty("artists", out JsonElement artists) && artists.ValueKind == JsonValueKind.Array)
                 artist = string.Join(", ", artists.EnumerateArray()
@@ -994,17 +1007,31 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        // Build the collection from its authoritative sources: liked albums
-        // plus pre-saved albums (both upcoming and already released). The landing
-        // block is only a curated preview and is not the complete library.
-        using JsonDocument liked = await SendAsync(HttpMethod.Get,
-            $"/users/{Uri.EscapeDataString(_uid)}/likes/albums?rich=true", ct: cancellationToken);
-        var items = ParsePlaylists(GetResult(liked.RootElement), true);
+        // Build the collection from authoritative liked-album and pre-save
+        // endpoints. Each source is independent: an empty/unsupported pre-save
+        // response must never hide albums already returned by likes.
+        var items = new List<VkMusicPlaylist>();
+        var errors = new List<string>();
+        try
+        {
+            using JsonDocument liked = await SendAsync(HttpMethod.Get,
+                $"/users/{Uri.EscapeDataString(_uid)}/likes/albums?rich=true", ct: cancellationToken);
+            items.AddRange(ParsePlaylists(GetResult(liked.RootElement), true));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add(ex.Message); }
 
-        using JsonDocument presaves = await SendAsync(HttpMethod.Get,
-            $"/users/{Uri.EscapeDataString(_uid)}/presaves?includeReleased=true&includeUpcoming=true",
-            ct: cancellationToken);
-        items.AddRange(ParsePlaylists(GetResult(presaves.RootElement), true));
+        try
+        {
+            using JsonDocument presaves = await SendAsync(HttpMethod.Get,
+                $"/users/{Uri.EscapeDataString(_uid)}/presaves?includeReleased=true&includeUpcoming=true",
+                ct: cancellationToken);
+            items.AddRange(ParsePlaylists(GetResult(presaves.RootElement), true));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add(ex.Message); }
+
+        if (items.Count == 0 && errors.Count > 0)
+            throw new InvalidOperationException("Не удалось загрузить альбомы коллекции Яндекса: " +
+                string.Join("; ", errors));
 
         return items
             .GroupBy(album => album.Id, StringComparer.Ordinal)
@@ -1021,6 +1048,15 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             album.TryGetProperty("album", out JsonElement nestedAlbum) &&
             nestedAlbum.ValueKind == JsonValueKind.Object)
             album = nestedAlbum;
+
+        string albumCover = FindDirect(album, "coverUri", "ogImage");
+        if (string.IsNullOrWhiteSpace(albumCover) &&
+            album.ValueKind == JsonValueKind.Object &&
+            album.TryGetProperty("cover", out JsonElement rootCover) &&
+            rootCover.ValueKind == JsonValueKind.Object)
+            albumCover = FindDirect(rootCover, "uri");
+        if (albumCover.StartsWith("//", StringComparison.Ordinal)) albumCover = "https:" + albumCover;
+        albumCover = albumCover.Replace("%%", "400x400", StringComparison.Ordinal);
 
         var trackNodes = new List<JsonElement>();
         if (album.ValueKind == JsonValueKind.Object &&
@@ -1052,12 +1088,18 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             string id = FindDirect(track, "id", "trackId");
             string title = FindDirect(track, "title");
             string durationText = FindDirect(track, "durationMs", "duration");
-            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) ||
-                !double.TryParse(durationText, NumberStyles.Any, CultureInfo.InvariantCulture, out double durationValue) ||
-                durationValue <= 0)
+            bool hasDuration = double.TryParse(durationText, NumberStyles.Any, CultureInfo.InvariantCulture, out double durationValue) &&
+                durationValue > 0;
+            bool hasTrackShape = track.TryGetProperty("artists", out JsonElement trackArtists) &&
+                trackArtists.ValueKind == JsonValueKind.Array &&
+                ((track.TryGetProperty("albums", out JsonElement trackAlbums) && trackAlbums.ValueKind == JsonValueKind.Array) ||
+                 track.TryGetProperty("available", out _) || track.TryGetProperty("durationMs", out _));
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || (!hasDuration && !hasTrackShape))
                 continue;
 
-            double duration = durationValue > 10000 ? durationValue / 1000d : durationValue;
+            double duration = hasDuration
+                ? (durationValue > 10000 ? durationValue / 1000d : durationValue)
+                : 0;
             string artist = "";
             if (track.TryGetProperty("artists", out JsonElement artists) && artists.ValueKind == JsonValueKind.Array)
                 artist = string.Join(", ", artists.EnumerateArray()
@@ -1077,6 +1119,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                     break;
                 }
             }
+            if (string.IsNullOrWhiteSpace(cover)) cover = albumCover;
             if (cover.StartsWith("//", StringComparison.Ordinal)) cover = "https:" + cover;
             cover = cover.Replace("%%", "400x400", StringComparison.Ordinal);
             if (seen.Add(id))
