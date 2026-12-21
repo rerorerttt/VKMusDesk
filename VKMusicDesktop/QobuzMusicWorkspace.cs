@@ -476,10 +476,12 @@ internal sealed class QobuzLoginDialog : Window
     public QobuzLoginDialog()
     {
         Title = "Вход в Qobuz";
-        Width = 900;
-        Height = 680;
-        MinWidth = 640;
-        MinHeight = 480;
+        // Qobuz desktop player refuses to render its login page below a 1024px viewport.
+        // Keep the embedded browser comfortably above that breakpoint, including window chrome.
+        Width = 1280;
+        Height = 820;
+        MinWidth = 1100;
+        MinHeight = 700;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = new SolidColorBrush(Color.FromRgb(22, 22, 22));
         Foreground = Brushes.White;
