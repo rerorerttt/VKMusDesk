@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -52,6 +53,75 @@ internal static class AppLog
     private static bool IsAllowedSource(string source) =>
         source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or "YANDEX_DIAGNOSTICS" or "PERFORMANCE";
 
+    // Redact private account/library/device data at the single file-writing boundary.
+    // Structured diagnostic fields are kept only when they are not personal or secret.
+    private static string SanitizeDetails(string details)
+    {
+        if (string.IsNullOrEmpty(details)) return details;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(details);
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream)) WriteSanitizedJson(writer, document.RootElement);
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+        catch
+        {
+            string safe = details;
+            safe = Regex.Replace(safe, @"(?i)\\b(?:Bearer|OAuth)\\s+[^\\s\"'&,]+", "[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)([\"']?(?:access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password|passwd|secret|client_secret|sign|session[_-]?id|batch[_-]?id)[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,;&}]+", "$1[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)[A-Z]:\\Users\\[^\\/\"'\\s]+", @"[USER_PROFILE]");
+            safe = Regex.Replace(safe, @"(?i)(/users/)[^/?\\s\"']+", "$1[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b", "[EMAIL]");
+            safe = Regex.Replace(safe, @"(?i)([?&][^=&#\\s]+)=([^&#\\s]+)", "$1=[REDACTED]");
+            return safe;
+        }
+    }
+
+    private static bool IsSensitiveLogField(string key)
+    {
+        string k = key.Replace("-", "").Replace("_", "").ToLowerInvariant();
+        return k.Contains("token") || k.Contains("authorization") || k.Contains("cookie") ||
+            k.Contains("password") || k.Contains("secret") || k == "sign" ||
+            k.Contains("session") || k.Contains("batchid") || k is "uid" or "userid" or
+            "ownerid" or "login" or "email" or "phone" or "phonenumber" or
+            "displayname" or "firstname" or "lastname" or "fullname" or
+            "ip" or "ipaddress" or "address" or "url" or "urls" or
+            "path" or "logpath" or "title" or "artist" or "album" or
+            "playlist" or "playlistid" or "trackid" or "trackids" or
+            "track_ids" or "station" or "seed" or "deviceid" or
+            "machinename" or "hostname" or "processname" or "cpu" or "gpuadapters";
+    }
+
+    private static void WriteSanitizedJson(Utf8JsonWriter writer, JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (JsonProperty property in value.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    if (IsSensitiveLogField(property.Name))
+                        writer.WriteStringValue("[REDACTED]");
+                    else if (property.Value.ValueKind == JsonValueKind.String)
+                        writer.WriteStringValue(SanitizeDetails(property.Value.GetString() ?? ""));
+                    else
+                        WriteSanitizedJson(writer, property.Value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (JsonElement item in value.EnumerateArray()) WriteSanitizedJson(writer, item);
+                writer.WriteEndArray();
+                break;
+            default:
+                value.WriteTo(writer);
+                break;
+        }
+    }
+
     public static void Write(string source, string details)
     {
         // Keep only the end-to-end diagnostics needed to investigate playlist saving.
@@ -72,7 +142,7 @@ internal static class AppLog
                     process_id = Environment.ProcessId,
                     thread_id = Environment.CurrentManagedThreadId,
                     source,
-                    details
+                    details = SanitizeDetails(details)
                 }) + Environment.NewLine;
 
                 using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
