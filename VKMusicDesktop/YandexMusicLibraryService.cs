@@ -215,34 +215,50 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         const string transport = "encraw";
         string lastError = "";
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         foreach (string quality in new[] { "lossless", "nq", "lq" })
         {
-            long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            string signingText = ts.ToString() + track.Id + quality + FileInfoCodecs.Replace(",", "") + transport;
+            string signingText = ts.ToString(CultureInfo.InvariantCulture) + track.Id + quality +
+                FileInfoCodecs.Replace(",", "", StringComparison.Ordinal) + transport;
             using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
             string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
-            string albumParameter = string.IsNullOrWhiteSpace(track.ContextId) ? "" : "&albumId=" + Uri.EscapeDataString(track.ContextId);
-            string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}{albumParameter}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
-            try
+            string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
+            for (int attempt = 0; attempt < 10; attempt++)
             {
-                using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct, clientHeader: DesktopClientHeader, webRequest: false);
-                JsonElement result = GetResult(doc.RootElement);
-                string responseTrackId = FindString(result, "trackId");
-                if (!string.IsNullOrWhiteSpace(responseTrackId) &&
-                    !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
+                ct.ThrowIfCancellationRequested();
+                try
                 {
-                    lastError = "Яндекс вернул аудиопоток для другого ID трека.";
-                    continue;
+                    using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
+                        ct: ct, clientHeader: DesktopClientHeader, webRequest: false);
+                    JsonElement result = GetResult(doc.RootElement);
+                    JsonElement downloadInfo = result;
+                    if (result.ValueKind == JsonValueKind.Object &&
+                        result.TryGetProperty("downloadInfo", out JsonElement nestedDownloadInfo) &&
+                        nestedDownloadInfo.ValueKind == JsonValueKind.Object)
+                        downloadInfo = nestedDownloadInfo;
+
+                    string responseTrackId = FindString(downloadInfo, "trackId");
+                    if (!string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
+                    {
+                        lastError = string.IsNullOrWhiteSpace(responseTrackId)
+                            ? "Яндекс не подтвердил ID аудиопотока."
+                            : "Яндекс вернул аудиопоток для другого ID трека.";
+                        await Task.Delay(150, ct);
+                        continue;
+                    }
+
+                    string url = FindString(downloadInfo, "url");
+                    if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(downloadInfo, out string found)) url = found;
+                    if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                        return track with { StreamUrl = url };
+                    lastError = "ответ не содержит HTTPS URL";
+                    break;
                 }
-                string url = FindString(result, "url");
-                if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(result, out string found)) url = found;
-                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
-                    return track with { StreamUrl = url };
-                lastError = "ответ не содержит HTTPS URL";
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                lastError = ex.Message;
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    lastError = ex.Message;
+                    break;
+                }
             }
         }
         throw new InvalidOperationException("Не удалось получить прямой поток Яндекс Музыки: " + lastError);
