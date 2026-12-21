@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Text.Json;
 
 namespace VKMusicDesktop;
 
@@ -518,50 +519,182 @@ internal sealed class QobuzLoginDialog : Window
 
     private async Task InitializeBrowserAsync()
     {
+        AppLog.WriteQobuz(JsonSerializer.Serialize(new
+        {
+            stage = "DIALOG_INITIALIZE_BEGIN",
+            app_base = AppContext.BaseDirectory,
+            process_id = Environment.ProcessId
+        }));
         try
         {
             await _browser.EnsureCoreWebView2Async();
             var core = _browser.CoreWebView2;
-            core.AddWebResourceRequestedFilter(
-                "https://www.qobuz.com/api.json/0.2/*",
-                Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
-            core.AddWebResourceRequestedFilter(
-                "https://play.qobuz.com/api.json/0.2/*",
-                Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
-            core.WebResourceResponseReceived += (_, args) =>
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
             {
-                if (UserAuthToken.Length > 0) return;
+                stage = "WEBVIEW2_INITIALIZED",
+                browser_version = core.Environment.BrowserVersionString
+            }));
+
+            // Observe all Qobuz hosts, then record only API calls. This catches
+            // redirects to API subdomains without logging unrelated page assets.
+            core.AddWebResourceRequestedFilter(
+                "https://*.qobuz.com/*",
+                Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter(
+                "https://qobuz.com/*",
+                Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
+
+            core.NavigationStarting += (_, args) =>
+            {
                 try
                 {
-                    // Read the committed request after WebView2 has added network-stack
-                    // headers. Qobuz identifies user sessions with X-User-Auth-Token;
-                    // a generic Authorization: Bearer value is not a Qobuz user token.
+                    var uri = new Uri(args.Uri);
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "NAVIGATION_START",
+                        page_host = uri.Host,
+                        page_endpoint = uri.AbsolutePath,
+                        user_initiated = args.IsUserInitiated
+                    }));
+                }
+                catch
+                {
+                    AppLog.WriteQobuz("{\"stage\":\"NAVIGATION_START_URI_UNAVAILABLE\"}");
+                }
+            };
+
+            core.NavigationCompleted += async (_, args) =>
+            {
+                try
+                {
+                    Uri? uri = Uri.TryCreate(core.Source, UriKind.Absolute, out var parsed) ? parsed : null;
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "NAVIGATION_COMPLETED",
+                        page_host = uri?.Host ?? "",
+                        page_endpoint = uri?.AbsolutePath ?? "",
+                        navigation_success = args.IsSuccess,
+                        http_status = args.HttpStatusCode,
+                        web_error = args.WebErrorStatus.ToString()
+                    }));
+
+                    var playCookies = await core.CookieManager.GetCookiesAsync("https://play.qobuz.com/");
+                    var wwwCookies = await core.CookieManager.GetCookiesAsync("https://www.qobuz.com/");
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "COOKIE_METADATA",
+                        play_ck_count = playCookies.Count,
+                        play_ck_keys = playCookies.Select(cookie => cookie.Name).ToArray(),
+                        www_ck_count = wwwCookies.Count,
+                        www_ck_keys = wwwCookies.Select(cookie => cookie.Name).ToArray()
+                    }));
+
+                    string storageSnapshot = await core.ExecuteScriptAsync(
+                        "JSON.stringify({origin:location.origin,page_endpoint:location.pathname,local_storage_keys:Object.keys(localStorage),temporary_storage_keys:Object.keys(sessionStorage)})");
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "WEB_STORAGE_KEYS",
+                        snapshot = storageSnapshot
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "NAVIGATION_DIAGNOSTIC_FAILED",
+                        exception_type = ex.GetType().FullName,
+                        error_message = ex.Message
+                    }));
+                }
+            };
+
+            core.ProcessFailed += (_, args) =>
+                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                {
+                    stage = "WEBVIEW2_PROCESS_FAILED",
+                    failure_kind = args.ProcessFailedKind.ToString()
+                }));
+
+            core.WebResourceResponseReceived += (_, args) =>
+            {
+                try
+                {
                     var requestUri = new Uri(args.Request.Uri);
-                    if ((requestUri.Host != "www.qobuz.com" && requestUri.Host != "play.qobuz.com") ||
-                        !requestUri.AbsolutePath.StartsWith("/api.json/0.2/", StringComparison.OrdinalIgnoreCase) ||
-                        args.Response.StatusCode < 200 || args.Response.StatusCode >= 300)
+                    if (!requestUri.Host.EndsWith("qobuz.com", StringComparison.OrdinalIgnoreCase) ||
+                        !requestUri.AbsolutePath.Contains("/api.json/", StringComparison.OrdinalIgnoreCase))
                         return;
 
-                    string token = args.Request.Headers.GetHeader("X-User-Auth-Token");
-                    if (string.IsNullOrWhiteSpace(token)) return;
+                    string xuat = ReadHeader(args.Request.Headers, "X-User-Auth-Token");
+                    string cookie = ReadHeader(args.Request.Headers, "Cookie");
+                    string authorization = ReadHeader(args.Request.Headers, "Authorization");
+                    string contentType = ReadHeader(args.Response.Headers, "Content-Type");
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "WEB_API_RESPONSE",
+                        api_host = requestUri.Host,
+                        api_endpoint = requestUri.AbsolutePath,
+                        http_method = args.Request.Method,
+                        http_status = args.Response.StatusCode,
+                        header_xuat_present = !string.IsNullOrWhiteSpace(xuat),
+                        header_xuat_chars = xuat.Length,
+                        header_ck_present = !string.IsNullOrWhiteSpace(cookie),
+                        header_ck_chars = cookie.Length,
+                        header_authz_present = !string.IsNullOrWhiteSpace(authorization),
+                        header_authz_scheme = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                            ? "Bearer" : authorization.Length == 0 ? "none" : "other",
+                        response_content_type = contentType
+                    }));
 
-                    UserAuthToken = token.Trim();
+                    if (UserAuthToken.Length > 0 ||
+                        args.Response.StatusCode < 200 || args.Response.StatusCode >= 300 ||
+                        string.IsNullOrWhiteSpace(xuat))
+                        return;
+
+                    UserAuthToken = xuat.Trim();
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "SESSION_CANDIDATE_CAPTURED",
+                        api_host = requestUri.Host,
+                        api_endpoint = requestUri.AbsolutePath,
+                        http_status = args.Response.StatusCode,
+                        candidate_chars = UserAuthToken.Length
+                    }));
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         _status.Text = "Сессия Qobuz получена. Проверка аккаунта…";
                         DialogResult = true;
                     }));
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Never write authentication headers or token values to diagnostics.
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "WEB_API_HANDLER_FAILED",
+                        exception_type = ex.GetType().FullName,
+                        error_message = ex.Message
+                    }));
                 }
             };
+
             core.Navigate("https://play.qobuz.com/login");
+            AppLog.WriteQobuz("{\"stage\":\"LOGIN_NAVIGATION_REQUESTED\",\"page_host\":\"play.qobuz.com\",\"page_endpoint\":\"/login\"}");
         }
         catch (Exception ex)
         {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "WEBVIEW2_INITIALIZATION_FAILED",
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
             _status.Text = "Не удалось открыть Qobuz: " + ex.Message;
         }
+    }
+
+    private static string ReadHeader(
+        Microsoft.Web.WebView2.Core.CoreWebView2HttpRequestHeaders headers, string headerName)
+    {
+        try { return headers.GetHeader(headerName) ?? ""; }
+        catch { return ""; }
     }
 }

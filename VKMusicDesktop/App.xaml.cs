@@ -22,9 +22,8 @@ internal static class AppLog
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "performance-log-enabled.txt");
     private static int _enabled = LoadEnabled() ? 1 : 0;
-    public static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusicDesktop", "VKMusDesk.log");
+    // Keep the diagnostic log beside the checked-out project as requested.
+    public static readonly string LogPath = Path.Combine(@"E:\GitHub\VKMusDesk", "VKMusDesk.log");
 
     public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
 
@@ -55,7 +54,7 @@ internal static class AppLog
     private static bool IsAllowedSource(string source) =>
         source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or
             "YANDEX_DIAGNOSTICS" or "YANDEX_ASIO" or "PERFORMANCE" or
-            "APP_START" or "APP_PROCESS_EXIT" or "FATAL_APPDOMAIN_UNHANDLED_EXCEPTION" or
+            "QOBUZ_AUTH" or "APP_START" or "APP_PROCESS_EXIT" or "FATAL_APPDOMAIN_UNHANDLED_EXCEPTION" or
             "FATAL_DISPATCHER_UNHANDLED_EXCEPTION" or "UNOBSERVED_TASK_EXCEPTION" or
             "FATAL_MAIN_WINDOW_CREATION";
 
@@ -129,10 +128,13 @@ internal static class AppLog
         }
     }
 
-    public static void Write(string source, string details)
+    public static void WriteQobuz(string details) => Write("QOBUZ_AUTH", details, force: true);
+
+    public static void Write(string source, string details, bool force = false)
     {
-        // Keep only the end-to-end diagnostics needed to investigate playlist saving.
-        if (!IsEnabled || !IsAllowedSource(source)) return;
+        // Qobuz authentication diagnostics are always recorded, independently of the
+        // optional performance logger switch. All values still pass through redaction.
+        if ((!force && !IsEnabled) || !IsAllowedSource(source)) return;
         bool mutexAcquired = false;
         try
         {
@@ -142,7 +144,7 @@ internal static class AppLog
 
             lock (Sync)
             {
-                if (!IsEnabled || !IsAllowedSource(source)) return;
+                if ((!force && !IsEnabled) || !IsAllowedSource(source)) return;
                 string? directory = Path.GetDirectoryName(LogPath);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= MaxLogBytes)

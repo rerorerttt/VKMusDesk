@@ -60,17 +60,38 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         string userAuthToken, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        AppLog.WriteQobuz(JsonSerializer.Serialize(new
+        {
+            stage = "TOKEN_CANDIDATE_RECEIVED",
+            candidate_present = !string.IsNullOrWhiteSpace(userAuthToken),
+            candidate_chars = userAuthToken?.Length ?? 0
+        }));
         if (string.IsNullOrWhiteSpace(userAuthToken))
             throw new InvalidOperationException("Qobuz не передал user_auth_token из авторизованной сессии.");
         SetToken(userAuthToken.Trim());
-        string account = await ConnectAsync(cancellationToken).ConfigureAwait(false);
-        SaveToken();
-        return account;
+        try
+        {
+            string account = await ConnectAsync(cancellationToken).ConfigureAwait(false);
+            SaveToken();
+            AppLog.WriteQobuz("{\"stage\":\"AUTHENTICATION_VALIDATED\"}");
+            return account;
+        }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "AUTHENTICATION_VALIDATION_FAILED",
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+            throw;
+        }
     }
 
     public async Task<string> ConnectAsync(CancellationToken cancellationToken = default)
     {
         EnsureToken();
+        AppLog.WriteQobuz("{\"stage\":\"USER_GET_BEGIN\",\"api_endpoint\":\"/api.json/0.2/user/get\",\"user_id_parameter\":\"me\"}");
         using JsonDocument document = await SendGetAsync("user/get", new Dictionary<string, string>
         {
             ["user_id"] = "me"
@@ -81,9 +102,14 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         if (_userId.Length == 0) _userId = FindString(document.RootElement, "user_id");
         _displayName = FindString(user, "display_name", "displayName", "login", "username", "email");
         if (string.IsNullOrWhiteSpace(_userId))
+        {
+            AppLog.WriteQobuz("{\"stage\":\"USER_GET_RESPONSE_MISSING_ID\"}");
             throw new InvalidOperationException("Qobuz не вернул ID авторизованного пользователя.");
+        }
         if (string.IsNullOrWhiteSpace(_displayName))
             _displayName = "Qobuz · " + _userId;
+        AppLog.WriteQobuz("{\"stage\":\"USER_GET_PARSED_SUCCESS\",\"id_present\":true,\"display_present\":" +
+            (!string.IsNullOrWhiteSpace(_displayName) ? "true" : "false") + "}");
         return _displayName;
     }
 
@@ -359,10 +385,46 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     {
         EnsureToken();
         using var request = CreateRequest(HttpMethod.Get, method, parameters);
-        using HttpResponseMessage response = await _http.SendAsync(
-            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        return ParseSuccessfulResponse(response, json, "Qobuz " + method);
+        string apiHost = request.RequestUri?.Host ?? "";
+        string apiEndpoint = request.RequestUri?.AbsolutePath ?? "";
+        string sentToken = "";
+        try { sentToken = request.Headers.GetValues("X-User-Auth-Token").FirstOrDefault() ?? ""; }
+        catch { }
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using HttpResponseMessage response = await _http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SERVICE_API_RESPONSE",
+                api_host = apiHost,
+                api_endpoint = apiEndpoint,
+                http_method = request.Method.Method,
+                http_status = (int)response.StatusCode,
+                header_xuat_present = sentToken.Length > 0,
+                header_xuat_chars = sentToken.Length,
+                response_bytes = Encoding.UTF8.GetByteCount(json),
+                elapsed_ms = timer.ElapsedMilliseconds,
+                api_error_message = response.IsSuccessStatusCode ? "" : SafeApiMessage(json)
+            }));
+            return ParseSuccessfulResponse(response, json, "Qobuz " + method);
+        }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SERVICE_API_EXCEPTION",
+                api_host = apiHost,
+                api_endpoint = apiEndpoint,
+                http_method = request.Method.Method,
+                elapsed_ms = timer.ElapsedMilliseconds,
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+            throw;
+        }
     }
 
     private HttpRequestMessage CreateRequest(
@@ -642,21 +704,48 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             byte[] encrypted = ProtectedData.Protect(
                 Encoding.UTF8.GetBytes(_token), null, DataProtectionScope.CurrentUser);
             File.WriteAllBytes(TokenPath, encrypted);
+            AppLog.WriteQobuz("{\"stage\":\"DPAPI_STORE_WRITE_SUCCESS\"}");
         }
-        catch { }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "DPAPI_STORE_WRITE_FAILED",
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+        }
     }
 
     private void TryLoadToken()
     {
         try
         {
-            if (!File.Exists(TokenPath)) return;
+            if (!File.Exists(TokenPath))
+            {
+                AppLog.WriteQobuz("{\"stage\":\"DPAPI_STORE_NOT_FOUND\"}");
+                return;
+            }
             byte[] encrypted = File.ReadAllBytes(TokenPath);
             string token = Encoding.UTF8.GetString(
                 ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser));
-            if (!string.IsNullOrWhiteSpace(token)) SetToken(token);
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                SetToken(token);
+                AppLog.WriteQobuz("{\"stage\":\"DPAPI_STORE_LOAD_SUCCESS\",\"stored_value_chars\":" + token.Length + "}");
+            }
+            else
+                AppLog.WriteQobuz("{\"stage\":\"DPAPI_STORE_EMPTY\"}");
         }
-        catch { }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "DPAPI_STORE_LOAD_FAILED",
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+        }
     }
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
