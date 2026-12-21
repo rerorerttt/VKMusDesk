@@ -1230,17 +1230,35 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     public async Task<(IReadOnlyList<VkMusicPlaylist> Items, int RawCount)> GetMyPlaylistsPageAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        var likedPlaylistKeys = new HashSet<string>(StringComparer.Ordinal);
+        string likesError = "";
+        try
+        {
+            using JsonDocument liked = await SendAsync(HttpMethod.Get,
+                $"/users/{Uri.EscapeDataString(_uid)}/likes/playlists", ct: cancellationToken);
+            foreach (VkMusicPlaylist playlist in ParsePlaylists(GetResult(liked.RootElement)))
+                likedPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            likesError = ex.Message;
+            Diagnostic("LIKED_PLAYLISTS_STATE_FAILED", "/users/likes/playlists", new { exception = ex.Message });
+        }
+
         List<VkMusicPlaylist> items = new();
         string collectionError = "";
         try
         {
             // The collection block contains both playlists the user liked and playlists
-            // they created. /users/{uid}/playlists/list alone omits the liked section.
+            // they created. The likes endpoint above distinguishes saved from owned-only.
             using JsonDocument collection = await SendAsync(HttpMethod.Get,
                 "/landing-blocks/collection/playlists-liked-and-playlists-created?count=500",
                 ct: cancellationToken, clientHeader: DesktopClientHeader);
             items = ParsePlaylists(GetResult(collection.RootElement))
-                .Select(item => item with { IsSaved = true }).ToList();
+                .Select(item => item with
+                {
+                    IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id)
+                }).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1254,17 +1272,29 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 using JsonDocument owned = await SendAsync(HttpMethod.Get,
                     $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
                 items = ParsePlaylists(GetResult(owned.RootElement))
-                    .Select(item => item with { IsSaved = true }).ToList();
+                    .Select(item => item with
+                    {
+                        IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id)
+                    }).ToList();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 if (!string.IsNullOrWhiteSpace(collectionError))
                     throw new InvalidOperationException("Не удалось загрузить плейлисты коллекции Яндекса: " +
-                        collectionError + "; резервный запрос также завершился ошибкой: " + ex.Message, ex);
+                        collectionError + "; " + ex.Message);
                 throw;
             }
         }
 
+        if (items.Count == 0 && !string.IsNullOrWhiteSpace(collectionError) &&
+            !string.IsNullOrWhiteSpace(likesError))
+            throw new InvalidOperationException("Не удалось загрузить плейлисты коллекции Яндекса: " +
+                collectionError + "; " + likesError);
+
+        items = items
+            .GroupBy(item => item.OwnerId + "_" + item.Id, StringComparer.Ordinal)
+            .Select(group => group.FirstOrDefault(item => item.IsSaved) ?? group.First())
+            .ToList();
         return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 1000)).ToArray(), items.Count);
     }
 
@@ -1298,7 +1328,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         try
         {
             var playlistPage = await GetMyPlaylistsPageAsync(0, 1000, cancellationToken);
-            items.AddRange(playlistPage.Items.Select(playlist => playlist with { IsSaved = true }));
+            items.AddRange(playlistPage.Items.Where(playlist => playlist.IsSaved));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
