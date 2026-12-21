@@ -526,11 +526,11 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
         string id = FindDirect230(node, "id", "trackId");
         string albumId = FindDirect230(node, "albumId");
-        if (string.IsNullOrWhiteSpace(id) &&
-            node.TryGetProperty("track", out JsonElement nestedTrack) &&
+        if (node.TryGetProperty("track", out JsonElement nestedTrack) &&
             nestedTrack.ValueKind == JsonValueKind.Object)
         {
-            id = FindDirect230(nestedTrack, "id", "trackId");
+            if (string.IsNullOrWhiteSpace(id))
+                id = FindDirect230(nestedTrack, "id", "trackId");
             if (string.IsNullOrWhiteSpace(albumId))
             {
                 albumId = FindDirect230(nestedTrack, "albumId");
