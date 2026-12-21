@@ -879,13 +879,14 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 {
                     if (item.ValueKind is JsonValueKind.String or JsonValueKind.Number)
                     {
-                        ids.Add(item.ToString());
+                        string itemId = item.ToString();
+                        if (IsPositiveYandexTrackId(itemId)) ids.Add(itemId);
                     }
                     else if (item.ValueKind == JsonValueKind.Object)
                     {
-                        string itemId = FindDirect230(item, "id", "trackId");
+                        string itemId = GetYandexTrackId(item);
                         string itemAlbumId = FindDirect230(item, "albumId");
-                        if (!string.IsNullOrWhiteSpace(itemId))
+                        if (IsPositiveYandexTrackId(itemId))
                             ids.Add(string.IsNullOrWhiteSpace(itemAlbumId) ? itemId : itemId + ":" + itemAlbumId);
                     }
                 }
@@ -969,15 +970,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         bool hasDuration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
             System.Globalization.CultureInfo.InvariantCulture, out double durationValue) && durationValue > 0;
         bool hasTrackShape = node.TryGetProperty("artists", out JsonElement trackArtists) &&
-            trackArtists.ValueKind == JsonValueKind.Array &&
-            ((node.TryGetProperty("albums", out JsonElement trackAlbumsShape) &&
-              trackAlbumsShape.ValueKind == JsonValueKind.Array) ||
-             node.TryGetProperty("available", out _) ||
-             node.TryGetProperty("durationMs", out _));
+            trackArtists.ValueKind == JsonValueKind.Array && trackArtists.GetArrayLength() > 0 &&
+            node.TryGetProperty("albums", out JsonElement trackAlbumsShape) &&
+            trackAlbumsShape.ValueKind == JsonValueKind.Array && trackAlbumsShape.GetArrayLength() > 0;
 
         // Some valid Yandex Track models omit durationMs. Accept the full
         // track shape without allowing nested album models to become rows.
-        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) && (hasDuration || hasTrackShape))
+        if (IsPositiveYandexTrackId(id) && !string.IsNullOrWhiteSpace(title) && (hasDuration || hasTrackShape))
         {
             double duration = hasDuration
                 ? (durationValue > 10000 ? durationValue / 1000d : durationValue)
@@ -1078,17 +1077,20 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         return "";
     }
 
+    private static bool IsPositiveYandexTrackId(string id) =>
+        long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numericId) && numericId > 0;
+
     private static string GetYandexTrackId(JsonElement node)
     {
         string id = FindDirect(node, "id", "trackId");
-        if (long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numericId) && numericId > 0)
+        if (IsPositiveYandexTrackId(id))
             return id;
 
-        // Some playlist track models expose a zero placeholder in `id` while
-        // `realId` contains the actual playable Yandex track identifier.
+        // Yandex may expose id=0 as a placeholder. Use realId only when it is
+        // a positive numeric track ID; otherwise reject the model instead of
+        // leaking the placeholder into playback.
         string realId = FindDirect(node, "realId");
-        return long.TryParse(realId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long realNumericId) &&
-            realNumericId > 0 ? realId : id;
+        return IsPositiveYandexTrackId(realId) ? realId : "";
     }
 
     private static List<VkMusicTrack> ParseTracks(JsonElement node, bool preserveAlbumVariants = false, bool requirePlayableTracks = false)
@@ -1116,14 +1118,19 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         string id = GetYandexTrackId(node);
         string title = FindDirect(node, "title", "name");
         string durationText = FindDirect(node, "durationMs", "duration");
-        bool hasTrackArtists = node.TryGetProperty("artists", out var trackArtists) && trackArtists.ValueKind == JsonValueKind.Array;
+        bool hasTrackArtists = node.TryGetProperty("artists", out var trackArtists) &&
+            trackArtists.ValueKind == JsonValueKind.Array && trackArtists.GetArrayLength() > 0;
+        bool hasTrackAlbums = node.TryGetProperty("albums", out var trackAlbums) &&
+            trackAlbums.ValueKind == JsonValueKind.Array && trackAlbums.GetArrayLength() > 0;
         double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
             System.Globalization.CultureInfo.InvariantCulture, out double parsedDuration) ? parsedDuration : 0;
         if (duration > 10000) duration /= 1000d;
-        bool hasPositiveTrackId = long.TryParse(id, System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out long numericTrackId) && numericTrackId > 0;
+        bool hasPositiveTrackId = IsPositiveYandexTrackId(id);
+        bool hasTrackShape = duration > 0 || (hasTrackArtists && hasTrackAlbums);
         bool isPlayableTrack = hasPositiveTrackId && duration > 0;
-        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
+        // ParseTracks walks nested API payloads. An id+title pair alone is not
+        // a track: album/artist/playlist metadata can have those fields too.
+        if (hasPositiveTrackId && !string.IsNullOrWhiteSpace(title) && hasTrackShape &&
             (!requirePlayableTracks || isPlayableTrack))
         {
             string artist = hasTrackArtists
@@ -1680,7 +1687,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 trackArtists.ValueKind == JsonValueKind.Array &&
                 ((track.TryGetProperty("albums", out JsonElement albumsForShape) && albumsForShape.ValueKind == JsonValueKind.Array) ||
                  track.TryGetProperty("available", out _) || track.TryGetProperty("durationMs", out _));
-            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || (!hasDuration && !hasTrackShape))
+            if (!IsPositiveYandexTrackId(id) || string.IsNullOrWhiteSpace(title) || (!hasDuration && !hasTrackShape))
                 continue;
 
             double duration = hasDuration
