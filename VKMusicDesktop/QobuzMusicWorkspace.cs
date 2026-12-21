@@ -229,9 +229,8 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         try
         {
             _loginButton.IsEnabled = false;
-            _status.Text = "Завершение авторизации Qobuz…";
-            string account = await _service.CompleteOAuthAsync(
-                dialog.AuthorizationCode, dialog.PrivateKey);
+            _status.Text = "Проверка сессии Qobuz…";
+            string account = await _service.ConnectWithTokenAsync(dialog.UserAuthToken);
             _accountStatus.Text = "Подключён: " + account;
             _loginButton.Content = "Сменить аккаунт";
             _status.Text = "Авторизация успешна";
@@ -459,8 +458,7 @@ internal sealed class QobuzLoginDialog : Window
 {
     private readonly Microsoft.Web.WebView2.Wpf.WebView2 _browser = new();
     private readonly TextBlock _status = new();
-    public string AuthorizationCode { get; private set; } = "";
-    public string PrivateKey { get; private set; } = "";
+    public string UserAuthToken { get; private set; } = "";
 
     public QobuzLoginDialog()
     {
@@ -482,7 +480,7 @@ internal sealed class QobuzLoginDialog : Window
         root.Children.Add(_browser);
 
         var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
-        _status.Text = "Войдите в Qobuz. Если появится экран подтверждения входа, нажмите «Назад», чтобы завершить авторизацию.";
+        _status.Text = "Войдите в Qobuz. После входа дождитесь загрузки каталога или запустите любой трек.";
         _status.Foreground = new SolidColorBrush(Color.FromRgb(175, 175, 175));
         _status.VerticalAlignment = VerticalAlignment.Center;
         footer.Children.Add(_status);
@@ -508,55 +506,42 @@ internal sealed class QobuzLoginDialog : Window
         try
         {
             await _browser.EnsureCoreWebView2Async();
-            _browser.CoreWebView2.NavigationStarting += (_, args) =>
+            var core = _browser.CoreWebView2;
+            core.AddWebResourceRequestedFilter(
+                "https://www.qobuz.com/api.json/0.2/*",
+                Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter(
+                "https://play.qobuz.com/api.json/0.2/*",
+                Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, args) =>
             {
-                if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out Uri? callback) ||
-                    !string.Equals(callback.Scheme, "qobuzapp", StringComparison.OrdinalIgnoreCase))
-                    return;
-
-                args.Cancel = true;
-                var values = ParseQuery(callback.Query);
-                foreach (var pair in ParseQuery(callback.Fragment))
-                    values[pair.Key] = pair.Value;
-                AuthorizationCode = Get(values, "code", "code_autorisation", "authorization_code");
-                PrivateKey = Get(values, "private_key", "privateKey");
-                if (AuthorizationCode.Length == 0 || PrivateKey.Length == 0)
+                if (UserAuthToken.Length > 0) return;
+                string token = "";
+                try { token = args.Request.Headers.GetHeader("X-User-Auth-Token"); } catch { }
+                if (string.IsNullOrWhiteSpace(token))
                 {
-                    _status.Text = "Qobuz вернул неполный OAuth callback.";
-                    return;
+                    try
+                    {
+                        string authorization = args.Request.Headers.GetHeader("Authorization");
+                        if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                            token = authorization[7..].Trim();
+                    }
+                    catch { }
                 }
-                _status.Text = "Авторизация завершена. Подключение…";
-                DialogResult = true;
+                if (string.IsNullOrWhiteSpace(token)) return;
+
+                UserAuthToken = token.Trim();
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _status.Text = "Авторизованная сессия Qobuz получена. Подключение…";
+                    DialogResult = true;
+                }));
             };
-            string redirect = Uri.EscapeDataString("qobuzapp://discover");
-            string loginUrl = "https://www.qobuz.com/signin/oauth?ext_app_id=304027809&redirect_url=" + redirect;
-            _browser.CoreWebView2.Navigate(loginUrl);
+            core.Navigate("https://play.qobuz.com/login");
         }
         catch (Exception ex)
         {
-            _status.Text = "Не удалось открыть страницу входа Qobuz: " + ex.Message;
+            _status.Text = "Не удалось открыть Qobuz: " + ex.Message;
         }
-    }
-
-    private static Dictionary<string, string> ParseQuery(string value)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string part in (value ?? "").TrimStart('?', '#').Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            int separator = part.IndexOf('=');
-            string key = separator < 0 ? part : part[..separator];
-            string item = separator < 0 ? "" : part[(separator + 1)..];
-            result[Uri.UnescapeDataString(key.Replace("+", " "))] =
-                Uri.UnescapeDataString(item.Replace("+", " "));
-        }
-        return result;
-    }
-
-    private static string Get(Dictionary<string, string> values, params string[] keys)
-    {
-        foreach (string key in keys)
-            if (values.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value))
-                return value;
-        return "";
     }
 }
