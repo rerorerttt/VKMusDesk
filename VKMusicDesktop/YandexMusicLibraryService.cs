@@ -611,11 +611,34 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         }
     }
 
-    private async Task<VkMusicTrack> ResolveDirectStreamCoreAsync(VkMusicTrack track, CancellationToken ct)
+    public async Task<VkMusicTrack> ResolveDownloadStreamAsync(VkMusicTrack track, CancellationToken ct = default)
+    {
+        // Prefer a real FLAC elementary stream for a .flac download. The general
+        // playback request allows MP4-wrapped FLAC/AAC too, which is why the
+        // same lossless audio can otherwise arrive in an .m4a container.
+        try
+        {
+            return await ResolveDirectStreamCoreAsync(track, ct, "flac", requireRawFlac: true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Diagnostic("FLAC_DOWNLOAD_UNAVAILABLE", "/get-file-info", new
+            {
+                track_id = track.Id, album_context_id = track.ContextId,
+                fallback = "full_lossless_codec_list", reason = ex.Message
+            });
+            return await ResolveDirectStreamAsync(track, ct);
+        }
+    }
+
+    private async Task<VkMusicTrack> ResolveDirectStreamCoreAsync(
+        VkMusicTrack track, CancellationToken ct, string? codecOverride = null, bool requireRawFlac = false)
     {
         const string transport = "raw";
-        string codecs = FileInfoCodecs;
-        string[] qualities = { "lossless", "hq", "nq", "lq" };
+        string codecs = codecOverride ?? FileInfoCodecs;
+        string[] qualities = requireRawFlac
+            ? new[] { "lossless" }
+            : new[] { "lossless", "hq", "nq", "lq" };
         ct.ThrowIfCancellationRequested();
 
         // Restore the proven 0.2.38 desktop request contract. The desktop
@@ -681,6 +704,11 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 }
 
                 string codec = FindDirect(info, "codec").ToLowerInvariant();
+                if (requireRawFlac && !string.Equals(codec, "flac", StringComparison.Ordinal))
+                {
+                    lastError = "Яндекс не вернул исходный FLAC-кодек для файла .flac.";
+                    continue;
+                }
                 if (string.IsNullOrWhiteSpace(codec) ||
                     !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
                     uri.Scheme != Uri.UriSchemeHttps)
