@@ -22,6 +22,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private readonly HttpClient _http;
     private string _token;
     private string _uid = "";
+    private bool _likedTrackDiscoveryConnected;
     private string _sessionId = "";
     private string _batchId = "";
     private readonly List<string> _waveQueueIds = new();
@@ -45,6 +46,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         {
             _token = nextToken;
             _uid = "";
+            _likedTrackDiscoveryConnected = false;
         }
     }
 
@@ -136,6 +138,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         }
         if (string.IsNullOrWhiteSpace(_uid))
             throw new InvalidOperationException("Токен принят, но API не вернул ID аккаунта.");
+        _likedTrackDiscoveryConnected = true;
         return FindString(result, "displayName", "login", "name") is string name && name.Length > 0
             ? name : "Аккаунт " + _uid;
     }
@@ -150,7 +153,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private async Task<IReadOnlyList<VkMusicTrack>> GetLikedTracksByOffsetAsync(
         int offset, int count, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(_uid))
+        if (!_likedTrackDiscoveryConnected)
             await ConnectForLikedTrackDiscoveryAsync(ct);
 
         // Port of the complete liked-track discovery path from 0.2.30.
