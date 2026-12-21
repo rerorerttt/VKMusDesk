@@ -978,3 +978,12 @@
 - Исправление: передан однопараметрический адаптер `track => service.ResolveTrackAsync(track)`; добавлен явный `using System.Globalization;`. Удалён лишний модификатор `new` у `Dispose`.
 - Статус: исправления отправлены в ветку `MusDesk-0.00231`; требуется повторная Windows Build, smoke test и self-contained publish.
 - Запрет: при передаче методов с необязательными дополнительными параметрами в делегаты проверять совместимость сигнатуры; для новых культурно-зависимых преобразований явно проверять импорт `System.Globalization`.
+
+
+### 2026-12-21 — Yandex playback stream transport and rotor feedback
+- Симптом/риск: общий плеер VKMusDesk передаёт URL напрямую в VLC и не выполняет AES-CTR расшифровку Yandex `encraw`; такой URL не является обычным воспроизводимым аудиопотоком. В rotor feedback ранее также всегда отправлялся `batchId`, включая событие `radioStarted`, а событие `skip` не включало `totalPlayedSeconds`.
+- Причина: адаптер Яндекса использовал транспорт `encraw`, хотя общий плеер не содержит декодера Yandex AES-CTR; тело feedback не учитывало специальные требования к `radioStarted` и `skip`.
+- Исправление: запрос потока переведён на `raw`, чтобы VLC получал обычный прямой аудиопоток; список кодеков приведён к порядку, используемому актуальной реализацией Yandex API. Для `radioStarted` поле `batchId` теперь опущено; для `skip` отправляется `totalPlayedSeconds`.
+- Источники схемы: https://ym.marshal.dev/yandex_music._client.rotor_sessions/ и https://github.com/thedvxch/yandex-music/blob/main/src/methods/tracks.ts.
+- Статус: изменения отправлены в `MusDesk-0.00231`; требуется Windows CI и реальная проверка проигрывания нескольких треков, перехода по «Моей волне», сохранения и скачивания.
+- Запрет: не передавать `encraw` в обычный VLC URL без реализации AES-CTR расшифровки; не отправлять `batchId` с `radioStarted`; не считать rotor работающим, пока не проверены продолжение очереди и обратная связь.
