@@ -2700,6 +2700,45 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     cursor++;
                 }
 
+                if (acceptedAlbum is null && availableWords >= 4)
+                {
+                    string finalPrefix = string.Join(" ", tokens.Skip(cursor).Take(availableWords));
+                    string finalPrefixKey = NormalizeAlbumImportValue(finalPrefix);
+                    if (queryCache.TryGetValue(finalPrefixKey, out IReadOnlyList<VkMusicPlaylist> firstPage) &&
+                        firstPage.Count >= 20)
+                    {
+                        try
+                        {
+                            IReadOnlyList<VkMusicPlaylist> expanded = await _service.SearchAlbumsAsync(
+                                finalPrefix, count: 1000,
+                                stopWhenMatched: album => album.IsAlbum &&
+                                    AlbumImportCatalogPairMatchesTokenStream(album, tokens, cursor, out _));
+                            searchCount++;
+                            var expandedMatch = expanded
+                                .Where(album => album.IsAlbum && !string.IsNullOrWhiteSpace(album.Id))
+                                .Select(album =>
+                                {
+                                    bool isMatch = AlbumImportCatalogPairMatchesTokenStream(
+                                        album, tokens, cursor, out int consumed);
+                                    return (Album: album, IsMatch: isMatch, Consumed: consumed);
+                                })
+                                .Where(match => match.IsMatch)
+                                .OrderByDescending(match => match.Consumed)
+                                .ThenByDescending(match => match.Album.Title.Length)
+                                .FirstOrDefault();
+                            if (expandedMatch.IsMatch)
+                            {
+                                acceptedAlbum = expandedMatch.Album;
+                                acceptedWordCount = expandedMatch.Consumed;
+                            }
+                        }
+                        catch
+                        {
+                            failedQueries++;
+                        }
+                    }
+                }
+
                 _textAlbumImportStatus.Text =
                     $"Просканировано слов: {cursor} из {tokens.Count}. Найдено пар: {matched.Count}.";
             }
