@@ -17,7 +17,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 {
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
-    private const string FileInfoCodecs = "flac,mp3,aac,he-aac,flac-mp4,aac-mp4,he-aac-mp4";
+    private const string FileInfoCodecs = "flac,mp3,aac,he-aac";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
     // /get-file-info validates the signed request against this exact desktop client identity.
     private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.95.0";
