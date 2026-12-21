@@ -80,6 +80,7 @@ internal static class AsioHostMode
             bool paused = false;
             int startThresholdBytes = Math.Max(format.AverageBytesPerSecond / 4, format.BlockAlign * 256);
             writer.Write((byte)1);
+            writer.Write(deviceRate);
             writer.Flush();
             Log("ASIO_HOST_DEVICE_INITIALIZED "+$"driver={driverName} sourceRate={rate} deviceRate={deviceRate} resampling={deviceRate != rate} channels={channels} framesPerBuffer={asio.FramesPerBuffer} outputChannels={asio.NumberOfOutputChannels} format={asio.OutputWaveFormat} prebufferBytes={startThresholdBytes}");
             while (pipe.IsConnected)
