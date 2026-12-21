@@ -1129,7 +1129,11 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         _likedAlbumModelsCache = null;
         Diagnostic("TRACK_LIKE_ADDED", "/users/{uid}/likes/tracks/add-multiple",
             new { track_id = track.Id, album_context_id = track.ContextId });
-        return track.Id;
+        // Persist the same canonical identity used by YandexMusicWorkspace.
+        // Returning only the numeric ID made LoadSavedTrackLinksAsync treat it
+        // as a VK-style copy ID and broke the reverse alias after app restart.
+        return "yandex_" + track.Id +
+            (string.IsNullOrWhiteSpace(track.ContextId) ? "" : "_" + track.ContextId);
     }
 
     public async Task RemoveTrackFromMyMusicAsync(string savedCopyIdentity, CancellationToken cancellationToken = default)
@@ -1142,6 +1146,12 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         {
             string[] parts = id.Split('_', 3);
             if (parts.Length >= 2) id = parts[1];
+        }
+        else if (id.Contains('_'))
+        {
+            // Compatibility with older saved-track-links files written before
+            // Yandex identities were persisted with their provider prefix.
+            id = id[(id.LastIndexOf('_') + 1)..];
         }
         await SendFormAsync(
             $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/remove",
