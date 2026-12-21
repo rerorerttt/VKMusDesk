@@ -1280,10 +1280,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private void BeginSimilarWarmup(VkMusicTrack track)
     {
-        // Yandex My Wave is a stateful rotor session. A "similar warmup" request
-        // would create a new session and reset the queue while the current wave plays.
-        if (_getSimilarTracks is null || string.Equals(_providerName, "Яндекс", StringComparison.Ordinal))
-            return;
+        if (_getSimilarTracks is null) return;
         _ = ObserveSimilarWarmupAsync(track);
     }
 
