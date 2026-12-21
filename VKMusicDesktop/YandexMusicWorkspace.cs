@@ -2548,67 +2548,140 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         return Regex.Replace(line, @"\s+", " ").Trim();
     }
 
-    private static IReadOnlyList<(string Title, string Artist)> ExtractAlbumImportRecords(string rawText)
+    private sealed record AlbumImportSourceRecord(
+        string Title, string Artist, string SearchQuery, bool MatchAsCombinedPhrase);
+
+    private static bool IsAlbumImportYear(string value) =>
+        Regex.IsMatch((value ?? "").Trim(), @"^(?:19|20)\d{2}$");
+
+    private static bool IsAlbumImportMarker(string value) =>
+        Regex.IsMatch(value ?? "", @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase);
+
+    private static bool AlbumImportCatalogPairMatchesPhrase(VkMusicPlaylist album, string phrase)
+    {
+        string title = NormalizeAlbumImportValue(album.Title);
+        string artist = NormalizeAlbumImportValue(album.Artist);
+        string source = NormalizeAlbumImportValue(phrase);
+        if (title.Length == 0 || artist.Length == 0 || source.Length == 0) return false;
+
+        // Only accept the two complete adjacent orders. No sliding windows,
+        // skipped words, partial artist names, or cross-card token assembly.
+        return source == artist + " " + title || source == title + " " + artist;
+    }
+
+    private static IReadOnlyList<AlbumImportSourceRecord> ExtractAlbumImportRecords(string rawText)
     {
         string[] lines = (rawText ?? "").Replace("\r\n", "\n", StringComparison.Ordinal)
             .Replace('\r', '\n').Replace('\u00A0', ' ').Split('\n');
-        var records = new List<(string Title, string Artist)>();
+        var records = new List<AlbumImportSourceRecord>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
+        void AddExactPair(string title, string artist)
+        {
+            title = (title ?? "").Trim();
+            artist = (artist ?? "").Trim();
+            if (IsAlbumImportNoise(title) || IsAlbumImportNoise(artist)) return;
+            string titleKey = NormalizeAlbumImportValue(title);
+            string artistKey = NormalizeAlbumImportArtistSet(artist);
+            if (titleKey.Length == 0 || artistKey.Length == 0) return;
+            string key = "pair\u001f" + titleKey + "\u001f" + artistKey;
+            if (seen.Add(key))
+                records.Add(new AlbumImportSourceRecord(title, artist, title, false));
+        }
+
+        void AddCombinedPhrase(string first, string second = "")
+        {
+            first = CleanAlbumImportLine(first);
+            second = CleanAlbumImportLine(second);
+            if (IsAlbumImportNoise(first) || (!string.IsNullOrEmpty(second) && IsAlbumImportNoise(second)))
+                return;
+            string phrase = string.Join(" ", new[] { first, second }.Where(part => !string.IsNullOrWhiteSpace(part)));
+            string normalized = NormalizeAlbumImportValue(phrase);
+            if (normalized.Length < 4 || normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 2)
+                return;
+            string key = "phrase\u001f" + normalized;
+            if (seen.Add(key))
+                records.Add(new AlbumImportSourceRecord("", "", phrase, true));
+        }
+
+        string[] clean = lines.Select(CleanAlbumImportLine).ToArray();
+
+        // Format 1: a Yandex card label contains the album title; its artist
+        // belongs to the nearest preceding non-noise line in the same card.
         for (int i = 0; i < lines.Length; i++)
         {
-            if (!Regex.IsMatch(lines[i], @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase))
-                continue;
-
-            string title = CleanAlbumImportLine(lines[i]);
+            if (!IsAlbumImportMarker(lines[i])) continue;
+            string title = clean[i];
             if (IsAlbumImportNoise(title)) continue;
-
-            string titleKey = NormalizeAlbumImportValue(title);
             string artist = "";
-
-            // In Yandex's copied collection text, the album metadata label follows
-            // the card data: title, artist, year, then "Альбом <title>".
-            // Read backwards first so the artist is taken from that same card,
-            // rather than from the next album card.
-            for (int j = i - 1; j >= Math.Max(0, i - 8); j--)
+            int blankRun = 0;
+            for (int j = i - 1; j >= Math.Max(0, i - 10); j--)
             {
-                if (Regex.IsMatch(lines[j], @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase))
-                    break;
-
-                string candidate = CleanAlbumImportLine(lines[j]);
-                if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate))
+                if (string.IsNullOrWhiteSpace(lines[j]))
+                {
+                    if (++blankRun >= 2) break;
                     continue;
-                if (NormalizeAlbumImportValue(candidate) == titleKey)
+                }
+                blankRun = 0;
+                if (IsAlbumImportMarker(lines[j])) break;
+                string candidate = clean[j];
+                if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate) ||
+                    IsAlbumImportYear(candidate) ||
+                    NormalizeAlbumImportValue(candidate) == NormalizeAlbumImportValue(title))
                     continue;
-
                 artist = candidate;
                 break;
             }
+            AddExactPair(title, artist);
+        }
 
-            // Keep compatibility with sources where the artist is written
-            // after the "Album" label instead of before it.
-            if (string.IsNullOrWhiteSpace(artist))
+        // Format 2: copied card rows commonly appear as title, artist, year.
+        // The year is a hard local anchor; only the two immediately preceding
+        // meaningful lines are considered, never arbitrary distant words.
+        for (int i = 0; i < clean.Length; i++)
+        {
+            if (!IsAlbumImportYear(clean[i])) continue;
+            var preceding = new List<string>(2);
+            int blankRun = 0;
+            for (int j = i - 1; j >= Math.Max(0, i - 5) && preceding.Count < 2; j--)
             {
-                for (int j = i + 1; j < Math.Min(lines.Length, i + 9); j++)
+                if (string.IsNullOrWhiteSpace(lines[j]))
                 {
-                    if (Regex.IsMatch(lines[j], @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase))
-                        break;
-
-                    string candidate = CleanAlbumImportLine(lines[j]);
-                    if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate))
-                        continue;
-                    if (NormalizeAlbumImportValue(candidate) == titleKey)
-                        continue;
-
-                    artist = candidate;
-                    break;
+                    if (++blankRun >= 2) break;
+                    continue;
                 }
+                blankRun = 0;
+                if (IsAlbumImportMarker(lines[j])) break;
+                string candidate = clean[j];
+                if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate) ||
+                    IsAlbumImportYear(candidate)) continue;
+                preceding.Add(candidate);
             }
+            if (preceding.Count == 2)
+                AddCombinedPhrase(preceding[1], preceding[0]);
+        }
 
-            if (string.IsNullOrWhiteSpace(artist)) continue;
-            string key = titleKey + "\u001f" + NormalizeAlbumImportArtistSet(artist);
-            if (seen.Add(key))
-                records.Add((title, artist));
+        // Format 3: plain text such as "Mayhem Esoteric Warfare", or two
+        // adjacent lines "Mayhem" + "Esoteric Warfare". Search the complete
+        // local phrase and let catalog metadata determine title vs. artist.
+        // Deliberately do not generate word windows or join non-adjacent lines.
+        for (int i = 0; i < clean.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(clean[i]) || IsAlbumImportNoise(clean[i]) ||
+                IsAlbumImportYear(clean[i]) || IsAlbumImportMarker(lines[i])) continue;
+
+            if (clean[i].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2)
+                AddCombinedPhrase(clean[i]);
+
+            if (i + 1 < clean.Length &&
+                !string.IsNullOrWhiteSpace(lines[i]) &&
+                !string.IsNullOrWhiteSpace(lines[i + 1]) &&
+                !IsAlbumImportMarker(lines[i + 1]) &&
+                !IsAlbumImportYear(clean[i + 1]) &&
+                !IsAlbumImportNoise(clean[i + 1]))
+            {
+                AddCombinedPhrase(clean[i], clean[i + 1]);
+            }
         }
 
         return records;
@@ -2629,7 +2702,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _textImportAlbums = Array.Empty<VkMusicPlaylist>();
         _textImportExcludedAlbumIndices.Clear();
         _textAlbumImportPreviewHost.Children.Clear();
-        IReadOnlyList<(string Title, string Artist)> records =
+        IReadOnlyList<AlbumImportSourceRecord> records =
             await Task.Run(() => ExtractAlbumImportRecords(input));
         WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_STARTED", new
         {
@@ -2637,18 +2710,18 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             source_album_record_count = records.Count
         });
         _textAlbumImportStatus.Text = records.Count == 0
-            ? "Не удалось выделить пары «название альбома — исполнитель». Вставьте исходный текст, содержащий подписи «Альбом»."
-            : $"Распознано исходных альбомов: {records.Count}. Проверяем точные пары «название — исполнитель» в каталоге Яндекс Музыки…";
+            ? "Не удалось выделить локальные фразы для поиска. Проверьте, что в тексте есть названия и/или исполнители."
+            : $"Выделено фраз для проверки: {records.Count}. Сверяем полные названия и исполнителей с каталогом Яндекс Музыки…";
         try
         {
             if (records.Count == 0)
             {
-                SetStatus("Импорт: пары альбом — исполнитель не распознаны");
+                SetStatus("Импорт: поисковые фразы не распознаны");
                 return;
             }
 
             using var searchGate = new SemaphoreSlim(3, 3);
-            var searchResults = new List<(string Title, string Artist, IReadOnlyList<VkMusicPlaylist> Albums, string Error)>();
+            var searchResults = new List<(AlbumImportSourceRecord Source, IReadOnlyList<VkMusicPlaylist> Albums, string Error)>();
             const int searchBatchSize = 50;
             for (int offset = 0; offset < records.Count; offset += searchBatchSize)
             {
@@ -2659,12 +2732,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     try
                     {
                         IReadOnlyList<VkMusicPlaylist> found =
-                            await _service.SearchAlbumsAsync(record.Title, count: 1000);
-                        return (Title: record.Title, Artist: record.Artist, Albums: found, Error: "");
+                            await _service.SearchAlbumsAsync(record.SearchQuery, count: 1000);
+                        return (Source: record, Albums: found, Error: "");
                     }
                     catch (Exception ex)
                     {
-                        return (Title: record.Title, Artist: record.Artist,
+                        return (Source: record,
                             Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
                             Error: ex.GetType().Name);
                     }
@@ -2672,29 +2745,34 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 }).ToArray();
                 searchResults.AddRange(await Task.WhenAll(searchTasks));
                 _textAlbumImportStatus.Text =
-                    $"Проверено исходных альбомов: {searchResults.Count} из {records.Count}. Сверяем исполнителей и издания…";
+                    $"Проверено поисковых фраз: {searchResults.Count} из {records.Count}. Сверяем полные пары и издания…";
             }
 
             var matched = new List<VkMusicPlaylist>();
-            var matchedSourceKeys = new HashSet<string>(StringComparer.Ordinal);
+            var matchedAlbumPairs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var searchResult in searchResults)
             {
-                string titleKey = NormalizeAlbumImportValue(searchResult.Title);
-                string sourceArtistKey = NormalizeAlbumImportArtistSet(searchResult.Artist);
-                string sourceKey = titleKey + "\u001f" + sourceArtistKey;
-                if (matchedSourceKeys.Contains(sourceKey)) continue;
-
                 VkMusicPlaylist? exactMatch = searchResult.Albums.FirstOrDefault(album =>
-                    album.IsAlbum &&
-                    !string.IsNullOrWhiteSpace(album.Id) &&
-                    NormalizeAlbumImportValue(album.Title) == titleKey &&
-                    AlbumImportArtistMatches(album.Artist, searchResult.Artist));
-
-                if (exactMatch is not null)
                 {
+                    if (!album.IsAlbum || string.IsNullOrWhiteSpace(album.Id) ||
+                        string.IsNullOrWhiteSpace(album.Title) || string.IsNullOrWhiteSpace(album.Artist))
+                        return false;
+
+                    if (searchResult.Source.MatchAsCombinedPhrase)
+                        return AlbumImportCatalogPairMatchesPhrase(album, searchResult.Source.SearchQuery);
+
+                    return NormalizeAlbumImportValue(album.Title) ==
+                               NormalizeAlbumImportValue(searchResult.Source.Title) &&
+                           AlbumImportArtistMatches(album.Artist, searchResult.Source.Artist);
+                });
+
+                if (exactMatch is null) continue;
+                string pairKey = NormalizeAlbumImportValue(exactMatch.Title) + "\u001f" +
+                    NormalizeAlbumImportArtistSet(exactMatch.Artist);
+                // Deduplicate only the complete title + full artist set. The same
+                // artist may legitimately have any number of different albums.
+                if (matchedAlbumPairs.Add(pairKey))
                     matched.Add(exactMatch);
-                    matchedSourceKeys.Add(sourceKey);
-                }
             }
 
             _textImportAlbums = matched;
@@ -2709,12 +2787,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
             if (_textImportAlbums.Count == 0)
             {
-                _textAlbumImportStatus.Text = $"Найдено альбомов: 0 из {records.Count} распознанных. Не удалось подтвердить точные пары полного названия и полного состава исполнителей. Ошибок запросов: {failedQueries}.";
+                _textAlbumImportStatus.Text = $"Найдено альбомов: 0 из {records.Count} поисковых фраз. Каталог не подтвердил точные полные пары «название + исполнитель». Ошибок запросов: {failedQueries}.";
                 SetStatus("В каталоге не найдено точных пар альбом — исполнитель");
                 return;
             }
 
-            _textAlbumImportStatus.Text = $"Найдено альбомов: {_textImportAlbums.Count}. Отметьте крестиком варианты, которые не нужно импортировать.";
+            _textAlbumImportStatus.Text = $"Найдено альбомов: {_textImportAlbums.Count}. Нажмите × рядом с вариантом, чтобы исключить его.";
             _textAlbumImportPreviewHost.Children.Clear();
 
             var actions = new StackPanel
@@ -2785,14 +2863,28 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 };
                 excludeButton.Click += (_, _) =>
                 {
-                    if (!_textImportExcludedAlbumIndices.Add(rowIndex))
-                        return;
+                    bool excluded;
+                    if (_textImportExcludedAlbumIndices.Contains(rowIndex))
+                    {
+                        _textImportExcludedAlbumIndices.Remove(rowIndex);
+                        excluded = false;
+                    }
+                    else
+                    {
+                        _textImportExcludedAlbumIndices.Add(rowIndex);
+                        excluded = true;
+                    }
 
-                    itemText.TextDecorations = TextDecorations.Strikethrough;
-                    itemText.Foreground = Brush("#777777");
-                    excludeButton.IsEnabled = false;
+                    itemText.TextDecorations = excluded ? TextDecorations.Strikethrough : null;
+                    itemText.Foreground = excluded ? Brush("#777777") : Brush("#D8D8D8");
+                    excludeButton.Content = excluded ? "↶" : "×";
+                    excludeButton.ToolTip = excluded
+                        ? "Вернуть этот альбом в импорт"
+                        : "Исключить этот альбом из импорта";
                     UpdateTextImportSelectionStatus();
-                    SetStatus($"Исключён вариант: {album.Title}");
+                    SetStatus(excluded
+                        ? $"Исключён вариант: {album.Title}"
+                        : $"Возвращён вариант: {album.Title}");
                 };
                 itemRow.Children.Add(excludeButton);
                 _textAlbumImportPreviewHost.Children.Add(itemRow);
