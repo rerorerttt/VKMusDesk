@@ -34,9 +34,9 @@ jobs:
           if (!(Test-Path 'publish/VKMusicDesktop.exe')) { throw 'Published executable was not found.' }
       - uses: actions/upload-artifact@v4
         with:
-          name: VKMusicDesktop-0.2.60-win-x64
+          name: VKMusicDesktop-0.2.61-win-x64
           path: publish/
           if-no-files-found: error
           retention-days: 14
 
-# Validate Yandex track parsing, exact source-pair text album matching and player build in 0.2.60.
+# Validate Yandex track parsing, exact source-pair text album matching and player build in 0.2.61.
