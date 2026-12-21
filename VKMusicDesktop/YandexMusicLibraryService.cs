@@ -15,7 +15,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 {
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
-    private const string FileInfoCodecs = "flac,aac,he-aac,mp3,flac-mp4,aac-mp4,he-aac-mp4";
+    private const string FileInfoCodecs = "flac,flac-mp4,mp3,aac,he-aac,aac-mp4,he-aac-mp4";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.13.2";
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
@@ -220,7 +220,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
     {
-        const string transport = "encraw";
+        // The shared VLC player consumes a normal media URL; encraw requires AES-CTR decryption.
+        const string transport = "raw";
         string lastError = "";
         long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         foreach (string quality in new[] { "lossless", "nq", "lq" })
