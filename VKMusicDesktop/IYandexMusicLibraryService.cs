@@ -24,7 +24,7 @@ internal interface IYandexMusicLibraryService
     Task<IReadOnlyList<VkMusicTrack>> GetRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default, string? diagnosticOperationId = null);
     Task<VkMusicRecommendationPage> GetFilteredRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default, string? diagnosticOperationId = null);
     Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 1000, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "");
+    Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "", Func<VkMusicPlaylist, bool>? stopWhenMatched = null);
     Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "");
     Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsPreviewAsync(string query, int count = 6, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default);
