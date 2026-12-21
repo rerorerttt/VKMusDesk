@@ -2557,7 +2557,11 @@ public partial class MainWindow : Window
                 if (enabled) SetYouTubeFullscreen(true);
                 else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
             };
-            _vkMusicWorkspace.ScrollMetricsChanged += UpdateMusicScrollMetrics;
+            _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
+            {
+                if (_yandexMusicWorkspace.Visibility != Visibility.Visible)
+                    UpdateMusicScrollMetrics(offset, maximum);
+            };
             _yandexMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_yandexMusicWorkspace.Visibility == Visibility.Visible)
