@@ -285,7 +285,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog { Title = "Выберите место для сохранения плейлиста", Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
-        var tracks = (await library.GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId)).ToList();
+        var tracks = (await library.GetPlaylistTracksAsync(playlist)).ToList();
         if (tracks.Count == 0) tracks.AddRange(visibleTracks);
         if (tracks.Count == 0) throw new InvalidOperationException("В плейлисте нет треков для скачивания.");
         string folderName = SanitizeDownloadName(playlist.Title);
