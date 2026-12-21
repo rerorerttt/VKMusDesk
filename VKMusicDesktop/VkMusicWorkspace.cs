@@ -1307,7 +1307,10 @@ internal class VkMusicWorkspace : UserControl
 
     private void BeginSimilarWarmup(VkMusicTrack track)
     {
-        if (_getSimilarTracks is null) return;
+        // Yandex My Wave is a stateful rotor session. A "similar warmup" request
+        // would create a new session and reset the queue while the current wave plays.
+        if (_getSimilarTracks is null || string.Equals(_providerName, "Яндекс", StringComparison.Ordinal))
+            return;
         _ = ObserveSimilarWarmupAsync(track);
     }
 
@@ -1372,6 +1375,13 @@ internal class VkMusicWorkspace : UserControl
             _similarSelectionSaved = false;
         }
         _savingSimilarSelection = false;
+        if (string.Equals(_providerName, "Яндекс", StringComparison.Ordinal))
+        {
+            // Every explicit click starts one fresh rotor session; do not reuse a
+            // stale one-track warmup from a previous play attempt.
+            _similarWarmupTask = null;
+            _similarWarmupIdentity = "";
+        }
         UpdateSimilarSaveButton();
         SetStatus(_providerName == "Яндекс" ? "Запускаем «Мою волну»…" : "Подбираем похожие треки…");
         // Let WPF paint the loading state before starting the first VK request.
