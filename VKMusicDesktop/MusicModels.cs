@@ -57,7 +57,7 @@ internal static class MusicTrackIdentity
     
             // A song is unique by its normalized artist + title. Different artists
             // with the same title remain separate; title variants (e.g. remixes)
-            // also remain separate. VK IDs are checked independently by callers.
+            // also remain separate. Provider IDs are checked independently by callers.
             return artist.Length == 0
                 ? "title:" + title
                 : artist + "\u001f" + title;
