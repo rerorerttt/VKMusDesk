@@ -378,12 +378,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
         void Diagnostic(string stage, object details)
         {
             if (preserveFloat32) AppLog.Write("ASIO", "QOBUZ_" + stage);
-            else Diagnostic(stage, details);
+            else YandexAsioDiagnostics.Write(stage, details);
         }
-        void DiagnosticException(string stage, Exception exception)
+        void DiagnosticException(string stage, Exception exception, object details)
         {
             if (preserveFloat32) AppLog.Write("ASIO", "QOBUZ_" + stage + " " + exception.GetType().Name + ": " + exception.Message);
-            else DiagnosticException(stage, exception, new { generation = Volatile.Read(ref _generation) });
+            else YandexAsioDiagnostics.WriteException(stage, exception, details);
         }
 
         LibVLC? libVlc = null;
@@ -524,7 +524,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
             // Yandex keeps the verified native S16N callback contract. Qobuz requests
             // FL32 so Hi-Res FLAC is not truncated to 16-bit PCM before the ASIO pipe.
             if (preserveFloat32)
+            {
+                if (format == IntPtr.Zero)
+                    throw new InvalidDataException("LibVLC did not provide a PCM format buffer for Qobuz.");
                 Marshal.Copy(new byte[] { (byte)'F', (byte)'L', (byte)'3', (byte)'2' }, 0, format, 4);
+            }
             channels = 2;
             formatReady.TrySetResult(((int)sourceRate, sourceChannels));
             return 0;
