@@ -2722,13 +2722,13 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             {
                 int rowIndex = albumIndex;
                 VkMusicPlaylist album = _textImportAlbums[rowIndex];
-                var itemRow = new Grid
+                var itemRow = new StackPanel
                 {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Left,
                     Margin = new Thickness(0, 1, 0, 1),
                     MinHeight = 28
                 };
-                itemRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                itemRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var itemText = new TextBlock
                 {
@@ -2737,19 +2737,18 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     FontSize = 12,
                     Foreground = Brush("#D8D8D8"),
                     TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 650,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 3, 8, 3)
+                    Margin = new Thickness(0, 3, 0, 3)
                 };
-                Grid.SetColumn(itemText, 0);
                 itemRow.Children.Add(itemText);
-
                 var excludeButton = new Button
                 {
                     Content = "×",
                     Width = 18,
                     Height = 20,
                     Padding = new Thickness(0),
-                    Margin = new Thickness(0, 0, 4, 0),
+                    Margin = new Thickness(4, 0, 0, 0),
                     Background = Brushes.Transparent,
                     BorderBrush = Brushes.Transparent,
                     Foreground = Brush("#A1A1A1"),
@@ -2770,7 +2769,6 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     UpdateTextImportSelectionStatus();
                     SetStatus($"Исключён вариант: {album.Title}");
                 };
-                Grid.SetColumn(excludeButton, 1);
                 itemRow.Children.Add(excludeButton);
                 _textAlbumImportPreviewHost.Children.Add(itemRow);
             }
