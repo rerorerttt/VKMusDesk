@@ -1487,7 +1487,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             }).ToArray(),
             errors
         });
-        return unique
+        // One mixed timeline: latest library addition first. Items without a
+        // trustworthy add/create timestamp remain at the bottom, never get a fake date.
+        var ordered = unique
+            .OrderByDescending(item => item.AddedAt.HasValue)
+            .ThenByDescending(item => item.AddedAt)
+            .ToArray();
+        return ordered
             .Skip(Math.Max(0, offset))
             .Take(Math.Clamp(count, 1, 1000))
             .ToArray();
@@ -1853,22 +1859,56 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         return items;
     }
 
+    private static DateTimeOffset? ParseYandexDate(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numeric))
+        {
+            try
+            {
+                // Yandex like timestamps are normally ISO strings; accept Unix seconds
+                // and milliseconds as well for endpoint variants.
+                return numeric > 100000000000
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(numeric)
+                    : DateTimeOffset.FromUnixTimeSeconds(numeric);
+            }
+            catch (ArgumentOutOfRangeException) { return null; }
+        }
+        return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsed)
+            ? parsed : null;
+    }
+
     private static List<VkMusicPlaylist> ParsePlaylists(JsonElement node, bool albums = false)
     {
         var items = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        void Walk(JsonElement current)
+        void Walk(JsonElement current, DateTimeOffset? inheritedAddedAt = null)
         {
-            if (current.ValueKind == JsonValueKind.Array) { foreach (var item in current.EnumerateArray()) Walk(item); return; }
-            if (current.ValueKind != JsonValueKind.Object) return;
-            // Liked albums are returned as { album: Album, timestamp: ... }.
-            // Parse the actual Album object instead of treating its wrapper as a model.
-            if (albums && current.TryGetProperty("album", out JsonElement wrappedAlbum) &&
-                wrappedAlbum.ValueKind == JsonValueKind.Object)
+            if (current.ValueKind == JsonValueKind.Array)
             {
-                Walk(wrappedAlbum);
+                foreach (var item in current.EnumerateArray()) Walk(item, inheritedAddedAt);
                 return;
             }
+            if (current.ValueKind != JsonValueKind.Object) return;
+
+            // Like endpoints wrap entities and their actual library-add timestamp.
+            // Preserve that timestamp while parsing the nested entity.
+            string wrapperTimestamp = FindDirect(current, "timestamp");
+            DateTimeOffset? wrapperAddedAt = ParseYandexDate(wrapperTimestamp) ?? inheritedAddedAt;
+            if (current.TryGetProperty("album", out JsonElement wrappedAlbum) &&
+                wrappedAlbum.ValueKind == JsonValueKind.Object)
+            {
+                Walk(wrappedAlbum, wrapperAddedAt);
+                return;
+            }
+            if (current.TryGetProperty("playlist", out JsonElement wrappedPlaylist) &&
+                wrappedPlaylist.ValueKind == JsonValueKind.Object)
+            {
+                Walk(wrappedPlaylist, wrapperAddedAt);
+                return;
+            }
+
             string id = FindDirect(current, "kind", "id");
             string title = FindDirect(current, "title");
             if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
@@ -1891,13 +1931,19 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 string fullCover = NormalizeYandexCover(cover, "orig");
                 cover = NormalizeYandexCover(cover);
                 int.TryParse(FindDirect(current, "trackCount", "tracksCount"), out int trackCount);
+                // For liked items the wrapper timestamp is authoritative. For owned
+                // playlists the API's created field is the closest true add-to-library date.
+                DateTimeOffset? addedAt = wrapperAddedAt ??
+                    ParseYandexDate(FindDirect(current, "timestamp")) ??
+                    ParseYandexDate(FindDirect(current, "created"));
                 string identity = (albums ? "album:" : owner + ":") + id;
                 if (seen.Add(identity))
                     items.Add(new VkMusicPlaylist(id, owner, title, FindDirect(current, "description"),
-                        cover, trackCount, IsAlbum: albums, FullCoverUrl: fullCover));
+                        cover, trackCount, IsAlbum: albums, FullCoverUrl: fullCover, AddedAt: addedAt));
             }
             foreach (JsonProperty property in current.EnumerateObject())
-                if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) Walk(property.Value);
+                if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                    Walk(property.Value, wrapperAddedAt);
         }
         Walk(node);
         return items;
