@@ -15,3 +15,7 @@ A dark theme is injected into both VK documents using VK UI theme variables and 
 ## Build
 
 Pushes to main trigger the Windows workflow. It restores, builds and publishes a self-contained x64 executable.
+
+## Development reference
+
+The current development notes, Yandex Music API integration details, source references and known regressions are maintained in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) and [ERROR_LOG.md](ERROR_LOG.md). The latest verified application source is on [MusDesk-0.00243](https://github.com/rerorerttt/VKMusDesk/tree/MusDesk-0.00243); the documentation snapshot in `main` does not merge that feature branch's application code.
