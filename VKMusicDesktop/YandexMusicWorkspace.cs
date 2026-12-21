@@ -4037,6 +4037,19 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         SetPlaybackState(_currentTrackId, _nowPlaying.Text, _artist.Text,
             _currentTrackStopped, _currentTrackPaused, 0, 0, _volumeSlider.Value);
         SetStatus(_queue.Count + " треков");
+        if (string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) && _prepareTrackStream is not null)
+            _ = PrefetchInitialYandexStreamsAsync(snapshot.Take(2).ToArray());
+    }
+
+    private async Task PrefetchInitialYandexStreamsAsync(VkMusicTrack[] tracks)
+    {
+        // Resolve the first visible tracks while the user is browsing. The service
+        // caches the resulting URL/codec and shares in-flight requests with playback.
+        foreach (VkMusicTrack track in tracks)
+        {
+            try { await _prepareTrackStream!(track); }
+            catch { /* Optional prefetch; explicit playback retries on demand. */ }
+        }
     }
 
     private async Task AppendTrackRowsAsync(Panel rows, VkMusicTrack[] tracks, int start, int generation, int indexOffset = 0)
