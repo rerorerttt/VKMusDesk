@@ -2897,6 +2897,7 @@ public partial class MainWindow : Window
         }
         else if (section == 4)
         {
+            _qobuzMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             if (VuMeterHost.Parent is Panel oldParent)
                 oldParent.Children.Remove(VuMeterHost);
             // Keep the settings controls at the top; the VU meter must not push them
@@ -2908,6 +2909,7 @@ public partial class MainWindow : Window
         {
             _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             _yandexMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            _qobuzMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, PageViewport))
                 oldParent.Children.Remove(VuMeterHost);
             if (!PageViewport.Children.Contains(VuMeterHost))
@@ -3572,7 +3574,8 @@ public partial class MainWindow : Window
 
     private async Task StartVkTestPlaybackAsync(
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
-        bool qobuzMusic = false, QobuzStreamServer? qobuzStreamServer = null)
+        bool qobuzMusic = false, QobuzStreamServer? qobuzStreamServer = null,
+        string? yandexSourceCodec = null)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -3629,7 +3632,7 @@ public partial class MainWindow : Window
                     {
                         if (_vkCurrentPlaybackGeneration == generation)
                             VkTestFormatInfo.Text = yandexMusic
-                                ? $"PCM 16 бит · {rateText} · {channelText}"
+                                ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Trim().ToUpperInvariant())} (источник) · PCM 16 бит · {rateText} · {channelText}"
                                 : $"MP3 · {bitrateText} · {rateText} · {channelText}";
                     }));
                 };
@@ -3905,7 +3908,8 @@ public partial class MainWindow : Window
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackId = "yandex_" + track.Id + (string.IsNullOrWhiteSpace(track.ContextId) ? "" : "_" + track.ContextId);
         _vkPendingTrackCompletion?.TrySetCanceled();
-        await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true, yandexDurationSeconds: track.Duration);
+        await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true,
+            yandexDurationSeconds: track.Duration, yandexSourceCodec: track.StreamCodec);
         if (generation != _vkPendingTrackGeneration) return;
         _activePlaybackProvider = "yandex";
         _currentYandexTrack = track;
