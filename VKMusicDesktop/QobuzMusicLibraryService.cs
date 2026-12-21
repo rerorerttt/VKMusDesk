@@ -167,7 +167,12 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz track/getList");
-        return ParseTracks(FindCollection(document.RootElement, "tracks", "items"));
+        IReadOnlyList<VkMusicTrack> parsed = ParseTracks(FindCollection(document.RootElement, "tracks", "items"));
+        var byId = parsed.GroupBy(track => track.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        return pageIds.Select(id => byId.TryGetValue(
+            id.ToString(CultureInfo.InvariantCulture), out VkMusicTrack? track) ? track : null)
+            .Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetFavoriteAlbumsAsync(
