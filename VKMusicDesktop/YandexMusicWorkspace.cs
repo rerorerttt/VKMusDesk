@@ -2353,8 +2353,6 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }, "Загрузка моей музыки…");
     }
 
-    private sealed record AlbumImportTextPair(string AlbumTitle, string Artist);
-
     private void ShowTextImportView()
     {
         if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal)) return;
@@ -2448,9 +2446,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         return false;
     }
 
-    private static IReadOnlyList<AlbumImportTextPair> ExtractAlbumImportPairs(string rawText)
+    private static IReadOnlyList<string> ExtractAlbumImportPhrases(string rawText)
     {
-        var groups = new List<string[]>();
+        var phrases = new Dictionary<string, string>(StringComparer.Ordinal);
         string normalizedInput = (rawText ?? "").Replace("\r\n", "\n", StringComparison.Ordinal)
             .Replace('\r', '\n').Replace('\u00A0', ' ');
         foreach (string rawLine in normalizedInput.Split('\n'))
@@ -2466,61 +2464,21 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             line = Regex.Replace(line, @"\s+", " ").Trim();
             if (IsAlbumImportNoise(line)) continue;
 
-            string[] split = Regex.Split(line, @"\s+(?:[—–|])\s+|\s+-\s+|\t+")
+            string[] split = Regex.Split(line, @"\s+(?:[—–|])\s+|\s+-\s+|\s+[:：]\s+|\t+|;\s*|,\s*")
                 .Select(part => part.Trim(' ', '\t', ':', ';', '•', '·'))
                 .Where(part => !IsAlbumImportNoise(part))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
-            var phrases = new List<string>();
-            if (split.Length > 1) phrases.AddRange(split);
-            phrases.Add(line);
-            string[] distinct = phrases
-                .Where(part => !IsAlbumImportNoise(part) && part.Length <= 240)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            if (distinct.Length > 0) groups.Add(distinct);
-        }
-
-        var pairs = new Dictionary<string, AlbumImportTextPair>(StringComparer.Ordinal);
-        void AddPair(string title, string artist)
-        {
-            string normalizedTitle = NormalizeAlbumImportValue(title);
-            string normalizedArtist = NormalizeAlbumImportValue(artist);
-            if (normalizedTitle.Length < 2 || normalizedArtist.Length < 2 ||
-                normalizedTitle == normalizedArtist) return;
-            string key = normalizedTitle + "\u001f" + normalizedArtist;
-            if (!pairs.ContainsKey(key))
-                pairs.Add(key, new AlbumImportTextPair(title.Trim(), artist.Trim()));
-        }
-
-        // Pair nearby meaningful lines rather than fixed record blocks. Noise-only
-        // lines have already been discarded, so years and UI labels do not break a pair.
-        for (int i = 0; i < groups.Count; i++)
-        {
-            int last = Math.Min(groups.Count - 1, i + 4);
-            for (int j = i; j <= last; j++)
+            IEnumerable<string> candidates = split.Length > 1 ? split.Append(line) : new[] { line };
+            foreach (string candidate in candidates)
             {
-                string[] left = groups[i];
-                string[] right = groups[j];
-                if (i == j)
-                {
-                    for (int a = 0; a < left.Length; a++)
-                        for (int b = a + 1; b < left.Length; b++)
-                        {
-                            AddPair(left[a], left[b]);
-                            AddPair(left[b], left[a]);
-                        }
-                    continue;
-                }
-                foreach (string first in left)
-                    foreach (string second in right)
-                    {
-                        AddPair(first, second);
-                        AddPair(second, first);
-                    }
+                string phrase = candidate.Trim();
+                if (IsAlbumImportNoise(phrase) || phrase.Length > 240) continue;
+                string key = NormalizeAlbumImportValue(phrase);
+                if (key.Length >= 2 && !phrases.ContainsKey(key))
+                    phrases.Add(key, phrase);
             }
         }
-        return pairs.Values.ToArray();
+        return phrases.Values.ToArray();
     }
 
     private static string NormalizeAlbumImportValue(string value)
@@ -2568,67 +2526,59 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _textImportBusy = true;
         _textImportAlbums = Array.Empty<VkMusicPlaylist>();
         _textAlbumImportPreviewHost.Children.Clear();
-        IReadOnlyList<AlbumImportTextPair> pairs = ExtractAlbumImportPairs(input);
+        IReadOnlyList<string> phrases = ExtractAlbumImportPhrases(input);
         WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_STARTED", new
         {
             input_character_count = input.Length,
-            extracted_pair_count = pairs.Count,
-            distinct_album_artist_pair_candidates = pairs.GroupBy(pair => NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" + NormalizeAlbumImportValue(pair.Artist), StringComparer.Ordinal).Count()
+            extracted_phrase_count = phrases.Count
         });
-        _textAlbumImportStatus.Text = pairs.Count == 0
-            ? "Не удалось выделить пары «альбом — исполнитель». Попробуйте вставить исходный текст целиком."
-            : $"Выделено возможных пар: {pairs.Count}. Сопоставляем их с каталогом Яндекс Музыки…";
+        _textAlbumImportStatus.Text = phrases.Count == 0
+            ? "Не удалось выделить названия и имена из текста. Попробуйте вставить исходный текст целиком."
+            : $"Выделено текстовых фрагментов: {phrases.Count}. Сопоставляем названия и исполнителей с каталогом Яндекс Музыки…";
         try
         {
-            if (pairs.Count == 0)
+            if (phrases.Count == 0)
             {
-                SetStatus("Импорт: пары альбомов не распознаны");
+                SetStatus("Импорт: текстовые фрагменты не распознаны");
                 return;
             }
 
-            var pairQueries = pairs
-                .GroupBy(pair => NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" +
-                    NormalizeAlbumImportValue(pair.Artist), StringComparer.Ordinal)
-                .Select(group => group.First())
-                .ToArray();
             var searchGate = new SemaphoreSlim(3, 3);
-            var searchTasks = pairQueries.Select(async pair =>
+            var searchTasks = phrases.Select(async phrase =>
             {
-                string pairKey = NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" +
-                    NormalizeAlbumImportValue(pair.Artist);
-                string query = pair.AlbumTitle + " " + pair.Artist;
                 await searchGate.WaitAsync();
                 try
                 {
                     IReadOnlyList<VkMusicPlaylist> found =
-                        await _service.SearchAlbumsAsync(query, count: 1000);
-                    return (PairKey: pairKey, Albums: found, Error: "");
+                        await _service.SearchAlbumsAsync(phrase, count: 1000);
+                    return (Phrase: phrase, Albums: found, Error: "");
                 }
                 catch (Exception ex)
                 {
-                    return (PairKey: pairKey, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
+                    return (Phrase: phrase, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
                         Error: ex.GetType().Name);
                 }
                 finally { searchGate.Release(); }
             }).ToArray();
             var searchResults = await Task.WhenAll(searchTasks);
-            var resultByPair = searchResults.ToDictionary(
-                result => result.PairKey, result => result, StringComparer.Ordinal);
+            string[] artistCandidates = phrases
+                .Where(phrase => NormalizeAlbumImportValue(phrase).Length >= 2)
+                .ToArray();
 
             var matched = new Dictionary<string, VkMusicPlaylist>(StringComparer.Ordinal);
-            foreach (AlbumImportTextPair pair in pairQueries)
+            foreach (var searchResult in searchResults)
             {
-                string pairKey = NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" +
-                    NormalizeAlbumImportValue(pair.Artist);
-                if (!resultByPair.TryGetValue(pairKey, out var searchResult)) continue;
-                string titleKey = NormalizeAlbumImportValue(pair.AlbumTitle);
+                string titleKey = NormalizeAlbumImportValue(searchResult.Phrase);
                 foreach (VkMusicPlaylist album in searchResult.Albums)
                 {
                     if (!album.IsAlbum || string.IsNullOrWhiteSpace(album.Id) ||
-                        NormalizeAlbumImportValue(album.Title) != titleKey ||
-                        !AlbumImportArtistMatches(album.Artist, pair.Artist))
+                        NormalizeAlbumImportValue(album.Title) != titleKey)
                         continue;
-                    if (!matched.ContainsKey(album.Id)) matched.Add(album.Id, album);
+                    bool artistMatched = artistCandidates.Any(candidate =>
+                        NormalizeAlbumImportValue(candidate) != titleKey &&
+                        AlbumImportArtistMatches(album.Artist, candidate));
+                    if (artistMatched && !matched.ContainsKey(album.Id))
+                        matched.Add(album.Id, album);
                 }
             }
 
@@ -2639,15 +2589,15 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             int failedQueries = searchResults.Count(result => !string.IsNullOrEmpty(result.Error));
             WriteTextImportDiagnostic("TEXT_IMPORT_MATCHING_FINISHED", new
             {
-                extracted_pair_count = pairs.Count,
-                album_artist_pair_query_count = pairQueries.Length,
+                extracted_phrase_count = phrases.Count,
+                catalog_search_count = searchResults.Length,
                 failed_query_count = failedQueries,
                 found_album_count = _textImportAlbums.Count
             });
 
             if (_textImportAlbums.Count == 0)
             {
-                _textAlbumImportStatus.Text = $"Найдено альбомов: 0. Не удалось подтвердить точное совпадение названия и исполнителя. Ошибок запросов: {failedQueries}.";
+                _textAlbumImportStatus.Text = $"Найдено альбомов: 0. Не удалось подтвердить точное совпадение полного названия и исполнителя. Ошибок запросов: {failedQueries}.";
                 SetStatus("В каталоге не найдено точных пар альбом — исполнитель");
                 return;
             }
@@ -2678,7 +2628,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_FAILED", new
             {
                 exception_type = ex.GetType().FullName,
-                extracted_pair_count = pairs.Count
+                extracted_phrase_count = phrases.Count
             });
             _textImportAlbums = Array.Empty<VkMusicPlaylist>();
             _textAlbumImportStatus.Text = "Не удалось выполнить поиск альбомов: " + ex.Message;
