@@ -237,9 +237,9 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     {
         await EnsureAuthenticatedAsync();
         SetStatus("Загрузка библиотеки Qobuz…");
-        var tracksTask = _service.GetFavoriteTracksAsync(0, 100);
-        var albumsTask = _service.GetFavoriteAlbumsAsync(0, 100);
-        var playlistsTask = _service.GetMyPlaylistsAsync(0, 100);
+        var tracksTask = _service.GetAllFavoriteTracksAsync();
+        var albumsTask = _service.GetAllFavoriteAlbumsAsync();
+        var playlistsTask = _service.GetAllMyPlaylistsAsync();
         await Task.WhenAll(tracksTask, albumsTask, playlistsTask);
         _queue.Clear();
         _queue.AddRange(tracksTask.Result);
@@ -303,8 +303,8 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     {
         SetStatus("Загрузка: " + collection.Title);
         IReadOnlyList<VkMusicTrack> tracks = collection.IsAlbum
-            ? await _service.GetAlbumTracksAsync(collection.Id, 0, 500)
-            : await _service.GetPlaylistTracksAsync(collection.Id, 0, 500);
+            ? await _service.GetAllAlbumTracksAsync(collection.Id)
+            : await _service.GetAllPlaylistTracksAsync(collection.Id);
         _queue.Clear();
         _queue.AddRange(tracks);
         _queueIndex = -1;
