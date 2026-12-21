@@ -146,6 +146,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         try
         {
             double skipSeconds = _seekStartSeconds;
+            bool rangePositioned = false;
             if (_useRangeSeek && skipSeconds > 0 && _durationSeconds > 0)
             {
                 using var probeRequest = CreateStreamRequest(url, referrer);
@@ -177,6 +178,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     response = await Http.SendAsync(rangeRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                     if (response.StatusCode == HttpStatusCode.PartialContent)
                     {
+                        rangePositioned = true;
                         skipSeconds = 0;
                         ReportStatus($"ASIO_YANDEX_RANGE_SEEK offset={byteOffset} size={fileLength} target={_seekStartSeconds:0.00}s");
                     }
@@ -211,7 +213,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             _activeResponse = response;
             response.EnsureSuccessStatusCode();
             await using var network = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            Stream alignedNetwork = skipSeconds == 0 && _useRangeSeek
+            Stream alignedNetwork = rangePositioned
                 ? await AlignToMp3FrameAsync(network, token).ConfigureAwait(false)
                 : network;
             using var stream = new ReadFullyStream(alignedNetwork, token);
