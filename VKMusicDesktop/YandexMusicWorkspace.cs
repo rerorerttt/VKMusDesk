@@ -39,7 +39,7 @@ internal sealed class YandexMusicWorkspace : VkMusicWorkspace, IDisposable
             seek, volume, showSpectrogram,
             (track, offset, count, operationId) => service.GetRecommendationsAsync(
                 track, offset, count, diagnosticOperationId: operationId),
-            statusChanged, service.ResolveTrackAsync, autoLoadOnLoaded: false, providerName: "Яндекс",
+            statusChanged, track => service.ResolveTrackAsync(track), autoLoadOnLoaded: false, providerName: "Яндекс",
             providerFeedback: (track, eventType) => service.SendWaveFeedbackAsync(eventType, track.Id,
                 eventType == "trackFinished" ? track.Duration : 0), embeddedProvider: true)
     {
@@ -185,5 +185,5 @@ internal sealed class YandexMusicWorkspace : VkMusicWorkspace, IDisposable
         File.WriteAllBytes(TokenPath, encrypted);
     }
 
-    public new void Dispose() => _service.Dispose();
+    public void Dispose() => _service.Dispose();
 }
