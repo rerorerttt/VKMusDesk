@@ -172,7 +172,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         _batchId = FindString(result, "batchId", "batch_id");
         var tracks = ParseTracks(result);
         _waveQueueIds.Clear();
-        _waveQueueIds.AddRange(tracks.Select(t => t.Id));
+        _waveQueueIds.AddRange(tracks.Select(GetRotorQueueId));
         _activeStationSeed = "user:onyourwave";
         if (tracks.Count > 0 && !string.IsNullOrWhiteSpace(_sessionId))
             await SendWaveFeedbackAsync("radioStarted", tracks[0].Id, 0, ct);
@@ -188,7 +188,11 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         using JsonDocument doc = await SendAsync(HttpMethod.Post, path,
             new { queue = queued }, ct);
         var tracks = ParseTracks(GetResult(doc.RootElement));
-        foreach (var track in tracks) if (!_waveQueueIds.Contains(track.Id, StringComparer.Ordinal)) _waveQueueIds.Add(track.Id);
+        foreach (var track in tracks)
+        {
+            string queueId = GetRotorQueueId(track);
+            if (!_waveQueueIds.Contains(queueId, StringComparer.Ordinal)) _waveQueueIds.Add(queueId);
+        }
         return tracks;
     }
 
@@ -243,6 +247,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         }
         throw new InvalidOperationException("Не удалось получить прямой поток Яндекс Музыки: " + lastError);
     }
+
+    private static string GetRotorQueueId(VkMusicTrack track) =>
+        string.IsNullOrWhiteSpace(track.ContextId) ? track.Id : track.Id + ":" + track.ContextId;
 
     private static JsonElement GetResult(JsonElement root) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty("result", out var result) ? result : root;
@@ -557,7 +564,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             _activeStationSeed = mix.MixId;
             var first = ParseTracks(result);
             _waveQueueIds.Clear();
-            _waveQueueIds.AddRange(first.Select(t => t.Id));
+            _waveQueueIds.AddRange(first.Select(GetRotorQueueId));
             if (first.Count > 0) await SendWaveFeedbackAsync("radioStarted", first[0].Id, 0, cancellationToken);
             return first;
         }
