@@ -72,6 +72,8 @@ public partial class MainWindow : Window
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
+    private VkMusicWorkspace? ActiveMusicWorkspace =>
+        _yandexMusicWorkspace is { Visibility: Visibility.Visible } ? _yandexMusicWorkspace : _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
     private readonly SemaphoreSlim _standardPlayerGate = new(1, 1);
@@ -2555,20 +2557,11 @@ public partial class MainWindow : Window
                 if (enabled) SetYouTubeFullscreen(true);
                 else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
             };
-            _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
+            _vkMusicWorkspace.ScrollMetricsChanged += UpdateMusicScrollMetrics;
+            _yandexMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
-                if (_activeSection != 0 || _vkMusicWorkspace is null) return;
-                _vkWorkspaceGlobalScrollOffset = Math.Clamp(offset, 0, maximum);
-                _updatingGlobalScrollBar = true;
-                try
-                {
-                    GlobalScrollBar.Minimum = 0;
-                    GlobalScrollBar.Maximum = maximum;
-                    GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
-                    GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset;
-                    GlobalScrollBar.Visibility = maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
-                }
-                finally { _updatingGlobalScrollBar = false; }
+                if (_yandexMusicWorkspace.Visibility == Visibility.Visible)
+                    UpdateMusicScrollMetrics(offset, maximum);
             };
             _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
             RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
@@ -2591,6 +2584,22 @@ public partial class MainWindow : Window
                 "Не удалось подготовить встроенный браузер. Проверьте подключение к интернету и попробуйте запустить приложение ещё раз.\n\n" + ex.Message,
                 "VK Music Desktop", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void UpdateMusicScrollMetrics(double offset, double maximum)
+    {
+        if (_activeSection != 0) return;
+        _vkWorkspaceGlobalScrollOffset = Math.Clamp(offset, 0, maximum);
+        _updatingGlobalScrollBar = true;
+        try
+        {
+            GlobalScrollBar.Minimum = 0;
+            GlobalScrollBar.Maximum = maximum;
+            GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
+            GlobalScrollBar.Value = _vkWorkspaceGlobalScrollOffset;
+            GlobalScrollBar.Visibility = maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        finally { _updatingGlobalScrollBar = false; }
     }
 
     private void UpdateTopDockLayout()
@@ -4281,8 +4290,8 @@ public partial class MainWindow : Window
                 _settingsScrollOffset = Math.Max(0, _settingsScrollOffset - removedHeight);
             if (_activeSection > 0 && _activeSection < 4 && _activeSection != 3)
                 _vuScrollPositions[_activeSection] = Math.Max(0, _vuScrollPositions[_activeSection] - removedHeight);
-            if (_activeSection == 0 && _vkMusicWorkspace is not null)
-                _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
+            if (_activeSection == 0 && ActiveMusicWorkspace is { } musicWorkspace)
+                musicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
             else if (_activeSection == 4)
                 SettingsScrollViewer.ScrollToVerticalOffset(_settingsScrollOffset);
             PageViewport.RenderTransform = Transform.Identity;
@@ -4484,9 +4493,9 @@ public partial class MainWindow : Window
 
     private void ApplyVkWorkspaceGlobalScroll(double value)
     {
-        if (_activeSection != 0 || _vkMusicWorkspace is null) return;
-        _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, _vkMusicWorkspace.ScrollableHeight);
-        _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
+        if (_activeSection != 0 || ActiveMusicWorkspace is not { } musicWorkspace) return;
+        _vkWorkspaceGlobalScrollOffset = Math.Clamp(value, 0, musicWorkspace.ScrollableHeight);
+        musicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
     }
 
     private void GlobalScrollBar_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
