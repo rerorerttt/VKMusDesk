@@ -430,7 +430,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             string lastError = "Qobuz не вернул доступный полный аудиопоток.";
             QobuzStreamDescriptor? previewFallback = null;
 
-            // Qobuz playback in VKMusDesk is FLAC-only: never request MP3 or accept a preview fallback.
+            // Prefer a complete FLAC stream. If Qobuz explicitly marks the account
+            // uncredentialed and returns its playable MPEG preview, keep it as a fallback.
             foreach (int formatId in new[] { 27, 7, 6 })
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -453,19 +454,23 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 });
                 request.Headers.TryAddWithoutValidation("X-Session-Id", _sessionId);
 
-                bool bearerHeaderPresent =
-                    request.Headers.Authorization is { Scheme: var scheme, Parameter: var parameter } &&
-                    scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) &&
-                    !string.IsNullOrWhiteSpace(parameter);
-                bool legacyTokenHeaderPresent =
-                    request.Headers.TryGetValues("X-User-Auth-Token", out IEnumerable<string>? authValues) &&
-                    authValues.Any(value => !string.IsNullOrWhiteSpace(value));
-
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
                     using HttpResponseMessage response = await _http.SendAsync(
                         request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    // Inspect the final request attached to the response, so redirects
+                    // cannot silently hide that the Bearer header was stripped.
+                    HttpRequestMessage? sentRequest = response.RequestMessage;
+                    bool bearerHeaderPresent =
+                        sentRequest?.Headers.Authorization is { Scheme: var scheme, Parameter: var parameter } &&
+                        scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(parameter);
+                    bool legacyTokenHeaderPresent =
+                        sentRequest is not null &&
+                        sentRequest.Headers.TryGetValues("X-User-Auth-Token", out IEnumerable<string>? authValues) &&
+                        authValues.Any(value => !string.IsNullOrWhiteSpace(value));
+
                     string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     timer.Stop();
 
