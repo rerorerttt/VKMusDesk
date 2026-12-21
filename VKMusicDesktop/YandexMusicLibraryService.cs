@@ -43,6 +43,30 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             throw new InvalidOperationException("Авторизация Яндекса не завершена.");
     }
 
+    private async Task<JsonDocument> SendFormAsync(string path, IReadOnlyDictionary<string, string> values, CancellationToken ct = default)
+    {
+        EnsureToken();
+        using var request = new HttpRequestMessage(HttpMethod.Post, ApiBase + path);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", DesktopClientHeader);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
+        request.Content = new FormUrlEncodedContent(values);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        string json = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
+        JsonDocument document = JsonDocument.Parse(json);
+        if (document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
+        {
+            string message = error.TryGetProperty("message", out var msg) ? msg.ToString() : error.ToString();
+            document.Dispose();
+            throw new InvalidOperationException("Яндекс API: " + message);
+        }
+        return document;
+    }
+
     private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body = null,
         CancellationToken ct = default, string? clientHeader = null, bool webRequest = false)
     {
@@ -369,8 +393,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
         string action = currentlySaved ? "remove" : "add";
-        await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/likes/playlists/{action}",
-            new { playlistIds = new[] { playlist.Id } }, cancellationToken);
+        await SendAsync(HttpMethod.Post,
+            $"/users/{Uri.EscapeDataString(_uid)}/likes/playlists/{action}?playlistId={Uri.EscapeDataString(playlist.OwnerId + ":" + playlist.Id)}",
+            new { }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetMyTracksAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -460,7 +485,15 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
-        var tracks = await GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId, cancellationToken);
+        IReadOnlyList<VkMusicTrack> tracks;
+        if (playlist.IsAlbum)
+        {
+            using JsonDocument doc = await SendAsync(HttpMethod.Get,
+                $"/albums/{Uri.EscapeDataString(playlist.Id)}/with-tracks?resumeStream=false&richTracks=false&withListeningFinished=false",
+                ct: cancellationToken);
+            tracks = ParseTracks(GetResult(doc.RootElement));
+        }
+        else tracks = await GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId, cancellationToken);
         return tracks.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
     }
 
@@ -516,12 +549,38 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<PlaylistSaveResult> CreatePlaylistWithTracksAsync(string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        using JsonDocument created = await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/playlists/create",
-            new { title = string.IsNullOrWhiteSpace(title) ? "Подборка" : title }, cancellationToken);
-        string playlistId = FindString(GetResult(created.RootElement), "kind", "id");
+        using JsonDocument created = await SendFormAsync($"/users/{Uri.EscapeDataString(_uid)}/playlists/create",
+            new Dictionary<string, string>
+            {
+                ["title"] = string.IsNullOrWhiteSpace(title) ? "Подборка" : title,
+                ["visibility"] = "private"
+            }, cancellationToken);
+        JsonElement createdResult = GetResult(created.RootElement);
+        string playlistId = FindString(createdResult, "kind");
+        string revision = FindString(createdResult, "revision");
         if (string.IsNullOrWhiteSpace(playlistId))
-            throw new InvalidOperationException("Яндекс создал плейлист без идентификатора; композиции не добавлены.");
-        return new PlaylistSaveResult(true, 0, "Плейлист создан в Яндексе. Добавление треков требует подтверждённой revision.");
+            throw new InvalidOperationException("Яндекс не вернул ID созданного плейлиста.");
+        if (tracks.Count == 0) return new PlaylistSaveResult(true, 0, "Плейлист создан.");
+
+        if (string.IsNullOrWhiteSpace(revision))
+        {
+            using JsonDocument details = await SendAsync(HttpMethod.Get,
+                $"/users/{Uri.EscapeDataString(_uid)}/playlists/{Uri.EscapeDataString(playlistId)}?resumeStream=false&richTracks=false",
+                ct: cancellationToken);
+            revision = FindString(GetResult(details.RootElement), "revision");
+        }
+        if (string.IsNullOrWhiteSpace(revision))
+            throw new InvalidOperationException("Плейлист создан, но Яндекс не вернул revision; треки не добавлялись.");
+
+        var references = tracks.Select(track => new
+        {
+            id = track.Id,
+            albumId = track.ContextId
+        }).ToArray();
+        string diff = JsonSerializer.Serialize(new { op = "insert", at = 0, tracks = references });
+        await SendFormAsync($"/users/{Uri.EscapeDataString(_uid)}/playlists/{Uri.EscapeDataString(playlistId)}/change-relative",
+            new Dictionary<string, string> { ["diff"] = diff, ["revision"] = revision }, cancellationToken);
+        return new PlaylistSaveResult(true, tracks.Count, "Плейлист создан и заполнен.");
     }
 
     public Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default) =>
