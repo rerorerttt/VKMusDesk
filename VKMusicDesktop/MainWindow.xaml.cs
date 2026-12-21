@@ -95,7 +95,9 @@ public partial class MainWindow : Window
     private QobuzStreamServer? _currentQobuzStreamServer;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
-    private QobuzMusicWorkspace? _qobuzMusicWorkspace;
+    private QobuzMusicWorkspace? _qobuzAuthWorkspace;
+    private VkMusicWorkspace? _qobuzMusicWorkspace;
+    private bool _qobuzWorkspaceInitialized;
     private string _selectedMusicProvider = "vk";
     private string _activePlaybackProvider = "vk";
     private IMusicWorkspaceSurface? ActiveMusicWorkspace =>
@@ -2333,7 +2335,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _yandexMusicWorkspace?.Dispose();
-            _qobuzMusicWorkspace?.Dispose();
+            _qobuzAuthWorkspace?.Dispose();
             _qobuzMusicLibrary?.Dispose();
             _currentQobuzStreamServer?.Dispose();
         };
@@ -2695,7 +2697,28 @@ public partial class MainWindow : Window
 
             var qobuzLibrary = new QobuzMusicLibraryService();
             _qobuzMusicLibrary = qobuzLibrary;
-            _qobuzMusicWorkspace = new QobuzMusicWorkspace(qobuzLibrary, PlayQobuzTrackAsync)
+            // Keep the existing Qobuz OAuth dialog/session handler, but render the catalog
+            // through the same provider-neutral workspace used by VK.
+            _qobuzAuthWorkspace = new QobuzMusicWorkspace(qobuzLibrary, PlayQobuzTrackAsync);
+            var qobuzAdapter = new QobuzMusicLibraryAdapter(qobuzLibrary);
+            _qobuzMusicWorkspace = new VkMusicWorkspace(
+                qobuzAdapter,
+                PlayQobuzTrackAsync,
+                () => VkTestPlayPause_Click(this, new RoutedEventArgs()),
+                () => VkTestStop_Click(this, new RoutedEventArgs()),
+                () => VkTestDownload_Click(this, new RoutedEventArgs()),
+                track => Task.FromException(new NotSupportedException("Загрузка Qobuz будет добавлена отдельно; воспроизведение использует lossless-поток.")),
+                (playlist, tracks) => Task.FromException(new NotSupportedException("Загрузка плейлистов Qobuz не включена.")),
+                ApplyVkPlayerSeek,
+                ApplyVkPlayerVolume,
+                ShowTrackSpectrogramAsync,
+                getSimilarTracks: null,
+                statusChanged: message => StatusText.Text = message,
+                prepareTrackStream: null,
+                autoLoadOnLoaded: false,
+                providerName: "Qobuz",
+                providerFeedback: null,
+                embeddedProvider: true)
             {
                 Visibility = Visibility.Collapsed,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -4400,13 +4423,27 @@ public partial class MainWindow : Window
         SelectMusicProvider("qobuz");
         try
         {
-            if (_qobuzMusicWorkspace is not null)
-                await _qobuzMusicWorkspace.EnsureAuthenticatedAsync();
+            if (_qobuzAuthWorkspace is not null)
+                await _qobuzAuthWorkspace.EnsureAuthenticatedAsync();
+            if (_qobuzMusicLibrary?.IsAuthenticated != true || _qobuzMusicWorkspace is null)
+            {
+                SelectMusicProvider("vk");
+                return;
+            }
+
+            if (!_qobuzWorkspaceInitialized)
+            {
+                await _qobuzMusicWorkspace.InitializeAsync();
+                _qobuzWorkspaceInitialized = true;
+            }
         }
-        catch (TaskCanceledException) { }
+        catch (TaskCanceledException)
+        {
+            SelectMusicProvider("vk");
+        }
         catch (Exception ex)
         {
-            StatusText.Text = "Не удалось авторизоваться в Qobuz";
+            StatusText.Text = "Не удалось открыть библиотеку Qobuz";
             MessageBox.Show(ex.Message, "Qobuz", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
