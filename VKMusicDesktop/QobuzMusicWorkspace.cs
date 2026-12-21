@@ -37,7 +37,6 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     private int _queueIndex = -1;
     private VkMusicTrack? _currentTrack;
     private bool _updatingSeek;
-    private bool _downloadEnabled;
     private bool _disposed;
     private Border? _vuMeterHost;
 
@@ -131,8 +130,12 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         var stop = MakeButton("Стоп");
         stop.Click += (_, _) => _stop();
         _downloadButton.Content = "Скачать";
-        _downloadButton.Style = (Style)Application.Current.FindResource(typeof(Button));
         _downloadButton.Margin = new Thickness(4);
+        _downloadButton.Padding = new Thickness(10, 6, 10, 6);
+        _downloadButton.Background = new SolidColorBrush(Color.FromRgb(39, 39, 39));
+        _downloadButton.Foreground = Brushes.White;
+        _downloadButton.BorderBrush = new SolidColorBrush(Color.FromRgb(65, 65, 65));
+        _downloadButton.Cursor = System.Windows.Input.Cursors.Hand;
         _downloadButton.Click += (_, _) => _download();
         controls.Children.Add(previous);
         controls.Children.Add(playPause);
@@ -194,6 +197,8 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         _pageContent.Children.Add(_collectionHost);
         _scrollViewer.Content = _pageContent;
         _scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        _scrollViewer.ScrollChanged += (_, _) =>
+            ScrollMetricsChanged?.Invoke(VerticalOffset, ScrollableHeight);
         root.Children.Add(_scrollViewer);
         Content = root;
     }
@@ -319,7 +324,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);
     public double ViewportHeight => Math.Max(0, _scrollViewer.ViewportHeight);
     public double VerticalOffset => Math.Max(0, _scrollViewer.VerticalOffset);
-    public double ActualWidth => Math.Max(0, ActualWidth);
+    public double ActualWidth => Math.Max(0, base.ActualWidth);
 
     public event Action<double, double>? ScrollMetricsChanged;
     public event Action<bool>? CoverFullScreenChanged;
@@ -375,11 +380,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         _statusChanged(message);
     }
 
-    public void SetDownloadEnabled(bool enabled)
-    {
-        _downloadEnabled = enabled;
-        _downloadButton.IsEnabled = enabled;
-    }
+    public void SetDownloadEnabled(bool enabled) => _downloadButton.IsEnabled = enabled;
 
     public void SetDownloadText(string text) => _downloadButton.Content = text;
 
