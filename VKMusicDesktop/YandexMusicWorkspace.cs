@@ -2491,10 +2491,13 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         line = Regex.Replace(line, @"https?://\S+", " ", RegexOptions.IgnoreCase);
         line = Regex.Replace(line, @"^\s*(?:\d{1,6}\s*[.)]\s*|[•·▪►]\s*)", "");
         line = Regex.Replace(line, @"^\s*(?:альбом|album)\s*[:：\-]?\s*", "", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"^\s*(?:исполнитель|artist)\s*[:：\-]\s*", "", RegexOptions.IgnoreCase);
         line = Regex.Replace(line,
             @"\s+(?:есть ваш лайк|ваш лайк|liked by you|you liked this|saved to library|added to library)\s*$",
             "", RegexOptions.IgnoreCase);
         line = Regex.Replace(line, @"^\s*(?:год|year|release year)\s*[:：]\s*", "", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"[\(\[]\s*(?:19|20)\d{2}\s*[\)\]]", " ");
+        line = Regex.Replace(line, @"\s+(?:19|20)\d{2}\s*$", "");
         return Regex.Replace(line, @"\s+", " ").Trim();
     }
 
