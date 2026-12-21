@@ -484,7 +484,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         JsonElement result = GetResult(doc.RootElement);
         _sessionId = FindString(result, "radioSessionId", "radio_session_id");
         _batchId = FindString(result, "batchId", "batch_id");
-        var tracks = ParseTracks(result);
+        var tracks = ParseTracks(result, requirePlayableTracks: true);
         Diagnostic("MY_WAVE_INITIAL_BATCH_PARSED", "/rotor/session/new", new
         {
             seed = waveSeed, session_received = !string.IsNullOrWhiteSpace(_sessionId),
@@ -516,7 +516,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         JsonElement batchResult = GetResult(doc.RootElement);
         string nextBatchId = FindString(batchResult, "batchId", "batch_id");
         if (!string.IsNullOrWhiteSpace(nextBatchId)) _batchId = nextBatchId;
-        var tracks = ParseTracks(batchResult);
+        var tracks = ParseTracks(batchResult, requirePlayableTracks: true);
         Diagnostic("MY_WAVE_NEXT_BATCH_PARSED", "/rotor/session/{id}/tracks", new
         {
             requested_queue_count = queued.Length, parsed_count = tracks.Count,
@@ -1014,33 +1014,40 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return "";
     }
 
-    private static List<VkMusicTrack> ParseTracks(JsonElement node, bool preserveAlbumVariants = false)
+    private static List<VkMusicTrack> ParseTracks(JsonElement node, bool preserveAlbumVariants = false, bool requirePlayableTracks = false)
     {
         var tracks = new List<VkMusicTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        CollectTracks(node, tracks, seen, preserveAlbumVariants);
+        CollectTracks(node, tracks, seen, preserveAlbumVariants, requirePlayableTracks);
         return tracks;
     }
 
     private static void CollectTracks(JsonElement node, List<VkMusicTrack> tracks,
-        HashSet<string> seen, bool preserveAlbumVariants = false)
+        HashSet<string> seen, bool preserveAlbumVariants = false, bool requirePlayableTracks = false)
     {
         if (node.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in node.EnumerateArray()) CollectTracks(item, tracks, seen, preserveAlbumVariants);
+            foreach (var item in node.EnumerateArray()) CollectTracks(item, tracks, seen, preserveAlbumVariants, requirePlayableTracks);
             return;
         }
         if (node.ValueKind != JsonValueKind.Object) return;
         if (node.TryGetProperty("track", out var nestedTrack) && nestedTrack.ValueKind == JsonValueKind.Object)
         {
-            CollectTracks(nestedTrack, tracks, seen, preserveAlbumVariants);
+            CollectTracks(nestedTrack, tracks, seen, preserveAlbumVariants, requirePlayableTracks);
             return;
         }
         string id = FindDirect(node, "id", "trackId");
         string title = FindDirect(node, "title", "name");
         string durationText = FindDirect(node, "durationMs", "duration");
         bool hasTrackArtists = node.TryGetProperty("artists", out var trackArtists) && trackArtists.ValueKind == JsonValueKind.Array;
-        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title))
+        double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out double parsedDuration) ? parsedDuration : 0;
+        if (duration > 10000) duration /= 1000d;
+        bool hasPositiveTrackId = long.TryParse(id, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out long numericTrackId) && numericTrackId > 0;
+        bool isPlayableTrack = hasPositiveTrackId && duration > 0;
+        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
+            (!requirePlayableTracks || isPlayableTrack))
         {
             string artist = hasTrackArtists
                 ? string.Join(", ", trackArtists.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0))
@@ -1053,9 +1060,6 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                     artist = string.Join(", ", artistValue.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0));
             }
             if (string.IsNullOrWhiteSpace(artist)) artist = FindDirect(node, "artistName");
-            double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : 0;
-            if (duration > 10000) duration /= 1000d;
             string cover = FindDirect(node, "coverUri", "ogImage");
             if (string.IsNullOrWhiteSpace(cover) && node.TryGetProperty("cover", out JsonElement coverObject) && coverObject.ValueKind == JsonValueKind.Object)
             {
@@ -1074,7 +1078,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
         }
         foreach (JsonProperty p in node.EnumerateObject())
-            if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen, preserveAlbumVariants);
+            if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen, preserveAlbumVariants, requirePlayableTracks);
     }
 
     private static string FindDirect(JsonElement node, params string[] names)
