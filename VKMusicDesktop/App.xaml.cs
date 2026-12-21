@@ -51,7 +51,8 @@ internal static class AppLog
     }
 
     private static bool IsAllowedSource(string source) =>
-        source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or "YANDEX_DIAGNOSTICS" or "PERFORMANCE";
+        source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or
+            "YANDEX_DIAGNOSTICS" or "YANDEX_ASIO" or "PERFORMANCE";
 
     // Redact private account/library/device data at the single file-writing boundary.
     // Structured diagnostic fields are kept only when they are not personal or secret.
@@ -72,6 +73,7 @@ internal static class AppLog
             safe = Regex.Replace(safe, @"(?i)([""']?(?:access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password|passwd|secret|client_secret|sign|session[_-]?id|batch[_-]?id)[""']?\s*[:=]\s*[""']?)[^""'\s,;&}]+", "$1[REDACTED]");
             safe = Regex.Replace(safe, @"(?i)[A-Z]:\\Users\\[^\\/'""\s]+", "[USER_PROFILE]");
             safe = Regex.Replace(safe, @"(?i)(/users/)[^/?\s""']+", "$1[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)https?://[^\s""'<>]+", "[URL]");
             safe = Regex.Replace(safe, @"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[EMAIL]");
             safe = Regex.Replace(safe, @"(?i)([?&][^=&#\s]+)=([^&#\s]+)", "$1=[REDACTED]");
             return safe;
@@ -159,6 +161,36 @@ internal static class AppLog
     }
 
     public static void ConfigureNativeCrashDumps() { }
+}
+
+// Dedicated, privacy-filtered diagnostics for the Yandex -> LibVLC -> ASIO path.
+internal static class YandexAsioDiagnostics
+{
+    public static void Write(string eventName, object? details = null)
+    {
+        if (!AppLog.IsEnabled) return;
+        try
+        {
+            AppLog.Write("YANDEX_ASIO", JsonSerializer.Serialize(new
+            {
+                event_name = eventName,
+                timestamp_utc = DateTimeOffset.UtcNow,
+                process_id = Environment.ProcessId,
+                thread_id = Environment.CurrentManagedThreadId,
+                details
+            }));
+        }
+        catch { }
+    }
+
+    public static void WriteException(string eventName, Exception exception, object? details = null) =>
+        Write(eventName, new
+        {
+            details,
+            exception_type = exception.GetType().FullName,
+            hresult = exception.HResult,
+            exception = exception.ToString()
+        });
 }
 
 internal static class PerformanceLog
