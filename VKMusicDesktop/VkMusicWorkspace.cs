@@ -2376,7 +2376,7 @@ internal class VkMusicWorkspace : UserControl
         _backButton.Visibility = Visibility.Collapsed;
         await RunLoadAsync(async () =>
         {
-            IReadOnlyList<VkMusicPlaylist> albums = await _library.GetMyAlbumsAsync(count: 500);
+            IReadOnlyList<VkMusicPlaylist> albums = await _library.GetMyAlbumsAsync(count: 1000);
             ShowPlaylists(albums, true, "Альбомы моей коллекции");
         }, "Загрузка альбомов коллекции…");
     }
