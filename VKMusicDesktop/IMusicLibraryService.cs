@@ -2,7 +2,7 @@ using System.Threading;
 
 namespace VKMusicDesktop;
 
-internal interface IMusicLibraryService
+internal interface IVkMusicLibraryService
 {
     int SimilarPlaylistMaxTracks { get; set; }
     Task<long> GetUserIdAsync(CancellationToken cancellationToken = default);
