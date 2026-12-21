@@ -482,7 +482,7 @@ internal sealed class QobuzLoginDialog : Window
         root.Children.Add(_browser);
 
         var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
-        _status.Text = "Войдите в свой аккаунт Qobuz в открывшемся окне.";
+        _status.Text = "Войдите в Qobuz. Если появится экран подтверждения входа, нажмите «Назад», чтобы завершить авторизацию.";
         _status.Foreground = new SolidColorBrush(Color.FromRgb(175, 175, 175));
         _status.VerticalAlignment = VerticalAlignment.Center;
         footer.Children.Add(_status);
