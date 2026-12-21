@@ -69,14 +69,19 @@ public partial class MainWindow : Window
     private ToolTip? _vkSeekPreviewToolTip;
     private double _vkWorkspaceGlobalScrollOffset;
     private double _yandexWorkspaceGlobalScrollOffset;
+    private double _qobuzWorkspaceGlobalScrollOffset;
     private double ActiveWorkspaceGlobalScrollOffset
     {
         get => string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-            ? _yandexWorkspaceGlobalScrollOffset : _vkWorkspaceGlobalScrollOffset;
+            ? _yandexWorkspaceGlobalScrollOffset
+            : string.Equals(_selectedMusicProvider, "qobuz", StringComparison.OrdinalIgnoreCase)
+                ? _qobuzWorkspaceGlobalScrollOffset : _vkWorkspaceGlobalScrollOffset;
         set
         {
             if (string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase))
                 _yandexWorkspaceGlobalScrollOffset = value;
+            else if (string.Equals(_selectedMusicProvider, "qobuz", StringComparison.OrdinalIgnoreCase))
+                _qobuzWorkspaceGlobalScrollOffset = value;
             else
                 _vkWorkspaceGlobalScrollOffset = value;
         }
@@ -84,17 +89,25 @@ public partial class MainWindow : Window
     private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
     private YandexMusicLibraryService? _yandexMusicLibrary;
+    private QobuzMusicLibraryService? _qobuzMusicLibrary;
     private VkMusicTrack? _currentYandexTrack;
+    private VkMusicTrack? _currentQobuzTrack;
+    private QobuzStreamServer? _currentQobuzStreamServer;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
+    private QobuzMusicWorkspace? _qobuzMusicWorkspace;
     private string _selectedMusicProvider = "vk";
     private string _activePlaybackProvider = "vk";
     private IMusicWorkspaceSurface? ActiveMusicWorkspace =>
         string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-            ? _yandexMusicWorkspace : _vkMusicWorkspace;
+            ? _yandexMusicWorkspace
+            : string.Equals(_selectedMusicProvider, "qobuz", StringComparison.OrdinalIgnoreCase)
+                ? _qobuzMusicWorkspace : _vkMusicWorkspace;
     private IMusicWorkspaceSurface? PlaybackOwnerWorkspace =>
         string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-            ? _yandexMusicWorkspace : _vkMusicWorkspace;
+            ? _yandexMusicWorkspace
+            : string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase)
+                ? _qobuzMusicWorkspace : _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
     private readonly SemaphoreSlim _standardPlayerGate = new(1, 1);
@@ -2289,7 +2302,13 @@ public partial class MainWindow : Window
             }
         };
         Loaded += MainWindow_Loaded;
-        Closed += (_, _) => _yandexMusicWorkspace?.Dispose();
+        Closed += (_, _) =>
+        {
+            _yandexMusicWorkspace?.Dispose();
+            _qobuzMusicWorkspace?.Dispose();
+            _qobuzMusicLibrary?.Dispose();
+            _currentQobuzStreamServer?.Dispose();
+        };
     }
 
     private async Task EnsureWebView2RuntimeAsync()
@@ -2645,12 +2664,29 @@ public partial class MainWindow : Window
             _yandexMusicWorkspace.Margin = new Thickness(0);
             ContentHost.Children.Add(_yandexMusicWorkspace);
             Panel.SetZIndex(_yandexMusicWorkspace, 11);
+
+            var qobuzLibrary = new QobuzMusicLibraryService();
+            _qobuzMusicLibrary = qobuzLibrary;
+            _qobuzMusicWorkspace = new QobuzMusicWorkspace(qobuzLibrary, PlayQobuzTrackAsync)
+            {
+                Visibility = Visibility.Collapsed,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Margin = new Thickness(0)
+            };
+            ContentHost.Children.Add(_qobuzMusicWorkspace);
+            Panel.SetZIndex(_qobuzMusicWorkspace, 12);
             _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
                 if (enabled) SetYouTubeFullscreen(true);
                 else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
             };
             _yandexMusicWorkspace.CoverFullScreenChanged += enabled =>
+            {
+                if (enabled) SetYouTubeFullscreen(true);
+                else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
+            };
+            _qobuzMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
                 if (enabled) SetYouTubeFullscreen(true);
                 else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
@@ -2663,6 +2699,11 @@ public partial class MainWindow : Window
             _yandexMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_yandexMusicWorkspace.Visibility == Visibility.Visible)
+                    UpdateMusicScrollMetrics(offset, maximum);
+            };
+            _qobuzMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
+            {
+                if (_qobuzMusicWorkspace.Visibility == Visibility.Visible)
                     UpdateMusicScrollMetrics(offset, maximum);
             };
             _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
