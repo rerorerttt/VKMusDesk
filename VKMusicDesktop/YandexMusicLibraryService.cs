@@ -17,8 +17,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 {
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
-    private const string FileInfoCodecs = "flac,flac-mp4,aac-mp4,he-aac-mp4,aac,he-aac,mp3";
-    private const string AsioFileInfoCodecs = "mp3";
+    private const string FileInfoCodecs = "flac,mp3,aac,he-aac,flac-mp4,aac-mp4,he-aac-mp4";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
     // /get-file-info validates the signed request against this exact desktop client identity.
     private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.95.0";
@@ -41,7 +40,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         _token = (token ?? "").Trim();
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.37");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.39");
     }
 
     private static void Diagnostic(string stage, string endpoint, object? details = null)
@@ -152,7 +151,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
-        request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.37");
+        request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.39");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         request.Content = new FormUrlEncodedContent(values);
         var timer = Stopwatch.StartNew();
@@ -576,18 +575,16 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             payload, ct, clientHeader: DesktopClientHeader);
     }
 
-    public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default, bool asioCompatible = false)
+    public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
     {
         const string transport = "raw";
-        string codecs = asioCompatible ? AsioFileInfoCodecs : FileInfoCodecs;
-        string[] qualities = asioCompatible
-            ? new[] { "nq", "lq" }
-            : new[] { "lossless", "hq", "nq", "lq" };
+        string codecs = FileInfoCodecs;
+        string[] qualities = { "lossless", "hq", "nq", "lq" };
         ct.ThrowIfCancellationRequested();
 
         // Keep the exact album-qualified reference from the collection all the
-        // way into the signed file-info request. Yandex uses this pair to select
-        // the intended edition when a track ID appears on multiple albums.
+        // way into the signed file-info request. Prefer FLAC, then MP3/AAC;
+        // MP4-only variants remain a final fallback for tracks without a raw codec.
         string requestTrackId = string.IsNullOrWhiteSpace(track.ContextId)
             ? track.Id : track.Id + ":" + track.ContextId;
         string lastError = "Яндекс не вернул данные потока.";
@@ -642,11 +639,6 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 }
 
                 string codec = FindDirect(info, "codec").ToLowerInvariant();
-                if (asioCompatible && !string.Equals(codec, "mp3", StringComparison.Ordinal))
-                {
-                    lastError = "Для ASIO Яндекс не предложил MP3.";
-                    continue;
-                }
                 if (string.IsNullOrWhiteSpace(codec) ||
                     !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
                     uri.Scheme != Uri.UriSchemeHttps)
@@ -658,7 +650,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 Diagnostic("DIRECT_STREAM_RESOLVED", "/get-file-info", new
                 {
                     track_id = track.Id, album_context_id = track.ContextId, response_track_id = responseTrackId,
-                    title = track.Title, artist = track.Artist, codec, quality, asio_compatible = asioCompatible,
+                    title = track.Title, artist = track.Artist, codec, quality,
                     https_url_received = true
                 });
                 return track with { StreamUrl = url, StreamCodec = codec };
@@ -672,7 +664,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         Diagnostic("DIRECT_STREAM_RESOLUTION_FAILED", "/get-file-info", new
         {
             track_id = track.Id, album_context_id = track.ContextId, title = track.Title,
-            artist = track.Artist, asio_compatible = asioCompatible, last_error = lastError
+            artist = track.Artist, last_error = lastError
         });
         throw new InvalidOperationException("Не удалось получить прямой поток Яндекс Музыки: " + lastError);
     }
@@ -1124,9 +1116,9 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     public async Task<string> AddTrackToMyMusicAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        await SendAsync(HttpMethod.Post,
-            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/add?trackId={Uri.EscapeDataString(track.Id)}",
-            new { }, cancellationToken);
+        await SendFormAsync(
+            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/add-multiple",
+            new Dictionary<string, string> { ["track-ids"] = track.Id }, cancellationToken);
         return track.Id;
     }
 
@@ -1134,18 +1126,20 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
         string id = savedCopyIdentity.Contains('_') ? savedCopyIdentity[(savedCopyIdentity.LastIndexOf('_') + 1)..] : savedCopyIdentity;
-        await SendAsync(HttpMethod.Post,
-            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/remove?trackId={Uri.EscapeDataString(id)}",
-            new { }, cancellationToken);
+        await SendFormAsync(
+            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/remove",
+            new Dictionary<string, string> { ["track-ids"] = id }, cancellationToken);
     }
 
     public async Task TogglePlaylistInMyMusicAsync(VkMusicPlaylist playlist, bool currentlySaved, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        string action = currentlySaved ? "remove" : "add";
-        await SendAsync(HttpMethod.Post,
-            $"/users/{Uri.EscapeDataString(_uid)}/likes/playlists/{action}?playlistId={Uri.EscapeDataString(playlist.OwnerId + ":" + playlist.Id)}",
-            new { }, cancellationToken);
+        string entityType = playlist.IsAlbum ? "album" : "playlist";
+        string action = currentlySaved ? "remove" : "add-multiple";
+        string entityId = playlist.IsAlbum ? playlist.Id : playlist.OwnerId + ":" + playlist.Id;
+        await SendFormAsync(
+            $"/users/{Uri.EscapeDataString(_uid)}/likes/{entityType}s/{action}",
+            new Dictionary<string, string> { [entityType + "-ids"] = entityId }, cancellationToken);
     }
 
     public Task<IReadOnlyList<VkMusicTrack>> GetMyTracksAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -1245,7 +1239,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             using JsonDocument collection = await SendAsync(HttpMethod.Get,
                 "/landing-blocks/collection/playlists-liked-and-playlists-created?count=500",
                 ct: cancellationToken, clientHeader: DesktopClientHeader);
-            items = ParsePlaylists(GetResult(collection.RootElement));
+            items = ParsePlaylists(GetResult(collection.RootElement))
+                .Select(item => item with { IsSaved = true }).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1258,7 +1253,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             {
                 using JsonDocument owned = await SendAsync(HttpMethod.Get,
                     $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
-                items = ParsePlaylists(GetResult(owned.RootElement));
+                items = ParsePlaylists(GetResult(owned.RootElement))
+                    .Select(item => item with { IsSaved = true }).ToList();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1269,22 +1265,21 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             }
         }
 
-        return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray(), items.Count);
+        return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 1000)).ToArray(), items.Count);
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        // Build the collection from authoritative liked-album and pre-save
-        // endpoints. Each source is independent: an empty/unsupported pre-save
-        // response must never hide albums already returned by likes.
         var items = new List<VkMusicPlaylist>();
         var errors = new List<string>();
+
         try
         {
             using JsonDocument liked = await SendAsync(HttpMethod.Get,
                 $"/users/{Uri.EscapeDataString(_uid)}/likes/albums?rich=true", ct: cancellationToken);
-            items.AddRange(ParsePlaylists(GetResult(liked.RootElement), true));
+            items.AddRange(ParsePlaylists(GetResult(liked.RootElement), true)
+                .Select(album => album with { IsSaved = true }));
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add(ex.Message); }
 
@@ -1293,18 +1288,30 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             using JsonDocument presaves = await SendAsync(HttpMethod.Get,
                 $"/users/{Uri.EscapeDataString(_uid)}/presaves?includeReleased=true&includeUpcoming=true",
                 ct: cancellationToken);
-            items.AddRange(ParsePlaylists(GetResult(presaves.RootElement), true));
+            items.AddRange(ParsePlaylists(GetResult(presaves.RootElement), true)
+                .Select(album => album with { IsSaved = true }));
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add(ex.Message); }
 
-        // Albums referenced by liked tracks are part of the user's practical
-        // music collection too. The full /tracks models contain their complete
-        // album metadata even when /likes/albums returns only explicit album likes.
+        // Playlists liked by the user and playlists created by the user belong
+        // to the same visible "Albums" collection in this workspace.
+        try
+        {
+            var playlistPage = await GetMyPlaylistsPageAsync(0, 1000, cancellationToken);
+            items.AddRange(playlistPage.Items.Select(playlist => playlist with { IsSaved = true }));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            errors.Add(ex.Message);
+        }
+
+        // Keep album entries associated with liked tracks discoverable, but
+        // distinguish them from albums explicitly saved to the user's collection.
         try
         {
             _ = await GetLikedTracksByOffsetAsync(0, 200, cancellationToken);
             if (_likedAlbumModelsCache is { Count: > 0 })
-                items.AddRange(_likedAlbumModelsCache);
+                items.AddRange(_likedAlbumModelsCache.Select(album => album with { IsSaved = false }));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1312,19 +1319,28 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         }
 
         if (items.Count == 0 && errors.Count > 0)
-            throw new InvalidOperationException("Не удалось загрузить альбомы коллекции Яндекса: " +
+            throw new InvalidOperationException("Не удалось загрузить коллекцию Яндекса: " +
                 string.Join("; ", errors));
 
-        Diagnostic("ALBUM_COLLECTION_PARSED", "likes/albums + presaves", new
+        var unique = items
+            .GroupBy(item => item.IsAlbum
+                ? "album:" + item.Id
+                : "playlist:" + item.OwnerId + ":" + item.Id, StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(item => item.IsSaved).First())
+            .ToArray();
+
+        Diagnostic("ALBUM_COLLECTION_PARSED", "likes/albums + presaves + playlists", new
         {
             raw_parsed_count = items.Count,
-            unique_count = items.Select(album => album.Id).Distinct(StringComparer.Ordinal).Count(),
-            albums = items.Take(100).Select(album => new { album.Id, album.Title, album.Artist, album.IsAlbum }).ToArray(),
+            unique_count = unique.Length,
+            saved_count = unique.Count(item => item.IsSaved),
+            albums = unique.Take(100).Select(item => new
+            {
+                item.Id, item.OwnerId, item.Title, item.Artist, item.IsAlbum, item.IsSaved
+            }).ToArray(),
             errors
         });
-        return items
-            .GroupBy(album => album.Id, StringComparer.Ordinal)
-            .Select(group => group.First())
+        return unique
             .Skip(Math.Max(0, offset))
             .Take(Math.Clamp(count, 1, 1000))
             .ToArray();
@@ -1616,7 +1632,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectPlaylistKinds(property.Value, kinds);
     }
 
-    private static string NormalizeYandexCover(string cover)
+    private static string NormalizeYandexCover(string cover, string size = "400x400")
     {
         cover = (cover ?? "").Trim();
         if (string.IsNullOrWhiteSpace(cover)) return "";
@@ -1625,7 +1641,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         else if (!Uri.TryCreate(cover, UriKind.Absolute, out Uri? uri) ||
                  (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             cover = "https://" + cover.TrimStart('/');
-        return cover.Replace("%%", "400x400", StringComparison.Ordinal);
+        return cover.Replace("%%", size, StringComparison.Ordinal);
     }
 
     private static List<VkMusicPlaylist> ParseAlbumsFromTracks(JsonElement node)
@@ -1663,6 +1679,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                         album.TryGetProperty("cover", out JsonElement coverObject) &&
                         coverObject.ValueKind == JsonValueKind.Object)
                         cover = FindDirect(coverObject, "uri");
+                    string fullCover = NormalizeYandexCover(cover, "orig");
                     cover = NormalizeYandexCover(cover);
                     string artist = "";
                     if (album.TryGetProperty("artists", out JsonElement albumArtists) &&
@@ -1674,7 +1691,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     int.TryParse(FindDirect(album, "trackCount"), NumberStyles.Integer,
                         CultureInfo.InvariantCulture, out int trackCount);
                     items.Add(new VkMusicPlaylist(id, "", title, "", cover, trackCount,
-                        IsAlbum: true, FullCoverUrl: cover, Artist: artist));
+                        IsAlbum: true, FullCoverUrl: fullCover, Artist: artist));
                 }
             }
 
@@ -1721,12 +1738,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                         coverItems.ValueKind == JsonValueKind.Array && coverItems.GetArrayLength() > 0)
                         cover = coverItems[0].ToString();
                 }
+                string fullCover = NormalizeYandexCover(cover, "orig");
                 cover = NormalizeYandexCover(cover);
                 int.TryParse(FindDirect(current, "trackCount", "tracksCount"), out int trackCount);
                 string identity = (albums ? "album:" : owner + ":") + id;
                 if (seen.Add(identity))
                     items.Add(new VkMusicPlaylist(id, owner, title, FindDirect(current, "description"),
-                        cover, trackCount, IsAlbum: albums));
+                        cover, trackCount, IsAlbum: albums, FullCoverUrl: fullCover));
             }
             foreach (JsonProperty property in current.EnumerateObject())
                 if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) Walk(property.Value);
