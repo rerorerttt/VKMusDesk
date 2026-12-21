@@ -264,8 +264,8 @@
 
 ## Текущая опорная версия
 
-- Кодовая ветка: [MusDesk-0.00243](https://github.com/rerorerttt/VKMusDesk/tree/MusDesk-0.00243).
-- Кодовый commit, прошедший CI: `018d38f1e4387ea8c0a703213635caf36806f21b`.
-- CI: [run 50733056915](https://github.com/rerorerttt/VKMusDesk/actions/runs/50733056915), conclusion `success`.
-- Artifact: `VKMusicDesktop-0.2.43-win-x64`.
-- Main содержит документацию и историю ошибок; исходники приложения версии 0.2.43 остаются в feature branch, это не merge кода в main.
+- Кодовая ветка: [MusDesk-0.00245](https://github.com/rerorerttt/VKMusDesk/tree/MusDesk-0.00245).
+- Кодовый commit, прошедший CI: `2cf0bab8318b1b5d1368e14233f95acac3be894d`.
+- CI: [run 50746872727](https://github.com/rerorerttt/VKMusDesk/actions/runs/50746872727), conclusion `success`.
+- Artifact: `VKMusicDesktop-0.2.45-win-x64`.
+- Пользователь подтвердил устранение прочерков в плейлистах Яндекс.Музыки; исправление зафиксировано в журнале. Исходники приложения остаются в feature branch, в main обновлена только документация/история ошибок.
