@@ -137,6 +137,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private int _searchPreviewGeneration;
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
     private bool _playbackHistoryLoaded;
+    private TextBox? _donorImportLoginBox;
+    private TextBlock? _donorImportStatus;
+    private StackPanel? _donorImportPreviewHost;
+    private IReadOnlyList<VkMusicPlaylist> _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
+    private bool _donorImportBusy;
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
     private bool _artistMixesLoaded;
     private Task<IReadOnlyList<VkMusicArtistMix>>? _artistMixesLoadTask;
@@ -725,6 +730,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal);
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -741,7 +747,13 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var history = MakeNavButton("История");
         history.Click += async (_, _) => await LoadHistoryAsync();
         Grid.SetColumn(history, 2); grid.Children.Add(history);
-        int backColumn = 3;
+        if (hasProviderAlbums)
+        {
+            var import = MakeNavButton("Импорт");
+            import.Click += (_, _) => ShowDonorImportView();
+            Grid.SetColumn(import, 3); grid.Children.Add(import);
+        }
+        int backColumn = 4;
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
@@ -795,7 +807,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         searchPanel.Children.Add(searchButton);
 
         Grid.SetRow(searchPanel, 1);
-        Grid.SetColumnSpan(searchPanel, 5);
+        Grid.SetColumnSpan(searchPanel, 6);
         grid.Children.Add(searchPanel);
 
         return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
@@ -2338,6 +2350,178 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 RefreshTrackSaveButtons(currentTrack);
             SetStatus(tracks.Count + " треков загружено");
         }, "Загрузка моей музыки…");
+    }
+
+    private void ShowDonorImportView()
+    {
+        if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal)) return;
+        SaveCatalogPageForBack();
+        ResetPlaylistCatalog();
+        _isHistoryView = false;
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
+        _openedPlaylist = null;
+        _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
+        _donorImportBusy = false;
+        _backButton.Visibility = Visibility.Visible;
+        _content.Children.Clear();
+
+        var page = new StackPanel { Margin = new Thickness(4, 8, 4, 20) };
+        page.Children.Add(new TextBlock
+        {
+            Text = "Импорт альбомов из Яндекс.Музыки",
+            FontSize = 23, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 8)
+        });
+        page.Children.Add(new TextBlock
+        {
+            Text = "Введите логин профиля-донора. Вход в аккаунт донора не требуется: поиск профиля выполняется без его авторизации, а добавление — в ваш текущий аккаунт.",
+            FontSize = 12, TextWrapping = TextWrapping.Wrap,
+            Foreground = Brush("#A1A1A1"), Margin = new Thickness(0, 0, 0, 14)
+        });
+
+        var inputRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _donorImportLoginBox = new TextBox
+        {
+            Height = 38, MinWidth = 180, Padding = new Thickness(11, 7, 11, 7),
+            Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
+            BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1),
+            CaretBrush = Brush("#F5F5F5"), FontSize = 13,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        _donorImportLoginBox.ToolTip = "Логин Яндекс.Музыки без ссылки";
+        _donorImportLoginBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter) await SearchDonorAlbumsAsync();
+        };
+        Grid.SetColumn(_donorImportLoginBox, 0);
+        inputRow.Children.Add(_donorImportLoginBox);
+        var findButton = MakeButton("Найти альбомы", 142, true);
+        findButton.Margin = new Thickness(8, 0, 0, 0);
+        findButton.Click += async (_, _) => await SearchDonorAlbumsAsync();
+        Grid.SetColumn(findButton, 1);
+        inputRow.Children.Add(findButton);
+        page.Children.Add(inputRow);
+
+        _donorImportStatus = new TextBlock
+        {
+            Text = "Введите логин и нажмите «Найти альбомы».",
+            FontSize = 12, Foreground = Brush("#A1A1A1"),
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
+        };
+        page.Children.Add(_donorImportStatus);
+        _donorImportPreviewHost = new StackPanel();
+        page.Children.Add(_donorImportPreviewHost);
+        _content.Children.Add(page);
+        SetStatus("Импорт альбомов: ожидается логин донора");
+    }
+
+    private async Task SearchDonorAlbumsAsync()
+    {
+        if (_donorImportBusy || _donorImportLoginBox is null ||
+            _donorImportStatus is null || _donorImportPreviewHost is null) return;
+        string login = _donorImportLoginBox.Text.Trim();
+        if (login.Length == 0)
+        {
+            _donorImportStatus.Text = "Введите логин Яндекс.Музыки.";
+            return;
+        }
+
+        _donorImportBusy = true;
+        _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
+        _donorImportPreviewHost.Children.Clear();
+        _donorImportStatus.Text = "Ищем профиль и загружаем его сохранённые альбомы…";
+        try
+        {
+            IReadOnlyList<VkMusicPlaylist> albums = await _service.GetDonorSavedAlbumsAsync(login);
+            _donorImportAlbums = albums;
+            if (albums.Count == 0)
+            {
+                _donorImportStatus.Text = "Профиль найден, но Яндекс не вернул доступных сохранённых альбомов. Проверьте логин или ограничения доступа к коллекции.";
+                SetStatus("У донора не найдено доступных сохранённых альбомов");
+                return;
+            }
+
+            string firstTwo = string.Join("\n", albums.Take(2).Select((album, index) =>
+                (index + 1).ToString(CultureInfo.InvariantCulture) + ". " + album.Title +
+                (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist)));
+            _donorImportStatus.Text = $"Найдено сохранённых альбомов: {albums.Count}. Первые два:\n{firstTwo}\n\nИмпортировать все найденные альбомы в вашу коллекцию?";
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            var yes = MakeButton("Да, импортировать все", 190, true);
+            yes.Click += async (_, _) => await ConfirmDonorAlbumImportAsync();
+            var no = MakeButton("Нет", 76);
+            no.Click += (_, _) =>
+            {
+                _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
+                _donorImportPreviewHost?.Children.Clear();
+                if (_donorImportStatus is not null) _donorImportStatus.Text = "Импорт отменён.";
+                SetStatus("Импорт альбомов отменён");
+            };
+            actions.Children.Add(yes);
+            actions.Children.Add(no);
+            _donorImportPreviewHost.Children.Add(actions);
+            SetStatus($"Найдено альбомов донора: {albums.Count}. Ожидается подтверждение.");
+        }
+        catch (Exception ex)
+        {
+            _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
+            _donorImportStatus.Text = "Не удалось получить коллекцию донора: " + ex.Message;
+            SetStatus("Импорт альбомов: ошибка поиска");
+        }
+        finally
+        {
+            _donorImportBusy = false;
+        }
+    }
+
+    private async Task ConfirmDonorAlbumImportAsync()
+    {
+        if (_donorImportBusy || _donorImportAlbums.Count == 0 ||
+            _donorImportStatus is null || _donorImportPreviewHost is null) return;
+        VkMusicPlaylist[] albums = _donorImportAlbums.Where(album =>
+            album.IsAlbum && !string.IsNullOrWhiteSpace(album.Id)).ToArray();
+        if (albums.Length == 0) return;
+
+        _donorImportBusy = true;
+        _donorImportPreviewHost.Children.Clear();
+        int imported = 0;
+        var errors = new List<string>();
+        try
+        {
+            for (int i = 0; i < albums.Length; i++)
+            {
+                VkMusicPlaylist album = albums[i];
+                _donorImportStatus.Text = $"Добавление альбомов: {i + 1} из {albums.Length} — {album.Title}";
+                try
+                {
+                    await _library.TogglePlaylistInMyMusicAsync(album, currentlySaved: false);
+                    imported++;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(album.Title + ": " + ex.Message);
+                }
+            }
+
+            _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
+            string message = $"Импорт завершён. Добавлено запросами: {imported} из {albums.Length}.";
+            if (errors.Count > 0)
+                message += "\nНе удалось добавить: " + string.Join("; ", errors.Take(5)) +
+                    (errors.Count > 5 ? $" и ещё {errors.Count - 5}." : ".");
+            _donorImportStatus.Text = message;
+            SetStatus($"Импорт альбомов завершён: {imported}/{albums.Length}");
+        }
+        finally
+        {
+            _donorImportBusy = false;
+        }
     }
 
     private async Task LoadHistoryAsync()

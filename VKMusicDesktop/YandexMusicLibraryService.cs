@@ -1543,6 +1543,61 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         }
     }
 
+    /// <summary>
+    /// Reads another user's public profile without donor authentication, then requests
+    /// that user's saved albums using only the currently signed-in app account token.
+    /// </summary>
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetDonorSavedAlbumsAsync(
+        string donorLogin, CancellationToken cancellationToken = default)
+    {
+        string login = (donorLogin ?? "").Trim().TrimStart('@');
+        if (string.IsNullOrWhiteSpace(login))
+            throw new InvalidOperationException("Введите логин Яндекс.Музыки.");
+
+        // Resolve the donor login anonymously. Never attach the current OAuth token
+        // to this request and never open an OAuth flow for the donor.
+        using var profileRequest = new HttpRequestMessage(HttpMethod.Get,
+            ApiBase + "/users/" + Uri.EscapeDataString(login));
+        profileRequest.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", WebClientHeader);
+        profileRequest.Headers.TryAddWithoutValidation("Accept", "application/json");
+        var profileTimer = Stopwatch.StartNew();
+        using HttpResponseMessage profileResponse = await _http.SendAsync(
+            profileRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        string profileJson = await profileResponse.Content.ReadAsStringAsync(cancellationToken);
+        profileTimer.Stop();
+        DiagnosticApiResponse("GET", "/users/{login}", profileResponse, profileJson, profileTimer.ElapsedMilliseconds);
+        if (!profileResponse.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"Не удалось найти профиль Яндекс.Музыки «{login}»: HTTP {(int)profileResponse.StatusCode} — {ExtractError(profileJson)}");
+
+        using JsonDocument profileDocument = JsonDocument.Parse(profileJson);
+        string donorUid = FindString(GetResult(profileDocument.RootElement), "uid", "userId", "id");
+        if (string.IsNullOrWhiteSpace(donorUid))
+            throw new InvalidOperationException("Яндекс не вернул числовой ID профиля по указанному логину.");
+
+        // Collection requests are authorized exclusively with the current app user's
+        // token via SendAsync. The donor does not log in and supplies no credentials.
+        using JsonDocument albumsDocument = await SendAsync(HttpMethod.Get,
+            $"/users/{Uri.EscapeDataString(donorUid)}/likes/albums?rich=true",
+            ct: cancellationToken);
+        VkMusicPlaylist[] albums = ParsePlaylists(GetResult(albumsDocument.RootElement), true)
+            .Where(album => album.IsAlbum && !string.IsNullOrWhiteSpace(album.Id))
+            .GroupBy(album => album.Id, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToArray();
+
+        Diagnostic("DONOR_ALBUMS_DISCOVERED", "/users/{uid}/likes/albums", new
+        {
+            donor_login = login,
+            donor_uid = donorUid,
+            album_count = albums.Length,
+            first_titles = albums.Take(2).Select(album => album.Title).ToArray(),
+            donor_authentication_used = false,
+            request_authorization = "current_app_account"
+        });
+        return albums;
+    }
+
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
