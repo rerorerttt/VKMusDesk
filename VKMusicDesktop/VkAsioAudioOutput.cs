@@ -548,10 +548,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             Interlocked.Add(ref _frames, count);
             Interlocked.Add(ref _bytes, floatPcm.Length);
-            if (packetCount == 1)
-                ReportStatus("ASIO_PCM_FIRST_CALLBACK frames=" + count + " bytes=" + floatPcm.Length + " decoder=LibVLC S16N");
-            else if (packetCount % 250 == 0)
-                ReportStatus("ASIO_PCM_PROGRESS callbacks=" + packetCount + " frames=" + Interlocked.Read(ref _frames) + " bytes=" + Interlocked.Read(ref _bytes) + " dropped=" + Interlocked.Read(ref _dropped) + " decoder=LibVLC S16N");
+            // Status, VU metering and disk diagnostics are handled by WriterLoop,
+            // never from LibVLC's native real-time callback.
         }
         catch (Exception) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -823,6 +821,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     // the bounded queue are discarded instead of being played after it.
                     if (packet.Data is null || packet.Generation == Volatile.Read(ref _generation))
                     {
+                        if (isYandex && packet.Data is not null)
+                            ReportAudioLevels(packet.Data);
                         writer.Write(packet.Data?.Length ?? packet.Command);
                         if (packet.Data is not null) writer.Write(packet.Data);
                         writer.Flush();
@@ -840,6 +840,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
                                 callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
                                 frames = Interlocked.Read(ref _frames)
                             });
+                            ReportStatus("ASIO_PCM_FIRST_CALLBACK frames=" +
+                                Interlocked.Read(ref _frames) + " bytes=" + packet.Data.Length +
+                                " decoder=LibVLC S16N");
                         }
                         if (isYandex && Stopwatch.GetTimestamp() >= nextYandexReport)
                         {
