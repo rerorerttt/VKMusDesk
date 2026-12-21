@@ -4433,7 +4433,7 @@ public partial class MainWindow : Window
         {
             if (_qobuzAuthWorkspace is not null)
                 await _qobuzAuthWorkspace.EnsureAuthenticatedAsync();
-            if (_qobuzMusicLibrary?.IsAuthenticated != true || _qobuzMusicWorkspace is null)
+            if (_qobuzMusicLibrary?.IsSessionValidated != true || _qobuzMusicWorkspace is null)
             {
                 SelectMusicProvider("vk");
                 return;
