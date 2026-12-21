@@ -4326,8 +4326,8 @@ public partial class MainWindow : Window
                 _settingsScrollOffset += VuMeterHost.ActualHeight;
             if (_activeSection > 0 && _activeSection < 4 && _activeSection != 3 && _vuScrollPositions[_activeSection] > 0)
                 _vuScrollPositions[_activeSection] += VuMeterHost.ActualHeight;
-            if (_activeSection == 0 && _vkMusicWorkspace is not null)
-                _vkMusicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
+            if (_activeSection == 0 && ActiveMusicWorkspace is { } musicWorkspace)
+                musicWorkspace.ScrollToVerticalOffset(_vkWorkspaceGlobalScrollOffset);
             else if (_activeSection == 4)
                 SettingsScrollViewer.ScrollToVerticalOffset(_settingsScrollOffset);
             ApplyVuMeterScrollPosition(_activeSection);
