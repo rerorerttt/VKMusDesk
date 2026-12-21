@@ -328,11 +328,17 @@ internal class VkMusicWorkspace : UserControl
 
     public void AttachYandexWorkspace(UserControl workspace)
     {
-        if (_providerContentLayer is null) throw new InvalidOperationException("Music provider host is not initialized.");
-        if (_yandexContent is not null) _providerContentLayer.Children.Remove(_yandexContent);
+        // Yandex owns its own ScrollViewer. Host it beside the VK ScrollViewer,
+        // not inside VK's scrollable page, otherwise WPF nests two vertical
+        // scroll surfaces and the outer one can pull the whole page to its end.
+        if (_yandexContent is not null) _rootGrid.Children.Remove(_yandexContent);
         _yandexContent = workspace;
+        workspace.HorizontalAlignment = HorizontalAlignment.Stretch;
+        workspace.VerticalAlignment = VerticalAlignment.Stretch;
+        workspace.Margin = new Thickness(0);
         workspace.Visibility = Visibility.Collapsed;
-        _providerContentLayer.Children.Add(workspace);
+        _rootGrid.Children.Add(workspace);
+        Panel.SetZIndex(workspace, 10);
     }
 
     public void SelectProvider(string provider) => ShowProvider(provider);
@@ -348,6 +354,7 @@ internal class VkMusicWorkspace : UserControl
     private void ShowProvider(string provider)
     {
         bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
+        _scrollViewer.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
         _content.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
         if (_navigationPanel is not null)
             _navigationPanel.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
@@ -4498,6 +4505,7 @@ internal class VkMusicWorkspace : UserControl
         };
         var layout = new Grid { Margin = new Thickness(24, 0, 24, 20), ClipToBounds = true, Background = Brushes.Black };
         _coverPreviewLayout = layout;
+        layout.SizeChanged += (_, _) => UpdateCoverPreviewLayout();
         _coverPreviewHeaderRow = new RowDefinition { Height = GridLength.Auto };
         layout.RowDefinitions.Add(_coverPreviewHeaderRow);
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -4681,11 +4689,10 @@ internal class VkMusicWorkspace : UserControl
     {
         if (!_coverPreviewFullScreen || _coverPreviewImage is null) return;
         UpdateCoverPreviewHeaderHeight();
-        // The artwork occupies a single centered viewport with matching
-        // top and bottom breathing room; the player floats above it.
-        double verticalBreathingRoom = _embeddedProvider ? 16 : 88;
-        _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 48);
-        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - verticalBreathingRoom * 2);
+        // Keep one fixed frame margin for every album and use the actual
+        // available preview viewport, independent of source artwork ratio.
+        _coverPreviewImage.Width = Math.Max(1, _coverPreviewLayout.ActualWidth);
+        _coverPreviewImage.Height = Math.Max(1, _coverPreviewLayout.ActualHeight);
     }
 
     private void EnterCoverFullScreen()
@@ -4693,7 +4700,7 @@ internal class VkMusicWorkspace : UserControl
         if (_coverPreviewImage is null || _coverPreviewFrame is null || _coverPreviewOverlay is null) return;
         _coverPreviewFullScreen = true;
         if (_coverPreviewLayout is not null)
-            _coverPreviewLayout.Margin = new Thickness(0);
+            _coverPreviewLayout.Margin = new Thickness(24);
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Collapsed;
         _coverPreviewOverlay.Background = Brushes.Black;
