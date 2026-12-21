@@ -3619,9 +3619,11 @@ public partial class MainWindow : Window
                     {
                         if (message.StartsWith("ASIO_HOST_READY", StringComparison.Ordinal))
                         {
-                            StatusText.Text = yandexMusic
-                                ? $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, LibVLC декодирует исходный аудиоформат в PCM."
-                                : $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
+                            StatusText.Text = qobuzMusic
+                                ? $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, Qobuz FLAC декодируется в Float32 PCM."
+                                : yandexMusic
+                                    ? $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, LibVLC декодирует исходный аудиоформат в PCM."
+                                    : $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
                             if (_vkCurrentPlaybackGeneration == generation)
                                 VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
                         }
@@ -3652,11 +3654,15 @@ public partial class MainWindow : Window
                     }));
                 };
 
-                VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={(yandexMusic ? "YANDEX" : "VK")} decoder={(yandexMusic ? "LibVLC-universal" : "NAudio.ACM-MP3")} output=isolated_ASIO_host");
-                VkTestFormatInfo.Text = yandexMusic ? "LibVLC · ожидание декодированного PCM" : "MP3 · ожидание данных потока";
+                string providerCode = qobuzMusic ? "QOBUZ" : yandexMusic ? "YANDEX" : "VK";
+                string decoderName = qobuzMusic ? "LibVLC-FL32" : yandexMusic ? "LibVLC-S16N" : "NAudio.ACM-MP3";
+                VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={providerCode} decoder={decoderName} output=isolated_ASIO_host");
+                VkTestFormatInfo.Text = qobuzMusic
+                    ? "Qobuz · ожидание Hi-Res PCM"
+                    : yandexMusic ? "LibVLC · ожидание декодированного PCM" : "MP3 · ожидание данных потока";
                 _vkTestAsioOutput.Start(url,
-                    referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
-                    sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
+                    referrer: qobuzMusic ? "https://play.qobuz.com/" : yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
+                    sourceName: qobuzMusic ? "Qobuz" : yandexMusic ? "Яндекс Музыка" : "VK",
                     useRangeSeek: false,
                     durationSeconds: 0);
                 if (yandexMusic)
@@ -3709,8 +3715,8 @@ public partial class MainWindow : Window
                 EnsureVkTestMediaPlayer();
                 _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
-                media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
-                media.AddOption(":network-caching=" + (yandexMusic ? "250" : "800"));
+                media.AddOption(":http-referrer=" + (qobuzMusic ? "https://play.qobuz.com/" : yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
+                media.AddOption(":network-caching=" + (qobuzMusic || yandexMusic ? "250" : "800"));
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
@@ -3722,7 +3728,8 @@ public partial class MainWindow : Window
         }
         finally { _standardPlayerGate.Release(); }
 
-        _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation, yandexMusic ? "Яндекс" : "VK");
+        _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation,
+            qobuzMusic ? "Qobuz" : yandexMusic ? "Яндекс" : "VK");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
