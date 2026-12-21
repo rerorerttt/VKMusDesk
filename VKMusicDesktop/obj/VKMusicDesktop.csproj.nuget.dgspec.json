@@ -5,7 +5,7 @@
   },
   "projects": {
     "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj": {
-      "version": "1.0.0",
+      "version": "0.2.33",
       "restore": {
         "projectUniqueName": "E:\\GitHub\\VKMusDesk\\VKMusicDesktop\\VKMusicDesktop.csproj",
         "projectName": "VKMusicDesktop",
@@ -62,6 +62,10 @@
             "SharpCompress": {
               "target": "Package",
               "version": "[0.50.12, )"
+            },
+            "System.Security.Cryptography.ProtectedData": {
+              "target": "Package",
+              "version": "[8.0.0, )"
             },
             "VideoLAN.LibVLC.Windows": {
               "target": "Package",
