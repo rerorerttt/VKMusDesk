@@ -564,12 +564,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var grid = new Grid { Margin = new Thickness(18, 9, 18, 9) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ||
-            string.Equals(_providerName, "Qobuz", StringComparison.Ordinal);
+        bool isQobuz = string.Equals(_providerName, "Qobuz", StringComparison.Ordinal);
+        bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) || isQobuz;
+        int navigationButtonColumns = isQobuz ? 5 : 4;
+        for (int column = 0; column < navigationButtonColumns; column++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var my = MakeNavButton("Моя музыка");
@@ -582,10 +581,20 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             else await LoadPlaylistsAsync();
         };
         Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
+        int historyColumn = 2;
+        int backColumn = 3;
+        if (isQobuz)
+        {
+            var myPlaylists = MakeNavButton("Плейлисты");
+            myPlaylists.Click += async (_, _) => await LoadPlaylistsAsync();
+            Grid.SetColumn(myPlaylists, 2);
+            grid.Children.Add(myPlaylists);
+            historyColumn = 3;
+            backColumn = 4;
+        }
         var history = MakeNavButton("История");
         history.Click += async (_, _) => await LoadHistoryAsync();
-        Grid.SetColumn(history, 2); grid.Children.Add(history);
-        int backColumn = 3;
+        Grid.SetColumn(history, historyColumn); grid.Children.Add(history);
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
@@ -639,7 +648,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         searchPanel.Children.Add(searchButton);
 
         Grid.SetRow(searchPanel, 1);
-        Grid.SetColumnSpan(searchPanel, 5);
+        Grid.SetColumnSpan(searchPanel, isQobuz ? 6 : 5);
         grid.Children.Add(searchPanel);
 
         return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
