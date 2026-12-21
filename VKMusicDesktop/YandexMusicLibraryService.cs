@@ -346,7 +346,27 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
             throw new InvalidOperationException("Яндекс не подтвердил ID аудиопотока: ответ не соответствует выбранному треку.");
 
+        // Current Yandex responses can expose one URL or an ordered mirror list.
+        // Prefer the singular legacy field, then the first explicit mirror; do not
+        // recursively pick an unrelated URL from another response field.
         string url = FindString(downloadInfo, "url");
+        if (string.IsNullOrWhiteSpace(url) &&
+            downloadInfo.ValueKind == JsonValueKind.Object &&
+            downloadInfo.TryGetProperty("urls", out JsonElement urls) &&
+            urls.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement candidate in urls.EnumerateArray())
+            {
+                if (candidate.ValueKind != JsonValueKind.String) continue;
+                string candidateUrl = candidate.GetString() ?? "";
+                if (Uri.TryCreate(candidateUrl, UriKind.Absolute, out Uri? candidateUri) &&
+                    candidateUri.Scheme == Uri.UriSchemeHttps)
+                {
+                    url = candidateUrl;
+                    break;
+                }
+            }
+        }
         string codec = FindString(downloadInfo, "codec").ToLowerInvariant();
         if (asioCompatible && !string.Equals(codec, "mp3", StringComparison.Ordinal))
             throw new InvalidOperationException("Яндекс не вернул MP3-поток, совместимый с выбранным ASIO-декодером.");
