@@ -324,7 +324,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     public double ScrollableHeight => Math.Max(0, _scrollViewer.ScrollableHeight);
     public double ViewportHeight => Math.Max(0, _scrollViewer.ViewportHeight);
     public double VerticalOffset => Math.Max(0, _scrollViewer.VerticalOffset);
-    public double ActualWidth => Math.Max(0, base.ActualWidth);
+    double IMusicWorkspaceSurface.ActualWidth => Math.Max(0, base.ActualWidth);
 
     public event Action<double, double>? ScrollMetricsChanged;
     public event Action<bool>? CoverFullScreenChanged;
