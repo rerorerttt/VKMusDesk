@@ -2469,7 +2469,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             const int firstPage = MyPlaylistPageSize;
             var firstResult = await _library.GetMyPlaylistsPageAsync(count: firstPage);
             IReadOnlyList<VkMusicPlaylist> playlists = firstResult.Items;
-            foreach (var playlist in playlists) _myPlaylistKeys.Add(PlaylistSaveKey(playlist));
+            foreach (var playlist in playlists)
+                if (playlist.IsSaved) _myPlaylistKeys.Add(PlaylistSaveKey(playlist));
             ShowPlaylists(playlists, false);
             _playlistPageOffset = Math.Max(firstResult.RawCount, playlists.Count);
             // VK can return fewer parsed records than requested. Keep paging while
@@ -3440,7 +3441,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
             _playlistPageOffset += consumed;
             foreach (var playlist in page)
-                _myPlaylistKeys.Add(PlaylistSaveKey(playlist));
+                if (playlist.IsSaved) _myPlaylistKeys.Add(PlaylistSaveKey(playlist));
             var unseen = page
                 .Where(item => _loadedPlaylistKeys.Add(PlaylistSaveKey(item)))
                 .ToArray();
