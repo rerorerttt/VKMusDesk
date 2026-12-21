@@ -1,8 +1,22 @@
+using System;
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace VKMusicDesktop;
 
@@ -251,7 +265,6 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             track, offset, count, diagnosticOperationId: operationId);
         _statusChanged = statusChanged;
         _prepareTrackStream = track => service.ResolveTrackAsync(track);
-        bool autoLoadOnLoaded = false;
 
 
         Background = Brush("#090909");
@@ -312,10 +325,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             UpdateCoverPreviewHeaderHeight();
         };
         _scrollViewer.SizeChanged += (_, _) => QueueScrollMetricsUpdate();
-        if (autoLoadOnLoaded)
-        {
-            Loaded += async (_, _) => await InitializeAsync();
-        }
+        // OAuth completion explicitly starts Yandex catalog initialization.
     }
 
     public void Dispose() => _service.Dispose();
