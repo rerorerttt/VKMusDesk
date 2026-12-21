@@ -3816,6 +3816,9 @@ public partial class MainWindow : Window
         if (_yandexMusicWorkspace is not null && _yandexMusicWorkspace.Visibility == Visibility.Visible)
             _yandexMusicWorkspace.PlayNextAfterEnd();
         else
+            if (_yandexMusicWorkspace is not null && _yandexMusicWorkspace.Visibility == Visibility.Visible)
+            _yandexMusicWorkspace.PlayNextAfterEnd();
+        else
             _vkMusicWorkspace?.PlayNextAfterEnd();
         UpdateVkPlayerUi();
     }
