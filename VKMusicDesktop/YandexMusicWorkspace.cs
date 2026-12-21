@@ -4045,11 +4045,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     {
         // Resolve the first visible tracks while the user is browsing. The service
         // caches the resulting URL/codec and shares in-flight requests with playback.
-        foreach (VkMusicTrack track in tracks)
+        await Task.WhenAll(tracks.Select(async track =>
         {
             try { await _prepareTrackStream!(track); }
             catch { /* Optional prefetch; explicit playback retries on demand. */ }
-        }
+        }));
     }
 
     private async Task AppendTrackRowsAsync(Panel rows, VkMusicTrack[] tracks, int start, int generation, int indexOffset = 0)
