@@ -236,7 +236,8 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         {
             _loginButton.IsEnabled = false;
             _status.Text = "Проверка сессии Qobuz…";
-            string account = await _service.ConnectWithTokenAsync(dialog.UserAuthToken);
+            string account = await _service.ConnectWithTokenAsync(
+                dialog.UserAuthToken, dialog.UserAppId, dialog.UserAppSecret);
             _accountStatus.Text = "Подключён: " + account;
             _loginButton.Content = "Сменить аккаунт";
             _status.Text = "Авторизация успешна";
