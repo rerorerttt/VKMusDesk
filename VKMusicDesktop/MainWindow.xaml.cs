@@ -4425,6 +4425,11 @@ public partial class MainWindow : Window
             _qobuzMusicWorkspace.Visibility = isQobuz ? Visibility.Visible : Visibility.Collapsed;
         if (_activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace)
         {
+            // VuMeterHost can be owned by Qobuz's Border.Child rather than a Panel.
+            // Detach it from every provider before attaching it to the newly selected one.
+            _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            _yandexMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            _qobuzMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             activeWorkspace.AttachVuMeterHost(VuMeterHost);
             UpdateMusicScrollMetrics(activeWorkspace.VerticalOffset, activeWorkspace.ScrollableHeight);
         }
