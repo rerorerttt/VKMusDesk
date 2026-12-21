@@ -2699,7 +2699,15 @@ public partial class MainWindow : Window
             _qobuzMusicLibrary = qobuzLibrary;
             // Keep the existing Qobuz OAuth dialog/session handler, but render the catalog
             // through the same provider-neutral workspace used by VK.
-            _qobuzAuthWorkspace = new QobuzMusicWorkspace(qobuzLibrary, PlayQobuzTrackAsync);
+            _qobuzAuthWorkspace = new QobuzMusicWorkspace(qobuzLibrary, PlayQobuzTrackAsync)
+            {
+                Visibility = Visibility.Collapsed,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Margin = new Thickness(0)
+            };
+            ContentHost.Children.Add(_qobuzAuthWorkspace);
+            Panel.SetZIndex(_qobuzAuthWorkspace, 0);
             var qobuzAdapter = new QobuzMusicLibraryAdapter(qobuzLibrary);
             _qobuzMusicWorkspace = new VkMusicWorkspace(
                 qobuzAdapter,
