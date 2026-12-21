@@ -1211,7 +1211,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }
         if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
         {
-            if (_qobuzPlaybackQueue.Count == 0) return;
+            if (_qobuzPlaybackQueue.Count <= 1) return;
             int nextQobuzIndex = _qobuzPlaybackQueueIndex < 0
                 ? 0 : (_qobuzPlaybackQueueIndex + 1) % _qobuzPlaybackQueue.Count;
             _ = PlayQobuzQueueAtAsync(nextQobuzIndex);
@@ -5118,7 +5118,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }
         if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
         {
-            if (_qobuzPlaybackQueue.Count == 0) return;
+            if (_qobuzPlaybackQueue.Count <= 1) return;
             int nextQobuz = _qobuzPlaybackQueueIndex < 0
                 ? (direction > 0 ? 0 : _qobuzPlaybackQueue.Count - 1)
                 : (_qobuzPlaybackQueueIndex + direction + _qobuzPlaybackQueue.Count) % _qobuzPlaybackQueue.Count;
