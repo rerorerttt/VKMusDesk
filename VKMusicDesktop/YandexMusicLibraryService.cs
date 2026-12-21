@@ -1372,7 +1372,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             items = ParsePlaylists(GetResult(collection.RootElement))
                 .Select(item => item with
                 {
-                    IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id)
+                    IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id),
+                IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
                 }).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1389,7 +1390,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 items = ParsePlaylists(GetResult(owned.RootElement))
                     .Select(item => item with
                     {
-                        IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id)
+                        IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id),
+                    IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
                     }).ToList();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
