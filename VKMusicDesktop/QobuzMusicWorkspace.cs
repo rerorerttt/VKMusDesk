@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Text.Json;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VKMusicDesktop;
 
@@ -475,6 +476,9 @@ internal sealed class QobuzLoginDialog : Window
     private readonly Microsoft.Web.WebView2.Wpf.WebView2 _browser = new();
     private readonly TextBlock _status = new();
     public string UserAuthToken { get; private set; } = "";
+    public string UserAppId { get; private set; } = "";
+    public string UserAppSecret { get; private set; } = "";
+    private string _pendingOAuthToken = "";
 
     public QobuzLoginDialog()
     {
@@ -649,11 +653,48 @@ internal sealed class QobuzLoginDialog : Window
                 try
                 {
                     var requestUri = new Uri(args.Request.Uri);
+                    if (requestUri.Host.Equals("play.qobuz.com", StringComparison.OrdinalIgnoreCase) &&
+                        requestUri.AbsolutePath.Contains("/resources/", StringComparison.OrdinalIgnoreCase) &&
+                        requestUri.AbsolutePath.EndsWith("/bundle.js", StringComparison.OrdinalIgnoreCase) &&
+                        args.Response.StatusCode >= 200 && args.Response.StatusCode < 300)
+                    {
+                        using Stream? bundleStream = await args.Response.GetContentAsync();
+                        if (bundleStream is not null)
+                        {
+                            using var bundleReader = new StreamReader(bundleStream, Encoding.UTF8,
+                                detectEncodingFromByteOrderMarks: true);
+                            string bundleText = await bundleReader.ReadToEndAsync();
+                            if (TryExtractWebPlayerCredentials(bundleText, out string appId, out string appSecret))
+                            {
+                                UserAppId = appId;
+                                UserAppSecret = appSecret;
+                                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                                {
+                                    stage = "WEB_PLAYER_CREDENTIALS_CAPTURED",
+                                    app_id_present = true,
+                                    app_id_chars = UserAppId.Length,
+                                    app_secret_present = true,
+                                    app_secret_chars = UserAppSecret.Length
+                                }));
+                            }
+                            else
+                            {
+                                AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_CREDENTIALS_EXTRACTION_FAILED\"}");
+                            }
+                        }
+                        else
+                        {
+                            AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_BUNDLE_BODY_UNAVAILABLE\"}");
+                        }
+                        return;
+                    }
+
                     if (!requestUri.Host.EndsWith("qobuz.com", StringComparison.OrdinalIgnoreCase) ||
                         !requestUri.AbsolutePath.Contains("/api.json/", StringComparison.OrdinalIgnoreCase))
                         return;
 
                     string xuat = ReadHeader(args.Request.Headers, "X-User-Auth-Token");
+                    string appIdHeader = ReadHeader(args.Request.Headers, "X-App-Id");
                     string cookie = ReadHeader(args.Request.Headers, "Cookie");
                     string authorization = ReadHeader(args.Request.Headers, "Authorization");
                     string contentType = ReadHeader(args.Response.Headers, "Content-Type");
@@ -661,6 +702,10 @@ internal sealed class QobuzLoginDialog : Window
                         requestUri.Host.Equals("www.qobuz.com", StringComparison.OrdinalIgnoreCase) &&
                         requestUri.AbsolutePath.Equals("/api.json/0.2/oauth/callback", StringComparison.OrdinalIgnoreCase) &&
                         args.Request.Method.Equals("GET", StringComparison.OrdinalIgnoreCase);
+                    bool isPlayerLogin =
+                        requestUri.Host.Equals("www.qobuz.com", StringComparison.OrdinalIgnoreCase) &&
+                        requestUri.AbsolutePath.Equals("/api.json/0.2/user/login", StringComparison.OrdinalIgnoreCase) &&
+                        args.Request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase);
 
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
@@ -670,8 +715,10 @@ internal sealed class QobuzLoginDialog : Window
                         http_method = args.Request.Method,
                         http_status = args.Response.StatusCode,
                         is_oauth_callback = isOAuthCallback,
+                        is_player_login = isPlayerLogin,
                         header_xuat_present = !string.IsNullOrWhiteSpace(xuat),
                         header_xuat_chars = xuat.Length,
+                        header_app_id_present = !string.IsNullOrWhiteSpace(appIdHeader),
                         header_ck_present = !string.IsNullOrWhiteSpace(cookie),
                         header_ck_chars = cookie.Length,
                         header_authz_present = !string.IsNullOrWhiteSpace(authorization),
@@ -682,14 +729,18 @@ internal sealed class QobuzLoginDialog : Window
 
                     if (UserAuthToken.Length > 0 || args.Response.StatusCode < 200 ||
                         args.Response.StatusCode >= 300)
+                    {
+                        if (isPlayerLogin && args.Response.StatusCode >= 400)
+                            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                            {
+                                stage = "PLAYER_USER_LOGIN_REJECTED",
+                                http_status = args.Response.StatusCode,
+                                app_id_captured = UserAppId.Length > 0,
+                                app_secret_captured = UserAppSecret.Length > 0
+                            }));
                         return;
+                    }
 
-                    // Qobuz's OAuth exchange returns the actual user token in the
-                    // JSON response body as { "token": "...", "user_id": "..." }.
-                    // The callback request header can contain the literal "undefined";
-                    // it is not the account token and must never be accepted.
-                    string candidate = "";
-                    string tokenSource = "";
                     if (isOAuthCallback &&
                         contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
                     {
@@ -701,66 +752,82 @@ internal sealed class QobuzLoginDialog : Window
                             string responseBody = await reader.ReadToEndAsync();
                             using JsonDocument responseJson = JsonDocument.Parse(responseBody);
                             JsonElement root = responseJson.RootElement;
-                            candidate = ReadJsonString(root, "token");
+                            string candidate = ReadJsonString(root, "token");
                             if (candidate.Length == 0)
                                 candidate = ReadJsonString(root, "user_auth_token");
-                            tokenSource = "oauth_callback_json";
-                            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                            if (candidate.Length >= 32 &&
+                                !candidate.Equals("undefined", StringComparison.OrdinalIgnoreCase) &&
+                                !candidate.Equals("null", StringComparison.OrdinalIgnoreCase))
                             {
-                                stage = "OAUTH_CALLBACK_BODY_PARSED",
-                                body_chars = responseBody.Length,
-                                root_kind = root.ValueKind.ToString(),
-                                token_present = candidate.Length > 0,
-                                token_chars = candidate.Length,
-                                user_id_present = ReadJsonString(root, "user_id").Length > 0,
-                                response_property_names = root.ValueKind == JsonValueKind.Object
-                                    ? root.EnumerateObject().Select(property => property.Name).ToArray()
-                                    : Array.Empty<string>()
-                            }));
+                                _pendingOAuthToken = candidate;
+                                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                                {
+                                    stage = "OAUTH_CALLBACK_TOKEN_CAPTURED_PENDING_PLAYER_VALIDATION",
+                                    body_chars = responseBody.Length,
+                                    token_chars = candidate.Length,
+                                    user_id_present = ReadJsonString(root, "user_id").Length > 0,
+                                    response_property_names = root.ValueKind == JsonValueKind.Object
+                                        ? root.EnumerateObject().Select(property => property.Name).ToArray()
+                                        : Array.Empty<string>()
+                                }));
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                    _status.Text = "Qobuz получил вход. Ожидание подтверждения сессии…"));
+                            }
+                            else
+                            {
+                                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                                {
+                                    stage = "OAUTH_CALLBACK_NO_VALID_TOKEN",
+                                    candidate_chars = candidate.Length
+                                }));
+                            }
                         }
                         else
                         {
                             AppLog.WriteQobuz("{\"stage\":\"OAUTH_CALLBACK_BODY_UNAVAILABLE\"}");
                         }
-                    }
-
-                    // A normal authenticated player API request is a secondary source.
-                    // Ignore the callback's request header and short/non-token placeholders.
-                    if (candidate.Length == 0 && !isOAuthCallback &&
-                        xuat.Length >= 32 &&
-                        !xuat.Equals("undefined", StringComparison.OrdinalIgnoreCase) &&
-                        !xuat.Equals("null", StringComparison.OrdinalIgnoreCase))
-                    {
-                        candidate = xuat.Trim();
-                        tokenSource = "authenticated_player_request_header";
-                    }
-
-                    if (candidate.Length < 32 ||
-                        candidate.Equals("undefined", StringComparison.OrdinalIgnoreCase) ||
-                        candidate.Equals("null", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (isOAuthCallback)
-                            AppLog.WriteQobuz(JsonSerializer.Serialize(new
-                            {
-                                stage = "OAUTH_CALLBACK_NO_VALID_TOKEN",
-                                candidate_chars = candidate.Length,
-                                header_token_chars = xuat.Length
-                            }));
                         return;
                     }
 
-                    UserAuthToken = candidate;
+                    // Wait for the Web Player's own authenticated POST /user/login.
+                    if (!isPlayerLogin) return;
+
+                    string verifiedToken = xuat.Length >= 32 ? xuat.Trim() : _pendingOAuthToken;
+                    string requestAppId = appIdHeader;
+                    if (requestAppId.Length == 0)
+                        requestAppId = ReadQueryParameter(requestUri, "app_id");
+                    if (requestAppId.Length == 0)
+                        requestAppId = UserAppId;
+
+                    if (verifiedToken.Length < 32 ||
+                        verifiedToken.Equals("undefined", StringComparison.OrdinalIgnoreCase) ||
+                        verifiedToken.Equals("null", StringComparison.OrdinalIgnoreCase) ||
+                        requestAppId.Length == 0 || UserAppSecret.Length == 0)
+                    {
+                        AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                        {
+                            stage = "PLAYER_USER_LOGIN_MISSING_CREDENTIALS",
+                            token_present = verifiedToken.Length >= 32,
+                            token_chars = verifiedToken.Length,
+                            app_id_present = requestAppId.Length > 0,
+                            app_secret_present = UserAppSecret.Length > 0
+                        }));
+                        return;
+                    }
+
+                    UserAuthToken = verifiedToken;
+                    UserAppId = requestAppId;
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
-                        stage = "SESSION_CANDIDATE_CAPTURED",
-                        api_host = requestUri.Host,
-                        api_endpoint = requestUri.AbsolutePath,
-                        token_source = tokenSource,
-                        candidate_chars = UserAuthToken.Length
+                        stage = "PLAYER_USER_LOGIN_VALIDATED",
+                        http_status = args.Response.StatusCode,
+                        token_chars = UserAuthToken.Length,
+                        app_id_chars = UserAppId.Length,
+                        app_secret_chars = UserAppSecret.Length
                     }));
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        _status.Text = "Сессия Qobuz получена. Проверка аккаунта…";
+                        _status.Text = "Сессия Qobuz подтверждена. Сохранение…";
                         DialogResult = true;
                     }));
                 }
@@ -797,6 +864,83 @@ internal sealed class QobuzLoginDialog : Window
             return "";
         return value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" :
             value.ValueKind == JsonValueKind.Number ? value.ToString() : "";
+    }
+
+    private static string ReadQueryParameter(Uri uri, string name)
+    {
+        foreach (string part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] pair = part.Split('=', 2);
+            if (pair.Length == 2 &&
+                Uri.UnescapeDataString(pair[0]).Equals(name, StringComparison.OrdinalIgnoreCase))
+                return Uri.UnescapeDataString(pair[1]);
+        }
+        return "";
+    }
+
+    private static bool TryExtractWebPlayerCredentials(
+        string bundleText, out string appId, out string appSecret)
+    {
+        appId = "";
+        appSecret = "";
+        Match appMatch = Regex.Match(bundleText,
+            @"production:\{api:\{appId:""(?<id>\d{9})"",appSecret:""[^""]+""");
+        if (!appMatch.Success) return false;
+        appId = appMatch.Groups["id"].Value;
+
+        var seedsByZone = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var zoneOrder = new List<string>();
+        foreach (Match seedMatch in Regex.Matches(bundleText,
+            @"[a-z]\.initialSeed\(""(?<seed>[\w=]+)"",window\.utimezone\.(?<timezone>[a-z]+)\)"))
+        {
+            string zone = seedMatch.Groups["timezone"].Value;
+            if (!seedsByZone.TryGetValue(zone, out List<string>? seeds))
+            {
+                seeds = new List<string>();
+                seedsByZone.Add(zone, seeds);
+                zoneOrder.Add(zone);
+            }
+            seeds.Add(seedMatch.Groups["seed"].Value);
+        }
+        if (zoneOrder.Count == 0) return false;
+
+        if (zoneOrder.Count >= 2)
+            (zoneOrder[0], zoneOrder[1]) = (zoneOrder[1], zoneOrder[0]);
+
+        string[] capitalizedZones = zoneOrder.Select(zone =>
+            char.ToUpperInvariant(zone[0]) + zone.Substring(1)).ToArray();
+        string zoneAlternation = string.Join("|", capitalizedZones.Select(Regex.Escape));
+        MatchCollection infoMatches = Regex.Matches(bundleText,
+            $@"name:""\w+/(?<timezone>{zoneAlternation})"",info:""(?<info>[\w=]+)"",extras:""(?<extras>[\w=]+)""");
+        foreach (Match infoMatch in infoMatches)
+        {
+            string zone = infoMatch.Groups["timezone"].Value;
+            zone = char.ToLowerInvariant(zone[0]) + zone.Substring(1);
+            if (!seedsByZone.TryGetValue(zone, out List<string>? seeds)) continue;
+            seeds.Add(infoMatch.Groups["info"].Value);
+            seeds.Add(infoMatch.Groups["extras"].Value);
+        }
+
+        foreach (string zone in zoneOrder)
+        {
+            string combined = string.Concat(seedsByZone[zone]);
+            if (combined.Length <= 44) continue;
+            string encoded = combined.Substring(0, combined.Length - 44);
+            encoded = encoded.PadRight((encoded.Length + 3) / 4 * 4, '=');
+            try
+            {
+                string secret = Encoding.UTF8.GetString(Convert.FromBase64String(encoded)).Trim();
+                if (Regex.IsMatch(secret, @"\A[0-9a-fA-F]{32}\z"))
+                {
+                    appSecret = secret;
+                    return true;
+                }
+            }
+            catch (FormatException) { }
+        }
+
+        appId = "";
+        return false;
     }
 
     private static string ReadHeader(
