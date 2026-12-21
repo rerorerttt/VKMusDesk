@@ -3550,7 +3550,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            await _standardPlayerGate.WaitAsync(cancellationToken);
+            await _standardPlayerGate.WaitAsync();
             try
             {
                 await Task.Run(() =>
@@ -3647,7 +3647,7 @@ public partial class MainWindow : Window
 
             try
             {
-                await _standardPlayerGate.WaitAsync();
+                await _standardPlayerGate.WaitAsync(cancellationToken);
                 try
                 {
                     await Task.Run(() =>
