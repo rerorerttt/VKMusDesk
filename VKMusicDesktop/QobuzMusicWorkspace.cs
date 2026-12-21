@@ -415,7 +415,11 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     public void SetAudioInfo(string format, string output) =>
         _audioInfo.Text = string.Join(" · ", new[] { format, output }.Where(value => !string.IsNullOrWhiteSpace(value)));
 
-    public void PlayNextAfterEnd() => SelectRelative(1);
+    public void PlayNextAfterEnd()
+    {
+        SelectRelative(1);
+        _ = PlaySelectedAsync(_tracks);
+    }
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) { }
     public void SetDownloadText(string text) { }
