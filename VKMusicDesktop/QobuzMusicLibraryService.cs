@@ -898,10 +898,14 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             string artistId = FindNestedString(track, "performer", "id") ?? "";
             double duration = FindDouble(track, "duration");
             string cover = FindImage(album);
+            int maximumBitDepth = FindInt(track, "maximum_bit_depth");
+            double maximumSampleRate = FindDouble(track, "maximum_sampling_rate");
+            string codecInfo = maximumBitDepth > 0 && maximumSampleRate > 0
+                ? "Qobuz FLAC · " + maximumBitDepth.ToString(CultureInfo.InvariantCulture) +
+                    " бит · " + maximumSampleRate.ToString("0.##", CultureInfo.InvariantCulture) + " kHz"
+                : "Qobuz FLAC";
             result.Add(new VkMusicTrack(id, artistId, title, artist, duration,
-                cover, "", "", albumId, "", albumTitle, "", true,
-                "Qobuz " + FindInt(track, "maximum_bit_depth") + "bit/" +
-                FindInt(track, "maximum_sampling_rate") + "Hz"));
+                cover, "", "", albumId, "", albumTitle, "", true, codecInfo));
         }
         return result;
     }
@@ -973,10 +977,15 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     {
         if (root.ValueKind == JsonValueKind.Object &&
             root.TryGetProperty(parent, out JsonElement nested) &&
-            nested.ValueKind == JsonValueKind.Object)
+            nested.ValueKind == JsonValueKind.Object &&
+            nested.TryGetProperty(child, out JsonElement value))
         {
-            string value = FindString(nested, child);
-            return value.Length == 0 ? null : value;
+            if (value.ValueKind == JsonValueKind.String)
+                return value.GetString();
+            if (value.ValueKind == JsonValueKind.Object &&
+                value.TryGetProperty("display", out JsonElement display) &&
+                display.ValueKind == JsonValueKind.String)
+                return display.GetString();
         }
         return null;
     }
