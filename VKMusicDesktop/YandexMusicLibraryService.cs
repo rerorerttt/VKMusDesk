@@ -135,7 +135,10 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private void EnsureToken()
     {
         if (string.IsNullOrWhiteSpace(_token))
+        {
+            Diagnostic("AUTH_TOKEN_MISSING", "authentication", new { uid_known = !string.IsNullOrWhiteSpace(_uid) });
             throw new InvalidOperationException("Авторизация Яндекса не завершена.");
+        }
     }
 
     private async Task<JsonDocument> SendFormAsync(string path, IReadOnlyDictionary<string, string> values, CancellationToken ct = default)
@@ -151,8 +154,19 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Content = new FormUrlEncodedContent(values);
         var timer = Stopwatch.StartNew();
         Diagnostic("API_REQUEST", path, new { method = "POST", client = DesktopClientHeader, form_fields = values.Keys.ToArray() });
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        string json = await response.Content.ReadAsStringAsync(ct);
+        HttpResponseMessage response;
+        string json;
+        try
+        {
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            json = await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
+            throw;
+        }
+        using (response)
         timer.Stop();
         DiagnosticApiResponse("POST", path, response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
@@ -184,8 +198,19 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Content = new FormUrlEncodedContent(fields);
         var timer = Stopwatch.StartNew();
         Diagnostic("API_REQUEST", "/tracks", new { method = "POST", client = DesktopClientHeader, track_ids = trackIds.ToArray(), with_positions = true });
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        string json = await response.Content.ReadAsStringAsync(ct);
+        HttpResponseMessage response;
+        string json;
+        try
+        {
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            json = await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
+            throw;
+        }
+        using (response)
         timer.Stop();
         DiagnosticApiResponse("POST", "/tracks", response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
@@ -223,8 +248,19 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         var timer = Stopwatch.StartNew();
         Diagnostic("API_REQUEST", path, new { method = method.Method, client = clientHeader ?? DesktopClientHeader,
             body = body is null ? null : JsonSerializer.Serialize(body) });
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        string json = await response.Content.ReadAsStringAsync(ct);
+        HttpResponseMessage response;
+        string json;
+        try
+        {
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            json = await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
+            throw;
+        }
+        using (response)
         timer.Stop();
         DiagnosticApiResponse(method.Method, path, response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
@@ -595,6 +631,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                     continue;
                 }
 
+                Diagnostic("DIRECT_STREAM_RESOLVED", "/get-file-info", new
+                {
+                    track_id = track.Id, album_context_id = track.ContextId, response_track_id = responseTrackId,
+                    title = track.Title, artist = track.Artist, codec, quality, asio_compatible = asioCompatible,
+                    https_url_received = true
+                });
                 return track with { StreamUrl = url, StreamCodec = codec };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -642,8 +684,19 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         var timer = Stopwatch.StartNew();
         Diagnostic("API_REQUEST", path, new { method = "GET", client = TrackDiscoveryClientHeader });
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        string json = await response.Content.ReadAsStringAsync(ct);
+        HttpResponseMessage response;
+        string json;
+        try
+        {
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            json = await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
+            throw;
+        }
+        using (response)
         timer.Stop();
         DiagnosticApiResponse("GET", path, response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
