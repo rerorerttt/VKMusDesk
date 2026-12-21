@@ -3656,7 +3656,7 @@ internal class VkMusicWorkspace : UserControl
 
     private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist)
     {
-        string key = TrackIdentity(playlist);
+        string key = playlist.OwnerId + "_" + playlist.Id;
         _playlistSaveDesiredStates[key] = !IsPlaylistSaved(key);
         RefreshPlaylistSaveButtons(key);
 
@@ -4919,7 +4919,7 @@ internal class VkMusicWorkspace : UserControl
         };
         openButton.Click += async (_, _) => await OpenPlaylistAsync(playlist);
         cardHost.Children.Add(openButton);
-        bool playlistSaved = _myPlaylistKeys.Contains(TrackIdentity(playlist));
+        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
         var saveButton = new Button
         {
             Visibility = playlist.IsAlbum ? Visibility.Collapsed : Visibility.Visible,
