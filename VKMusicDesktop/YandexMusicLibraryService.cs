@@ -433,8 +433,24 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return ParseTracks(GetResult(doc.RootElement)).Take(Math.Clamp(maximumCount, 1, 1000)).ToArray();
     }
 
-    public Task<VkMusicNewsFeedPage> GetNewsFeedAudioPageAsync(string startFrom = "", int count = 30, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new VkMusicNewsFeedPage(Array.Empty<VkMusicNewsFeedEntry>(), "", false));
+    public async Task<VkMusicNewsFeedPage> GetNewsFeedAudioPageAsync(string startFrom = "", int count = 30, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, "/landing3", ct: cancellationToken);
+        JsonElement result = GetResult(doc.RootElement);
+        var tracks = ParseTracks(result).Take(Math.Clamp(count, 1, 100)).ToArray();
+        var playlists = ParsePlaylists(result).Take(40).ToArray();
+        if (tracks.Length == 0 && playlists.Length == 0)
+            return new VkMusicNewsFeedPage(Array.Empty<VkMusicNewsFeedEntry>(), "", false);
+        var entry = new VkMusicNewsFeedEntry(
+            "yandex-landing3",
+            "Музыкальная лента",
+            "",
+            "Новые релизы и подборки",
+            DateTime.UtcNow,
+            tracks,
+            playlists);
+        return new VkMusicNewsFeedPage(new[] { entry }, "", false);
+    }
 
     public async Task<IReadOnlyList<VkMusicTrack>> SearchMyTracksAsync(string query, int count = 1000, CancellationToken cancellationToken = default) =>
         (await GetAllMyTracksAsync(cancellationToken)).Where(t => (t.Title + " " + t.Artist).Contains(query, StringComparison.OrdinalIgnoreCase)).Take(count).ToArray();
