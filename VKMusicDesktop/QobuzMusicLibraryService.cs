@@ -85,7 +85,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         {
             AppLog.WriteQobuz(JsonSerializer.Serialize(new
             {
-                stage = "AUTHENTICATION_VALIDATION_FAILED",
+                stage = "AUTHENTICATION_SETUP_FAILED",
                 exception_type = ex.GetType().FullName,
                 error_message = ex.Message
             }));
@@ -104,6 +104,22 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         _userId = FindString(user, "id", "user_id");
         if (_userId.Length == 0) _userId = FindString(document.RootElement, "user_id", "id");
         _displayName = FindString(user, "display_name", "displayName", "login", "username", "email");
+        string refreshedToken = FindString(document.RootElement, "user_auth_token");
+        if (refreshedToken.Length == 0 && user.ValueKind == JsonValueKind.Object)
+            refreshedToken = FindString(user, "user_auth_token");
+        if (refreshedToken.Length >= 32 &&
+            !refreshedToken.Equals("undefined", StringComparison.OrdinalIgnoreCase) &&
+            !refreshedToken.Equals("null", StringComparison.OrdinalIgnoreCase) &&
+            !refreshedToken.Equals(_token, StringComparison.Ordinal))
+        {
+            _token = refreshedToken;
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "USER_LOGIN_TOKEN_REFRESHED",
+                token_chars = _token.Length
+            }));
+            SaveToken();
+        }
         if (string.IsNullOrWhiteSpace(_userId))
         {
             AppLog.WriteQobuz("{\"stage\":\"USER_LOGIN_RESPONSE_MISSING_ID\"}");
@@ -436,7 +452,10 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     {
         EnsureToken();
         using var request = CreateRequest(HttpMethod.Post, method, null);
-        request.Content = new FormUrlEncodedContent(form);
+        request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(
+            string.Join("&", form.Select(pair =>
+                Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)))));
+        request.Content.Headers.TryAddWithoutValidation("Content-Type", "text/plain;charset=UTF-8");
         string apiHost = request.RequestUri?.Host ?? "";
         string apiEndpoint = request.RequestUri?.AbsolutePath ?? "";
         string sentToken = "";
@@ -782,6 +801,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 exception_type = ex.GetType().FullName,
                 error_message = ex.Message
             }));
+            throw new InvalidOperationException(
+                "Сессия Qobuz подтверждена, но не удалось сохранить её в защищённом хранилище Windows.", ex);
         }
     }
 
