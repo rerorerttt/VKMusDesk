@@ -70,12 +70,17 @@ public partial class MainWindow : Window
     private double _vkWorkspaceGlobalScrollOffset;
     private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
+    private YandexMusicLibraryService? _yandexMusicLibrary;
+    private VkMusicTrack? _currentYandexTrack;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
     private string _selectedMusicProvider = "vk";
     private string _activePlaybackProvider = "vk";
     private IMusicWorkspaceSurface? ActiveMusicWorkspace =>
         string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase)
+            ? _yandexMusicWorkspace : _vkMusicWorkspace;
+    private IMusicWorkspaceSurface? PlaybackOwnerWorkspace =>
+        string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
             ? _yandexMusicWorkspace : _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
@@ -244,7 +249,7 @@ public partial class MainWindow : Window
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
         StatusText.Text = "Скачано: " + dialog.FileName;
-        _vkMusicWorkspace?.SetStatus("Скачано: " + Path.GetFileName(dialog.FileName));
+        PlaybackOwnerWorkspace?.SetStatus("Скачано: " + Path.GetFileName(dialog.FileName));
     }
 
     private async Task DownloadYandexTrackAsync(YandexMusicLibraryService library, VkMusicTrack track)
@@ -388,7 +393,7 @@ public partial class MainWindow : Window
                 File.Move(temporary, filePath, true);
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
-            _vkMusicWorkspace?.SetStatus("Скачивание плейлиста: " + (index + 1) + "/" + tracks.Count);
+            PlaybackOwnerWorkspace?.SetStatus("Скачивание плейлиста: " + (index + 1) + "/" + tracks.Count);
         }
 
         if (Uri.TryCreate(playlist.FullCoverUrl is { Length: > 0 } full ? full : playlist.CoverUrl,
@@ -414,20 +419,41 @@ public partial class MainWindow : Window
             catch (Exception ex) { VkTestLog("PLAYLIST_COVER_DOWNLOAD_FAILED " + ex.Message); }
         }
         StatusText.Text = "Плейлист скачан: " + directory;
-        _vkMusicWorkspace?.SetStatus("Плейлист скачан: " + folderName);
+        PlaybackOwnerWorkspace?.SetStatus("Плейлист скачан: " + folderName);
     }
 
     private async void VkTestDownload_Click(object sender, RoutedEventArgs e)
     {
         if (_vkDownloadInProgress || string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
+        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
+            _currentYandexTrack is { } yandexTrack && _yandexMusicLibrary is { } yandexLibrary)
+        {
+            _vkDownloadInProgress = true;
+            VkTestDownloadButton.IsEnabled = false;
+            PlaybackOwnerWorkspace?.SetDownloadEnabled(false);
+            try { await DownloadYandexTrackAsync(yandexLibrary, yandexTrack); }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Не удалось скачать трек Яндекса: " + ex.Message;
+                PlaybackOwnerWorkspace?.SetStatus(StatusText.Text);
+            }
+            finally
+            {
+                _vkDownloadInProgress = false;
+                VkTestDownloadButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
+                PlaybackOwnerWorkspace?.SetDownloadEnabled(!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl));
+            }
+            return;
+        }
         string requestedUrl = _vkCurrentStreamUrl;
         _vkDownloadInProgress = true;
         LogActivity("DOWNLOAD_STARTED");
-        _vkMusicWorkspace?.SetDownloadEnabled(false);
+        PlaybackOwnerWorkspace?.SetDownloadEnabled(false);
         _downloadFeedbackTimer?.Stop();
         VkTestDownloadButton.IsEnabled = false;
         VkTestDownloadButton.Content = "Скачивание…";
-        _vkMusicWorkspace?.SetDownloadText("Скачивание…");
+        PlaybackOwnerWorkspace?.SetDownloadText("Скачивание…");
         try
         {
             string safeArtist = SanitizeDownloadName(_vkCurrentTrackArtist);
@@ -452,31 +478,31 @@ public partial class MainWindow : Window
             if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
                 ShowDownloadFeedback(requestedUrl);
             StatusText.Text = "Сохранено: " + filePath;
-            _vkMusicWorkspace?.SetStatus("Сохранено: " + filePath);
+            PlaybackOwnerWorkspace?.SetStatus("Сохранено: " + filePath);
         }
         catch (Exception ex)
         {
             if (string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal))
             {
                 VkTestDownloadButton.Content = "Ошибка";
-                _vkMusicWorkspace?.SetDownloadText("Ошибка");
+                PlaybackOwnerWorkspace?.SetDownloadText("Ошибка");
             }
             StatusText.Text = "Не удалось скачать трек: " + ex.Message;
-            _vkMusicWorkspace?.SetStatus("Ошибка скачивания: " + ex.Message);
+            PlaybackOwnerWorkspace?.SetStatus("Ошибка скачивания: " + ex.Message);
             VkTestLog("TRACK_DOWNLOAD_FAILED " + ex);
         }
         finally
         {
             _vkDownloadInProgress = false;
             VkTestDownloadButton.IsEnabled = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
-            _vkMusicWorkspace?.SetDownloadEnabled(!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl));
+            PlaybackOwnerWorkspace?.SetDownloadEnabled(!string.IsNullOrWhiteSpace(_vkCurrentStreamUrl));
         }
     }
 
     private void ShowDownloadFeedback(string requestedUrl)
     {
         VkTestDownloadButton.Content = "Скачано";
-        _vkMusicWorkspace?.SetDownloadText("Скачано");
+        PlaybackOwnerWorkspace?.SetDownloadText("Скачано");
         _downloadFeedbackTimer?.Stop();
         _downloadFeedbackTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -487,7 +513,7 @@ public partial class MainWindow : Window
             _downloadFeedbackTimer?.Stop();
             if (!string.Equals(_vkCurrentStreamUrl, requestedUrl, StringComparison.Ordinal)) return;
             VkTestDownloadButton.Content = "↓  Скачать";
-            _vkMusicWorkspace?.SetDownloadText("↓ Скачать");
+            PlaybackOwnerWorkspace?.SetDownloadText("↓ Скачать");
         };
         _downloadFeedbackTimer.Start();
     }
@@ -496,7 +522,7 @@ public partial class MainWindow : Window
     {
         _downloadFeedbackTimer?.Stop();
         VkTestDownloadButton.Content = "↓  Скачать";
-        _vkMusicWorkspace?.SetDownloadText("↓ Скачать");
+        PlaybackOwnerWorkspace?.SetDownloadText("↓ Скачать");
     }
 
     private void VkPlayerSeek_MouseMove(object sender, MouseEventArgs e)
@@ -2555,6 +2581,7 @@ public partial class MainWindow : Window
                 message => StatusText.Text = message,
                 PrepareLibraryTrackStreamAsync);
             var yandexLibrary = new YandexMusicLibraryService("");
+            _yandexMusicLibrary = yandexLibrary;
             _yandexMusicWorkspace = new YandexMusicWorkspace(
                 yandexLibrary,
                 async track =>
@@ -3626,7 +3653,7 @@ public partial class MainWindow : Window
         {
             string message = "Не удалось открыть спектрограмму Spek: " + ex.Message;
             StatusText.Text = message;
-            _vkMusicWorkspace?.SetStatus(message);
+            PlaybackOwnerWorkspace?.SetStatus(message);
         }
     }
 
@@ -3685,6 +3712,7 @@ public partial class MainWindow : Window
         await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true, yandexDurationSeconds: track.Duration);
         if (generation != _vkPendingTrackGeneration) return;
         _activePlaybackProvider = "yandex";
+        _currentYandexTrack = track;
 
         _vkCurrentStreamUrl = streamUrl;
         ResetDownloadButton();
@@ -3745,6 +3773,7 @@ public partial class MainWindow : Window
         await StartVkTestPlaybackAsync(streamUrl, generation);
         if (generation != _vkPendingTrackGeneration) return;
         _activePlaybackProvider = "vk";
+        _currentYandexTrack = null;
 
         _vkCurrentStreamUrl = streamUrl;
         ResetDownloadButton();
@@ -3764,7 +3793,7 @@ public partial class MainWindow : Window
             ? resolved.Title : resolved.Artist + " — " + resolved.Title;
         VkTestDownloadButton.Content = "Скачать";
         UpdateVkPlayerUi();
-        _vkMusicWorkspace?.SetStatus("Воспроизведение через " +
+        PlaybackOwnerWorkspace?.SetStatus("Воспроизведение через " +
             (_vkTestPlayerOutputMode == "asio" ? "ASIO" : "Windows audio"));
     }
 
@@ -3924,7 +3953,9 @@ public partial class MainWindow : Window
         long generation = _vkCurrentPlaybackGeneration;
         try
         {
-            await StartVkTestPlaybackAsync(url, generation);
+            bool restartYandex = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase);
+            await StartVkTestPlaybackAsync(url, generation, yandexMusic: restartYandex,
+                yandexDurationSeconds: restartYandex ? duration : 0);
             if (generation != _vkCurrentPlaybackGeneration) return;
             _vkCurrentStreamUrl = url;
             ResetDownloadButton();
@@ -3994,7 +4025,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Dispatcher.BeginInvoke(new Action(() =>
-                _vkMusicWorkspace?.SetStatus("Ошибка перемотки: " + ex.Message)));
+                PlaybackOwnerWorkspace?.SetStatus("Ошибка перемотки: " + ex.Message)));
         }
     }
 
@@ -4020,6 +4051,7 @@ public partial class MainWindow : Window
             _vkCurrentTrackTitle = "";
             _vkCurrentTrackArtist = "";
             _vkCurrentTrackDurationSeconds = 0;
+            _currentYandexTrack = null;
             if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
             if (VkTestNowPlaying is not null) VkTestNowPlaying.Text = "Выберите трек";
         }
