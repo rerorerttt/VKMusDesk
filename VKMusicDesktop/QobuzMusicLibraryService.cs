@@ -17,15 +17,18 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     private const string ApiBase = "https://www.qobuz.com/api.json/0.2/";
     // Public application credentials used by the open-source Qobuz clients referenced
     // in qobuz.md. They identify the API client; the user's access token is stored separately.
-    private const string AppId = "312369995";
-    private const string AppSecret = "e79f8b9be485692b0e5f9dd895826368";
+    private const string DefaultAppId = "312369995";
+    private const string DefaultAppSecret = "e79f8b9be485692b0e5f9dd895826368";
     private const string AppVersion = "9.7.0.3";
     private static readonly string TokenPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusDesk", "Qobuz", "auth-token.bin");
 
     private readonly HttpClient _http;
+    private string _appId = DefaultAppId;
+    private string _appSecret = DefaultAppSecret;
     private string _token = "";
+    private sealed record StoredCredentials(string AppId, string AppSecret, string Token);
     private string _userId = "";
     private string _displayName = "";
     private string _sessionId = "";
@@ -35,7 +38,10 @@ internal sealed class QobuzMusicLibraryService : IDisposable
 
     public string UserId => _userId;
     public string DisplayName => _displayName;
-    public bool IsAuthenticated => !string.IsNullOrWhiteSpace(_token);
+    public bool IsAuthenticated =>
+        !string.IsNullOrWhiteSpace(_token) &&
+        !string.IsNullOrWhiteSpace(_appId) &&
+        !string.IsNullOrWhiteSpace(_appSecret);
 
     public QobuzMusicLibraryService()
     {
@@ -57,18 +63,24 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     }
 
     public async Task<string> ConnectWithTokenAsync(
-        string userAuthToken, CancellationToken cancellationToken = default)
+        string userAuthToken, string appId, string appSecret,
+        CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         AppLog.WriteQobuz(JsonSerializer.Serialize(new
         {
             stage = "TOKEN_CANDIDATE_RECEIVED",
             candidate_present = !string.IsNullOrWhiteSpace(userAuthToken),
-            candidate_chars = userAuthToken?.Length ?? 0
+            candidate_chars = userAuthToken?.Length ?? 0,
+            app_id_present = !string.IsNullOrWhiteSpace(appId),
+            app_id_chars = appId?.Length ?? 0,
+            app_secret_present = !string.IsNullOrWhiteSpace(appSecret),
+            app_secret_chars = appSecret?.Length ?? 0
         }));
-        if (string.IsNullOrWhiteSpace(userAuthToken))
-            throw new InvalidOperationException("Qobuz не передал user_auth_token из авторизованной сессии.");
-        SetToken(userAuthToken.Trim());
+        if (string.IsNullOrWhiteSpace(userAuthToken) ||
+            string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(appSecret))
+            throw new InvalidOperationException("Qobuz не передал полную пару app_id/app_secret и пользовательский токен.");
+        SetCredentials(userAuthToken.Trim(), appId.Trim(), appSecret.Trim());
         try
         {
             string account = await ConnectAsync(cancellationToken).ConfigureAwait(false);
@@ -91,24 +103,22 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     public async Task<string> ConnectAsync(CancellationToken cancellationToken = default)
     {
         EnsureToken();
-        AppLog.WriteQobuz("{\"stage\":\"USER_GET_BEGIN\",\"api_endpoint\":\"/api.json/0.2/user/get\",\"user_id_parameter\":\"me\"}");
-        using JsonDocument document = await SendGetAsync("user/get", new Dictionary<string, string>
-        {
-            ["user_id"] = "me"
-        }, cancellationToken).ConfigureAwait(false);
+        AppLog.WriteQobuz("{\"stage\":\"USER_LOGIN_BEGIN\",\"api_endpoint\":\"/api.json/0.2/user/login\",\"http_method\":\"POST\",\"extra\":\"partner\"}");
+        using JsonDocument document = await SendPostFormAsync("user/login",
+            new Dictionary<string, string> { ["extra"] = "partner" }, cancellationToken).ConfigureAwait(false);
         JsonElement user = document.RootElement.TryGetProperty("user", out JsonElement nested)
             ? nested : document.RootElement;
         _userId = FindString(user, "id", "user_id");
-        if (_userId.Length == 0) _userId = FindString(document.RootElement, "user_id");
+        if (_userId.Length == 0) _userId = FindString(document.RootElement, "user_id", "id");
         _displayName = FindString(user, "display_name", "displayName", "login", "username", "email");
         if (string.IsNullOrWhiteSpace(_userId))
         {
-            AppLog.WriteQobuz("{\"stage\":\"USER_GET_RESPONSE_MISSING_ID\"}");
+            AppLog.WriteQobuz("{\"stage\":\"USER_LOGIN_RESPONSE_MISSING_ID\"}");
             throw new InvalidOperationException("Qobuz не вернул ID авторизованного пользователя.");
         }
         if (string.IsNullOrWhiteSpace(_displayName))
             _displayName = "Qobuz · " + _userId;
-        AppLog.WriteQobuz("{\"stage\":\"USER_GET_PARSED_SUCCESS\",\"id_present\":true,\"display_present\":" +
+        AppLog.WriteQobuz("{\"stage\":\"USER_LOGIN_PARSED_SUCCESS\",\"id_present\":true,\"display_present\":" +
             (!string.IsNullOrWhiteSpace(_displayName) ? "true" : "false") + "}");
         return _displayName;
     }
@@ -427,12 +437,62 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         }
     }
 
+    private async Task<JsonDocument> SendPostFormAsync(
+        string method, IReadOnlyDictionary<string, string> form,
+        CancellationToken cancellationToken)
+    {
+        EnsureToken();
+        using var request = CreateRequest(HttpMethod.Post, method, null);
+        request.Content = new FormUrlEncodedContent(form);
+        string apiHost = request.RequestUri?.Host ?? "";
+        string apiEndpoint = request.RequestUri?.AbsolutePath ?? "";
+        string sentToken = "";
+        try { sentToken = request.Headers.GetValues("X-User-Auth-Token").FirstOrDefault() ?? ""; }
+        catch { }
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using HttpResponseMessage response = await _http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SERVICE_API_RESPONSE",
+                api_host = apiHost,
+                api_endpoint = apiEndpoint,
+                http_method = request.Method.Method,
+                http_status = (int)response.StatusCode,
+                header_xuat_present = sentToken.Length > 0,
+                header_xuat_chars = sentToken.Length,
+                header_app_id_present = !string.IsNullOrWhiteSpace(_appId),
+                response_bytes = Encoding.UTF8.GetByteCount(json),
+                elapsed_ms = timer.ElapsedMilliseconds,
+                api_error_message = response.IsSuccessStatusCode ? "" : SafeApiMessage(json)
+            }));
+            return ParseSuccessfulResponse(response, json, "Qobuz " + method);
+        }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SERVICE_API_EXCEPTION",
+                api_host = apiHost,
+                api_endpoint = apiEndpoint,
+                http_method = request.Method.Method,
+                elapsed_ms = timer.ElapsedMilliseconds,
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+            throw;
+        }
+    }
+
     private HttpRequestMessage CreateRequest(
         HttpMethod method, string endpoint, IReadOnlyDictionary<string, string>? parameters)
     {
         var query = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["app_id"] = AppId
+            ["app_id"] = _appId
         };
         if (parameters is not null)
             foreach (var pair in parameters) query[pair.Key] = pair.Value;
@@ -440,6 +500,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         string queryText = string.Join("&", query.Select(pair =>
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
         var request = new HttpRequestMessage(method, ApiBase + endpoint + "?" + queryText);
+        request.Headers.TryAddWithoutValidation("X-App-Id", _appId);
         request.Headers.TryAddWithoutValidation("X-User-Auth-Token", _token);
         return request;
     }
@@ -461,7 +522,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         return document;
     }
 
-    private static string CreateSignature(string method, IReadOnlyDictionary<string, string> parameters, long timestamp)
+    private string CreateSignature(string method, IReadOnlyDictionary<string, string> parameters, long timestamp)
     {
         var builder = new StringBuilder(method);
         foreach (var pair in parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -470,7 +531,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             builder.Append(pair.Value);
         }
         builder.Append(timestamp.ToString(CultureInfo.InvariantCulture));
-        builder.Append(AppSecret);
+        builder.Append(_appSecret);
         return Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(builder.ToString()))).ToLowerInvariant();
     }
 
@@ -482,7 +543,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             throw new InvalidDataException("Qobuz вернул неизвестный формат ключа qbz-1.");
         byte[] salt = DecodeBase64Url(infosParts[0]);
         byte[] info = DecodeBase64Url(infosParts[1]);
-        byte[] ikm = Convert.FromHexString(AppSecret);
+        byte[] ikm = Convert.FromHexString(_appSecret);
         byte[] kek = HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, 16, salt, info);
         byte[] ciphertext = DecodeBase64Url(keyParts[1]);
         byte[] iv = DecodeBase64Url(keyParts[2]);
@@ -676,35 +737,49 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         return 0;
     }
 
-    private void SetToken(string token)
+    private void SetCredentials(string token, string appId, string appSecret)
     {
         _token = (token ?? "").Trim();
+        _appId = (appId ?? "").Trim();
+        _appSecret = (appSecret ?? "").Trim();
         _userId = "";
         _displayName = "";
         _sessionId = "";
         _sessionInfos = "";
         _sessionExpiresAt = default;
-        // The Qobuz user token is sent only in X-User-Auth-Token on each API request.
+        // Qobuz tokens are bound to the matching Web Player app credentials.
     }
 
     private void EnsureToken()
     {
         ThrowIfDisposed();
-        if (_token.Length == 0)
+        if (_token.Length == 0 || _appId.Length == 0 || _appSecret.Length == 0)
             throw new InvalidOperationException("Сначала войдите в аккаунт Qobuz.");
     }
 
     private void SaveToken()
     {
-        if (_token.Length == 0) return;
+        if (!IsAuthenticated) return;
         try
         {
             string? directory = Path.GetDirectoryName(TokenPath);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            string payload = JsonSerializer.Serialize(new
+            {
+                app_id = _appId,
+                app_secret = _appSecret,
+                token = _token
+            });
             byte[] encrypted = ProtectedData.Protect(
-                Encoding.UTF8.GetBytes(_token), null, DataProtectionScope.CurrentUser);
+                Encoding.UTF8.GetBytes(payload), null, DataProtectionScope.CurrentUser);
             File.WriteAllBytes(TokenPath, encrypted);
-            AppLog.WriteQobuz("{\"stage\":\"DPAPI_STORE_WRITE_SUCCESS\"}");
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "DPAPI_STORE_WRITE_SUCCESS",
+                app_id_chars = _appId.Length,
+                app_secret_chars = _appSecret.Length,
+                token_chars = _token.Length
+            }));
         }
         catch (Exception ex)
         {
@@ -727,15 +802,46 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 return;
             }
             byte[] encrypted = File.ReadAllBytes(TokenPath);
-            string token = Encoding.UTF8.GetString(
+            string payload = Encoding.UTF8.GetString(
                 ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser));
-            if (!string.IsNullOrWhiteSpace(token))
+            if (string.IsNullOrWhiteSpace(payload))
             {
-                SetToken(token);
-                AppLog.WriteQobuz("{\"stage\":\"DPAPI_STORE_LOAD_SUCCESS\",\"stored_value_chars\":" + token.Length + "}");
-            }
-            else
                 AppLog.WriteQobuz("{\"stage\":\"DPAPI_STORE_EMPTY\"}");
+                return;
+            }
+
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(payload);
+                JsonElement root = document.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    string token = FindString(root, "token");
+                    string appId = FindString(root, "app_id");
+                    string appSecret = FindString(root, "app_secret");
+                    if (token.Length > 0 && appId.Length > 0 && appSecret.Length > 0)
+                    {
+                        SetCredentials(token, appId, appSecret);
+                        AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                        {
+                            stage = "DPAPI_STORE_LOAD_SUCCESS",
+                            app_id_chars = appId.Length,
+                            app_secret_chars = appSecret.Length,
+                            token_chars = token.Length
+                        }));
+                        return;
+                    }
+                }
+            }
+            catch (JsonException) { }
+
+            // Backward compatibility with the earlier token-only DPAPI file.
+            SetCredentials(payload, DefaultAppId, DefaultAppSecret);
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "DPAPI_STORE_LOAD_LEGACY_TOKEN",
+                token_chars = payload.Length
+            }));
         }
         catch (Exception ex)
         {
