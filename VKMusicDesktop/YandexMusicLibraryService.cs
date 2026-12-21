@@ -175,7 +175,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 likedItems.ValueKind != JsonValueKind.Array)
                 throw new InvalidOperationException("Яндекс вернул список понравившихся треков в неизвестном формате: отсутствует result.library.tracks.");
 
-            var references = new List<LikedTrackReference>(likedItems.GetArrayLength());
+            var loadedReferences = new List<LikedTrackReference>(likedItems.GetArrayLength());
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (JsonElement item in likedItems.EnumerateArray())
             {
@@ -189,9 +189,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
                 if (string.IsNullOrWhiteSpace(id)) continue;
                 var reference = new LikedTrackReference(id, albumId);
-                if (seen.Add(reference.ApiId)) references.Add(reference);
+                if (seen.Add(reference.ApiId)) loadedReferences.Add(reference);
             }
-            _likedTrackReferences = references;
+            _likedTrackReferences = loadedReferences;
         }
         List<LikedTrackReference> references = _likedTrackReferences;
 
