@@ -1,0 +1,669 @@
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace VKMusicDesktop;
+
+/// <summary>
+/// Qobuz API adapter. Provider-specific authentication, catalog and playback-session
+/// contracts stay isolated from VK and Yandex.
+/// </summary>
+internal sealed class QobuzMusicLibraryService : IDisposable
+{
+    private const string ApiBase = "https://www.qobuz.com/api.json/0.2/";
+    // Public application credentials used by the open-source Qobuz clients referenced
+    // in qobuz.md. They identify the API client; the user's access token is stored separately.
+    private const string AppId = "312369995";
+    private const string AppSecret = "e79f8b9be485692b0e5f9dd895826368";
+    private const string AppVersion = "9.7.0.3";
+    private static readonly string TokenPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusDesk", "Qobuz", "auth-token.bin");
+
+    private readonly HttpClient _http;
+    private string _token = "";
+    private string _userId = "";
+    private string _displayName = "";
+    private string _sessionId = "";
+    private string _sessionInfos = "";
+    private DateTimeOffset _sessionExpiresAt;
+    private bool _disposed;
+
+    public string UserId => _userId;
+    public string DisplayName => _displayName;
+    public bool IsAuthenticated => !string.IsNullOrWhiteSpace(_token);
+
+    public QobuzMusicLibraryService()
+    {
+        _http = new HttpClient(new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Dalvik/2.1.0 (Linux; U; Android 9; Nexus 6P Build/PQ3A.190801.002) QobuzMobileAndroid/9.7.0.3-b26022717");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-App-Id", AppId);
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-App-Version", AppVersion);
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Device-Platform", "android");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Device-Model", "Nexus 6P");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Device-Os-Version", "9");
+        TryLoadToken();
+    }
+
+    public async Task<string> LoginAsync(string email, string password, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        email = (email ?? "").Trim();
+        if (email.Length == 0 || string.IsNullOrWhiteSpace(password))
+            throw new InvalidOperationException("Введите адрес электронной почты и пароль Qobuz.");
+
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        string signature = CreateSignature("oauth2login",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["username"] = email,
+                ["password"] = password
+            }, timestamp);
+
+        // Qobuz's current mobile API contract expects these credentials in the
+        // HTTPS query for oauth2/login. Never write this request URL to diagnostics.
+        string url = ApiBase + "oauth2/login?app_id=" + AppId +
+            "&username=" + Uri.EscapeDataString(email) +
+            "&password=" + Uri.EscapeDataString(password) +
+            "&request_ts=" + timestamp.ToString(CultureInfo.InvariantCulture) +
+            "&request_sig=" + Uri.EscapeDataString(signature);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using HttpResponseMessage response = await _http.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz login");
+
+        JsonElement root = document.RootElement;
+        string token = FindString(root, "access_token", "user_auth_token", "token");
+        if (string.IsNullOrWhiteSpace(token) &&
+            root.TryGetProperty("oauth2", out JsonElement oauth2))
+            token = FindString(oauth2, "access_token");
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException("Qobuz авторизовал запрос, но не вернул токен доступа.");
+
+        SetToken(token);
+        await ConnectAsync(cancellationToken).ConfigureAwait(false);
+        SaveToken();
+        return string.IsNullOrWhiteSpace(_displayName) ? "Qobuz" : _displayName;
+    }
+
+    public async Task<string> ConnectAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureToken();
+        using JsonDocument document = await SendGetAsync("user/get", null, cancellationToken).ConfigureAwait(false);
+        JsonElement user = document.RootElement.TryGetProperty("user", out JsonElement nested)
+            ? nested : document.RootElement;
+        _userId = FindString(user, "id", "user_id");
+        _displayName = FindString(user, "display_name", "displayName", "login", "username", "email");
+        if (string.IsNullOrWhiteSpace(_userId))
+            throw new InvalidOperationException("Qobuz не вернул ID авторизованного пользователя.");
+        if (string.IsNullOrWhiteSpace(_displayName))
+            _displayName = "Qobuz · " + _userId;
+        return _displayName;
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(
+        string query, int limit = 100, int offset = 0, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
+        using JsonDocument document = await SendGetAsync("track/search", new Dictionary<string, string>
+        {
+            ["query"] = query.Trim(),
+            ["limit"] = Math.Clamp(limit, 1, 200).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "tracks", "items");
+        return ParseTracks(items);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(
+        string query, int limit = 100, int offset = 0, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument document = await SendGetAsync("album/search", new Dictionary<string, string>
+        {
+            ["query"] = query.Trim(),
+            ["limit"] = Math.Clamp(limit, 1, 200).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "albums", "items");
+        return ParseAlbums(items);
+    }
+
+    public async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(
+        string query, int limit = 50, int offset = 0, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicArtist>();
+        using JsonDocument document = await SendGetAsync("artist/search", new Dictionary<string, string>
+        {
+            ["query"] = query.Trim(),
+            ["limit"] = Math.Clamp(limit, 1, 200).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "artists", "items");
+        var result = new List<VkMusicArtist>();
+        if (items.ValueKind != JsonValueKind.Array) return result;
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            string id = FindString(item, "id");
+            string name = FindNestedString(item, "name", "display") ?? FindString(item, "name");
+            if (id.Length == 0 || name.Length == 0) continue;
+            result.Add(new VkMusicArtist(id, name, FindImage(item), "qobuz"));
+        }
+        return result;
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetAlbumTracksAsync(
+        string albumId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(albumId)) return Array.Empty<VkMusicTrack>();
+        using JsonDocument document = await SendGetAsync("album/get", new Dictionary<string, string>
+        {
+            ["album_id"] = albumId,
+            ["limit"] = "500",
+            ["offset"] = "0"
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement album = document.RootElement.TryGetProperty("album", out JsonElement nested)
+            ? nested : document.RootElement;
+        JsonElement items = FindCollection(album, "tracks", "items");
+        return ParseTracks(items, album);
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetFavoriteTracksAsync(
+        int offset = 0, int limit = 200, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = await SendGetAsync("favorite/getUserFavorites", new Dictionary<string, string>
+        {
+            ["type"] = "tracks",
+            ["limit"] = Math.Clamp(limit, 1, 500).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "tracks", "items");
+        return ParseTracks(items);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetFavoriteAlbumsAsync(
+        int offset = 0, int limit = 200, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = await SendGetAsync("favorite/getUserFavorites", new Dictionary<string, string>
+        {
+            ["type"] = "albums",
+            ["limit"] = Math.Clamp(limit, 1, 500).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "albums", "items");
+        return ParseAlbums(items);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(
+        int offset = 0, int limit = 100, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = await SendGetAsync("playlist/getUserPlaylists", new Dictionary<string, string>
+        {
+            ["filter"] = "owner,subscriber",
+            ["limit"] = Math.Clamp(limit, 1, 200).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "playlists", "items");
+        return ParsePlaylists(items);
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(
+        string playlistId, int offset = 0, int limit = 200, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = await SendGetAsync("playlist/get", new Dictionary<string, string>
+        {
+            ["playlist_id"] = playlistId,
+            ["extra"] = "tracks",
+            ["limit"] = Math.Clamp(limit, 1, 500).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement playlist = document.RootElement.TryGetProperty("playlist", out JsonElement nested)
+            ? nested : document.RootElement;
+        JsonElement items = FindCollection(playlist, "tracks", "items");
+        return ParseTracks(items);
+    }
+
+    public async Task<QobuzStreamDescriptor> ResolveStreamAsync(
+        VkMusicTrack track, CancellationToken cancellationToken = default)
+    {
+        EnsureToken();
+        if (!int.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int trackId) || trackId <= 0)
+            throw new InvalidOperationException("Qobuz вернул некорректный ID трека.");
+
+        await EnsurePlaybackSessionAsync(cancellationToken).ConfigureAwait(false);
+        string lastError = "Qobuz не вернул доступный аудиопоток.";
+        foreach (int formatId in new[] { 27, 7, 6, 5 })
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var signatureParameters = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["format_id"] = formatId.ToString(CultureInfo.InvariantCulture),
+                ["intent"] = "stream",
+                ["track_id"] = trackId.ToString(CultureInfo.InvariantCulture)
+            };
+            string signature = CreateSignature("fileurl", signatureParameters, timestamp);
+            using var request = CreateRequest(HttpMethod.Get, "file/url", new Dictionary<string, string>
+            {
+                ["track_id"] = trackId.ToString(CultureInfo.InvariantCulture),
+                ["format_id"] = formatId.ToString(CultureInfo.InvariantCulture),
+                ["intent"] = "stream",
+                ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
+                ["request_sig"] = signature
+            });
+            request.Headers.TryAddWithoutValidation("X-Session-Id", _sessionId);
+            using HttpResponseMessage response = await _http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                lastError = "Qobuz file/url HTTP " + (int)response.StatusCode + ": " + SafeApiMessage(json);
+                continue;
+            }
+
+            using JsonDocument document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            string directUrl = FindString(root, "url");
+            string template = FindString(root, "url_template");
+            int segments = FindInt(root, "n_segments");
+            if (directUrl.Length == 0 && (template.Length == 0 || segments <= 0))
+            {
+                lastError = "Qobuz file/url вернул ответ без url и без сегментированного потока.";
+                continue;
+            }
+
+            byte[]? key = null;
+            string encryptedKey = FindString(root, "key");
+            if (encryptedKey.Length > 0)
+            {
+                if (string.IsNullOrWhiteSpace(_sessionInfos))
+                    throw new InvalidDataException("Qobuz не вернул session infos для расшифровки ключа трека.");
+                key = DeriveTrackKey(_sessionInfos, encryptedKey);
+            }
+
+            int sampleRate = FindInt(root, "sampling_rate");
+            int bitDepth = FindInt(root, "bits_depth");
+            int channels = FindInt(root, "n_channels");
+            double duration = FindDouble(root, "duration");
+            string mimeType = FindString(root, "mime_type");
+            string blob = FindString(root, "blob");
+            return new QobuzStreamDescriptor(
+                directUrl, template, segments, key, sampleRate, bitDepth, channels,
+                duration, mimeType, formatId, blob);
+        }
+        throw new InvalidOperationException(lastError);
+    }
+
+    private async Task EnsurePlaybackSessionAsync(CancellationToken cancellationToken)
+    {
+        if (_sessionId.Length > 0 && _sessionExpiresAt > DateTimeOffset.UtcNow.AddSeconds(60))
+            return;
+
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        string signature = CreateSignature("sessionstart",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["profile"] = "qbz-1" }, timestamp);
+        using var request = CreateRequest(HttpMethod.Post, "session/start", new Dictionary<string, string>
+        {
+            ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
+            ["request_sig"] = signature
+        });
+        request.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["profile"] = "qbz-1" });
+        using HttpResponseMessage response = await _http.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz playback session");
+        JsonElement root = document.RootElement;
+        _sessionId = FindString(root, "session_id");
+        if (_sessionId.Length == 0)
+            throw new InvalidDataException("Qobuz session/start не вернул session_id.");
+        long expires = FindLong(root, "expires_at");
+        _sessionExpiresAt = expires > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(expires)
+            : DateTimeOffset.UtcNow.AddHours(1);
+        _sessionInfos = FindString(root, "infos");
+    }
+
+    private async Task<JsonDocument> SendGetAsync(
+        string method, IReadOnlyDictionary<string, string>? parameters, CancellationToken cancellationToken)
+    {
+        EnsureToken();
+        using var request = CreateRequest(HttpMethod.Get, method, parameters);
+        using HttpResponseMessage response = await _http.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return ParseSuccessfulResponse(response, json, "Qobuz " + method);
+    }
+
+    private HttpRequestMessage CreateRequest(
+        HttpMethod method, string endpoint, IReadOnlyDictionary<string, string>? parameters)
+    {
+        var query = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["app_id"] = AppId
+        };
+        if (parameters is not null)
+            foreach (var pair in parameters) query[pair.Key] = pair.Value;
+
+        string queryText = string.Join("&", query.Select(pair =>
+            Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
+        var request = new HttpRequestMessage(method, ApiBase + endpoint + "?" + queryText);
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _token);
+        request.Headers.TryAddWithoutValidation("X-App-Id", AppId);
+        request.Headers.TryAddWithoutValidation("X-App-Version", AppVersion);
+        request.Headers.TryAddWithoutValidation("X-Device-Platform", "android");
+        request.Headers.TryAddWithoutValidation("X-Device-Model", "Nexus 6P");
+        request.Headers.TryAddWithoutValidation("X-Device-Os-Version", "9");
+        return request;
+    }
+
+    private static JsonDocument ParseSuccessfulResponse(HttpResponseMessage response, string json, string operation)
+    {
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(operation + " HTTP " + (int)response.StatusCode + ": " + SafeApiMessage(json));
+        JsonDocument document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind == JsonValueKind.Object &&
+            document.RootElement.TryGetProperty("status", out JsonElement status) &&
+            status.ValueKind == JsonValueKind.String &&
+            string.Equals(status.GetString(), "error", StringComparison.OrdinalIgnoreCase))
+        {
+            string message = SafeApiMessage(json);
+            document.Dispose();
+            throw new InvalidOperationException(operation + ": " + message);
+        }
+        return document;
+    }
+
+    private static string CreateSignature(string method, IReadOnlyDictionary<string, string> parameters, long timestamp)
+    {
+        var builder = new StringBuilder(method);
+        foreach (var pair in parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            builder.Append(pair.Key);
+            builder.Append(pair.Value);
+        }
+        builder.Append(timestamp.ToString(CultureInfo.InvariantCulture));
+        builder.Append(AppSecret);
+        return Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
+
+    private byte[] DeriveTrackKey(string sessionInfos, string keyField)
+    {
+        string[] infosParts = sessionInfos.Split('.', 2);
+        string[] keyParts = keyField.Split('.', 3);
+        if (infosParts.Length != 2 || keyParts.Length != 3 || keyParts[0] != "qbz-1")
+            throw new InvalidDataException("Qobuz вернул неизвестный формат ключа qbz-1.");
+        byte[] salt = DecodeBase64Url(infosParts[0]);
+        byte[] info = DecodeBase64Url(infosParts[1]);
+        byte[] ikm = Convert.FromHexString(AppSecret);
+        byte[] kek = HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, 16, salt, info);
+        byte[] ciphertext = DecodeBase64Url(keyParts[1]);
+        byte[] iv = DecodeBase64Url(keyParts[2]);
+        if (ciphertext.Length < 16 || iv.Length < 16)
+            throw new InvalidDataException("Qobuz вернул неполные данные для ключа трека.");
+        using Aes aes = Aes.Create();
+        aes.Key = kek;
+        aes.IV = iv[..16];
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.None;
+        using ICryptoTransform decryptor = aes.CreateDecryptor();
+        byte[] unwrapped = decryptor.TransformFinalBlock(ciphertext, 0, ciphertext.Length);
+        if (unwrapped.Length < 16)
+            throw new InvalidDataException("Qobuz вернул слишком короткий ключ трека.");
+        return unwrapped[..16];
+    }
+
+    private static byte[] DecodeBase64Url(string value)
+    {
+        string normalized = value.Replace('-', '+').Replace('_', '/');
+        normalized = normalized.PadRight((normalized.Length + 3) / 4 * 4, '=');
+        return Convert.FromBase64String(normalized);
+    }
+
+    private static string SafeApiMessage(string json)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            string message = FindString(document.RootElement, "message", "description", "error");
+            return message.Length == 0 ? "неизвестная ошибка API" : message;
+        }
+        catch { return "не удалось разобрать ответ API"; }
+    }
+
+    private static JsonElement FindCollection(JsonElement root, string collectionName, string itemsName)
+    {
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty(collectionName, out JsonElement collection))
+        {
+            if (collection.ValueKind == JsonValueKind.Array) return collection;
+            if (collection.ValueKind == JsonValueKind.Object &&
+                collection.TryGetProperty(itemsName, out JsonElement items))
+                return items;
+        }
+        return default;
+    }
+
+    private static IReadOnlyList<VkMusicTrack> ParseTracks(JsonElement items, JsonElement albumContext = default)
+    {
+        var result = new List<VkMusicTrack>();
+        if (items.ValueKind != JsonValueKind.Array) return result;
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            JsonElement track = item.ValueKind == JsonValueKind.Object &&
+                item.TryGetProperty("track", out JsonElement nested) ? nested : item;
+            string id = FindString(track, "id");
+            string title = FindString(track, "title");
+            string artist = FindNestedString(track, "performer", "name") ??
+                FindNestedString(track, "artist", "name") ?? FindString(track, "artist");
+            if (id.Length == 0 || title.Length == 0) continue;
+            JsonElement album = track.TryGetProperty("album", out JsonElement trackAlbum)
+                ? trackAlbum : albumContext;
+            string albumId = FindString(album, "id");
+            string albumTitle = FindString(album, "title");
+            string artistId = FindNestedString(track, "performer", "id") ?? "";
+            double duration = FindDouble(track, "duration");
+            string cover = FindImage(album);
+            result.Add(new VkMusicTrack(id, artistId, title, artist, duration,
+                cover, "", "", albumId, "", albumTitle, "", true,
+                "Qobuz " + FindInt(track, "maximum_bit_depth") + "bit/" +
+                FindInt(track, "maximum_sampling_rate") + "Hz"));
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<VkMusicPlaylist> ParseAlbums(JsonElement items)
+    {
+        var result = new List<VkMusicPlaylist>();
+        if (items.ValueKind != JsonValueKind.Array) return result;
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            string id = FindString(item, "id");
+            string title = FindString(item, "title");
+            string artist = FindNestedString(item, "artist", "name") ??
+                FindNestedString(item, "artists", "name") ?? "";
+            if (id.Length == 0 || title.Length == 0) continue;
+            int count = FindInt(item, "tracks_count");
+            string owner = FindNestedString(item, "artist", "id") ?? "";
+            result.Add(new VkMusicPlaylist(id, owner, title, "", FindImage(item), count,
+                "", true, FindImage(item), artist, false, false));
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<VkMusicPlaylist> ParsePlaylists(JsonElement items)
+    {
+        var result = new List<VkMusicPlaylist>();
+        if (items.ValueKind != JsonValueKind.Array) return result;
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            string id = FindString(item, "id");
+            string title = FindString(item, "name", "title");
+            if (id.Length == 0 || title.Length == 0) continue;
+            string ownerId = FindNestedString(item, "owner", "id") ?? "";
+            string ownerName = FindNestedString(item, "owner", "name") ?? "";
+            result.Add(new VkMusicPlaylist(id, ownerId, title, FindString(item, "description"),
+                FindImage(item), FindInt(item, "tracks_count"), "", false, FindImage(item),
+                ownerName, false, true));
+        }
+        return result;
+    }
+
+    private static string FindImage(JsonElement item)
+    {
+        string direct = FindString(item, "image", "cover", "cover_url");
+        if (direct.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return direct;
+        if (item.ValueKind == JsonValueKind.Object &&
+            item.TryGetProperty("image", out JsonElement image))
+        {
+            string large = FindString(image, "large", "extralarge", "back");
+            if (large.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return large;
+            string small = FindString(image, "small", "thumbnail");
+            if (small.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return small;
+        }
+        if (item.ValueKind == JsonValueKind.Object &&
+            item.TryGetProperty("album", out JsonElement album))
+            return FindImage(album);
+        return "";
+    }
+
+    private static string? FindNestedString(JsonElement root, string parent, string child)
+    {
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty(parent, out JsonElement nested) &&
+            nested.ValueKind == JsonValueKind.Object)
+        {
+            string value = FindString(nested, child);
+            return value.Length == 0 ? null : value;
+        }
+        return null;
+    }
+
+    private static string FindString(JsonElement root, params string[] names)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return "";
+        foreach (string name in names)
+            if (root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String)
+                return value.GetString() ?? "";
+            else if (root.TryGetProperty(name, out value) &&
+                     (value.ValueKind == JsonValueKind.Number || value.ValueKind == JsonValueKind.True ||
+                      value.ValueKind == JsonValueKind.False))
+                return value.ToString();
+        return "";
+    }
+
+    private static int FindInt(JsonElement root, string name)
+    {
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty(name, out JsonElement value) &&
+            value.TryGetInt32(out int result)) return result;
+        return 0;
+    }
+
+    private static long FindLong(JsonElement root, string name)
+    {
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty(name, out JsonElement value) &&
+            value.TryGetInt64(out long result)) return result;
+        return 0;
+    }
+
+    private static double FindDouble(JsonElement root, string name)
+    {
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty(name, out JsonElement value) &&
+            value.TryGetDouble(out double result)) return result;
+        return 0;
+    }
+
+    private void SetToken(string token)
+    {
+        _token = (token ?? "").Trim();
+        _userId = "";
+        _displayName = "";
+        _sessionId = "";
+        _sessionInfos = "";
+        _sessionExpiresAt = default;
+        _http.DefaultRequestHeaders.Remove("Authorization");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + _token);
+    }
+
+    private void EnsureToken()
+    {
+        ThrowIfDisposed();
+        if (_token.Length == 0)
+            throw new InvalidOperationException("Сначала войдите в аккаунт Qobuz.");
+    }
+
+    private void SaveToken()
+    {
+        if (_token.Length == 0) return;
+        try
+        {
+            string? directory = Path.GetDirectoryName(TokenPath);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            byte[] encrypted = ProtectedData.Protect(
+                Encoding.UTF8.GetBytes(_token), null, DataProtectionScope.CurrentUser);
+            File.WriteAllBytes(TokenPath, encrypted);
+        }
+        catch { }
+    }
+
+    private void TryLoadToken()
+    {
+        try
+        {
+            if (!File.Exists(TokenPath)) return;
+            byte[] encrypted = File.ReadAllBytes(TokenPath);
+            string token = Encoding.UTF8.GetString(
+                ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser));
+            if (!string.IsNullOrWhiteSpace(token)) SetToken(token);
+        }
+        catch { }
+    }
+
+    private static string CreateSignature(string method, IReadOnlyDictionary<string, string> parameters, long timestamp)
+    {
+        var builder = new StringBuilder(method);
+        foreach (var pair in parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            builder.Append(pair.Key);
+            builder.Append(pair.Value);
+        }
+        builder.Append(timestamp.ToString(CultureInfo.InvariantCulture));
+        builder.Append(AppSecret);
+        return Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _http.Dispose();
+    }
+}
+
+internal sealed record QobuzStreamDescriptor(
+    string DirectUrl,
+    string UrlTemplate,
+    int SegmentCount,
+    byte[]? TrackKey,
+    int SampleRate,
+    int BitDepth,
+    int Channels,
+    double DurationSeconds,
+    string MimeType,
+    int FormatId,
+    string Blob);
