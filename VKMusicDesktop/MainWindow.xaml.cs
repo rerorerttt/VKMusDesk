@@ -4025,10 +4025,27 @@ public partial class MainWindow : Window
             VkTestFormatInfo.Text = format;
             UpdateVkPlayerUi();
             StatusText.Text = "Воспроизведение Qobuz · " + format;
+            AppLog.WriteQobuz(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                stage = "PLAYBACK_STARTED",
+                track_id = track.Id,
+                format_id = descriptor.FormatId,
+                sample_rate = descriptor.SampleRate,
+                bit_depth = descriptor.BitDepth,
+                channels = descriptor.Channels,
+                segmented = !string.IsNullOrWhiteSpace(descriptor.UrlTemplate)
+            }));
             LogActivity("QOBUZ_PLAYBACK_STARTED");
         }
-        catch
+        catch (Exception ex)
         {
+            AppLog.WriteQobuz(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                stage = "PLAYBACK_START_FAILED",
+                track_id = track.Id,
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
             streamServer?.Dispose();
             if (ReferenceEquals(_currentQobuzStreamServer, streamServer))
                 _currentQobuzStreamServer = null;
