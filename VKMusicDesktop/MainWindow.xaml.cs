@@ -3788,7 +3788,7 @@ public partial class MainWindow : Window
         VkTestOutputInfo.Text = "Windows · " + outputName;
 
         Media? media = null;
-        await _standardPlayerGate.WaitAsync();
+        await _standardPlayerGate.WaitAsync(cancellationToken);
         try
         {
             if (generation != _vkPendingTrackGeneration) return;
