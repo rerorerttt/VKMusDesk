@@ -3542,11 +3542,14 @@ public partial class MainWindow : Window
 
     private long _vkCurrentPlaybackGeneration;
 
-    private async Task StartVkTestPlaybackAsync(string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0)
+    private async Task StartVkTestPlaybackAsync(
+        string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
+        bool qobuzMusic = false, QobuzStreamServer? qobuzStreamServer = null)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
+        _currentQobuzStreamServer = qobuzStreamServer;
         await Task.WhenAll(_asioStopTask, _standardPlayerStopTask);
         if (generation != _vkPendingTrackGeneration) return;
         _vkCurrentPlaybackGeneration = generation;
@@ -3876,6 +3879,71 @@ public partial class MainWindow : Window
         LogActivity("YANDEX_PLAYBACK_STARTED");
     }
 
+    private async Task PlayQobuzTrackAsync(VkMusicTrack track)
+    {
+        if (_qobuzMusicLibrary is null)
+            throw new InvalidOperationException("Сервис Qobuz ещё не инициализирован.");
+
+        long generation = ++_vkPendingTrackGeneration;
+        _vkPendingTrackId = "qobuz_" + track.Id;
+        _vkPendingTrackCompletion?.TrySetCanceled();
+        QobuzStreamServer? streamServer = null;
+        try
+        {
+            QobuzStreamDescriptor descriptor = await _qobuzMusicLibrary.ResolveStreamAsync(track);
+            string streamUrl = descriptor.DirectUrl;
+            if (string.IsNullOrWhiteSpace(streamUrl))
+            {
+                streamServer = QobuzStreamServer.Start(descriptor);
+                streamUrl = streamServer.Url;
+            }
+            if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out Uri? streamUri) ||
+                (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
+                throw new InvalidOperationException("Qobuz не вернул допустимый аудиопоток.");
+
+            await StartVkTestPlaybackAsync(streamUrl, generation,
+                qobuzMusic: true, qobuzStreamServer: streamServer);
+            if (generation != _vkPendingTrackGeneration) return;
+
+            _activePlaybackProvider = "qobuz";
+            _currentQobuzTrack = track;
+            _currentYandexTrack = null;
+            _vkCurrentStreamUrl = streamUrl;
+            ResetDownloadButton();
+            _vkCurrentTrackId = _vkPendingTrackId;
+            _vkCurrentTrackTitle = track.Title;
+            _vkCurrentTrackArtist = track.Artist;
+            _vkCurrentTrackDurationSeconds = track.Duration;
+            _vkAutoAdvanceTriggered = false;
+            _vkPlaybackStopped = false;
+            _vkTestPaused = false;
+            _vkPlayerPositionSeconds = 0;
+            _vkPlaybackClock.Restart();
+            _vkPlayerTimer?.Start();
+            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
+                ? track.Title : track.Artist + " — " + track.Title;
+            VkTestDownloadButton.Content = "Скачать";
+            VkTestDownloadButton.IsEnabled = false;
+            double rateKHz = descriptor.SampleRate > 1000
+                ? descriptor.SampleRate / 1000d : descriptor.SampleRate;
+            string format = descriptor.BitDepth > 0 && rateKHz > 0
+                ? descriptor.BitDepth + "-bit · " + rateKHz.ToString("0.###", CultureInfo.InvariantCulture) + " kHz FLAC"
+                : track.StreamCodec;
+            if (string.IsNullOrWhiteSpace(format)) format = "Qobuz · FLAC";
+            VkTestFormatInfo.Text = format;
+            UpdateVkPlayerUi();
+            StatusText.Text = "Воспроизведение Qobuz · " + format;
+            LogActivity("QOBUZ_PLAYBACK_STARTED");
+        }
+        catch
+        {
+            streamServer?.Dispose();
+            if (ReferenceEquals(_currentQobuzStreamServer, streamServer))
+                _currentQobuzStreamServer = null;
+            throw;
+        }
+    }
+
     private async Task PlayLibraryTrackAsync(VkMusicTrack track)
     {
         if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
@@ -4015,16 +4083,19 @@ public partial class MainWindow : Window
             VkTestPlayPauseButton.Content = _vkPlaybackStopped ? "▶" : (_vkTestPaused ? "▶" : "Ⅱ");
             VkTestPlayPauseButton.IsEnabled = hasTrack;
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
-            VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
+            VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped &&
+            !string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase);
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
-        foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
+        foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace, _qobuzMusicWorkspace })
         {
             if (workspace is null) continue;
             bool ownsPlayback = ReferenceEquals(workspace, _yandexMusicWorkspace)
                 ? string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-                : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
+                : ReferenceEquals(workspace, _qobuzMusicWorkspace)
+                    ? string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
             workspace.SetPlaybackState(
                 ownsPlayback ? _vkCurrentTrackId : "",
                 ownsPlayback ? _vkCurrentTrackTitle : "",
@@ -4055,6 +4126,8 @@ public partial class MainWindow : Window
         _vkPlayerTimer?.Stop();
         if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
             _yandexMusicWorkspace?.PlayNextAfterEnd();
+        else if (string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase))
+            _qobuzMusicWorkspace?.PlayNextAfterEnd();
         else
             _vkMusicWorkspace?.PlayNextAfterEnd();
         UpdateVkPlayerUi();
@@ -4087,6 +4160,13 @@ public partial class MainWindow : Window
 
     private async Task RestartStoppedVkTrackAsync()
     {
+        if (string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase) &&
+            _currentQobuzTrack is { } qobuzTrack)
+        {
+            await PlayQobuzTrackAsync(qobuzTrack);
+            return;
+        }
+
         string url = _vkCurrentStreamUrl;
         string id = _vkCurrentTrackId;
         string title = _vkCurrentTrackTitle;
@@ -4186,8 +4266,11 @@ public partial class MainWindow : Window
         _vkPlaybackClock.Reset();
         _vkPlayerTimer?.Stop();
         _vkPlayerPositionSeconds = 0;
+        _currentQobuzStreamServer?.Dispose();
+        _currentQobuzStreamServer = null;
         if (clearTrack)
         {
+            _currentQobuzTrack = null;
             _vkCurrentStreamUrl = "";
             _vkCurrentTrackId = "";
             _vkCurrentTrackTitle = "";
