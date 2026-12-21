@@ -59,11 +59,12 @@ internal sealed class QobuzCmafStream : Stream
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (buffer.Length == 0) return 0;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_cancellationToken, cancellationToken);
+        CancellationToken effectiveToken = cancellationToken.CanBeCanceled
+            ? cancellationToken : _cancellationToken;
         while (_pendingOffset >= _pending.Length)
         {
             if (_completed) return 0;
-            await LoadNextBlockAsync(linked.Token).ConfigureAwait(false);
+            await LoadNextBlockAsync(effectiveToken).ConfigureAwait(false);
             if (_pending.Length == 0 && _completed) return 0;
         }
 
@@ -98,8 +99,10 @@ internal sealed class QobuzCmafStream : Stream
         int segment = _nextSegment++;
         byte[] data = await FetchSegmentAsync(segment, cancellationToken).ConfigureAwait(false);
         _pending = DecryptAndExtractFlacFrames(data, _descriptor.TrackKey);
+        // Some Qobuz formats return unencrypted FLAC payloads without a qbz-1 UUID box.
+        // Match the established open-source segmented reader fallback for those tracks.
         if (_pending.Length == 0)
-            throw new InvalidDataException("Qobuz segment " + segment + " did not contain a qbz-1 FLAC sample table.");
+            _pending = data;
     }
 
     private async Task<byte[]> FetchSegmentAsync(int segment, CancellationToken cancellationToken)
