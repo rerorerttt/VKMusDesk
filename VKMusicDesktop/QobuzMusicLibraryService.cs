@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace VKMusicDesktop;
 
@@ -32,6 +33,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     private string _sessionId = "";
     private string _sessionInfos = "";
     private DateTimeOffset _sessionExpiresAt;
+    private DateTimeOffset _nextWebPlayerCredentialRefresh;
     private bool _disposed;
 
     public string UserId => _userId;
@@ -99,6 +101,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         _userId = "";
         _displayName = "";
         EnsureToken();
+        bool credentialsChanged = await RefreshWebPlayerCredentialsAsync(cancellationToken).ConfigureAwait(false);
         AppLog.WriteQobuz("{\"stage\":\"USER_LOGIN_BEGIN\",\"api_endpoint\":\"/api.json/0.2/user/login\",\"http_method\":\"POST\",\"extra\":\"partner\"}");
         using JsonDocument document = await SendPostFormAsync("user/login",
             new Dictionary<string, string> { ["extra"] = "partner" }, cancellationToken).ConfigureAwait(false);
@@ -132,6 +135,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             _displayName = "Qobuz · " + _userId;
         AppLog.WriteQobuz("{\"stage\":\"USER_LOGIN_PARSED_SUCCESS\",\"id_present\":true,\"display_present\":" +
             (!string.IsNullOrWhiteSpace(_displayName) ? "true" : "false") + "}");
+        if (credentialsChanged) SaveToken();
         return _displayName;
     }
 
@@ -564,6 +568,92 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 error_message = ex.Message
             }));
             throw;
+        }
+    }
+
+    private async Task<bool> RefreshWebPlayerCredentialsAsync(CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        if (now < _nextWebPlayerCredentialRefresh) return false;
+        _nextWebPlayerCredentialRefresh = now.AddMinutes(5);
+
+        try
+        {
+            using HttpResponseMessage pageResponse = await _http.GetAsync(
+                "https://play.qobuz.com/login", cancellationToken).ConfigureAwait(false);
+            if (!pageResponse.IsSuccessStatusCode)
+            {
+                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                {
+                    stage = "WEB_PLAYER_CREDENTIAL_REFRESH_PAGE_REJECTED",
+                    http_status = (int)pageResponse.StatusCode
+                }));
+                return false;
+            }
+
+            string html = await pageResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            Match bundleMatch = Regex.Match(html,
+                @"<script[^>]+src=[""'](?<src>[^""']*bundle[^""']*\.js)[""']",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!bundleMatch.Success)
+            {
+                AppLog.WriteQobuz("{""stage"":""WEB_PLAYER_CREDENTIAL_REFRESH_BUNDLE_NOT_FOUND""}");
+                return false;
+            }
+
+            Uri bundleUri = new(new Uri("https://play.qobuz.com/login"),
+                bundleMatch.Groups["src"].Value);
+            using HttpResponseMessage bundleResponse = await _http.GetAsync(
+                bundleUri, cancellationToken).ConfigureAwait(false);
+            if (!bundleResponse.IsSuccessStatusCode)
+            {
+                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                {
+                    stage = "WEB_PLAYER_CREDENTIAL_REFRESH_BUNDLE_REJECTED",
+                    http_status = (int)bundleResponse.StatusCode
+                }));
+                return false;
+            }
+
+            string bundle = await bundleResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            Match pair = Regex.Match(bundle,
+                @"production:\{api:\{appId:""(?<id>\d{9})"",appSecret:""(?<secret>[0-9a-fA-F]{32})""",
+                RegexOptions.CultureInvariant);
+            if (!pair.Success)
+            {
+                AppLog.WriteQobuz("{""stage"":""WEB_PLAYER_CREDENTIAL_REFRESH_PAIR_NOT_FOUND""}");
+                return false;
+            }
+
+            string appId = pair.Groups["id"].Value;
+            string appSecret = pair.Groups["secret"].Value;
+            _nextWebPlayerCredentialRefresh = DateTimeOffset.UtcNow.AddHours(12);
+            if (string.Equals(appId, _appId, StringComparison.Ordinal) &&
+                string.Equals(appSecret, _appSecret, StringComparison.Ordinal))
+            {
+                AppLog.WriteQobuz("{""stage"":""WEB_PLAYER_CREDENTIALS_ALREADY_CURRENT""}");
+                return false;
+            }
+
+            SetCredentials(_token, appId, appSecret);
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "WEB_PLAYER_CREDENTIALS_REFRESHED",
+                app_id_chars = appId.Length,
+                app_secret_chars = appSecret.Length
+            }));
+            return true;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "WEB_PLAYER_CREDENTIAL_REFRESH_FAILED",
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+            return false;
         }
     }
 
