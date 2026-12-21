@@ -54,42 +54,27 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         TryLoadToken();
     }
 
-    public async Task<string> LoginAsync(string email, string password, CancellationToken cancellationToken = default)
+    public async Task<string> CompleteOAuthAsync(
+        string authorizationCode, string privateKey, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        email = (email ?? "").Trim();
-        if (email.Length == 0 || string.IsNullOrWhiteSpace(password))
-            throw new InvalidOperationException("Введите адрес электронной почты и пароль Qobuz.");
+        if (string.IsNullOrWhiteSpace(authorizationCode) || string.IsNullOrWhiteSpace(privateKey))
+            throw new InvalidOperationException("Qobuz не вернул код авторизации и private_key.");
 
-        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        string signature = CreateSignature("oauth2login",
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["username"] = email,
-                ["password"] = password
-            }, timestamp);
-
-        // Qobuz's current mobile API contract expects these credentials in the
-        // HTTPS query for oauth2/login. Never write this request URL to diagnostics.
-        string url = ApiBase + "oauth2/login?app_id=" + AppId +
-            "&username=" + Uri.EscapeDataString(email) +
-            "&password=" + Uri.EscapeDataString(password) +
-            "&request_ts=" + timestamp.ToString(CultureInfo.InvariantCulture) +
-            "&request_sig=" + Uri.EscapeDataString(signature);
-
+        // Qobuz's browser OAuth flow performs the interactive login (including
+        // CAPTCHA) in its own web page. The native app only exchanges the callback.
+        string url = ApiBase + "oauth/callback?app_id=304027809&code=" +
+            Uri.EscapeDataString(authorizationCode.Trim()) + "&private_key=" +
+            Uri.EscapeDataString(privateKey.Trim());
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("X-App-Id", "304027809");
         using HttpResponseMessage response = await _http.SendAsync(
             request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz login");
-
-        JsonElement root = document.RootElement;
-        string token = FindString(root, "access_token", "user_auth_token", "token");
-        if (string.IsNullOrWhiteSpace(token) &&
-            root.TryGetProperty("oauth2", out JsonElement oauth2))
-            token = FindString(oauth2, "access_token");
-        if (string.IsNullOrWhiteSpace(token))
-            throw new InvalidOperationException("Qobuz авторизовал запрос, но не вернул токен доступа.");
+        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz OAuth callback");
+        string token = FindString(document.RootElement, "token", "user_auth_token", "access_token");
+        if (token.Length == 0)
+            throw new InvalidDataException("Qobuz OAuth callback не вернул пользовательский токен.");
 
         SetToken(token);
         await ConnectAsync(cancellationToken).ConfigureAwait(false);
@@ -359,6 +344,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
         var request = new HttpRequestMessage(method, ApiBase + endpoint + "?" + queryText);
         request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _token);
+        request.Headers.TryAddWithoutValidation("X-User-Auth-Token", _token);
         request.Headers.TryAddWithoutValidation("X-App-Id", AppId);
         request.Headers.TryAddWithoutValidation("X-App-Version", AppVersion);
         request.Headers.TryAddWithoutValidation("X-Device-Platform", "android");
@@ -595,7 +581,9 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         _sessionInfos = "";
         _sessionExpiresAt = default;
         _http.DefaultRequestHeaders.Remove("Authorization");
+        _http.DefaultRequestHeaders.Remove("X-User-Auth-Token");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + _token);
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-User-Auth-Token", _token);
     }
 
     private void EnsureToken()
