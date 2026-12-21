@@ -93,6 +93,8 @@ public partial class MainWindow : Window
     private VkMusicTrack? _currentYandexTrack;
     private VkMusicTrack? _currentQobuzTrack;
     private QobuzStreamServer? _currentQobuzStreamServer;
+    private CancellationTokenSource? _qobuzPendingPlaybackCancellation;
+    private readonly SemaphoreSlim _qobuzPlaybackStartGate = new(1, 1);
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
     private QobuzMusicWorkspace? _qobuzAuthWorkspace;
@@ -3664,7 +3666,9 @@ public partial class MainWindow : Window
                         if (_vkCurrentPlaybackGeneration == generation)
                             VkTestFormatInfo.Text = yandexMusic
                                 ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Trim().ToUpperInvariant())} (источник) · PCM 16 бит · {rateText} · {channelText}"
-                                : $"MP3 · {bitrateText} · {rateText} · {channelText}";
+                                : qobuzMusic
+                                    ? $"FLAC (источник) · PCM Float32 · {rateText} · {channelText}"
+                                    : $"MP3 · {bitrateText} · {rateText} · {channelText}";
                     }));
                 };
                 _vkTestPlayerOutputMode = "asio";
@@ -3973,10 +3977,21 @@ public partial class MainWindow : Window
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackId = "qobuz_" + track.Id;
         _vkPendingTrackCompletion?.TrySetCanceled();
+
+        var playbackCancellation = new CancellationTokenSource();
+        CancellationTokenSource? previousCancellation = _qobuzPendingPlaybackCancellation;
+        _qobuzPendingPlaybackCancellation = playbackCancellation;
+        try { previousCancellation?.Cancel(); } catch { }
+
+        CancellationToken cancellationToken = playbackCancellation.Token;
         QobuzStreamServer? streamServer = null;
         try
         {
-            QobuzStreamDescriptor descriptor = await _qobuzMusicLibrary.ResolveStreamAsync(track);
+            QobuzStreamDescriptor descriptor = await _qobuzMusicLibrary.ResolveStreamAsync(
+                track, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (generation != _vkPendingTrackGeneration) return;
+
             string streamUrl = descriptor.DirectUrl;
             if (string.IsNullOrWhiteSpace(streamUrl))
             {
@@ -3987,8 +4002,22 @@ public partial class MainWindow : Window
                 (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
                 throw new InvalidOperationException("Qobuz не вернул допустимый аудиопоток.");
 
-            await StartVkTestPlaybackAsync(streamUrl, generation,
-                qobuzMusic: true, qobuzStreamServer: streamServer);
+            await _qobuzPlaybackStartGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (generation != _vkPendingTrackGeneration || cancellationToken.IsCancellationRequested)
+                {
+                    streamServer?.Dispose();
+                    return;
+                }
+                await StartVkTestPlaybackAsync(streamUrl, generation,
+                    qobuzMusic: true, qobuzStreamServer: streamServer);
+            }
+            finally
+            {
+                _qobuzPlaybackStartGate.Release();
+            }
+
             if (generation != _vkPendingTrackGeneration)
             {
                 streamServer?.Dispose();
@@ -4033,9 +4062,18 @@ public partial class MainWindow : Window
                 sample_rate = descriptor.SampleRate,
                 bit_depth = descriptor.BitDepth,
                 channels = descriptor.Channels,
+                mime_type = descriptor.MimeType,
                 segmented = !string.IsNullOrWhiteSpace(descriptor.UrlTemplate)
             }));
             LogActivity("QOBUZ_PLAYBACK_STARTED");
+        }
+        catch (OperationCanceledException) when (
+            cancellationToken.IsCancellationRequested || generation != _vkPendingTrackGeneration)
+        {
+            streamServer?.Dispose();
+            if (ReferenceEquals(_currentQobuzStreamServer, streamServer))
+                _currentQobuzStreamServer = null;
+            return;
         }
         catch (Exception ex)
         {
@@ -4050,6 +4088,12 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_currentQobuzStreamServer, streamServer))
                 _currentQobuzStreamServer = null;
             throw;
+        }
+        finally
+        {
+            if (ReferenceEquals(_qobuzPendingPlaybackCancellation, playbackCancellation))
+                _qobuzPendingPlaybackCancellation = null;
+            playbackCancellation.Dispose();
         }
     }
 
