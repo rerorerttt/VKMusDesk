@@ -23,7 +23,7 @@ internal sealed record VkMusicArtistMix(
 internal sealed record VkMusicPlaylist(
     string Id, string OwnerId, string Title, string Description,
     string CoverUrl, int TrackCount, string AccessKey = "", bool IsAlbum = false,
-    string FullCoverUrl = "", string Artist = "", bool IsSaved = false);
+    string FullCoverUrl = "", string Artist = "", bool IsSaved = false, bool IsOwned = false);
 
 internal sealed record PlaylistSaveResult(bool Created, int TrackCount, string Message);
 internal sealed record VkMusicRecommendationPage(IReadOnlyList<VkMusicTrack> Tracks, int RawCount, int RejectedCount, string StyleProfile);

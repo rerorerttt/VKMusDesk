@@ -731,7 +731,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var my = MakeNavButton("Моя музыка");
         my.Click += async (_, _) => await LoadMyMusicAsync();
         Grid.SetColumn(my, 0); grid.Children.Add(my);
-        var playlists = MakeNavButton(hasProviderAlbums ? "Альбомы" : "Плейлисты");
+        var playlists = MakeNavButton(hasProviderAlbums ? "Моя коллекция" : "Плейлисты");
         playlists.Click += async (_, _) =>
         {
             if (hasProviderAlbums) await LoadMyAlbumsAsync();
@@ -2517,7 +2517,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         await RunLoadAsync(async () =>
         {
             IReadOnlyList<VkMusicPlaylist> albums = await _library.GetMyAlbumsAsync(count: 1000);
-            ShowPlaylists(albums, true, "Альбомы моей коллекции");
+            ShowPlaylists(albums, true, "Альбомы и плейлисты моей коллекции");
         }, "Загрузка альбомов коллекции…");
     }
 
@@ -4477,6 +4477,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         bool playlistSaved = IsPlaylistSaved(PlaylistSaveKey(playlist));
         var savePlaylistButton = new Button
         {
+            Visibility = playlist.IsOwned ? Visibility.Collapsed : Visibility.Visible,
             Content = CreateCenteredActionGlyph(playlistSaved ? "×" : "+", 21, FontWeights.Light),
             Width = 28, Height = 28, Padding = new Thickness(0),
             Margin = new Thickness(9, 0, 0, 0),
@@ -4489,15 +4490,17 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 ? (playlist.IsAlbum ? "Удалить из моих альбомов" : "Удалить из моей коллекции")
                 : (playlist.IsAlbum ? "Добавить в мои альбомы" : "Добавить в мою коллекцию")
         };
-        RegisterPlaylistSaveButton(playlist, savePlaylistButton);
+        if (!playlist.IsOwned)
+            RegisterPlaylistSaveButton(playlist, savePlaylistButton);
         savePlaylistButton.MouseEnter += (_, _) => savePlaylistButton.Foreground = Brush("#FFFFFF");
         savePlaylistButton.MouseLeave += (_, _) =>
             savePlaylistButton.Foreground = Brush(IsPlaylistSaved(PlaylistSaveKey(playlist)) ? "#F5F5F5" : "#A1A1A1");
-        savePlaylistButton.Click += async (_, e) =>
-        {
-            e.Handled = true;
-            await TogglePlaylistSavedAsync(playlist);
-        };
+        if (!playlist.IsOwned)
+            savePlaylistButton.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                await TogglePlaylistSavedAsync(playlist);
+            };
         titleLine.Children.Add(savePlaylistButton);
         details.Children.Add(titleLine);
         if (!string.IsNullOrWhiteSpace(playlist.Description))
@@ -5101,7 +5104,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         bool playlistSaved = IsPlaylistSaved(PlaylistSaveKey(playlist));
         var saveButton = new Button
         {
-            Visibility = Visibility.Visible,
+            Visibility = playlist.IsOwned ? Visibility.Collapsed : Visibility.Visible,
             Content = playlistSaved ? "×" : "+", Width = 32, Height = 32,
             Tag = playlist.IsAlbum,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
@@ -5114,12 +5117,15 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 ? (playlist.IsAlbum ? "Удалить из моих альбомов" : "Удалить из моей коллекции")
                 : (playlist.IsAlbum ? "Добавить в мои альбомы" : "Добавить в мою коллекцию")
         };
-        RegisterPlaylistSaveButton(playlist, saveButton);
-        saveButton.Click += async (_, e) =>
+        if (!playlist.IsOwned)
         {
-            e.Handled = true;
-            await TogglePlaylistSavedAsync(playlist);
-        };
+            RegisterPlaylistSaveButton(playlist, saveButton);
+            saveButton.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                await TogglePlaylistSavedAsync(playlist);
+            };
+        }
         cardHost.MouseEnter += (_, _) => { saveButton.Opacity = 1; saveButton.IsHitTestVisible = true; };
         cardHost.MouseLeave += (_, _) => { saveButton.Opacity = 0; saveButton.IsHitTestVisible = false; };
         saveButton.MouseEnter += (_, _) => saveButton.Foreground = Brush("#FFFFFF");
