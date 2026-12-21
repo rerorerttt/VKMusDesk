@@ -10,7 +10,7 @@ namespace VKMusicDesktop;
 /// Yandex Music HTTP adapter. It is intentionally independent from the VK WebView
 /// and reuses only the application's neutral playback track model.
 /// </summary>
-internal sealed class YandexMusicLibraryService : IDisposable
+internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposable
 {
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "7tvSmFbyf5hJnIHhCimDDD";
@@ -22,6 +22,9 @@ internal sealed class YandexMusicLibraryService : IDisposable
     private string _uid = "";
     private string _sessionId = "";
     private string _batchId = "";
+    private readonly List<string> _waveQueueIds = new();
+    private int _similarPlaylistMaxTracks = 600;
+    public int SimilarPlaylistMaxTracks { get => _similarPlaylistMaxTracks; set => _similarPlaylistMaxTracks = Math.Clamp((int)Math.Round(value / 10.0) * 10, 10, 1000); }
 
     public YandexMusicLibraryService(string token)
     {
@@ -37,7 +40,7 @@ internal sealed class YandexMusicLibraryService : IDisposable
     private void EnsureToken()
     {
         if (string.IsNullOrWhiteSpace(_token))
-            throw new InvalidOperationException("Введите OAuth-токен Яндекс Музыки.");
+            throw new InvalidOperationException("Авторизация Яндекса не завершена.");
     }
 
     private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body = null,
@@ -139,6 +142,8 @@ internal sealed class YandexMusicLibraryService : IDisposable
         _sessionId = FindString(result, "radioSessionId", "radio_session_id");
         _batchId = FindString(result, "batchId", "batch_id");
         var tracks = ParseTracks(result);
+        _waveQueueIds.Clear();
+        _waveQueueIds.AddRange(tracks.Select(t => t.Id));
         if (tracks.Count > 0 && !string.IsNullOrWhiteSpace(_sessionId))
             await SendWaveFeedbackAsync("radioStarted", tracks[0].Id, 0, ct);
         return tracks;
@@ -149,9 +154,12 @@ internal sealed class YandexMusicLibraryService : IDisposable
         if (string.IsNullOrWhiteSpace(_sessionId))
             return await StartWaveAsync(ct);
         string path = "/rotor/session/" + Uri.EscapeDataString(_sessionId) + "/tracks";
+        string[] queued = queue.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
         using JsonDocument doc = await SendAsync(HttpMethod.Post, path,
-            new { queue = queue.ToArray() }, ct);
-        return ParseTracks(GetResult(doc.RootElement));
+            new { queue = queued }, ct);
+        var tracks = ParseTracks(GetResult(doc.RootElement));
+        foreach (var track in tracks) if (!_waveQueueIds.Contains(track.Id, StringComparer.Ordinal)) _waveQueueIds.Add(track.Id);
+        return tracks;
     }
 
     public async Task SendWaveFeedbackAsync(string type, string trackId, double playedSeconds = 0, CancellationToken ct = default)
@@ -273,20 +281,23 @@ internal sealed class YandexMusicLibraryService : IDisposable
             return;
         }
         string id = FindDirect(node, "id", "trackId");
-        string title = FindDirect(node, "title", "name");
+        string title = FindDirect(node, "title");
         string durationText = FindDirect(node, "durationMs", "duration");
-        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title))
+        bool hasTrackArtists = node.TryGetProperty("artists", out var trackArtists) && trackArtists.ValueKind == JsonValueKind.Array;
+        bool hasTrackDuration = node.TryGetProperty("durationMs", out _) || node.TryGetProperty("duration", out _);
+        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) && hasTrackArtists && hasTrackDuration)
         {
-            string artist = "";
-            if (node.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
-                artist = string.Join(", ", artists.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0));
+            string artist = string.Join(", ", trackArtists.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0));
             double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
                 System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : 0;
             if (duration > 10000) duration /= 1000d;
             string cover = FindString(node, "coverUri", "ogImage");
             if (cover.StartsWith("//")) cover = "https://" + cover;
             cover = cover.Replace("%%", "400x400", StringComparison.Ordinal);
-            if (seen.Add(id)) tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover));
+            string albumId = FindDirect(node, "albumId");
+            if (string.IsNullOrWhiteSpace(albumId) && node.TryGetProperty("albums", out var albumArray) && albumArray.ValueKind == JsonValueKind.Array && albumArray.GetArrayLength() > 0)
+                albumId = FindDirect(albumArray[0], "id");
+            if (seen.Add(id)) tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
         }
         foreach (JsonProperty p in node.EnumerateObject())
             if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen);
@@ -315,6 +326,233 @@ internal sealed class YandexMusicLibraryService : IDisposable
                 if (TryFindFirstUrl(item, out url)) return true;
         url = "";
         return false;
+    }
+
+
+    public async Task<long> GetUserIdAsync(CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        return long.TryParse(_uid, out long value) ? value : 0;
+    }
+
+    public async Task<string> AddTrackToMyMusicAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/add",
+            new { trackIds = new[] { track.Id } }, cancellationToken);
+        return track.Id;
+    }
+
+    public async Task RemoveTrackFromMyMusicAsync(string savedCopyIdentity, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        string id = savedCopyIdentity.Contains('_') ? savedCopyIdentity[(savedCopyIdentity.LastIndexOf('_') + 1)..] : savedCopyIdentity;
+        await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/remove",
+            new { trackIds = new[] { id } }, cancellationToken);
+    }
+
+    public async Task TogglePlaylistInMyMusicAsync(VkMusicPlaylist playlist, bool currentlySaved, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        string action = currentlySaved ? "remove" : "add";
+        await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/likes/playlists/{action}",
+            new { playlistIds = new[] { playlist.Id } }, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetMyTracksAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
+    {
+        var tracks = await GetLikedTracksAsync(Math.Max(0, offset / Math.Max(1, count)), Math.Clamp(count, 1, 200), cancellationToken);
+        return tracks;
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetAllMyTracksAsync(CancellationToken cancellationToken = default)
+    {
+        var all = new List<VkMusicTrack>();
+        for (int page = 0; page < 100; page++)
+        {
+            var batch = await GetLikedTracksAsync(page, 200, cancellationToken);
+            if (batch.Count == 0) break;
+            all.AddRange(batch);
+            if (batch.Count < 200) break;
+        }
+        return all.GroupBy(t => t.Id, StringComparer.Ordinal).Select(g => g.First()).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetRecentTracksAsync(int maximumCount = 1000, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/history/tracks", ct: cancellationToken);
+        return ParseTracks(GetResult(doc.RootElement)).Take(Math.Clamp(maximumCount, 1, 1000)).ToArray();
+    }
+
+    public Task<VkMusicNewsFeedPage> GetNewsFeedAudioPageAsync(string startFrom = "", int count = 30, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new VkMusicNewsFeedPage(Array.Empty<VkMusicNewsFeedEntry>(), "", false));
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchMyTracksAsync(string query, int count = 1000, CancellationToken cancellationToken = default) =>
+        (await GetAllMyTracksAsync(cancellationToken)).Where(t => (t.Title + " " + t.Artist).Contains(query, StringComparison.OrdinalIgnoreCase)).Take(count).ToArray();
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchMyTracksPreviewAsync(string query, int count = 6, CancellationToken cancellationToken = default) =>
+        (await SearchMyTracksAsync(query, count, cancellationToken)).ToArray();
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksPreviewAsync(string query, int count = 6, CancellationToken cancellationToken = default) =>
+        (await SearchTracksAsync(query, count, cancellationToken)).ToArray();
+
+    public async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(string query, int count = 1000, CancellationToken cancellationToken = default, bool searchOwn = false)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/search?text={Uri.EscapeDataString(query.Trim())}&type=track&page=0", ct: cancellationToken);
+        return ParseTracks(GetResult(doc.RootElement)).Take(Math.Clamp(count, 1, 1000)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
+    {
+        IReadOnlyList<VkMusicTrack> page;
+        if (offset <= 0 || string.IsNullOrWhiteSpace(_sessionId))
+            page = await StartWaveAsync(cancellationToken);
+        else
+            page = await GetNextWaveBatchAsync(_waveQueueIds, cancellationToken);
+        return page.Take(Math.Clamp(count, 1, 200)).ToArray();
+    }
+
+    public async Task<VkMusicRecommendationPage> GetFilteredRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
+    {
+        var tracks = await GetRecommendationsAsync(sourceTrack, offset, count, cancellationToken, diagnosticOperationId);
+        return new VkMusicRecommendationPage(tracks, tracks.Count, 0, "Yandex My Wave");
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "") =>
+        (await GetMyPlaylistsPageAsync(offset, count, cancellationToken, filters)).Items;
+
+    public async Task<(IReadOnlyList<VkMusicPlaylist> Items, int RawCount)> GetMyPlaylistsPageAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
+        var items = ParsePlaylists(GetResult(doc.RootElement));
+        return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray(), items.Count);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/likes/albums", ct: cancellationToken);
+        return ParsePlaylists(GetResult(doc.RootElement)).Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
+    {
+        var tracks = await GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId, cancellationToken);
+        return tracks.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 1000, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/search?text={Uri.EscapeDataString(query.Trim())}&type=playlist&page=0", ct: cancellationToken);
+        return ParsePlaylists(GetResult(doc.RootElement)).Take(Math.Clamp(count, 1, 1000)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "")
+    {
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/search?text={Uri.EscapeDataString(query.Trim())}&type=album&page=0", ct: cancellationToken);
+        return ParsePlaylists(GetResult(doc.RootElement), true).Take(Math.Clamp(count, 1, 1000)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "")
+    {
+        var items = await GetMyPlaylistsAsync(0, 200, cancellationToken, filters);
+        return string.IsNullOrWhiteSpace(query) ? items : items.Where(p => p.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsPreviewAsync(string query, int count = 6, CancellationToken cancellationToken = default)
+    {
+        var playlists = await SearchMyPlaylistsAsync(query, 2, cancellationToken);
+        var albums = await SearchAlbumsAsync(query, count, cancellationToken);
+        return playlists.Concat(albums).GroupBy(p => p.Id, StringComparer.Ordinal).Select(g => g.First()).Take(count).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default) =>
+        await SearchMyPlaylistsAndAlbumsPreviewAsync(query, 200, cancellationToken);
+
+    public async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(string query, int count = 12, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/search?text={Uri.EscapeDataString(query.Trim())}&type=artist&page=0", ct: cancellationToken);
+        return ParseArtists(GetResult(doc.RootElement)).Take(Math.Clamp(count, 1, 100)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(string artistId, string artistName, string context = "", int count = 500, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/artists/{Uri.EscapeDataString(artistId)}/albums", ct: cancellationToken);
+        return ParsePlaylists(GetResult(doc.RootElement), true).Take(Math.Clamp(count, 1, 500)).ToArray();
+    }
+
+    public Task<IReadOnlyList<VkMusicArtistMix>> GetArtistMixesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<VkMusicArtistMix>>(Array.Empty<VkMusicArtistMix>());
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetArtistMixTracksAsync(VkMusicArtistMix mix, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument doc = await SendAsync(HttpMethod.Post, "/rotor/station/artist:" + Uri.EscapeDataString(mix.EntityId) + "/tracks", new { queue = Array.Empty<string>() }, cancellationToken);
+        return ParseTracks(GetResult(doc.RootElement));
+    }
+
+    public async Task<PlaylistSaveResult> CreatePlaylistWithTracksAsync(string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
+    {
+        if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
+        using JsonDocument created = await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/playlists/create",
+            new { title = string.IsNullOrWhiteSpace(title) ? "Подборка" : title }, cancellationToken);
+        string playlistId = FindString(GetResult(created.RootElement), "kind", "id");
+        if (string.IsNullOrWhiteSpace(playlistId))
+            throw new InvalidOperationException("Яндекс создал плейлист без идентификатора; композиции не добавлены.");
+        return new PlaylistSaveResult(true, 0, "Плейлист создан в Яндексе. Добавление треков требует подтверждённой revision.");
+    }
+
+    public Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default) =>
+        ResolveDirectStreamAsync(track, cancellationToken);
+
+    private static List<VkMusicPlaylist> ParsePlaylists(JsonElement node, bool albums = false)
+    {
+        var items = new List<VkMusicPlaylist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(JsonElement current)
+        {
+            if (current.ValueKind == JsonValueKind.Array) { foreach (var item in current.EnumerateArray()) Walk(item); return; }
+            if (current.ValueKind != JsonValueKind.Object) return;
+            string id = FindDirect(current, "kind", "id");
+            string title = FindDirect(current, "title");
+            if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
+                (current.TryGetProperty("trackCount", out _) || current.TryGetProperty("tracksCount", out _) || current.TryGetProperty("kind", out _) || albums))
+            {
+                string owner = FindDirect(current, "uid", "ownerId", "userId");
+                string cover = FindString(current, "coverUri", "ogImage").Replace("%%", "400x400", StringComparison.Ordinal);
+                int.TryParse(FindDirect(current, "trackCount", "tracksCount"), out int trackCount);
+                if (seen.Add(id)) items.Add(new VkMusicPlaylist(id, owner, title, "", cover, trackCount, IsAlbum: albums));
+            }
+            foreach (JsonProperty property in current.EnumerateObject())
+                if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) Walk(property.Value);
+        }
+        Walk(node);
+        return items;
+    }
+
+    private static List<VkMusicArtist> ParseArtists(JsonElement node)
+    {
+        var items = new List<VkMusicArtist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(JsonElement current)
+        {
+            if (current.ValueKind == JsonValueKind.Array) { foreach (var item in current.EnumerateArray()) Walk(item); return; }
+            if (current.ValueKind != JsonValueKind.Object) return;
+            string id = FindDirect(current, "id");
+            string name = FindDirect(current, "name");
+            if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name) && !current.TryGetProperty("durationMs", out _) && seen.Add(id))
+            {
+                string photo = FindString(current, "cover", "ogImage");
+                if (photo.StartsWith("//")) photo = "https:" + photo;
+                items.Add(new VkMusicArtist(id, name, photo));
+            }
+            foreach (JsonProperty property in current.EnumerateObject())
+                if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) Walk(property.Value);
+        }
+        Walk(node);
+        return items;
     }
 
     public void Dispose() => _http.Dispose();
