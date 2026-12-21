@@ -612,7 +612,6 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
         List<VkMusicPlaylist> items = new();
-        bool collectionUnavailable = false;
         try
         {
             using JsonDocument collection = await SendAsync(HttpMethod.Get,
@@ -622,7 +621,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            collectionUnavailable = true;
+            // Fall back to the user's liked albums endpoint.
         }
         if (items.Count == 0)
         {
