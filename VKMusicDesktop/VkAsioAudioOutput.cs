@@ -67,7 +67,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public event Action<int, int, int>? FormatDetected;
     public event Action<float, float>? AudioLevelsAvailable;
 
-    private readonly record struct Packet(byte[]? Data, int Command, float Value = 0, int Generation = 0);
+    private readonly record struct Packet(byte[]? Data, int Command, float Value = 0, int Generation = 0, bool IsPcm16 = false);
 
     private static Channel<Packet> CreateQueue(int capacity = 96) => Channel.CreateBounded<Packet>(
         new BoundedChannelOptions(capacity)
@@ -537,17 +537,17 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             byte[] sourcePcm = new byte[(int)sourceByteCount];
             Marshal.Copy(samples, sourcePcm, 0, sourcePcm.Length);
-            byte[] floatPcm = ConvertPcm16ToStereoFloat(sourcePcm, 0, sourcePcm.Length, 2, 1f);
             int packetCount = Interlocked.Increment(ref _callbacks);
             Interlocked.Exchange(ref _yandexLastPts, pts);
 
-            // Never block a native decoder callback on a full managed queue.
-            // A bounded queue absorbs host startup/short scheduling stalls.
-            if (!_queue.Writer.TryWrite(new Packet(floatPcm, 0, 0, Volatile.Read(ref _generation))))
+            // Copy only in the native callback. Conversion, metering and pipe I/O
+            // happen on the managed writer thread.
+            if (!_queue.Writer.TryWrite(new Packet(sourcePcm, 0, 0,
+                    Volatile.Read(ref _generation), IsPcm16: true)))
                 Interlocked.Increment(ref _dropped);
 
             Interlocked.Add(ref _frames, count);
-            Interlocked.Add(ref _bytes, floatPcm.Length);
+            Interlocked.Add(ref _bytes, sourcePcm.Length);
             // Status, VU metering and disk diagnostics are handled by WriterLoop,
             // never from LibVLC's native real-time callback.
         }
@@ -821,20 +821,23 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     // the bounded queue are discarded instead of being played after it.
                     if (packet.Data is null || packet.Generation == Volatile.Read(ref _generation))
                     {
-                        if (isYandex && packet.Data is not null)
-                            ReportAudioLevels(packet.Data);
-                        writer.Write(packet.Data?.Length ?? packet.Command);
-                        if (packet.Data is not null) writer.Write(packet.Data);
+                        byte[]? outputData = packet.Data;
+                        if (isYandex && packet.IsPcm16 && outputData is not null)
+                            outputData = ConvertPcm16ToStereoFloat(outputData, 0, outputData.Length, 2, 1f);
+                        if (isYandex && outputData is not null)
+                            ReportAudioLevels(outputData);
+                        writer.Write(outputData?.Length ?? packet.Command);
+                        if (outputData is not null) writer.Write(outputData);
                         writer.Flush();
 
                         int bufferedBytes = reader.ReadInt32();
-                        if (isYandex && packet.Data is not null && !firstYandexPacketLogged)
+                        if (isYandex && outputData is not null && !firstYandexPacketLogged)
                         {
                             firstYandexPacketLogged = true;
                             YandexAsioDiagnostics.Write("FIRST_PCM_PACKET_SENT", new
                             {
                                 generation,
-                                packet_bytes = packet.Data.Length,
+                                packet_bytes = outputData.Length,
                                 buffered_bytes = bufferedBytes,
                                 queue_depth = packets.CanCount ? packets.Count : -1,
                                 callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
@@ -865,7 +868,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                             });
                             nextYandexReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
                         }
-                        while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
+                        while (outputData is not null && bufferedBytes > _bufferTargetBytes)
                         {
                             while (_priorityCommands.TryDequeue(out var command))
                                 SendCommand(command);
