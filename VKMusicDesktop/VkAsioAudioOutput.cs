@@ -29,6 +29,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private Channel<Packet> _queue = CreateQueue();
     private NamedPipeClientStream? _pipe;
     private Process? _host;
+    private Task<string>? _hostErrorTask;
     private Task? _writerTask;
     private Task? _decodeTask;
     private CancellationTokenSource? _playbackCts;
@@ -403,21 +404,31 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardError = true,
             WorkingDirectory = AppContext.BaseDirectory
         };
         start.ArgumentList.Add("--asio-host");
         start.ArgumentList.Add(_pipeName);
         start.ArgumentList.Add(_driverName);
         _host = Process.Start(start) ?? throw new InvalidOperationException("Could not start isolated ASIO host.");
+        Process hostProcess = _host;
+        Task<string> hostErrorTask = hostProcess.StandardError.ReadToEndAsync();
+        _hostErrorTask = hostErrorTask;
         _hostSampleRate = rate;
-        _host.EnableRaisingEvents = true;
-        _host.Exited += (_, _) =>
+        hostProcess.EnableRaisingEvents = true;
+        hostProcess.Exited += async (_, _) =>
         {
-            int code = SafeExitCode();
+            int code;
+            try { code = hostProcess.ExitCode; } catch { code = -1; }
             if (code != 0)
             {
-                LastError = "ASIO host exited with code " + code;
-                ReportStatus("ASIO_HOST_EXITED exitCode=" + code);
+                string detail = "";
+                try { detail = (await hostErrorTask.ConfigureAwait(false)).Trim(); } catch { }
+                LastError = string.IsNullOrWhiteSpace(detail)
+                    ? "ASIO host exited with code " + code
+                    : detail;
+                ReportStatus("ASIO_HOST_EXITED exitCode=" + code +
+                    (string.IsNullOrWhiteSpace(detail) ? "" : " error=" + detail));
             }
             else ReportStatus("ASIO_HOST_STOPPED");
         };
@@ -432,7 +443,19 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
         int ready = _pipe.ReadByte();
         if (ready != 1)
-            throw new InvalidOperationException("ASIO host did not confirm successful driver initialization.");
+        {
+            try { _host?.WaitForExit(2000); } catch { }
+            string detail = "";
+            try
+            {
+                if (_hostErrorTask is { IsCompleted: true })
+                    detail = _hostErrorTask.GetAwaiter().GetResult().Trim();
+            }
+            catch { }
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(detail)
+                ? "ASIO host did not confirm successful driver initialization."
+                : "ASIO host initialization failed: " + detail);
+        }
 
         var pipe = _pipe;
         var queue = _queue;
@@ -548,6 +571,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         catch { }
         try { _host?.Dispose(); } catch { }
         _host = null;
+        _hostErrorTask = null;
         _hostSampleRate = 0;
         _writerTask = null;
         while (_priorityCommands.TryDequeue(out _)) { }
