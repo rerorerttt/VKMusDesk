@@ -1920,9 +1920,15 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // so every registered button can refresh to "+" after audio.delete.
     }
 
-    private string SavedTrackLinksPath(long userId) => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusDesk", "saved-track-links-" + userId.ToString(CultureInfo.InvariantCulture) + ".json");
+    private string SavedTrackLinksPath(long userId)
+    {
+        string providerPrefix = string.Equals(_providerName, "Qobuz", StringComparison.Ordinal)
+            ? "qobuz-" : "";
+        return System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VKMusDesk", "saved-track-links-" + providerPrefix +
+            userId.ToString(CultureInfo.InvariantCulture) + ".json");
+    }
 
     private async Task LoadSavedTrackLinksAsync()
     {
