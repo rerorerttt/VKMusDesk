@@ -14,12 +14,6 @@ namespace VKMusicDesktop;
 /// </summary>
 internal sealed class QobuzCmafStream : Stream
 {
-    private static readonly byte[] Qbz1Uuid =
-    {
-        0x3b, 0x42, 0x12, 0x92, 0x56, 0xf3, 0x5f, 0x75,
-        0x92, 0x36, 0x63, 0xb6, 0x9a, 0x1f, 0x52, 0xb2
-    };
-
     private static readonly HttpClient Http = new(new HttpClientHandler
     {
         AutomaticDecompression = DecompressionMethods.All
@@ -33,6 +27,7 @@ internal sealed class QobuzCmafStream : Stream
     private byte[] _pending = Array.Empty<byte>();
     private int _pendingOffset;
     private int _nextSegment;
+    private byte[]? _segmentUuid;
     private bool _headerLoaded;
     private bool _completed;
     private bool _disposed;
@@ -89,6 +84,12 @@ internal sealed class QobuzCmafStream : Stream
             _pending = ExtractFlacHeader(init) ??
                 throw new InvalidDataException("Qobuz init segment does not contain FLAC STREAMINFO metadata.");
             _headerLoaded = true;
+            AppLog.WriteQobuz(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                stage = "CMAF_INIT_SEGMENT_READY",
+                bytes = init.Length,
+                flac_header_bytes = _pending.Length
+            }));
             return;
         }
 
@@ -100,11 +101,26 @@ internal sealed class QobuzCmafStream : Stream
 
         int segment = _nextSegment++;
         byte[] data = await FetchSegmentAsync(segment, cancellationToken).ConfigureAwait(false);
-        _pending = DecryptAndExtractFlacFrames(data, _descriptor.TrackKey);
-        // Some Qobuz formats return unencrypted FLAC payloads without a qbz-1 UUID box.
-        // Match the established open-source segmented reader fallback for those tracks.
+        if (_segmentUuid is null)
+            _segmentUuid = FindSegmentUuid(data);
+        _pending = DecryptAndExtractFlacFrames(data, _descriptor.TrackKey, _segmentUuid);
+
+        // A stream without a qbz-1 UUID box is already clear FLAC/CMAF data.
         if (_pending.Length == 0)
             _pending = data;
+
+        if (segment == 1 || segment == _descriptor.SegmentCount)
+        {
+            AppLog.WriteQobuz(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                stage = "CMAF_MEDIA_SEGMENT_READY",
+                segment,
+                bytes = data.Length,
+                output_bytes = _pending.Length,
+                segment_uuid_present = _segmentUuid is not null,
+                track_key_present = _descriptor.TrackKey is not null
+            }));
+        }
     }
 
     private async Task<byte[]> FetchSegmentAsync(int segment, CancellationToken cancellationToken)
@@ -122,7 +138,16 @@ internal sealed class QobuzCmafStream : Stream
                 using var request = new HttpRequestMessage(HttpMethod.Get, uri);
                 using HttpResponseMessage response = await Http.SendAsync(
                     request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
+                if (!response.IsSuccessStatusCode)
+                {
+                    AppLog.WriteQobuz(System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        stage = "CMAF_SEGMENT_HTTP_FAILED",
+                        segment,
+                        http_status = (int)response.StatusCode
+                    }));
+                    response.EnsureSuccessStatusCode();
+                }
                 byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
                 if (bytes.Length == 0) throw new InvalidDataException("Qobuz returned an empty segment.");
                 return bytes;
@@ -207,8 +232,41 @@ internal sealed class QobuzCmafStream : Stream
         return null;
     }
 
-    private static byte[] DecryptAndExtractFlacFrames(byte[] data, byte[]? trackKey)
+    private static byte[]? FindSegmentUuid(byte[] data)
     {
+        int position = 0;
+        while (position + 24 <= data.Length)
+        {
+            uint boxSizeRaw = ReadUInt32(data, position);
+            long boxSize = boxSizeRaw == 0 ? data.Length - position : boxSizeRaw;
+            int headerSize = 8;
+            if (boxSizeRaw == 1)
+            {
+                if (position + 16 > data.Length) break;
+                ulong extended = ReadUInt64(data, position + 8);
+                if (extended > int.MaxValue) break;
+                boxSize = (long)extended;
+                headerSize = 16;
+            }
+            if (boxSize < headerSize + 16 || position + boxSize > data.Length) break;
+
+            bool isUuid = data[position + 4] == (byte)'u' &&
+                data[position + 5] == (byte)'u' &&
+                data[position + 6] == (byte)'i' &&
+                data[position + 7] == (byte)'d';
+            if (isUuid && headerSize == 8)
+                return data.AsSpan(position + 8, 16).ToArray();
+
+            position += checked((int)boxSize);
+        }
+        return null;
+    }
+
+    private static byte[] DecryptAndExtractFlacFrames(
+        byte[] data, byte[]? trackKey, byte[]? segmentUuid)
+    {
+        if (segmentUuid is null) return Array.Empty<byte>();
+
         using var frames = new MemoryStream();
         int position = 0;
         while (position + 8 <= data.Length)
@@ -235,39 +293,48 @@ internal sealed class QobuzCmafStream : Stream
                 data[position + 6] == (byte)'i' &&
                 data[position + 7] == (byte)'d';
             if (isUuid && headerSize == 8 && boxSize >= 36 &&
-                data.AsSpan(position + 8, 16).SequenceEqual(Qbz1Uuid))
+                data.AsSpan(position + 8, 16).SequenceEqual(segmentUuid))
             {
-                int body = position + 24;
-                if (body + 12 > data.Length)
+                int boxEnd = checked(position + (int)boxSize);
+                int pointer = position + 28;
+                if (pointer + 5 > boxEnd)
                     throw new InvalidDataException("Qobuz qbz-1 sample table is truncated.");
 
-                int rawOffset = checked((int)ReadUInt32(data, body + 4));
-                int sampleCount = checked((int)ReadUInt24(data, body + 9));
-                int tableStart = body + 12;
+                int rawOffset = checked((int)ReadUInt32(data, pointer));
+                pointer += 4;
+                int counterLength = data[pointer++];
+                int sampleCount = checked((int)ReadUInt24(data, pointer));
+                pointer += 3;
                 int sampleOffset = checked(position + rawOffset);
-                if (sampleCount > 100000 || tableStart + (long)sampleCount * 16 > data.Length ||
+
+                if (counterLength < 1 || counterLength > 16 || sampleCount > 100000 ||
                     sampleOffset < position || sampleOffset > data.Length)
                     throw new InvalidDataException("Qobuz qbz-1 sample table contains invalid offsets.");
 
-                byte[] iv = new byte[16];
                 for (int index = 0; index < sampleCount; index++)
                 {
-                    int entry = tableStart + index * 16;
-                    int sampleSize = checked((int)ReadUInt32(data, entry));
-                    bool encrypted = ReadUInt16(data, entry + 6) != 0;
+                    if (pointer + 8 + counterLength > boxEnd)
+                        throw new InvalidDataException("Qobuz qbz-1 sample table entry is truncated.");
+
+                    int sampleSize = checked((int)ReadUInt32(data, pointer));
+                    pointer += 6; // sample size plus the two reserved bytes
+                    bool encrypted = ReadUInt16(data, pointer) != 0;
+                    pointer += 2;
                     int sampleEnd = checked(sampleOffset + sampleSize);
                     if (sampleSize < 0 || sampleEnd > data.Length)
-                        throw new InvalidDataException("Qobuz qbz-1 sample exceeds its media box.");
+                        throw new InvalidDataException("Qobuz qbz-1 sample exceeds its media segment.");
 
                     if (encrypted)
                     {
                         if (trackKey is null || trackKey.Length != 16)
                             throw new CryptographicException("Qobuz returned encrypted audio without a usable track key.");
-                        Array.Clear(iv, 0, iv.Length);
-                        data.AsSpan(entry + 8, 8).CopyTo(iv);
-                        DecryptAesCtr(data.AsSpan(sampleOffset, sampleSize), trackKey, iv);
+                        byte[] counter = new byte[16];
+                        data.AsSpan(pointer, counterLength).CopyTo(counter);
+                        DecryptAesCtr(data.AsSpan(sampleOffset, sampleSize), trackKey, counter);
+                        CryptographicOperations.ZeroMemory(counter);
                     }
 
+                    pointer += counterLength;
                     frames.Write(data, sampleOffset, sampleSize);
                     sampleOffset = sampleEnd;
                 }
