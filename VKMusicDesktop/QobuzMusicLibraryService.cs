@@ -22,6 +22,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     private readonly HttpClient _http;
     private readonly List<string> _signingSecrets = new();
     private readonly SemaphoreSlim _sessionGate = new(1, 1);
+    private readonly QobuzCmafStreamServer _cmafStreamServer = new();
     private string _appId = "";
     private string _userToken = "";
     private string _userId = "";
@@ -235,6 +236,34 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             authenticated: true, cancellationToken: cancellationToken);
         JsonElement items = FindItems(doc.RootElement, "tracks");
         return ParseTracks(items);
+    }
+
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetAlbumTracksAsync(
+        string albumId, int offset = 0, int limit = 100, CancellationToken cancellationToken = default)
+    {
+        string path = "/album/get?album_id=" + Uri.EscapeDataString(albumId) +
+                      "&offset=" + Math.Max(0, offset) + "&limit=" + Math.Clamp(limit, 1, 500);
+        using JsonDocument doc = await SendJsonAsync(HttpMethod.Get, path,
+            authenticated: true, cancellationToken: cancellationToken);
+        JsonElement items = FindItems(doc.RootElement, "tracks");
+        return ParseTracks(items);
+    }
+
+    public async Task<VkMusicTrack> ResolvePlayableTrackAsync(
+        VkMusicTrack track, int preferredFormatId = 27, CancellationToken cancellationToken = default)
+    {
+        QobuzStreamInfo stream = await ResolveStreamAsync(track.Id, preferredFormatId, cancellationToken);
+        if (!stream.IsSegmented)
+        {
+            if (!Uri.TryCreate(stream.DirectUrl, UriKind.Absolute, out Uri? directUri) ||
+                directUri.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidOperationException("Qobuz returned an invalid direct stream URL.");
+            return track with { StreamUrl = stream.DirectUrl, StreamCodec = stream.MimeType };
+        }
+
+        string localUrl = await _cmafStreamServer.RegisterAsync(stream, cancellationToken);
+        return track with { StreamUrl = localUrl, StreamCodec = "flac" };
     }
 
     public async Task<QobuzStreamInfo> ResolveStreamAsync(
@@ -512,6 +541,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
 
     public void Dispose()
     {
+        _cmafStreamServer.Dispose();
         _sessionGate.Dispose();
         _http.Dispose();
     }
