@@ -150,6 +150,34 @@ public partial class MainWindow : Window
         return Uri.TryCreate(value, UriKind.Absolute, out var uri) ? uri.Host : "";
     }
 
+    private static string FormatSampleRate(int sampleRate) =>
+        sampleRate > 0
+            ? (sampleRate / 1000d).ToString("0.###", CultureInfo.CurrentCulture) + " кГц"
+            : "частота неизвестна";
+
+    private static string FormatChannelCount(int channels) => channels switch
+    {
+        1 => "Моно",
+        2 => "Стерео",
+        6 => "5.1",
+        8 => "7.1",
+        > 0 => channels + " каналов",
+        _ => "каналы не определены"
+    };
+
+    private static int GetAsioStatusInt(string message, string key)
+    {
+        foreach (string field in message.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int separator = field.IndexOf('=');
+            if (separator <= 0 || !string.Equals(field[..separator], key, StringComparison.Ordinal))
+                continue;
+            return int.TryParse(field[(separator + 1)..], NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int value) ? value : 0;
+        }
+        return 0;
+    }
+
     private static string GetSectionName(int section) => section switch
     {
         0 => "Музыка",
@@ -3594,14 +3622,14 @@ public partial class MainWindow : Window
                 _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
                 _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
                 {
-                    string rateText = (sampleRate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz";
-                    string bitrateText = "≈" + (bitRate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps";
-                    string channelText = channels switch { 1 => "Mono", 2 => "Stereo", 6 => "5.1", 8 => "7.1", _ => channels + " ch" };
+                    string rateText = FormatSampleRate(sampleRate);
+                    string bitrateText = "≈" + (bitRate / 1000d).ToString("0", CultureInfo.CurrentCulture) + " кбит/с";
+                    string channelText = FormatChannelCount(channels);
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (_vkCurrentPlaybackGeneration == generation)
                             VkTestFormatInfo.Text = yandexMusic
-                                ? $"LibVLC S16N · источник {rateText} · {channelText}"
+                                ? $"PCM 16 бит · {rateText} · {channelText}"
                                 : $"MP3 · {bitrateText} · {rateText} · {channelText}";
                     }));
                 };
@@ -3638,10 +3666,13 @@ public partial class MainWindow : Window
                                 VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
                         }
                         else if (message.StartsWith("ASIO_PCM_FORMAT", StringComparison.Ordinal))
-                            VkTestFormatInfo.Text = yandexMusic
-                                ? "LibVLC S16N → ASIO FL32 · " + message
-                                : qobuzMusic ? "Qobuz FL32 → ASIO FL32 · " + message
-                                : "PCM FL32 · " + message;
+                        {
+                            int deviceRate = GetAsioStatusInt(message, "deviceRate");
+                            if (_vkCurrentPlaybackGeneration == generation)
+                                VkTestOutputInfo.Text = deviceRate > 0
+                                    ? "ASIO · " + _audioOutputSettings.AsioDriver + " · " + FormatSampleRate(deviceRate)
+                                    : "ASIO · " + _audioOutputSettings.AsioDriver;
+                        }
                         else if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
                             StatusText.Text = $"ASIO активен: PCM поступает напрямую в {_audioOutputSettings.AsioDriver}.";
                         else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
@@ -3950,12 +3981,12 @@ public partial class MainWindow : Window
                 ? track.Title : track.Artist + " — " + track.Title;
             VkTestDownloadButton.Content = "Скачать";
             VkTestDownloadButton.IsEnabled = false;
-            double rateKHz = descriptor.SampleRate > 1000
-                ? descriptor.SampleRate / 1000d : descriptor.SampleRate;
-            string format = descriptor.BitDepth > 0 && rateKHz > 0
-                ? descriptor.BitDepth + "-bit · " + rateKHz.ToString("0.###", CultureInfo.InvariantCulture) + " kHz FLAC"
-                : track.StreamCodec;
-            if (string.IsNullOrWhiteSpace(format)) format = "Qobuz · FLAC";
+            string channelText = FormatChannelCount(descriptor.Channels);
+            string format = descriptor.BitDepth > 0 && descriptor.SampleRate > 0
+                ? $"FLAC · {descriptor.BitDepth} бит · {FormatSampleRate(descriptor.SampleRate)} · {channelText}"
+                : descriptor.SampleRate > 0
+                    ? $"FLAC · {FormatSampleRate(descriptor.SampleRate)} · {channelText}"
+                    : "FLAC";
             VkTestFormatInfo.Text = format;
             UpdateVkPlayerUi();
             StatusText.Text = "Воспроизведение Qobuz · " + format;
