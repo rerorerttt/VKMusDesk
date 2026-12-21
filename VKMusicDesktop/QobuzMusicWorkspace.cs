@@ -697,4 +697,11 @@ internal sealed class QobuzLoginDialog : Window
         try { return headers.GetHeader(headerName) ?? ""; }
         catch { return ""; }
     }
+
+    private static string ReadHeader(
+        Microsoft.Web.WebView2.Core.CoreWebView2HttpResponseHeaders headers, string headerName)
+    {
+        try { return headers.GetHeader(headerName) ?? ""; }
+        catch { return ""; }
+    }
 }
