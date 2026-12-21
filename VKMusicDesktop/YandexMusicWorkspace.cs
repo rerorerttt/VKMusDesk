@@ -2516,15 +2516,75 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         return builder.ToString().Trim();
     }
 
-    private static bool AlbumImportArtistMatches(string albumArtist, string candidateArtist)
+    private static string NormalizeAlbumImportArtistSet(string value)
     {
-        string candidate = NormalizeAlbumImportValue(candidateArtist);
-        if (candidate.Length == 0) return false;
-        string allArtists = NormalizeAlbumImportValue(albumArtist);
-        if (candidate == allArtists) return true;
-        return (albumArtist ?? "").Split(new[] { ',', ';', '/', '&' },
+        return string.Join("|", (value ?? "").Split(new[] { ',', ';', '/', '&' },
                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(name => NormalizeAlbumImportValue(name) == candidate);
+            .Select(NormalizeAlbumImportValue)
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.Ordinal));
+    }
+
+    private static bool AlbumImportArtistMatches(string albumArtist, string sourceArtist)
+    {
+        string catalogArtists = NormalizeAlbumImportArtistSet(albumArtist);
+        string sourceArtists = NormalizeAlbumImportArtistSet(sourceArtist);
+        return catalogArtists.Length > 0 && catalogArtists == sourceArtists;
+    }
+
+    private static string CleanAlbumImportLine(string rawLine)
+    {
+        string line = Regex.Replace(rawLine ?? "", @"<[^>]+>", " ");
+        line = Regex.Replace(line, @"https?://\\S+", " ", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"^\\s*(?:\\d{1,6}\\s*[.)]\\s*|[•·▪►]\\s*)", "");
+        line = Regex.Replace(line, @"^\\s*(?:альбом|album)\\s*[:：\\-]?\\s*", "", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line,
+            @"\\s+(?:есть ваш лайк|ваш лайк|liked by you|you liked this|saved to library|added to library)\\s*$",
+            "", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"^\\s*(?:год|year|release year)\\s*[:：]\\s*", "", RegexOptions.IgnoreCase);
+        return Regex.Replace(line, @"\\s+", " ").Trim();
+    }
+
+    private static IReadOnlyList<(string Title, string Artist)> ExtractAlbumImportRecords(string rawText)
+    {
+        string[] lines = (rawText ?? "").Replace("\\r\\n", "\\n", StringComparison.Ordinal)
+            .Replace('\\r', '\\n').Replace('\\u00A0', ' ').Split('\\n');
+        var records = new List<(string Title, string Artist)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!Regex.IsMatch(lines[i], @"^\\s*(?:альбом|album)\\b", RegexOptions.IgnoreCase))
+                continue;
+
+            string title = CleanAlbumImportLine(lines[i]);
+            if (IsAlbumImportNoise(title)) continue;
+
+            string artist = "";
+            for (int j = i + 1; j < Math.Min(lines.Length, i + 9); j++)
+            {
+                if (Regex.IsMatch(lines[j], @"^\\s*(?:альбом|album)\\b", RegexOptions.IgnoreCase))
+                    break;
+
+                string candidate = CleanAlbumImportLine(lines[j]);
+                if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate))
+                    continue;
+                if (NormalizeAlbumImportValue(candidate) == NormalizeAlbumImportValue(title))
+                    continue;
+
+                artist = candidate;
+                break;
+            }
+
+            if (string.IsNullOrWhiteSpace(artist)) continue;
+            string key = NormalizeAlbumImportValue(title) + "\\u001f" +
+                NormalizeAlbumImportArtistSet(artist);
+            if (seen.Add(key))
+                records.Add((title, artist));
+        }
+
+        return records;
     }
 
     private async Task SearchTextAlbumsAsync()
@@ -2541,75 +2601,79 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _textImportBusy = true;
         _textImportAlbums = Array.Empty<VkMusicPlaylist>();
         _textAlbumImportPreviewHost.Children.Clear();
-        IReadOnlyList<string> phrases = await Task.Run(() => ExtractAlbumImportPhrases(input));
+        IReadOnlyList<(string Title, string Artist)> records =
+            await Task.Run(() => ExtractAlbumImportRecords(input));
         WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_STARTED", new
         {
             input_character_count = input.Length,
-            extracted_phrase_count = phrases.Count
+            source_album_record_count = records.Count
         });
-        _textAlbumImportStatus.Text = phrases.Count == 0
-            ? "Не удалось выделить названия и имена из текста. Попробуйте вставить исходный текст целиком."
-            : $"Выделено текстовых фрагментов: {phrases.Count}. Сопоставляем названия и исполнителей с каталогом Яндекс Музыки…";
+        _textAlbumImportStatus.Text = records.Count == 0
+            ? "Не удалось выделить пары «название альбома — исполнитель». Вставьте исходный текст, содержащий подписи «Альбом», или строки в формате «название — исполнитель»."
+            : $"Распознано исходных альбомов: {records.Count}. Проверяем точные пары «название — исполнитель» в каталоге Яндекс Музыки…";
         try
         {
-            if (phrases.Count == 0)
+            if (records.Count == 0)
             {
-                SetStatus("Импорт: текстовые фрагменты не распознаны");
+                SetStatus("Импорт: пары альбом — исполнитель не распознаны");
                 return;
             }
 
             using var searchGate = new SemaphoreSlim(3, 3);
-            var searchResults = new List<(string Phrase, IReadOnlyList<VkMusicPlaylist> Albums, string Error)>();
+            var searchResults = new List<(string Title, string Artist, IReadOnlyList<VkMusicPlaylist> Albums, string Error)>();
             const int searchBatchSize = 50;
-            for (int offset = 0; offset < phrases.Count; offset += searchBatchSize)
+            for (int offset = 0; offset < records.Count; offset += searchBatchSize)
             {
-                string[] batch = phrases.Skip(offset).Take(searchBatchSize).ToArray();
-                var searchTasks = batch.Select(async phrase =>
+                var batch = records.Skip(offset).Take(searchBatchSize).ToArray();
+                var searchTasks = batch.Select(async record =>
                 {
                     await searchGate.WaitAsync();
                     try
                     {
                         IReadOnlyList<VkMusicPlaylist> found =
-                            await _service.SearchAlbumsAsync(phrase, count: 1000);
-                        return (Phrase: phrase, Albums: found, Error: "");
+                            await _service.SearchAlbumsAsync(record.Title, count: 1000);
+                        return (Title: record.Title, Artist: record.Artist, Albums: found, Error: "");
                     }
                     catch (Exception ex)
                     {
-                        return (Phrase: phrase, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
+                        return (Title: record.Title, Artist: record.Artist,
+                            Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
                             Error: ex.GetType().Name);
                     }
                     finally { searchGate.Release(); }
                 }).ToArray();
                 searchResults.AddRange(await Task.WhenAll(searchTasks));
                 _textAlbumImportStatus.Text =
-                    $"Проверено фрагментов: {searchResults.Count} из {phrases.Count}. Найденные альбомы сверяются по исполнителям…";
+                    $"Проверено исходных альбомов: {searchResults.Count} из {records.Count}. Сверяем исполнителей и издания…";
             }
-            string[] artistCandidates = phrases
-                .Where(phrase => NormalizeAlbumImportValue(phrase).Length >= 2)
-                .ToArray();
 
-            var matched = new Dictionary<string, VkMusicPlaylist>(StringComparer.Ordinal);
+            var matched = new List<VkMusicPlaylist>();
+            var matchedSourceKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var searchResult in searchResults)
             {
-                string titleKey = NormalizeAlbumImportValue(searchResult.Phrase);
-                foreach (VkMusicPlaylist album in searchResult.Albums)
+                string titleKey = NormalizeAlbumImportValue(searchResult.Title);
+                string sourceArtistKey = NormalizeAlbumImportArtistSet(searchResult.Artist);
+                string sourceKey = titleKey + "\\u001f" + sourceArtistKey;
+                if (matchedSourceKeys.Contains(sourceKey)) continue;
+
+                VkMusicPlaylist? exactMatch = searchResult.Albums.FirstOrDefault(album =>
+                    album.IsAlbum &&
+                    !string.IsNullOrWhiteSpace(album.Id) &&
+                    NormalizeAlbumImportValue(album.Title) == titleKey &&
+                    AlbumImportArtistMatches(album.Artist, searchResult.Artist));
+
+                if (exactMatch is not null)
                 {
-                    if (!album.IsAlbum || string.IsNullOrWhiteSpace(album.Id) ||
-                        NormalizeAlbumImportValue(album.Title) != titleKey)
-                        continue;
-                    bool artistMatched = artistCandidates.Any(candidate =>
-                        NormalizeAlbumImportValue(candidate) != titleKey &&
-                        AlbumImportArtistMatches(album.Artist, candidate));
-                    if (artistMatched && !matched.ContainsKey(album.Id))
-                        matched.Add(album.Id, album);
+                    matched.Add(exactMatch);
+                    matchedSourceKeys.Add(sourceKey);
                 }
             }
 
-            _textImportAlbums = matched.Values.ToArray();
+            _textImportAlbums = matched;
             int failedQueries = searchResults.Count(result => !string.IsNullOrEmpty(result.Error));
             WriteTextImportDiagnostic("TEXT_IMPORT_MATCHING_FINISHED", new
             {
-                extracted_phrase_count = phrases.Count,
+                source_album_record_count = records.Count,
                 catalog_search_count = searchResults.Count,
                 failed_query_count = failedQueries,
                 found_album_count = _textImportAlbums.Count
@@ -2617,7 +2681,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
             if (_textImportAlbums.Count == 0)
             {
-                _textAlbumImportStatus.Text = $"Найдено альбомов: 0. Не удалось подтвердить точное совпадение полного названия и исполнителя. Ошибок запросов: {failedQueries}.";
+                _textAlbumImportStatus.Text = $"Найдено альбомов: 0 из {records.Count} распознанных. Не удалось подтвердить точные пары полного названия и полного состава исполнителей. Ошибок запросов: {failedQueries}.";
                 SetStatus("В каталоге не найдено точных пар альбом — исполнитель");
                 return;
             }
@@ -2626,7 +2690,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 (index + 1).ToString(CultureInfo.InvariantCulture) + ". " + album.Title +
                 (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist)));
             _textAlbumImportStatus.Text =
-                $"Найдено альбомов: {_textImportAlbums.Count}\n\n{fullList}\n\nИмпортировать все найденные альбомы в вашу коллекцию?";
+                $"Найдено альбомов: {_textImportAlbums.Count} из {records.Count} исходных\\n\\n{fullList}\\n\\nИмпортировать все найденные альбомы в вашу коллекцию?";
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
             var yes = MakeButton("Да", 76, true);
             yes.Click += async (_, _) => await ConfirmTextAlbumImportAsync();
@@ -2648,7 +2712,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_FAILED", new
             {
                 exception_type = ex.GetType().FullName,
-                extracted_phrase_count = phrases.Count
+                source_album_record_count = records.Count
             });
             _textImportAlbums = Array.Empty<VkMusicPlaylist>();
             _textAlbumImportStatus.Text = "Не удалось выполнить поиск альбомов: " + ex.Message;
