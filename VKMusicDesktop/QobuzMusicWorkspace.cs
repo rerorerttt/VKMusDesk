@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Text.Json;
 using System.IO;
+using System.Text;
 
 namespace VKMusicDesktop;
 
