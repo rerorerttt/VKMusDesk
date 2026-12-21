@@ -242,6 +242,79 @@ public partial class MainWindow : Window
         _vkMusicWorkspace?.SetStatus("Скачано: " + Path.GetFileName(dialog.FileName));
     }
 
+    private async Task DownloadYandexTrackAsync(YandexMusicLibraryService library, VkMusicTrack track)
+    {
+        VkMusicTrack resolved = await library.ResolveDirectStreamAsync(track);
+        if (!Uri.TryCreate(resolved.StreamUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Яндекс не вернул прямую ссылку на аудиопоток.");
+        string safeName = SanitizeDownloadName(string.Join(" - ",
+            new[] { resolved.Artist, resolved.Title }.Where(value => !string.IsNullOrWhiteSpace(value))));
+        if (string.IsNullOrWhiteSpace(safeName)) safeName = "Yandex audio";
+        var dialog = new SaveFileDialog
+        {
+            Title = "Скачать аудиозапись",
+            FileName = safeName + ".mp3",
+            DefaultExt = ".mp3",
+            AddExtension = true,
+            OverwritePrompt = true,
+            Filter = "Аудиофайл (*.mp3)|*.mp3|Все файлы (*.*)|*.*"
+        };
+        if (dialog.ShowDialog(this) != true) throw new OperationCanceledException();
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Referrer = new Uri("https://music.yandex.ru/");
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        string temporary = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
+        {
+            await using var source = await response.Content.ReadAsStreamAsync();
+            await using (var destination = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await source.CopyToAsync(destination);
+                await destination.FlushAsync();
+            }
+            File.Move(temporary, dialog.FileName, true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        StatusText.Text = "Скачано: " + dialog.FileName;
+        _yandexMusicWorkspace?.SetStatus("Скачано: " + Path.GetFileName(dialog.FileName));
+    }
+
+    private async Task DownloadYandexPlaylistAsync(YandexMusicLibraryService library, VkMusicPlaylist playlist,
+        IReadOnlyList<VkMusicTrack> visibleTracks)
+    {
+        var dialog = new OpenFolderDialog { Title = "Выберите место для сохранения плейлиста", Multiselect = false };
+        if (dialog.ShowDialog(this) != true) return;
+        var tracks = (await library.GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId)).ToList();
+        if (tracks.Count == 0) tracks.AddRange(visibleTracks);
+        if (tracks.Count == 0) throw new InvalidOperationException("В плейлисте нет треков для скачивания.");
+        string folderName = SanitizeDownloadName(playlist.Title);
+        if (string.IsNullOrWhiteSpace(folderName)) folderName = "Yandex playlist";
+        string directory = Path.Combine(dialog.FolderName, folderName);
+        Directory.CreateDirectory(directory);
+        for (int index = 0; index < tracks.Count; index++)
+        {
+            VkMusicTrack resolved = await library.ResolveDirectStreamAsync(tracks[index]);
+            if (!Uri.TryCreate(resolved.StreamUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidOperationException("Не удалось получить ссылку на трек: " + tracks[index].Title);
+            string trackName = SanitizeDownloadName(string.Join(" - ",
+                new[] { resolved.Artist, resolved.Title }.Where(value => !string.IsNullOrWhiteSpace(value))));
+            if (string.IsNullOrWhiteSpace(trackName)) trackName = "Yandex audio";
+            string filePath = Path.Combine(directory, (index + 1).ToString("D2", CultureInfo.InvariantCulture) + " - " + trackName + ".mp3");
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Referrer = new Uri("https://music.yandex.ru/");
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            await using var source = await response.Content.ReadAsStreamAsync();
+            await using var destination = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+            await source.CopyToAsync(destination);
+            await destination.FlushAsync();
+            _yandexMusicWorkspace?.SetStatus("Скачивание плейлиста: " + (index + 1) + "/" + tracks.Count);
+        }
+        StatusText.Text = "Плейлист скачан: " + directory;
+        _yandexMusicWorkspace?.SetStatus("Плейлист скачан: " + folderName);
+    }
+
     private async Task DownloadLibraryPlaylistAsync(VkMusicPlaylist playlist, IReadOnlyList<VkMusicTrack> visibleTracks)
     {
         if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
@@ -2463,7 +2536,19 @@ public partial class MainWindow : Window
                 (track, offset, count, operationId) => _vkMusicLibrary.GetRecommendationsAsync(track, offset, count, diagnosticOperationId: operationId),
                 message => StatusText.Text = message,
                 PrepareLibraryTrackStreamAsync);
-            _yandexMusicWorkspace = new YandexMusicWorkspace(PlayYandexTrackAsync);
+            var yandexLibrary = new YandexMusicLibraryService("");
+            _yandexMusicWorkspace = new YandexMusicWorkspace(
+                yandexLibrary,
+                async track => await PlayYandexTrackAsync(await yandexLibrary.ResolveDirectStreamAsync(track)),
+                () => VkTestPlayPause_Click(this, new RoutedEventArgs()),
+                () => VkTestStop_Click(this, new RoutedEventArgs()),
+                () => VkTestDownload_Click(this, new RoutedEventArgs()),
+                track => DownloadYandexTrackAsync(yandexLibrary, track),
+                (playlist, visibleTracks) => DownloadYandexPlaylistAsync(yandexLibrary, playlist, visibleTracks),
+                ApplyVkPlayerSeek,
+                ApplyVkPlayerVolume,
+                ShowTrackSpectrogramAsync,
+                message => StatusText.Text = message);
             _vkMusicWorkspace.AttachYandexWorkspace(_yandexMusicWorkspace);
             _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
@@ -3698,17 +3783,20 @@ public partial class MainWindow : Window
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
-        _vkMusicWorkspace?.SetPlaybackState(
-            _vkCurrentTrackId,
-            _vkCurrentTrackTitle,
-            _vkCurrentTrackArtist,
-            _vkPlaybackStopped || !hasTrack,
-            _vkTestPaused,
-            position,
-            duration,
-            _vkPlaybackVolume);
-        _vkMusicWorkspace?.SetAudioInfo(VkTestFormatInfo.Text, VkTestOutputInfo.Text);
-        _vkMusicWorkspace?.SetDownloadEnabled(hasTrack && !_vkDownloadInProgress);
+        foreach (var workspace in new VkMusicWorkspace?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
+        {
+            workspace?.SetPlaybackState(
+                _vkCurrentTrackId,
+                _vkCurrentTrackTitle,
+                _vkCurrentTrackArtist,
+                _vkPlaybackStopped || !hasTrack,
+                _vkTestPaused,
+                position,
+                duration,
+                _vkPlaybackVolume);
+            workspace?.SetAudioInfo(VkTestFormatInfo.Text, VkTestOutputInfo.Text);
+            workspace?.SetDownloadEnabled(hasTrack && !_vkDownloadInProgress);
+        }
     }
 
     private void AdvanceVkTrackAfterEnd(long generation)
