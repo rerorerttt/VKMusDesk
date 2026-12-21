@@ -2930,6 +2930,12 @@ public partial class MainWindow : Window
             _yandexMusicWorkspace.Visibility = showYandexWorkspace ? Visibility.Visible : Visibility.Collapsed;
             Panel.SetZIndex(_yandexMusicWorkspace, showYandexWorkspace ? 11 : 0);
         }
+        if (_qobuzMusicWorkspace is not null)
+        {
+            bool showQobuzWorkspace = section == 0 && string.Equals(_selectedMusicProvider, "qobuz", StringComparison.OrdinalIgnoreCase);
+            _qobuzMusicWorkspace.Visibility = showQobuzWorkspace ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(_qobuzMusicWorkspace, showQobuzWorkspace ? 12 : 0);
+        }
         if (section == 4)
         {
             _settingsScrollOffset = Math.Clamp(_settingsScrollOffset, 0, SettingsScrollViewer.ScrollableHeight);
@@ -4239,14 +4245,34 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void QobuzProvider_Click(object sender, RoutedEventArgs e)
+    {
+        SelectMusicProvider("qobuz");
+        try
+        {
+            if (_qobuzMusicWorkspace is not null)
+                await _qobuzMusicWorkspace.EnsureAuthenticatedAsync();
+        }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось авторизоваться в Qobuz";
+            MessageBox.Show(ex.Message, "Qobuz", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void SelectMusicProvider(string provider)
     {
         bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
-        _selectedMusicProvider = isVk ? "vk" : "yandex";
+        bool isYandex = string.Equals(provider, "yandex", StringComparison.OrdinalIgnoreCase);
+        bool isQobuz = string.Equals(provider, "qobuz", StringComparison.OrdinalIgnoreCase);
+        _selectedMusicProvider = isVk ? "vk" : isQobuz ? "qobuz" : "yandex";
         if (_vkMusicWorkspace is not null)
             _vkMusicWorkspace.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
         if (_yandexMusicWorkspace is not null)
-            _yandexMusicWorkspace.Visibility = isVk ? Visibility.Collapsed : Visibility.Visible;
+            _yandexMusicWorkspace.Visibility = isYandex ? Visibility.Visible : Visibility.Collapsed;
+        if (_qobuzMusicWorkspace is not null)
+            _qobuzMusicWorkspace.Visibility = isQobuz ? Visibility.Visible : Visibility.Collapsed;
         if (_activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace)
         {
             activeWorkspace.AttachVuMeterHost(VuMeterHost);
@@ -4254,8 +4280,10 @@ public partial class MainWindow : Window
         }
         VkProviderButton.Background = new SolidColorBrush(isVk ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
         VkProviderButton.Foreground = new SolidColorBrush(isVk ? Colors.White : Color.FromRgb(189, 189, 189));
-        YandexProviderButton.Background = new SolidColorBrush(isVk ? Colors.Transparent : Color.FromRgb(41, 41, 41));
-        YandexProviderButton.Foreground = new SolidColorBrush(isVk ? Color.FromRgb(189, 189, 189) : Colors.White);
+        YandexProviderButton.Background = new SolidColorBrush(isYandex ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
+        YandexProviderButton.Foreground = new SolidColorBrush(isYandex ? Colors.White : Color.FromRgb(189, 189, 189));
+        QobuzProviderButton.Background = new SolidColorBrush(isQobuz ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
+        QobuzProviderButton.Foreground = new SolidColorBrush(isQobuz ? Colors.White : Color.FromRgb(189, 189, 189));
     }
 
     private async void Messages_Click(object sender, RoutedEventArgs e)
