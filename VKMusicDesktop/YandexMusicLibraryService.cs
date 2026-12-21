@@ -404,70 +404,92 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default, bool asioCompatible = false)
     {
-        // Windows desktop signing identity; never substitute Android or web-player keys.
-        // ASIO currently has a verified MP3-only decoder; LibVLC accepts Yandex raw codecs.
         const string transport = "raw";
-        string quality = asioCompatible ? "nq" : "lossless";
         string codecs = asioCompatible ? AsioFileInfoCodecs : FileInfoCodecs;
+        string[] qualities = asioCompatible
+            ? new[] { "nq", "lq" }
+            : new[] { "lossless", "hq", "nq", "lq" };
         ct.ThrowIfCancellationRequested();
 
-        // Yandex track references may be album-qualified. Keep that context through
-        // signing and stream resolution so duplicate editions cannot resolve to a
-        // different recording that merely shares the numeric track ID.
+        // Keep the exact album-qualified reference from the collection all the
+        // way into the signed file-info request. Yandex uses this pair to select
+        // the intended edition when a track ID appears on multiple albums.
         string requestTrackId = string.IsNullOrWhiteSpace(track.ContextId)
             ? track.Id : track.Id + ":" + track.ContextId;
-        long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        string signingText = ts.ToString(CultureInfo.InvariantCulture) + requestTrackId + quality +
-            codecs.Replace(",", "", StringComparison.Ordinal) + transport;
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
-        string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
-        string query = $"ts={ts}&trackId={Uri.EscapeDataString(requestTrackId)}&quality={quality}&codecs={Uri.EscapeDataString(codecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
+        string lastError = "Яндекс не вернул данные потока.";
 
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
-            ct: ct, clientHeader: FileInfoClientHeader, webRequest: false);
-        JsonElement result = GetResult(doc.RootElement);
-        JsonElement downloadInfo = result;
-        if (result.ValueKind == JsonValueKind.Object &&
-            result.TryGetProperty("downloadInfo", out JsonElement nestedDownloadInfo) &&
-            nestedDownloadInfo.ValueKind == JsonValueKind.Object)
-            downloadInfo = nestedDownloadInfo;
-
-        string responseTrackId = FindDirect(downloadInfo, "trackId");
-        if (string.IsNullOrWhiteSpace(responseTrackId) ||
-            (!string.Equals(responseTrackId, requestTrackId, StringComparison.Ordinal) &&
-             !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal)))
-            throw new InvalidOperationException("Яндекс не подтвердил ID аудиопотока: ответ не соответствует выбранному треку и альбому.");
-
-        // Current Yandex responses can expose one URL or an ordered mirror list.
-        // Prefer the singular legacy field, then the first explicit mirror; do not
-        // recursively pick an unrelated URL from another response field.
-        string url = FindDirect(downloadInfo, "url");
-        if (string.IsNullOrWhiteSpace(url) &&
-            downloadInfo.ValueKind == JsonValueKind.Object &&
-            downloadInfo.TryGetProperty("urls", out JsonElement urls) &&
-            urls.ValueKind == JsonValueKind.Array)
+        foreach (string quality in qualities)
         {
-            foreach (JsonElement candidate in urls.EnumerateArray())
+            ct.ThrowIfCancellationRequested();
+            try
             {
-                if (candidate.ValueKind != JsonValueKind.String) continue;
-                string candidateUrl = candidate.GetString() ?? "";
-                if (Uri.TryCreate(candidateUrl, UriKind.Absolute, out Uri? candidateUri) &&
-                    candidateUri.Scheme == Uri.UriSchemeHttps)
+                long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                string signingText = ts.ToString(CultureInfo.InvariantCulture) + requestTrackId + quality +
+                    codecs.Replace(",", "", StringComparison.Ordinal) + transport;
+                using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
+                string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
+                string query = $"ts={ts}&trackId={Uri.EscapeDataString(requestTrackId)}&quality={quality}&codecs={Uri.EscapeDataString(codecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
+
+                using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
+                    ct: ct, clientHeader: FileInfoClientHeader, webRequest: false);
+                JsonElement result = GetResult(doc.RootElement);
+                JsonElement info = result;
+                if (result.ValueKind == JsonValueKind.Object &&
+                    result.TryGetProperty("downloadInfo", out JsonElement nested) &&
+                    nested.ValueKind == JsonValueKind.Object)
+                    info = nested;
+
+                string responseTrackId = FindDirect(info, "trackId");
+                if (string.IsNullOrWhiteSpace(responseTrackId) ||
+                    (!string.Equals(responseTrackId, requestTrackId, StringComparison.Ordinal) &&
+                     !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal)))
                 {
-                    url = candidateUrl;
-                    break;
+                    lastError = "Ответ file-info относится к другому ID трека.";
+                    continue;
                 }
+
+                string url = FindDirect(info, "url");
+                if (string.IsNullOrWhiteSpace(url) &&
+                    info.ValueKind == JsonValueKind.Object &&
+                    info.TryGetProperty("urls", out JsonElement urls) &&
+                    urls.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement candidate in urls.EnumerateArray())
+                    {
+                        if (candidate.ValueKind != JsonValueKind.String) continue;
+                        string candidateUrl = candidate.GetString() ?? "";
+                        if (Uri.TryCreate(candidateUrl, UriKind.Absolute, out Uri? candidateUri) &&
+                            candidateUri.Scheme == Uri.UriSchemeHttps)
+                        {
+                            url = candidateUrl;
+                            break;
+                        }
+                    }
+                }
+
+                string codec = FindDirect(info, "codec").ToLowerInvariant();
+                if (asioCompatible && !string.Equals(codec, "mp3", StringComparison.Ordinal))
+                {
+                    lastError = "Для ASIO Яндекс не предложил MP3.";
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(codec) ||
+                    !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
+                    uri.Scheme != Uri.UriSchemeHttps)
+                {
+                    lastError = "Ответ file-info не содержит допустимые кодек и HTTPS URL.";
+                    continue;
+                }
+
+                return track with { StreamUrl = url, StreamCodec = codec };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                lastError = ex.Message;
             }
         }
-        string codec = FindDirect(downloadInfo, "codec").ToLowerInvariant();
-        if (asioCompatible && !string.Equals(codec, "mp3", StringComparison.Ordinal))
-            throw new InvalidOperationException("Яндекс не вернул MP3-поток, совместимый с выбранным ASIO-декодером.");
-        if (string.IsNullOrWhiteSpace(codec))
-            throw new InvalidOperationException("Яндекс не указал кодек аудиопотока.");
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("Ответ Яндекса не содержит допустимый HTTPS URL аудиопотока.");
 
-        return track with { StreamUrl = url, StreamCodec = codec };
+        throw new InvalidOperationException("Не удалось получить прямой поток Яндекс Музыки: " + lastError);
     }
 
     private static string GetRotorQueueId(VkMusicTrack track) =>
