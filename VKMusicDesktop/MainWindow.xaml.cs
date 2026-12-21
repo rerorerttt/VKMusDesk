@@ -2600,8 +2600,7 @@ public partial class MainWindow : Window
                 async track =>
                 {
                     LoadAudioOutputSettings();
-                    bool asioCompatible = string.Equals(_audioOutputSettings.Mode, "asio", StringComparison.OrdinalIgnoreCase);
-                    VkMusicTrack resolved = await yandexLibrary.ResolveDirectStreamAsync(track, asioCompatible: asioCompatible);
+                    VkMusicTrack resolved = await yandexLibrary.ResolveDirectStreamAsync(track);
                     await PlayYandexTrackAsync(resolved);
                 },
                 () => VkTestPlayPause_Click(this, new RoutedEventArgs()),
