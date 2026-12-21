@@ -1134,12 +1134,26 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             }
             cover = NormalizeYandexCover(cover);
             string albumId = FindDirect(node, "albumId");
-            if (string.IsNullOrWhiteSpace(albumId) && node.TryGetProperty("albums", out var albumArray) &&
+            string albumTitle = "";
+            if (node.TryGetProperty("album", out JsonElement albumObject) && albumObject.ValueKind == JsonValueKind.Object)
+            {
+                if (string.IsNullOrWhiteSpace(albumId)) albumId = FindDirect(albumObject, "id");
+                albumTitle = FindDirect(albumObject, "title", "name");
+            }
+            if (node.TryGetProperty("albums", out var albumArray) &&
                 albumArray.ValueKind == JsonValueKind.Array && albumArray.GetArrayLength() > 0)
-                albumId = FindDirect(albumArray[0], "id");
+            {
+                JsonElement primaryAlbum = albumArray[0];
+                if (string.IsNullOrWhiteSpace(albumId)) albumId = FindDirect(primaryAlbum, "id");
+                if (string.IsNullOrWhiteSpace(albumTitle)) albumTitle = FindDirect(primaryAlbum, "title", "name");
+            }
             string identity = preserveAlbumVariants ? id + ":" + albumId : id;
             if (seen.Add(identity))
-                tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
+                tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover,
+                    ContextId: albumId,
+                    ContextOwnerId: string.IsNullOrWhiteSpace(albumId) ? "" : "yandex",
+                    ContextTitle: albumTitle,
+                    ContextIsAlbum: true));
         }
         foreach (JsonProperty p in node.EnumerateObject())
             if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen, preserveAlbumVariants, requirePlayableTracks);
@@ -1492,6 +1506,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             rootCover.ValueKind == JsonValueKind.Object)
             albumCover = FindDirect(rootCover, "uri");
         albumCover = NormalizeYandexCover(albumCover);
+        string albumTitle = FindDirect(album, "title", "name");
 
         var trackNodes = new List<JsonElement>();
         if (album.ValueKind == JsonValueKind.Object &&
@@ -1557,7 +1572,9 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             if (string.IsNullOrWhiteSpace(cover)) cover = albumCover;
             cover = NormalizeYandexCover(cover);
             if (seen.Add(id))
-                result.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
+                result.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover,
+                    ContextId: albumId, ContextOwnerId: "yandex",
+                    ContextTitle: albumTitle, ContextIsAlbum: true));
         }
         return result;
     }

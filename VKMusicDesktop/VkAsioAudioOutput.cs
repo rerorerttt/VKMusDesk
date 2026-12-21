@@ -49,7 +49,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private double _seekStartSeconds;
     private double _durationSeconds;
     private bool _useRangeSeek;
-    private float _volume = 1f;
+    private volatile float _volume = 1f;
+    private int _volumeCommandPending;
     private int _hostSampleRate;
     private bool _pauseAfterNextStart;
 
@@ -110,7 +111,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public void SetVolume(float volume)
     {
         _volume = Math.Clamp(volume, 0f, 1f);
-        QueueCommand(-5, _volume);
+        // Keep only one pending volume command. The writer reads the latest value
+        // when it sends the command, so rapid mouse movement cannot build a stale queue.
+        if (Interlocked.Exchange(ref _volumeCommandPending, 1) == 0)
+            QueueCommand(-5);
     }
 
     public void Seek(double seconds)
@@ -433,7 +437,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         var pipe = _pipe;
         var queue = _queue;
         _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
-        QueueCommand(-5, _volume);
+        SetVolume(_volume);
         LastError = "";
         ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={_host.Id} rate={rate} channels={channels}");
     }
@@ -457,10 +461,25 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             void SendCommand(Packet command)
             {
+                float sentVolume = 0f;
                 writer.Write(command.Command);
-                if (command.Command == -5) writer.Write(command.Value);
+                if (command.Command == -5)
+                {
+                    sentVolume = _volume;
+                    writer.Write(sentVolume);
+                }
                 writer.Flush();
                 _ = reader.ReadInt32();
+
+                if (command.Command == -5)
+                {
+                    Interlocked.Exchange(ref _volumeCommandPending, 0);
+                    // A newer slider value may have arrived while the pipe was
+                    // acknowledging this command. Queue exactly one fresh update.
+                    if (Math.Abs(_volume - sentVolume) > 0.0001f &&
+                        Interlocked.Exchange(ref _volumeCommandPending, 1) == 0)
+                        QueueCommand(-5);
+                }
             }
 
             while (true)
@@ -532,6 +551,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         _hostSampleRate = 0;
         _writerTask = null;
         while (_priorityCommands.TryDequeue(out _)) { }
+        Interlocked.Exchange(ref _volumeCommandPending, 0);
     }
 
     private void ReportStatus(string message)

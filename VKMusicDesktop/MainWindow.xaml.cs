@@ -2620,6 +2620,7 @@ public partial class MainWindow : Window
                 message => StatusText.Text = message,
                 PrepareLibraryTrackStreamAsync);
             var yandexLibrary = new YandexMusicLibraryService("");
+            yandexLibrary.SimilarPlaylistMaxTracks = _vkMusicSettings.SimilarPlaylistTrackLimit;
             _yandexMusicLibrary = yandexLibrary;
             _yandexMusicWorkspace = new YandexMusicWorkspace(
                 yandexLibrary,
@@ -3000,6 +3001,8 @@ public partial class MainWindow : Window
         _vkMusicSettings = LoadVkMusicSettings();
         if (_vkMusicLibrary is not null)
             _vkMusicLibrary.SimilarPlaylistMaxTracks = _vkMusicSettings.SimilarPlaylistTrackLimit;
+        if (_yandexMusicLibrary is not null)
+            _yandexMusicLibrary.SimilarPlaylistMaxTracks = _vkMusicSettings.SimilarPlaylistTrackLimit;
         _loadingVkMusicSettingsUi = true;
         slider.Value = _vkMusicSettings.SimilarPlaylistTrackLimit;
         _loadingVkMusicSettingsUi = false;
@@ -3036,6 +3039,8 @@ public partial class MainWindow : Window
         _vkMusicSettings.SimilarPlaylistTrackLimit = limit;
         if (_vkMusicLibrary is not null)
             _vkMusicLibrary.SimilarPlaylistMaxTracks = limit;
+        if (_yandexMusicLibrary is not null)
+            _yandexMusicLibrary.SimilarPlaylistMaxTracks = limit;
         if (_loadingVkMusicSettingsUi) return;
         try
         {

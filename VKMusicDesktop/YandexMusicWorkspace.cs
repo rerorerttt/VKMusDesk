@@ -2206,14 +2206,28 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
     {
         VkMusicTrack? track = GetCurrentQueueTrack();
-        if (track is null ||
-            !long.TryParse(track.ContextId, out _) ||
-            !long.TryParse(track.ContextOwnerId, out _))
+        if (track is null || string.IsNullOrWhiteSpace(track.ContextId))
             return null;
+
+        bool isYandex = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal);
+        string ownerId;
+        if (isYandex)
+        {
+            if (!string.Equals(track.ContextOwnerId, "yandex", StringComparison.Ordinal))
+                return null;
+            ownerId = "yandex";
+        }
+        else
+        {
+            if (!long.TryParse(track.ContextId, out _) ||
+                !long.TryParse(track.ContextOwnerId, out _))
+                return null;
+            ownerId = track.ContextOwnerId;
+        }
 
         return new VkMusicPlaylist(
             track.ContextId,
-            track.ContextOwnerId,
+            ownerId,
             string.IsNullOrWhiteSpace(track.ContextTitle) ? track.Title : track.ContextTitle,
             "",
             track.CoverUrl,
