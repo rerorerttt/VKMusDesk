@@ -574,10 +574,29 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 albums.Add(parts[1]);
         }
 
-        var tracks = new List<VkMusicTrack>();
+        var parsed = new List<VkMusicTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        CollectLikedTracks230(node, tracks, seen, requestedAlbums);
-        return tracks;
+        CollectLikedTracks230(node, parsed, seen, requestedAlbums);
+        var byIdentity = parsed.ToDictionary(
+            track => track.Id + ":" + track.ContextId, track => track, StringComparer.Ordinal);
+        var byTrackId = parsed.GroupBy(track => track.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+
+        // The API is allowed to reorder a batch response. Restore the exact
+        // order of the liked-library references and keep the selected album ID.
+        var ordered = new List<VkMusicTrack>(requestedIds.Count);
+        foreach (string requestedId in requestedIds)
+        {
+            if (byIdentity.TryGetValue(requestedId, out VkMusicTrack? exact))
+                ordered.Add(exact);
+            else
+            {
+                string bareId = requestedId.Split(':', 2)[0];
+                if (byTrackId.TryGetValue(bareId, out VkMusicTrack? fallback))
+                    ordered.Add(fallback);
+            }
+        }
+        return ordered;
     }
 
     private static void CollectLikedTracks230(
@@ -602,6 +621,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         }
 
         string id = FindDirect230(node, "id", "trackId");
+        string embeddedAlbumId = "";
+        int separator = id.IndexOf(':');
+        if (separator > 0)
+        {
+            embeddedAlbumId = id[(separator + 1)..];
+            id = id[..separator];
+        }
         string title = FindDirect230(node, "title");
         string durationText = FindDirect230(node, "durationMs", "duration");
         bool hasDuration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
@@ -619,6 +645,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                     .Select(a => FindDirect230(a, "name")).Where(x => x.Length > 0));
 
             string directAlbumId = FindDirect230(node, "albumId");
+            if (string.IsNullOrWhiteSpace(directAlbumId)) directAlbumId = embeddedAlbumId;
             var albumObjects = node.TryGetProperty("albums", out JsonElement albumArray) &&
                 albumArray.ValueKind == JsonValueKind.Array
                     ? albumArray.EnumerateArray().ToArray()
