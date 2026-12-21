@@ -10,8 +10,8 @@ using System.Text.RegularExpressions;
 namespace VKMusicDesktop;
 
 /// <summary>
-/// Independent Qobuz surface. It uses the same neutral track/playlist models and
-/// playback callbacks as the existing providers without sharing their API clients.
+/// Qobuz authentication host and OAuth dialog owner. The visible catalog is rendered
+/// by the shared VK-style workspace through QobuzMusicLibraryAdapter.
 /// </summary>
 internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface, IDisposable
 {
