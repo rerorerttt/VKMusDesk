@@ -2573,8 +2573,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         {
             input_character_count = input.Length,
             extracted_pair_count = pairs.Count,
-            distinct_album_title_candidates = pairs.Select(pair => NormalizeAlbumImportValue(pair.AlbumTitle))
-                .Distinct(StringComparer.Ordinal).Count()
+            distinct_album_artist_pair_candidates = pairs.GroupBy(pair => NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" + NormalizeAlbumImportValue(pair.Artist), StringComparer.Ordinal).Count()
         });
         _textAlbumImportStatus.Text = pairs.Count == 0
             ? "Не удалось выделить пары «альбом — исполнитель». Попробуйте вставить исходный текст целиком."
@@ -2587,37 +2586,42 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 return;
             }
 
-            var titleQueries = pairs
-                .GroupBy(pair => NormalizeAlbumImportValue(pair.AlbumTitle), StringComparer.Ordinal)
-                .Select(group => group.First().AlbumTitle)
+            var pairQueries = pairs
+                .GroupBy(pair => NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" +
+                    NormalizeAlbumImportValue(pair.Artist), StringComparer.Ordinal)
+                .Select(group => group.First())
                 .ToArray();
             var searchGate = new SemaphoreSlim(3, 3);
-            var searchTasks = titleQueries.Select(async query =>
+            var searchTasks = pairQueries.Select(async pair =>
             {
+                string pairKey = NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" +
+                    NormalizeAlbumImportValue(pair.Artist);
+                string query = pair.AlbumTitle + " " + pair.Artist;
                 await searchGate.WaitAsync();
                 try
                 {
                     IReadOnlyList<VkMusicPlaylist> found =
                         await _service.SearchAlbumsAsync(query, count: 1000);
-                    return (Query: query, Albums: found, Error: "");
+                    return (PairKey: pairKey, Albums: found, Error: "");
                 }
                 catch (Exception ex)
                 {
-                    return (Query: query, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
+                    return (PairKey: pairKey, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
                         Error: ex.GetType().Name);
                 }
                 finally { searchGate.Release(); }
             }).ToArray();
             var searchResults = await Task.WhenAll(searchTasks);
-            var resultByTitle = searchResults.ToDictionary(
-                result => NormalizeAlbumImportValue(result.Query), result => result,
-                StringComparer.Ordinal);
+            var resultByPair = searchResults.ToDictionary(
+                result => result.PairKey, result => result, StringComparer.Ordinal);
 
             var matched = new Dictionary<string, VkMusicPlaylist>(StringComparer.Ordinal);
-            foreach (AlbumImportTextPair pair in pairs)
+            foreach (AlbumImportTextPair pair in pairQueries)
             {
+                string pairKey = NormalizeAlbumImportValue(pair.AlbumTitle) + "\u001f" +
+                    NormalizeAlbumImportValue(pair.Artist);
+                if (!resultByPair.TryGetValue(pairKey, out var searchResult)) continue;
                 string titleKey = NormalizeAlbumImportValue(pair.AlbumTitle);
-                if (!resultByTitle.TryGetValue(titleKey, out var searchResult)) continue;
                 foreach (VkMusicPlaylist album in searchResult.Albums)
                 {
                     if (!album.IsAlbum || string.IsNullOrWhiteSpace(album.Id) ||
@@ -2636,7 +2640,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             WriteTextImportDiagnostic("TEXT_IMPORT_MATCHING_FINISHED", new
             {
                 extracted_pair_count = pairs.Count,
-                album_title_query_count = titleQueries.Length,
+                album_artist_pair_query_count = pairQueries.Length,
                 failed_query_count = failedQueries,
                 found_album_count = _textImportAlbums.Count
             });
