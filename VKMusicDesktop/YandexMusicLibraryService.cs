@@ -1445,7 +1445,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         try
         {
             var playlistPage = await GetMyPlaylistsPageAsync(0, 1000, cancellationToken);
-            items.AddRange(playlistPage.Items.Where(playlist => playlist.IsSaved));
+            items.AddRange(playlistPage.Items);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
