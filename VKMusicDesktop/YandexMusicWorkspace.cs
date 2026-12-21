@@ -2563,8 +2563,14 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             string title = CleanAlbumImportLine(lines[i]);
             if (IsAlbumImportNoise(title)) continue;
 
+            string titleKey = NormalizeAlbumImportValue(title);
             string artist = "";
-            for (int j = i + 1; j < Math.Min(lines.Length, i + 9); j++)
+
+            // In Yandex's copied collection text, the album metadata label follows
+            // the card data: title, artist, year, then "Альбом <title>".
+            // Read backwards first so the artist is taken from that same card,
+            // rather than from the next album card.
+            for (int j = i - 1; j >= Math.Max(0, i - 8); j--)
             {
                 if (Regex.IsMatch(lines[j], @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase))
                     break;
@@ -2572,16 +2578,35 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 string candidate = CleanAlbumImportLine(lines[j]);
                 if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate))
                     continue;
-                if (NormalizeAlbumImportValue(candidate) == NormalizeAlbumImportValue(title))
+                if (NormalizeAlbumImportValue(candidate) == titleKey)
                     continue;
 
                 artist = candidate;
                 break;
             }
 
+            // Keep compatibility with sources where the artist is written
+            // after the "Album" label instead of before it.
+            if (string.IsNullOrWhiteSpace(artist))
+            {
+                for (int j = i + 1; j < Math.Min(lines.Length, i + 9); j++)
+                {
+                    if (Regex.IsMatch(lines[j], @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase))
+                        break;
+
+                    string candidate = CleanAlbumImportLine(lines[j]);
+                    if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate))
+                        continue;
+                    if (NormalizeAlbumImportValue(candidate) == titleKey)
+                        continue;
+
+                    artist = candidate;
+                    break;
+                }
+            }
+
             if (string.IsNullOrWhiteSpace(artist)) continue;
-            string key = NormalizeAlbumImportValue(title) + "\u001f" +
-                NormalizeAlbumImportArtistSet(artist);
+            string key = titleKey + "\u001f" + NormalizeAlbumImportArtistSet(artist);
             if (seen.Add(key))
                 records.Add((title, artist));
         }
