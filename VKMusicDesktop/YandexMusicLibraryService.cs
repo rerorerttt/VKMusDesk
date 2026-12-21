@@ -211,7 +211,14 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         string[] pageIds = _likedTrackIdsCache.Skip(safeOffset).Take(safeCount).ToArray();
         if (pageIds.Length == 0) return Array.Empty<VkMusicTrack>();
 
-        using JsonDocument tracksDocument = await SendTrackModelsAsync(pageIds, ct);
+        // Preserve the exact metadata lookup used by working version 0.2.30.
+        // The current POST variants are inconsistent across Yandex clients; this
+        // desktop GET endpoint is the verified discovery path for this app.
+        string[] bareTrackIds = pageIds.Select(id => id.Split(':', 2)[0])
+            .Distinct(StringComparer.Ordinal).ToArray();
+        string trackQuery = Uri.EscapeDataString(string.Join(",", bareTrackIds));
+        using JsonDocument tracksDocument = await SendAsync(HttpMethod.Get,
+            "/tracks?trackIds=" + trackQuery, ct: ct);
         return ParseLikedTracks230(GetResult(tracksDocument.RootElement), pageIds);
     }
 
