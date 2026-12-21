@@ -379,12 +379,20 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         {
             string artist = hasTrackArtists
                 ? string.Join(", ", trackArtists.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0))
-                : FindString(node, "artistName", "artist");
+                : "";
+            if (string.IsNullOrWhiteSpace(artist) && node.TryGetProperty("artist", out JsonElement artistValue))
+            {
+                if (artistValue.ValueKind == JsonValueKind.String) artist = artistValue.GetString() ?? "";
+                else if (artistValue.ValueKind == JsonValueKind.Object) artist = FindDirect(artistValue, "name");
+                else if (artistValue.ValueKind == JsonValueKind.Array)
+                    artist = string.Join(", ", artistValue.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0));
+            }
+            if (string.IsNullOrWhiteSpace(artist)) artist = FindDirect(node, "artistName");
             double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
                 System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : 0;
             if (duration > 10000) duration /= 1000d;
             string cover = FindDirect(node, "coverUri", "ogImage");
-            if (string.IsNullOrWhiteSpace(cover) && node.TryGetProperty("cover", out JsonElement coverObject))
+            if (string.IsNullOrWhiteSpace(cover) && node.TryGetProperty("cover", out JsonElement coverObject) && coverObject.ValueKind == JsonValueKind.Object)
             {
                 cover = FindDirect(coverObject, "uri");
                 if (string.IsNullOrWhiteSpace(cover) && coverObject.TryGetProperty("itemsUri", out JsonElement coverItems) &&
@@ -581,7 +589,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         else tracks = await GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId, cancellationToken);
         string radioSeed = playlist.IsAlbum
             ? "album:" + playlist.Id
-            : "playlist:" + playlist.OwnerId + ":" + playlist.Id;
+            : "playlist:" + playlist.OwnerId + "_" + playlist.Id;
         return tracks.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200))
             .Select(track => track with { RadioSeed = radioSeed }).ToArray();
     }
@@ -784,7 +792,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 if (string.IsNullOrWhiteSpace(owner) && current.TryGetProperty("owner", out JsonElement ownerObject))
                     owner = FindDirect(ownerObject, "uid", "id");
                 string cover = FindDirect(current, "coverUri", "ogImage");
-                if (string.IsNullOrWhiteSpace(cover) && current.TryGetProperty("cover", out JsonElement coverObject))
+                if (string.IsNullOrWhiteSpace(cover) && current.TryGetProperty("cover", out JsonElement coverObject) && coverObject.ValueKind == JsonValueKind.Object)
                 {
                     cover = FindDirect(coverObject, "uri");
                     if (string.IsNullOrWhiteSpace(cover) && coverObject.TryGetProperty("itemsUri", out JsonElement coverItems) &&
