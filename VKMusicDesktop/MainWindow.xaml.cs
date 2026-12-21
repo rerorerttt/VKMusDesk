@@ -2726,7 +2726,7 @@ public partial class MainWindow : Window
                 autoLoadOnLoaded: false,
                 providerName: "Qobuz",
                 providerFeedback: null,
-                embeddedProvider: true)
+                embeddedProvider: false)
             {
                 Visibility = Visibility.Collapsed,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
