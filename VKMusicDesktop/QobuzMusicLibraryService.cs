@@ -298,6 +298,99 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         return ParseTracks(items);
     }
 
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(
+        string query, int limit = 100, int offset = 0, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument document = await SendGetAsync("playlist/search", new Dictionary<string, string>
+        {
+            ["query"] = query.Trim(),
+            ["limit"] = Math.Clamp(limit, 1, 200).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "playlists", "items");
+        return ParsePlaylists(items);
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
+        string artistId, int limit = 100, int offset = 0, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(artistId)) return Array.Empty<VkMusicPlaylist>();
+        using JsonDocument document = await SendGetAsync("artist/getReleasesList", new Dictionary<string, string>
+        {
+            ["artist_id"] = artistId,
+            ["release_type"] = "album",
+            ["track_size"] = "0",
+            ["sort"] = "release_date_by_priority",
+            ["limit"] = Math.Clamp(limit, 1, 200).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement items = FindCollection(document.RootElement, "albums", "items");
+        if (items.ValueKind != JsonValueKind.Array &&
+            document.RootElement.TryGetProperty("items", out JsonElement directItems))
+            items = directItems;
+        return ParseAlbums(items);
+    }
+
+    public async Task AddTrackToFavoritesAsync(
+        string trackId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(trackId)) throw new ArgumentException("Track ID is required.", nameof(trackId));
+        using JsonDocument _ = await SendPostUrlEncodedAsync("favorite/create", new Dictionary<string, string>
+        {
+            ["artist_ids"] = "",
+            ["album_ids"] = "",
+            ["track_ids"] = trackId
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RemoveTrackFromFavoritesAsync(
+        string trackId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(trackId)) throw new ArgumentException("Track ID is required.", nameof(trackId));
+        using JsonDocument _ = await SendPostUrlEncodedAsync("favorite/delete", new Dictionary<string, string>
+        {
+            ["artist_ids"] = "",
+            ["album_ids"] = "",
+            ["track_ids"] = trackId
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<VkMusicPlaylist> CreatePlaylistAsync(
+        string title, string description, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = await SendPostUrlEncodedAsync("playlist/create", new Dictionary<string, string>
+        {
+            ["name"] = title,
+            ["description"] = description,
+            ["is_public"] = "false",
+            ["is_collaborative"] = "false"
+        }, cancellationToken).ConfigureAwait(false);
+        JsonElement root = document.RootElement.TryGetProperty("playlist", out JsonElement nested)
+            ? nested : document.RootElement;
+        string id = FindString(root, "id");
+        string name = FindString(root, "name", "title");
+        if (id.Length == 0 || name.Length == 0)
+            throw new InvalidDataException("Qobuz playlist/create не вернул ID и название созданного плейлиста.");
+        return new VkMusicPlaylist(id, FindNestedString(root, "owner", "id") ?? UserId,
+            name, FindString(root, "description"), FindImage(root),
+            FindInt(root, "tracks_count"), "", false, FindImage(root),
+            FindNestedString(root, "owner", "name") ?? "", false, true);
+    }
+
+    public async Task AddTracksToPlaylistAsync(
+        string playlistId, IReadOnlyList<string> trackIds, CancellationToken cancellationToken = default)
+    {
+        string[] ids = trackIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length == 0) return;
+        using JsonDocument _ = await SendPostUrlEncodedAsync("playlist/addTracks", new Dictionary<string, string>
+        {
+            ["playlist_id"] = playlistId,
+            ["track_ids"] = string.Join(",", ids),
+            ["no_duplicate"] = "true"
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<QobuzStreamDescriptor> ResolveStreamAsync(
         VkMusicTrack track, CancellationToken cancellationToken = default)
     {
@@ -542,6 +635,51 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 http_status = (int)response.StatusCode,
                 header_xuat_present = sentToken.Length > 0,
                 header_xuat_chars = sentToken.Length,
+                response_bytes = Encoding.UTF8.GetByteCount(json),
+                elapsed_ms = timer.ElapsedMilliseconds,
+                api_error_message = response.IsSuccessStatusCode ? "" : SafeApiMessage(json)
+            }));
+            return ParseSuccessfulResponse(response, json, "Qobuz " + method);
+        }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SERVICE_API_EXCEPTION",
+                api_host = apiHost,
+                api_endpoint = apiEndpoint,
+                http_method = request.Method.Method,
+                elapsed_ms = timer.ElapsedMilliseconds,
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+            throw;
+        }
+    }
+
+    private async Task<JsonDocument> SendPostUrlEncodedAsync(
+        string method, IReadOnlyDictionary<string, string> form,
+        CancellationToken cancellationToken)
+    {
+        EnsureToken();
+        using var request = CreateRequest(HttpMethod.Post, method, null);
+        request.Content = new FormUrlEncodedContent(form);
+        string apiHost = request.RequestUri?.Host ?? "";
+        string apiEndpoint = request.RequestUri?.AbsolutePath ?? "";
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using HttpResponseMessage response = await _http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SERVICE_API_RESPONSE",
+                api_host = apiHost,
+                api_endpoint = apiEndpoint,
+                http_method = request.Method.Method,
+                http_status = (int)response.StatusCode,
+                header_app_id_present = !string.IsNullOrWhiteSpace(_appId),
                 response_bytes = Encoding.UTF8.GetByteCount(json),
                 elapsed_ms = timer.ElapsedMilliseconds,
                 api_error_message = response.IsSuccessStatusCode ? "" : SafeApiMessage(json)
