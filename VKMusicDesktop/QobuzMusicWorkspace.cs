@@ -615,6 +615,33 @@ internal sealed class QobuzLoginDialog : Window
                     failure_kind = args.ProcessFailedKind.ToString()
                 }));
 
+            core.WebResourceRequested += (_, args) =>
+            {
+                try
+                {
+                    var requestUri = new Uri(args.Request.Uri);
+                    if (!requestUri.Host.EndsWith("qobuz.com", StringComparison.OrdinalIgnoreCase) ||
+                        !requestUri.AbsolutePath.Contains("/api.json/", StringComparison.OrdinalIgnoreCase))
+                        return;
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "WEB_API_REQUEST",
+                        api_host = requestUri.Host,
+                        api_endpoint = requestUri.AbsolutePath,
+                        http_method = args.Request.Method,
+                        resource_kind = args.ResourceContext.ToString()
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "WEB_API_REQUEST_HANDLER_FAILED",
+                        exception_type = ex.GetType().FullName
+                    }));
+                }
+            };
+
             core.WebResourceResponseReceived += (_, args) =>
             {
                 try
