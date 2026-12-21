@@ -1,0 +1,384 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+
+namespace VKMusicDesktop;
+
+/// <summary>
+/// Converts Qobuz qbz-1 CMAF segments into a sequential FLAC elementary stream.
+/// The stream is consumed by the existing LibVLC decoder, which in turn feeds
+/// the application's shared PCM/ASIO output.
+/// </summary>
+internal sealed class QobuzCmafStream : Stream
+{
+    private static readonly byte[] Qbz1Uuid =
+    {
+        0x3b, 0x42, 0x12, 0x92, 0x56, 0xf3, 0x5f, 0x75,
+        0x92, 0x36, 0x63, 0xb6, 0x9a, 0x1f, 0x52, 0xb2
+    };
+
+    private static readonly HttpClient Http = new(new HttpClientHandler
+    {
+        AutomaticDecompression = DecompressionMethods.All
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(30)
+    };
+
+    private readonly QobuzStreamDescriptor _descriptor;
+    private readonly CancellationToken _cancellationToken;
+    private byte[] _pending = Array.Empty<byte>();
+    private int _pendingOffset;
+    private int _nextSegment;
+    private bool _headerLoaded;
+    private bool _completed;
+    private bool _disposed;
+
+    public QobuzCmafStream(QobuzStreamDescriptor descriptor, CancellationToken cancellationToken)
+    {
+        _descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
+        _cancellationToken = cancellationToken;
+        if (string.IsNullOrWhiteSpace(descriptor.UrlTemplate) || descriptor.SegmentCount <= 0)
+            throw new ArgumentException("Qobuz descriptor does not contain a segmented stream.", nameof(descriptor));
+        _nextSegment = 1;
+    }
+
+    public override bool CanRead => !_disposed;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException("Qobuz segmented streams do not expose a byte length.");
+    public override long Position
+    {
+        get => throw new NotSupportedException("Qobuz segmented streams are sequential.");
+        set => throw new NotSupportedException("Qobuz segmented streams are sequential.");
+    }
+
+    public override async ValueTask<int> ReadAsync(
+        Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (buffer.Length == 0) return 0;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_cancellationToken, cancellationToken);
+        while (_pendingOffset >= _pending.Length)
+        {
+            if (_completed) return 0;
+            await LoadNextBlockAsync(linked.Token).ConfigureAwait(false);
+            if (_pending.Length == 0 && _completed) return 0;
+        }
+
+        int count = Math.Min(buffer.Length, _pending.Length - _pendingOffset);
+        _pending.AsMemory(_pendingOffset, count).CopyTo(buffer);
+        _pendingOffset += count;
+        return count;
+    }
+
+    public override int Read(byte[] buffer, int offset, int count) =>
+        ReadAsync(buffer.AsMemory(offset, count), _cancellationToken).AsTask().GetAwaiter().GetResult();
+
+    private async Task LoadNextBlockAsync(CancellationToken cancellationToken)
+    {
+        _pending = Array.Empty<byte>();
+        _pendingOffset = 0;
+        if (!_headerLoaded)
+        {
+            byte[] init = await FetchSegmentAsync(0, cancellationToken).ConfigureAwait(false);
+            _pending = ExtractFlacHeader(init) ??
+                throw new InvalidDataException("Qobuz init segment does not contain FLAC STREAMINFO metadata.");
+            _headerLoaded = true;
+            return;
+        }
+
+        if (_nextSegment > _descriptor.SegmentCount)
+        {
+            _completed = true;
+            return;
+        }
+
+        int segment = _nextSegment++;
+        byte[] data = await FetchSegmentAsync(segment, cancellationToken).ConfigureAwait(false);
+        _pending = DecryptAndExtractFlacFrames(data, _descriptor.TrackKey);
+        if (_pending.Length == 0)
+            throw new InvalidDataException("Qobuz segment " + segment + " did not contain a qbz-1 FLAC sample table.");
+    }
+
+    private async Task<byte[]> FetchSegmentAsync(int segment, CancellationToken cancellationToken)
+    {
+        string url = _descriptor.UrlTemplate.Replace("$SEGMENT$",
+            segment.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidDataException("Qobuz returned an invalid segment URL.");
+        Exception? lastError = null;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                using HttpResponseMessage response = await Http.SendAsync(
+                    request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                if (bytes.Length == 0) throw new InvalidDataException("Qobuz returned an empty segment.");
+                return bytes;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException)
+            {
+                lastError = ex;
+                if (attempt < 2)
+                    await Task.Delay(TimeSpan.FromMilliseconds(250 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        throw new IOException("Unable to retrieve Qobuz segment " + segment + ".", lastError);
+    }
+
+    private static byte[]? ExtractFlacHeader(byte[] init)
+    {
+        // dfLa is a FullBox: 8-byte box header, 4-byte version/flags,
+        // followed by the native FLAC metadata blocks.
+        for (int position = 4; position + 8 <= init.Length; position++)
+        {
+            if (init[position] != (byte)'d' || init[position + 1] != (byte)'f' ||
+                init[position + 2] != (byte)'L' || init[position + 3] != (byte)'a')
+                continue;
+            int boxStart = position - 4;
+            uint boxSize = ReadUInt32(init, boxStart);
+            if (boxSize < 12 || boxSize > int.MaxValue || boxStart + (long)boxSize > init.Length)
+                continue;
+            int metadataStart = boxStart + 12;
+            int metadataLength = (int)boxSize - 12;
+            if (metadataLength < 4) continue;
+            byte[] header = new byte[4 + metadataLength];
+            "fLaC"u8.CopyTo(header);
+            Buffer.BlockCopy(init, metadataStart, header, 4, metadataLength);
+            return header;
+        }
+        return null;
+    }
+
+    private static byte[] DecryptAndExtractFlacFrames(byte[] data, byte[]? trackKey)
+    {
+        using var frames = new MemoryStream();
+        int position = 0;
+        while (position + 8 <= data.Length)
+        {
+            uint boxSizeRaw = ReadUInt32(data, position);
+            long boxSize = boxSizeRaw;
+            int headerSize = 8;
+            if (boxSizeRaw == 1)
+            {
+                if (position + 16 > data.Length) break;
+                ulong extended = ReadUInt64(data, position + 8);
+                if (extended > int.MaxValue) break;
+                boxSize = (long)extended;
+                headerSize = 16;
+            }
+            else if (boxSizeRaw == 0)
+            {
+                boxSize = data.Length - position;
+            }
+
+            if (boxSize < headerSize || position + boxSize > data.Length) break;
+            bool isUuid = data[position + 4] == (byte)'u' &&
+                data[position + 5] == (byte)'u' &&
+                data[position + 6] == (byte)'i' &&
+                data[position + 7] == (byte)'d';
+            if (isUuid && headerSize == 8 && boxSize >= 36 &&
+                data.AsSpan(position + 8, 16).SequenceEqual(Qbz1Uuid))
+            {
+                int body = position + 24;
+                if (body + 12 > position + boxSize)
+                    throw new InvalidDataException("Qobuz qbz-1 sample table is truncated.");
+
+                int rawOffset = checked((int)ReadUInt32(data, body + 4));
+                int sampleCount = ReadUInt24(data, body + 9);
+                int tableStart = body + 12;
+                int sampleOffset = checked(position + rawOffset);
+                int boxEnd = checked(position + (int)boxSize);
+                if (sampleCount > 100000 || tableStart + (long)sampleCount * 16 > boxEnd ||
+                    sampleOffset < position || sampleOffset > boxEnd)
+                    throw new InvalidDataException("Qobuz qbz-1 sample table contains invalid offsets.");
+
+                for (int index = 0; index < sampleCount; index++)
+                {
+                    int entry = tableStart + index * 16;
+                    int sampleSize = checked((int)ReadUInt32(data, entry));
+                    bool encrypted = ReadUInt16(data, entry + 6) != 0;
+                    int sampleEnd = checked(sampleOffset + sampleSize);
+                    if (sampleSize < 0 || sampleEnd > boxEnd)
+                        throw new InvalidDataException("Qobuz qbz-1 sample exceeds its media box.");
+
+                    if (encrypted)
+                    {
+                        if (trackKey is null || trackKey.Length != 16)
+                            throw new CryptographicException("Qobuz returned encrypted audio without a usable track key.");
+                        Span<byte> iv = stackalloc byte[16];
+                        data.AsSpan(entry + 8, 8).CopyTo(iv);
+                        DecryptAesCtr(data.AsSpan(sampleOffset, sampleSize), trackKey, iv);
+                    }
+
+                    frames.Write(data, sampleOffset, sampleSize);
+                    sampleOffset = sampleEnd;
+                }
+            }
+            position += checked((int)boxSize);
+        }
+        return frames.ToArray();
+    }
+
+    private static void DecryptAesCtr(Span<byte> data, byte[] key, ReadOnlySpan<byte> iv)
+    {
+        using Aes aes = Aes.Create();
+        aes.Mode = CipherMode.ECB;
+        aes.Padding = PaddingMode.None;
+        aes.Key = key;
+        using ICryptoTransform encryptor = aes.CreateEncryptor();
+        byte[] counter = iv.ToArray();
+        byte[] keyStream = new byte[16];
+        byte[] input = new byte[16];
+        int offset = 0;
+        while (offset < data.Length)
+        {
+            Buffer.BlockCopy(counter, 0, input, 0, 16);
+            _ = encryptor.TransformBlock(input, 0, 16, keyStream, 0);
+            int blockLength = Math.Min(16, data.Length - offset);
+            for (int index = 0; index < blockLength; index++)
+                data[offset + index] ^= keyStream[index];
+            IncrementCounterBigEndian(counter);
+            offset += blockLength;
+        }
+        CryptographicOperations.ZeroMemory(counter);
+        CryptographicOperations.ZeroMemory(keyStream);
+        CryptographicOperations.ZeroMemory(input);
+    }
+
+    private static void IncrementCounterBigEndian(byte[] counter)
+    {
+        for (int index = counter.Length - 1; index >= 0; index--)
+        {
+            counter[index]++;
+            if (counter[index] != 0) break;
+        }
+    }
+
+    private static uint ReadUInt24(byte[] data, int offset) =>
+        ((uint)data[offset] << 16) | ((uint)data[offset + 1] << 8) | data[offset + 2];
+
+    private static ushort ReadUInt16(byte[] data, int offset) =>
+        (ushort)((data[offset] << 8) | data[offset + 1]);
+
+    private static uint ReadUInt32(byte[] data, int offset) =>
+        ((uint)data[offset] << 24) | ((uint)data[offset + 1] << 16) |
+        ((uint)data[offset + 2] << 8) | data[offset + 3];
+
+    private static ulong ReadUInt64(byte[] data, int offset) =>
+        ((ulong)ReadUInt32(data, offset) << 32) | ReadUInt32(data, offset + 4);
+
+    protected override void Dispose(bool disposing)
+    {
+        _disposed = true;
+        _pending = Array.Empty<byte>();
+        base.Dispose(disposing);
+    }
+
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException("Qobuz segmented streams are sequential.");
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+}
+
+/// <summary>
+/// Exposes a Qobuz segmented FLAC stream to LibVLC through a short-lived loopback
+/// HTTP endpoint. The listener is local-only and is stopped with the track.
+/// </summary>
+internal sealed class QobuzStreamServer : IDisposable
+{
+    private readonly HttpListener _listener = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly QobuzStreamDescriptor _descriptor;
+    private readonly Task _worker;
+    private bool _disposed;
+
+    public string Url { get; }
+
+    private QobuzStreamServer(QobuzStreamDescriptor descriptor)
+    {
+        _descriptor = descriptor;
+        int port = ReserveLoopbackPort();
+        Url = "http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/qobuz.flac";
+        _listener.Prefixes.Add("http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/");
+        _listener.Start();
+        _worker = Task.Run(ListenAsync);
+    }
+
+    public static QobuzStreamServer Start(QobuzStreamDescriptor descriptor)
+    {
+        if (descriptor is null) throw new ArgumentNullException(nameof(descriptor));
+        if (string.IsNullOrWhiteSpace(descriptor.UrlTemplate))
+            throw new InvalidOperationException("A local segmented-stream server is only required for CMAF tracks.");
+        return new QobuzStreamServer(descriptor);
+    }
+
+    private static int ReserveLoopbackPort()
+    {
+        using var socket = new TcpListener(IPAddress.Loopback, 0);
+        socket.Start();
+        return ((IPEndPoint)socket.LocalEndpoint).Port;
+    }
+
+    private async Task ListenAsync()
+    {
+        while (!_stop.IsCancellationRequested && _listener.IsListening)
+        {
+            HttpListenerContext context;
+            try
+            {
+                context = await _listener.GetContextAsync().WaitAsync(_stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (HttpListenerException) when (_stop.IsCancellationRequested) { break; }
+            catch (ObjectDisposedException) { break; }
+
+            _ = Task.Run(() => ServeAsync(context, _stop.Token));
+        }
+    }
+
+    private async Task ServeAsync(HttpListenerContext context, CancellationToken cancellationToken)
+    {
+        try
+        {
+            context.Response.StatusCode = 200;
+            context.Response.ContentType = "audio/flac";
+            context.Response.SendChunked = true;
+            context.Response.KeepAlive = false;
+            context.Response.Headers["Cache-Control"] = "no-store";
+            if (string.Equals(context.Request.HttpMethod, "HEAD", StringComparison.OrdinalIgnoreCase))
+                return;
+            if (!string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.StatusCode = 405;
+                return;
+            }
+
+            await using var stream = new QobuzCmafStream(_descriptor, cancellationToken);
+            await stream.CopyToAsync(context.Response.OutputStream, 64 * 1024, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (HttpListenerException) { }
+        catch (IOException) { }
+        finally
+        {
+            try { context.Response.Close(); } catch { }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _stop.Cancel();
+        try { _listener.Stop(); } catch { }
+        try { _listener.Close(); } catch { }
+        try { _worker.Wait(TimeSpan.FromSeconds(1)); } catch { }
+        _stop.Dispose();
+    }
+}
