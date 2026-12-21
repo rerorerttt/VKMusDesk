@@ -281,7 +281,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _navigationPanel = navigation;
         if (_embeddedProvider)
         {
+            // The global shell player is intentionally hidden for provider isolation.
+            // Keep Yandex's own player visible inside its independent workspace.
             _pageContent.Margin = new Thickness(0);
+            _pageContent.Children.Add(player);
             _pageContent.Children.Add(navigation);
             _pageContent.Children.Add(contentLayer);
         }
