@@ -3773,9 +3773,14 @@ public partial class MainWindow : Window
 
     private void SelectRelativeVkTrack(int direction)
     {
-        if (_yandexMusicWorkspace is not null && _yandexMusicWorkspace.Visibility == Visibility.Visible)
+        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
         {
-            _yandexMusicWorkspace.SelectRelative(direction);
+            _yandexMusicWorkspace?.SelectRelative(direction);
+            return;
+        }
+        if (_vkMusicWorkspace?.HasCurrentTrack == true)
+        {
+            _vkMusicWorkspace.SelectRelative(direction);
             return;
         }
         if (VkTestBrowser.CoreWebView2 is null) { StatusText.Text = "Список VK ещё не загружен."; return; }
@@ -3838,17 +3843,21 @@ public partial class MainWindow : Window
         finally { _updatingVkPlayerUi = false; }
         foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
         {
-            workspace?.SetPlaybackState(
-                _vkCurrentTrackId,
-                _vkCurrentTrackTitle,
-                _vkCurrentTrackArtist,
-                _vkPlaybackStopped || !hasTrack,
-                _vkTestPaused,
-                position,
-                duration,
+            if (workspace is null) continue;
+            bool ownsPlayback = ReferenceEquals(workspace, _yandexMusicWorkspace)
+                ? string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
+                : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
+            workspace.SetPlaybackState(
+                ownsPlayback ? _vkCurrentTrackId : "",
+                ownsPlayback ? _vkCurrentTrackTitle : "",
+                ownsPlayback ? _vkCurrentTrackArtist : "",
+                !ownsPlayback || _vkPlaybackStopped || !hasTrack,
+                ownsPlayback && _vkTestPaused,
+                ownsPlayback ? position : 0,
+                ownsPlayback ? duration : 0,
                 _vkPlaybackVolume);
-            workspace?.SetAudioInfo(VkTestFormatInfo.Text, VkTestOutputInfo.Text);
-            workspace?.SetDownloadEnabled(hasTrack && !_vkDownloadInProgress);
+            workspace.SetAudioInfo(VkTestFormatInfo.Text, VkTestOutputInfo.Text);
+            workspace.SetDownloadEnabled(ownsPlayback && hasTrack && !_vkDownloadInProgress);
         }
     }
 
