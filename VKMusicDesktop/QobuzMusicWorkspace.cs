@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Text.Json;
+using System.IO;
 
 namespace VKMusicDesktop;
 
@@ -642,7 +643,7 @@ internal sealed class QobuzLoginDialog : Window
                 }
             };
 
-            core.WebResourceResponseReceived += (_, args) =>
+            core.WebResourceResponseReceived += async (_, args) =>
             {
                 try
                 {
@@ -655,6 +656,11 @@ internal sealed class QobuzLoginDialog : Window
                     string cookie = ReadHeader(args.Request.Headers, "Cookie");
                     string authorization = ReadHeader(args.Request.Headers, "Authorization");
                     string contentType = ReadHeader(args.Response.Headers, "Content-Type");
+                    bool isOAuthCallback =
+                        requestUri.Host.Equals("www.qobuz.com", StringComparison.OrdinalIgnoreCase) &&
+                        requestUri.AbsolutePath.Equals("/api.json/0.2/oauth/callback", StringComparison.OrdinalIgnoreCase) &&
+                        args.Request.Method.Equals("GET", StringComparison.OrdinalIgnoreCase);
+
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
                         stage = "WEB_API_RESPONSE",
@@ -662,6 +668,7 @@ internal sealed class QobuzLoginDialog : Window
                         api_endpoint = requestUri.AbsolutePath,
                         http_method = args.Request.Method,
                         http_status = args.Response.StatusCode,
+                        is_oauth_callback = isOAuthCallback,
                         header_xuat_present = !string.IsNullOrWhiteSpace(xuat),
                         header_xuat_chars = xuat.Length,
                         header_ck_present = !string.IsNullOrWhiteSpace(cookie),
@@ -672,18 +679,82 @@ internal sealed class QobuzLoginDialog : Window
                         response_content_type = contentType
                     }));
 
-                    if (UserAuthToken.Length > 0 ||
-                        args.Response.StatusCode < 200 || args.Response.StatusCode >= 300 ||
-                        string.IsNullOrWhiteSpace(xuat))
+                    if (UserAuthToken.Length > 0 || args.Response.StatusCode < 200 ||
+                        args.Response.StatusCode >= 300)
                         return;
 
-                    UserAuthToken = xuat.Trim();
+                    // Qobuz's OAuth exchange returns the actual user token in the
+                    // JSON response body as { "token": "...", "user_id": "..." }.
+                    // The callback request header can contain the literal "undefined";
+                    // it is not the account token and must never be accepted.
+                    string candidate = "";
+                    string tokenSource = "";
+                    if (isOAuthCallback &&
+                        contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using Stream? responseStream = await args.Response.GetContentAsync();
+                        if (responseStream is not null)
+                        {
+                            using var reader = new StreamReader(responseStream, Encoding.UTF8,
+                                detectEncodingFromByteOrderMarks: true);
+                            string responseBody = await reader.ReadToEndAsync();
+                            using JsonDocument responseJson = JsonDocument.Parse(responseBody);
+                            JsonElement root = responseJson.RootElement;
+                            candidate = ReadJsonString(root, "token");
+                            if (candidate.Length == 0)
+                                candidate = ReadJsonString(root, "user_auth_token");
+                            tokenSource = "oauth_callback_json";
+                            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                            {
+                                stage = "OAUTH_CALLBACK_BODY_PARSED",
+                                body_chars = responseBody.Length,
+                                root_kind = root.ValueKind.ToString(),
+                                token_present = candidate.Length > 0,
+                                token_chars = candidate.Length,
+                                user_id_present = ReadJsonString(root, "user_id").Length > 0,
+                                response_property_names = root.ValueKind == JsonValueKind.Object
+                                    ? root.EnumerateObject().Select(property => property.Name).ToArray()
+                                    : Array.Empty<string>()
+                            }));
+                        }
+                        else
+                        {
+                            AppLog.WriteQobuz("{\"stage\":\"OAUTH_CALLBACK_BODY_UNAVAILABLE\"}");
+                        }
+                    }
+
+                    // A normal authenticated player API request is a secondary source.
+                    // Ignore the callback's request header and short/non-token placeholders.
+                    if (candidate.Length == 0 && !isOAuthCallback &&
+                        xuat.Length >= 32 &&
+                        !xuat.Equals("undefined", StringComparison.OrdinalIgnoreCase) &&
+                        !xuat.Equals("null", StringComparison.OrdinalIgnoreCase))
+                    {
+                        candidate = xuat.Trim();
+                        tokenSource = "authenticated_player_request_header";
+                    }
+
+                    if (candidate.Length < 32 ||
+                        candidate.Equals("undefined", StringComparison.OrdinalIgnoreCase) ||
+                        candidate.Equals("null", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (isOAuthCallback)
+                            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                            {
+                                stage = "OAUTH_CALLBACK_NO_VALID_TOKEN",
+                                candidate_chars = candidate.Length,
+                                header_token_chars = xuat.Length
+                            }));
+                        return;
+                    }
+
+                    UserAuthToken = candidate;
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
                         stage = "SESSION_CANDIDATE_CAPTURED",
                         api_host = requestUri.Host,
                         api_endpoint = requestUri.AbsolutePath,
-                        http_status = args.Response.StatusCode,
+                        token_source = tokenSource,
                         candidate_chars = UserAuthToken.Length
                     }));
                     Dispatcher.BeginInvoke(new Action(() =>
@@ -716,6 +787,15 @@ internal sealed class QobuzLoginDialog : Window
             }));
             _status.Text = "Не удалось открыть Qobuz: " + ex.Message;
         }
+    }
+
+    private static string ReadJsonString(JsonElement element, string propertyName)
+    {
+        if (element.ValueKind != JsonValueKind.Object ||
+            !element.TryGetProperty(propertyName, out JsonElement value))
+            return "";
+        return value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" :
+            value.ValueKind == JsonValueKind.Number ? value.ToString() : "";
     }
 
     private static string ReadHeader(
