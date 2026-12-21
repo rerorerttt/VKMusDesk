@@ -811,13 +811,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         }
         if (node.ValueKind != JsonValueKind.Object) return;
 
-        string id = FindDirect230(node, "id", "trackId");
+        string id = GetYandexTrackId(node);
         string albumId = FindDirect230(node, "albumId");
         if (node.TryGetProperty("track", out JsonElement nestedTrack) &&
             nestedTrack.ValueKind == JsonValueKind.Object)
         {
             if (string.IsNullOrWhiteSpace(id))
-                id = FindDirect230(nestedTrack, "id", "trackId");
+                id = GetYandexTrackId(nestedTrack);
             if (string.IsNullOrWhiteSpace(albumId))
             {
                 albumId = FindDirect230(nestedTrack, "albumId");
@@ -849,13 +849,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         }
         if (node.ValueKind != JsonValueKind.Object) return;
 
-        string id = FindDirect230(node, "id", "trackId");
+        string id = GetYandexTrackId(node);
         string albumId = FindDirect230(node, "albumId");
         if (node.TryGetProperty("track", out JsonElement nestedTrack) &&
             nestedTrack.ValueKind == JsonValueKind.Object)
         {
             if (string.IsNullOrWhiteSpace(id))
-                id = FindDirect230(nestedTrack, "id", "trackId");
+                id = GetYandexTrackId(nestedTrack);
             if (string.IsNullOrWhiteSpace(albumId))
             {
                 albumId = FindDirect230(nestedTrack, "albumId");
@@ -956,7 +956,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             return;
         }
 
-        string id = FindDirect230(node, "id", "trackId");
+        string id = GetYandexTrackId(node);
         string embeddedAlbumId = "";
         int separator = id.IndexOf(':');
         if (separator > 0)
