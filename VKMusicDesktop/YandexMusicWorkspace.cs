@@ -56,16 +56,21 @@ internal sealed class YandexMusicWorkspace : VkMusicWorkspace, IDisposable
             if (!string.IsNullOrWhiteSpace(savedToken))
             {
                 _service.SetToken(savedToken);
+                bool connected = false;
                 try
                 {
                     SetStatus("Восстановление подключения…");
                     await _service.ConnectAsync();
-                    await InitializeAfterLoginAsync();
-                    return;
+                    connected = true;
                 }
                 catch
                 {
                     _service.SetToken("");
+                }
+                if (connected)
+                {
+                    await InitializeAfterLoginAsync();
+                    return;
                 }
             }
         }
@@ -84,8 +89,8 @@ internal sealed class YandexMusicWorkspace : VkMusicWorkspace, IDisposable
     private async Task InitializeAfterLoginAsync()
     {
         if (_initialized) return;
-        _initialized = true;
         await InitializeAsync();
+        _initialized = true;
     }
 
     private async Task<string> ShowOAuthWindowAsync()
