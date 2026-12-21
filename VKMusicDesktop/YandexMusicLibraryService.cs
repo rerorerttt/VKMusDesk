@@ -158,7 +158,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         using JsonDocument likesDocument = await SendTrackDiscoveryRequestAsync(
             $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks?if-modified-since=0", ct);
         var ids = new List<string>();
-        CollectTrackIds(likesDocument.RootElement.TryGetProperty("result", out JsonElement result)
+        CollectTrackIds230(likesDocument.RootElement.TryGetProperty("result", out JsonElement result)
             ? result : likesDocument.RootElement, ids);
 
         int safeOffset = Math.Max(0, offset);
@@ -411,14 +411,51 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return document;
     }
 
+    private static void CollectTrackIds230(JsonElement node, List<string> ids)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (node.TryGetProperty("id", out var id) &&
+                id.ValueKind is JsonValueKind.String or JsonValueKind.Number &&
+                (node.TryGetProperty("albumId", out _) || node.TryGetProperty("trackId", out _)))
+                ids.Add(id.ToString());
+
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                if (property.NameEquals("trackIds") && property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in property.Value.EnumerateArray())
+                    {
+                        if (item.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                            ids.Add(item.ToString());
+                        else if (item.ValueKind == JsonValueKind.Object)
+                        {
+                            string trackId = FindDirect230(item, "id", "trackId");
+                            if (!string.IsNullOrWhiteSpace(trackId)) ids.Add(trackId);
+                        }
+                    }
+                }
+                else
+                {
+                    CollectTrackIds230(property.Value, ids);
+                }
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in node.EnumerateArray())
+                CollectTrackIds230(item, ids);
+        }
+    }
+
     private static List<VkMusicTrack> ParseLikedTracks230(JsonElement node)
         {
             var tracks = new List<VkMusicTrack>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            CollectTracks(node, tracks, seen);
+            CollectLikedTracks230(node, tracks, seen);
             return tracks;
         }
-    
+
     private static void CollectLikedTracks230(JsonElement node, List<VkMusicTrack> tracks, HashSet<string> seen)
         {
             if (node.ValueKind == JsonValueKind.Array)
@@ -432,14 +469,14 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 CollectLikedTracks230(nestedTrack, tracks, seen);
                 return;
             }
-            string id = FindDirect(node, "id", "trackId");
-            string title = FindDirect(node, "title", "name");
-            string durationText = FindDirect(node, "durationMs", "duration");
+            string id = FindDirect230(node, "id", "trackId");
+            string title = FindDirect230(node, "title", "name");
+            string durationText = FindDirect230(node, "durationMs", "duration");
             if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title))
             {
                 string artist = "";
                 if (node.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
-                    artist = string.Join(", ", artists.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0));
+                    artist = string.Join(", ", artists.EnumerateArray().Select(a => FindDirect230(a, "name")).Where(x => x.Length > 0));
                 double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
                     System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : 0;
                 if (duration > 10000) duration /= 1000d;
@@ -451,7 +488,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             foreach (JsonProperty p in node.EnumerateObject())
                 if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectLikedTracks230(p.Value, tracks, seen);
         }
-    
+
     private static string FindDirect230(JsonElement node, params string[] names)
         {
             foreach (string name in names)
