@@ -56,6 +56,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private int _volumeCommandPending;
     private int _hostSampleRate;
     private bool _pauseAfterNextStart;
+    private long _yandexQueueWaitTicks;
+    private long _yandexMaxQueueWaitTicks;
+    private long _yandexSlowCallbacks;
+    private long _yandexLastPts;
     private LibVLCSharp.Shared.MediaPlayer? _decoderPlayer;
 
     public string LastError { get; private set; } = "";
@@ -90,9 +94,27 @@ internal sealed class VkAsioAudioOutput : IDisposable
             _useRangeSeek = useRangeSeek;
             _durationSeconds = Math.Max(0, durationSeconds);
             LastError = "";
+            Interlocked.Exchange(ref _callbacks, 0);
+            Interlocked.Exchange(ref _frames, 0);
+            Interlocked.Exchange(ref _bytes, 0);
+            Interlocked.Exchange(ref _dropped, 0);
+            Interlocked.Exchange(ref _yandexQueueWaitTicks, 0);
+            Interlocked.Exchange(ref _yandexMaxQueueWaitTicks, 0);
+            Interlocked.Exchange(ref _yandexSlowCallbacks, 0);
+            Interlocked.Exchange(ref _yandexLastPts, 0);
             _playbackCts = new CancellationTokenSource();
             var token = _playbackCts.Token;
             int generation = Interlocked.Increment(ref _generation);
+            if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal))
+                YandexAsioDiagnostics.Write("PLAYBACK_START", new
+                {
+                    generation,
+                    driver = _driverName,
+                    start_seconds = _seekStartSeconds,
+                    duration_seconds = _durationSeconds,
+                    volume = _volume,
+                    process_id = Environment.ProcessId
+                });
             _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, _streamReferrer, _streamSourceName, token, generation), token);
             ReportStatus("ASIO_STREAM_CONNECTING driver=" + _driverName);
         }
@@ -100,6 +122,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Pause()
     {
+        if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal))
+            YandexAsioDiagnostics.Write("PAUSE_REQUEST", new { generation = Volatile.Read(ref _generation) });
         _resumeEvent.Reset();
         QueueCommand(-1);
         ReportStatus("ASIO_STREAM_PAUSED");
@@ -107,6 +131,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public void Resume()
     {
+        if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal))
+            YandexAsioDiagnostics.Write("RESUME_REQUEST", new { generation = Volatile.Read(ref _generation) });
         _resumeEvent.Set();
         QueueCommand(-2);
         ReportStatus("ASIO_STREAM_RESUMED");
@@ -133,11 +159,17 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal) &&
                 _decoderPlayer is { } yandexPlayer)
             {
-                Interlocked.Increment(ref _generation);
+                int seekGeneration = Interlocked.Increment(ref _generation);
                 _seekStartSeconds = Math.Max(0, seconds);
+                YandexAsioDiagnostics.Write("SEEK_REQUEST", new { generation = seekGeneration, target_seconds = _seekStartSeconds });
                 QueueCommand(-3);
                 try { yandexPlayer.Time = (long)(_seekStartSeconds * 1000d); }
-                catch (Exception ex) { LastError = ex.ToString(); ReportStatus("ASIO_SEEK_FAILED error=" + LastError); }
+                catch (Exception ex)
+                {
+                    LastError = ex.ToString();
+                    YandexAsioDiagnostics.WriteException("SEEK_FAILED", ex, new { generation = Volatile.Read(ref _generation) });
+                    ReportStatus("ASIO_SEEK_FAILED error=" + LastError);
+                }
                 return;
             }
 
@@ -339,12 +371,14 @@ internal sealed class VkAsioAudioOutput : IDisposable
         using var cancellation = token.Register(() => completion.TrySetCanceled(token));
         try
         {
+            YandexAsioDiagnostics.Write("LIBVLC_INIT_BEGIN", new { generation = Volatile.Read(ref _generation) });
             Core.Initialize();
             libVlc = new LibVLC("--no-video");
+            YandexAsioDiagnostics.Write("LIBVLC_INIT_COMPLETE", new { generation = Volatile.Read(ref _generation) });
             player = new LibVLCSharp.Shared.MediaPlayer(libVlc);
             _decoderPlayer = player;
             LibVLCSharp.Shared.MediaPlayer.LibVLCAudioPlayCb playCallback =
-                (data, samples, count, pts) => ReceiveLibVlcAudio(samples, count, token);
+                (data, samples, count, pts) => ReceiveLibVlcAudio(samples, count, pts, token);
             LibVLCSharp.Shared.MediaPlayer.LibVLCAudioFlushCb flushCallback =
                 (_, _) => { if (!token.IsCancellationRequested) QueueCommand(-3); };
             LibVLCSharp.Shared.MediaPlayer.LibVLCAudioSetupCb setupCallback =
@@ -352,16 +386,26 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     ConfigureLibVlcAudio(ref opaque, ref format, ref rate, ref channels, token);
             player.SetAudioCallbacks(playCallback, null, null, flushCallback, null);
             player.SetAudioFormatCallback(setupCallback, null);
-            player.EndReached += (_, _) => completion.TrySetResult(true);
-            player.EncounteredError += (_, _) => completion.TrySetException(
-                new InvalidOperationException("LibVLC не смог получить или декодировать поток Яндекс Музыки."));
+            player.EndReached += (_, _) =>
+            {
+                YandexAsioDiagnostics.Write("LIBVLC_END_REACHED", new { generation = Volatile.Read(ref _generation) });
+                completion.TrySetResult(true);
+            };
+            player.EncounteredError += (_, _) =>
+            {
+                YandexAsioDiagnostics.Write("LIBVLC_ENCOUNTERED_ERROR", new { generation = Volatile.Read(ref _generation) });
+                completion.TrySetException(
+                    new InvalidOperationException("LibVLC не смог получить или декодировать поток Яндекс Музыки."));
+            };
 
             media = new Media(libVlc, new Uri(url));
             media.AddOption(":http-referrer=" + referrer);
             media.AddOption(":network-caching=250");
             media.AddOption(":no-video");
+            YandexAsioDiagnostics.Write("LIBVLC_PLAY_BEGIN", new { generation = Volatile.Read(ref _generation) });
             if (!player.Play(media))
                 throw new InvalidOperationException("LibVLC не смог запустить поток Яндекс Музыки.");
+            YandexAsioDiagnostics.Write("LIBVLC_PLAY_RETURNED_TRUE", new { generation = Volatile.Read(ref _generation) });
 
             ReportStatus("ASIO_DECODER_READY decoder=LibVLC source=Yandex output=FL32-stereo");
             await completion.Task.ConfigureAwait(false);
@@ -375,10 +419,24 @@ internal sealed class VkAsioAudioOutput : IDisposable
         catch (Exception ex)
         {
             LastError = ex.ToString();
+            YandexAsioDiagnostics.WriteException("LIBVLC_PIPELINE_FAILED", ex, new
+            {
+                generation = Volatile.Read(ref _generation),
+                callbacks = Interlocked.Read(ref _callbacks),
+                frames = Interlocked.Read(ref _frames),
+                bytes = Interlocked.Read(ref _bytes)
+            });
             ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
         }
         finally
         {
+            YandexAsioDiagnostics.Write("LIBVLC_STOP_BEGIN", new
+            {
+                generation = Volatile.Read(ref _generation),
+                callbacks = Interlocked.Read(ref _callbacks),
+                frames = Interlocked.Read(ref _frames),
+                bytes = Interlocked.Read(ref _bytes)
+            });
             bool ownsPlayback = player is not null && ReferenceEquals(_decoderPlayer, player);
             if (ownsPlayback) _decoderPlayer = null;
             if (player is not null)
@@ -394,6 +452,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private int ConfigureLibVlcAudio(ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels, CancellationToken token)
     {
+        YandexAsioDiagnostics.Write("PCM_FORMAT_CALLBACK_BEGIN", new
+        {
+            generation = Volatile.Read(ref _generation),
+            rate = rate,
+            channels = channels,
+            format_pointer_null = format == IntPtr.Zero
+        });
         try
         {
             token.ThrowIfCancellationRequested();
@@ -405,19 +470,34 @@ internal sealed class VkAsioAudioOutput : IDisposable
             Marshal.Copy(new byte[] { (byte)'F', (byte)'L', (byte)'3', (byte)'2' }, 0, format, 4);
             channels = 2;
             StartHost((int)rate, 2, Volatile.Read(ref _generation));
+            YandexAsioDiagnostics.Write("PCM_FORMAT_ACCEPTED", new
+            {
+                generation = Volatile.Read(ref _generation),
+                format = "FL32",
+                sample_rate = rate,
+                channels = channels,
+                host_sample_rate = _hostSampleRate
+            });
             ReportStatus("ASIO_PCM_FORMAT codecDecodedBy=LibVLC format=FL32 rate=" + rate + " channels=2");
             return 0;
         }
         catch (Exception ex)
         {
             LastError = ex.ToString();
+            YandexAsioDiagnostics.WriteException("PCM_FORMAT_CALLBACK_FAILED", ex, new
+            {
+                generation = Volatile.Read(ref _generation),
+                requested_rate = rate,
+                requested_channels = channels
+            });
             ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
             return -1;
         }
     }
 
-    private void ReceiveLibVlcAudio(IntPtr samples, uint count, CancellationToken token)
+    private void ReceiveLibVlcAudio(IntPtr samples, uint count, long pts, CancellationToken token)
     {
+        long callbackStarted = Stopwatch.GetTimestamp();
         try
         {
             if (samples == IntPtr.Zero || count == 0) return;
@@ -430,8 +510,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
             Marshal.Copy(samples, pcm, 0, pcm.Length);
             ReportAudioLevels(pcm);
             int packetCount = Interlocked.Increment(ref _callbacks);
+            long queueStarted = Stopwatch.GetTimestamp();
             _queue.Writer.WriteAsync(new Packet(pcm, 0, 0, Volatile.Read(ref _generation)), token)
                 .AsTask().GetAwaiter().GetResult();
+            long queueWait = Stopwatch.GetTimestamp() - queueStarted;
+            Interlocked.Add(ref _yandexQueueWaitTicks, queueWait);
+            UpdateMaximum(ref _yandexMaxQueueWaitTicks, queueWait);
+            if (queueWait >= Stopwatch.Frequency / 100)
+                Interlocked.Increment(ref _yandexSlowCallbacks);
+            Interlocked.Exchange(ref _yandexLastPts, pts);
 
             Interlocked.Add(ref _frames, count);
             Interlocked.Add(ref _bytes, pcm.Length);
@@ -445,8 +532,28 @@ internal sealed class VkAsioAudioOutput : IDisposable
         catch (Exception ex)
         {
             LastError = ex.ToString();
+            YandexAsioDiagnostics.WriteException("PCM_CALLBACK_FAILED", ex, new
+            {
+                generation = Volatile.Read(ref _generation),
+                callbacks = Interlocked.Read(ref _callbacks),
+                last_pts = Interlocked.Read(ref _yandexLastPts)
+            });
             ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
         }
+        finally
+        {
+            long callbackTicks = Stopwatch.GetTimestamp() - callbackStarted;
+            UpdateMaximum(ref _yandexMaxCallbackTicks, callbackTicks);
+        }
+    }
+
+    private long _yandexMaxCallbackTicks;
+
+    private static void UpdateMaximum(ref long target, long value)
+    {
+        long current;
+        while (value > (current = Interlocked.Read(ref target)) &&
+               Interlocked.CompareExchange(ref target, value, current) != current) { }
     }
 
     private static HttpRequestMessage CreateStreamRequest(string url, string referrer)
@@ -533,9 +640,16 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private void StartHost(int rate, int channels, int generation)
     {
+        bool isYandex = string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal);
         if (_host is { HasExited: false } && _pipe is { IsConnected: true } && _hostSampleRate == rate)
+        {
+            if (isYandex)
+                YandexAsioDiagnostics.Write("HOST_REUSE", new { generation, pid = _host.Id, sample_rate = rate, channels });
             return;
+        }
 
+        if (isYandex)
+            YandexAsioDiagnostics.Write("HOST_START_BEGIN", new { generation, driver = _driverName, sample_rate = rate, channels });
         StopHost();
         _queue = CreateQueue();
         _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
@@ -551,8 +665,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
         start.ArgumentList.Add("--asio-host");
         start.ArgumentList.Add(_pipeName);
         start.ArgumentList.Add(_driverName);
+        if (isYandex) start.ArgumentList.Add("YANDEX");
         _host = Process.Start(start) ?? throw new InvalidOperationException("Could not start isolated ASIO host.");
         Process hostProcess = _host;
+        if (isYandex)
+            YandexAsioDiagnostics.Write("HOST_PROCESS_STARTED", new { generation, pid = hostProcess.Id, driver = _driverName });
         Task<string> hostErrorTask = hostProcess.StandardError.ReadToEndAsync();
         _hostErrorTask = hostErrorTask;
         _hostSampleRate = rate;
@@ -561,6 +678,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             int code;
             try { code = hostProcess.ExitCode; } catch { code = -1; }
+            if (isYandex)
+                YandexAsioDiagnostics.Write("HOST_PROCESS_EXITED", new { generation, pid = hostProcess.Id, exit_code = code });
             if (code != 0)
             {
                 string detail = "";
@@ -568,6 +687,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 LastError = string.IsNullOrWhiteSpace(detail)
                     ? "ASIO host exited with code " + code
                     : detail;
+                if (isYandex)
+                    YandexAsioDiagnostics.Write("HOST_PROCESS_ERROR", new { generation, pid = hostProcess.Id, exit_code = code, host_error = detail });
                 ReportStatus("ASIO_HOST_EXITED exitCode=" + code +
                     (string.IsNullOrWhiteSpace(detail) ? "" : " error=" + detail));
             }
@@ -575,7 +696,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
         };
 
         _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
+        if (isYandex)
+            YandexAsioDiagnostics.Write("PIPE_CONNECT_BEGIN", new { generation, pid = hostProcess.Id, timeout_ms = 12000 });
         _pipe.Connect(12000);
+        if (isYandex)
+            YandexAsioDiagnostics.Write("PIPE_CONNECTED", new { generation, pid = hostProcess.Id, connected = _pipe.IsConnected });
         using (var writer = new BinaryWriter(_pipe, System.Text.Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(rate);
@@ -600,6 +725,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
         var pipe = _pipe;
         var queue = _queue;
+        if (isYandex)
+            YandexAsioDiagnostics.Write("HOST_READY", new { generation, pid = hostProcess.Id, sample_rate = rate, channels, pipe_connected = pipe.IsConnected });
         _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
         SetVolume(_volume);
         LastError = "";
@@ -618,6 +745,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private async Task WriterLoop(NamedPipeClientStream pipe, ChannelReader<Packet> packets, int generation)
     {
+        bool isYandex = string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal);
+        bool firstYandexPacketLogged = false;
+        long nextYandexReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
         try
         {
             using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
@@ -662,6 +792,40 @@ internal sealed class VkAsioAudioOutput : IDisposable
                         writer.Flush();
 
                         int bufferedBytes = reader.ReadInt32();
+                        if (isYandex && packet.Data is not null && !firstYandexPacketLogged)
+                        {
+                            firstYandexPacketLogged = true;
+                            YandexAsioDiagnostics.Write("FIRST_PCM_PACKET_SENT", new
+                            {
+                                generation,
+                                packet_bytes = packet.Data.Length,
+                                buffered_bytes = bufferedBytes,
+                                queue_depth = packets.CanCount ? packets.Count : -1,
+                                callbacks = Interlocked.Read(ref _callbacks),
+                                frames = Interlocked.Read(ref _frames)
+                            });
+                        }
+                        if (isYandex && Stopwatch.GetTimestamp() >= nextYandexReport)
+                        {
+                            long callbacks = Interlocked.Read(ref _callbacks);
+                            long queueWait = Interlocked.Read(ref _yandexQueueWaitTicks);
+                            YandexAsioDiagnostics.Write("PCM_PIPE_PROGRESS", new
+                            {
+                                generation,
+                                callbacks,
+                                frames = Interlocked.Read(ref _frames),
+                                bytes = Interlocked.Read(ref _bytes),
+                                dropped_packets = Interlocked.Read(ref _dropped),
+                                queue_depth = packets.CanCount ? packets.Count : -1,
+                                host_buffered_bytes = bufferedBytes,
+                                last_pts = Interlocked.Read(ref _yandexLastPts),
+                                average_queue_wait_ms = callbacks > 0 ? queueWait * 1000d / Stopwatch.Frequency / callbacks : 0,
+                                max_queue_wait_ms = Interlocked.Read(ref _yandexMaxQueueWaitTicks) * 1000d / Stopwatch.Frequency,
+                                max_callback_ms = Interlocked.Read(ref _yandexMaxCallbackTicks) * 1000d / Stopwatch.Frequency,
+                                slow_callbacks_over_10ms = Interlocked.Read(ref _yandexSlowCallbacks)
+                            });
+                            nextYandexReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
+                        }
                         while (packet.Data is not null && bufferedBytes > _bufferTargetBytes)
                         {
                             while (_priorityCommands.TryDequeue(out var command))
@@ -688,6 +852,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (ReferenceEquals(pipe, _pipe) && Volatile.Read(ref _disposed) == 0)
             {
                 LastError = ex.ToString();
+                if (isYandex)
+                    YandexAsioDiagnostics.WriteException("PIPE_WRITER_FAILED", ex, new { generation, callbacks = Interlocked.Read(ref _callbacks) });
                 ReportStatus("ASIO_PIPE_FAILED error=" + LastError);
             }
         }
@@ -695,6 +861,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private void StopHost()
     {
+        bool isYandex = string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal);
+        if (isYandex && (_host is not null || _pipe is not null))
+            YandexAsioDiagnostics.Write("HOST_STOP_BEGIN", new
+            {
+                generation = Volatile.Read(ref _generation),
+                pid = _host is { HasExited: false } ? _host.Id : 0,
+                pipe_connected = _pipe?.IsConnected ?? false,
+                writer_task_status = _writerTask?.Status.ToString() ?? "none"
+            });
         try { _queue.Writer.TryComplete(); } catch { }
         // Closing the pipe first tells the host to stop output immediately; never
         // wait for the playback buffer to drain before sending the stop signal.
@@ -715,6 +890,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
         _hostErrorTask = null;
         _hostSampleRate = 0;
         _writerTask = null;
+        if (isYandex)
+            YandexAsioDiagnostics.Write("HOST_STOP_COMPLETE", new
+            {
+                generation = Volatile.Read(ref _generation),
+                callbacks = Interlocked.Read(ref _callbacks),
+                frames = Interlocked.Read(ref _frames),
+                bytes = Interlocked.Read(ref _bytes),
+                last_error_present = !string.IsNullOrWhiteSpace(LastError)
+            });
         while (_priorityCommands.TryDequeue(out _)) { }
         Interlocked.Exchange(ref _volumeCommandPending, 0);
     }
@@ -732,6 +916,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         lock (_lifecycleSync)
         {
+            if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal))
+                YandexAsioDiagnostics.Write("PLAYBACK_STOP_REQUEST", new
+                {
+                    generation = Volatile.Read(ref _generation),
+                    callbacks = Interlocked.Read(ref _callbacks),
+                    frames = Interlocked.Read(ref _frames),
+                    bytes = Interlocked.Read(ref _bytes),
+                    decode_task_status = _decodeTask?.Status.ToString() ?? "none"
+                });
             Interlocked.Increment(ref _generation);
             try { _playbackCts?.Cancel(); } catch { }
             _resumeEvent.Set();
@@ -751,6 +944,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal))
+            YandexAsioDiagnostics.Write("OUTPUT_DISPOSE", new { generation = Volatile.Read(ref _generation) });
         Stop();
         _resumeEvent.Dispose();
     }
