@@ -427,13 +427,17 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         try
         {
             await EnsurePlaybackSessionAsync(cancellationToken).ConfigureAwait(false);
-            string lastError = "Qobuz не вернул доступный аудиопоток.";
+            string lastError = "Qobuz не вернул доступный полный аудиопоток.";
+            bool allowMp3Fallback = true;
 
-            // Qobuz lossless format IDs: 27 (Hi-Res up to 192 kHz), 7 (Hi-Res up to 96 kHz), 6 (CD FLAC).
-            // Do not silently downgrade playback to MP3.
-            foreach (int formatId in new[] { 27, 7, 6 })
+            // Prefer the best available FLAC tier. MP3 is considered only after
+            // all three lossless tiers have been rejected as unavailable.
+            foreach (int formatId in new[] { 27, 7, 6, 5 })
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (formatId == 5 && !allowMp3Fallback)
+                    break;
+
                 long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 var signatureParameters = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
@@ -462,16 +466,26 @@ internal sealed class QobuzMusicLibraryService : IDisposable
 
                     if (!response.IsSuccessStatusCode)
                     {
+                        string apiMessage = SafeApiMessage(json);
                         lastError = "Qobuz file/url format " + formatId.ToString(CultureInfo.InvariantCulture) +
-                            " HTTP " + (int)response.StatusCode + ": " + SafeApiMessage(json);
+                            " HTTP " + (int)response.StatusCode + ": " + apiMessage;
+                        bool formatUnavailable = response.StatusCode == HttpStatusCode.Forbidden ||
+                            response.StatusCode == HttpStatusCode.NotFound ||
+                            apiMessage.Contains("FormatRestrictedByFormatAvailability", StringComparison.OrdinalIgnoreCase) ||
+                            apiMessage.Contains("format not available", StringComparison.OrdinalIgnoreCase) ||
+                            apiMessage.Contains("format is not available", StringComparison.OrdinalIgnoreCase);
+                        if (formatId != 5 && !formatUnavailable)
+                            allowMp3Fallback = false;
+
                         AppLog.WriteQobuz(JsonSerializer.Serialize(new
                         {
                             stage = "FILE_URL_REJECTED",
-                            format_id = formatId,
+                            requested_format_id = formatId,
                             http_status = (int)response.StatusCode,
                             response_bytes = Encoding.UTF8.GetByteCount(json),
                             elapsed_ms = timer.ElapsedMilliseconds,
-                            api_error_message = SafeApiMessage(json)
+                            format_unavailable = formatUnavailable,
+                            api_error_message = apiMessage
                         }));
                         continue;
                     }
@@ -482,11 +496,55 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                     string template = FindString(root, "url_template");
                     int segments = FindInt(root, "n_segments");
                     string encryptedKey = FindString(root, "key");
+                    int returnedFormatId = FindInt(root, "format_id");
+                    int sampleRate = FindInt(root, "sampling_rate");
+                    int bitDepth = FindInt(root, "bits_depth");
+                    if (bitDepth <= 0) bitDepth = FindInt(root, "bit_depth");
+                    int channels = FindInt(root, "n_channels");
+                    if (channels <= 0) channels = FindInt(root, "channels");
+                    if (channels <= 0) channels = 2;
+                    double duration = FindDouble(root, "duration");
+                    string mimeType = FindString(root, "mime_type");
+                    string fileType = FindString(root, "file_type");
+                    string blob = FindString(root, "blob");
+                    bool sample = root.TryGetProperty("sample", out JsonElement sampleValue) &&
+                        sampleValue.ValueKind == JsonValueKind.True;
+                    bool durationLooksLikePreview = duration > 0 &&
+                        track.Duration > 40 &&
+                        duration <= 35 &&
+                        duration + 5 < track.Duration;
+
+                    bool hasFormatRestriction = false;
+                    if (root.TryGetProperty("restrictions", out JsonElement restrictions) &&
+                        restrictions.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement restriction in restrictions.EnumerateArray())
+                        {
+                            string code = FindString(restriction, "code");
+                            if (code.Equals("FormatRestrictedByFormatAvailability", StringComparison.OrdinalIgnoreCase))
+                            {
+                                hasFormatRestriction = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    bool formatMatches = returnedFormatId == 0 || returnedFormatId == formatId;
+                    bool codecMatches = formatId == 5
+                        ? mimeType.Contains("mpeg", StringComparison.OrdinalIgnoreCase) ||
+                          mimeType.Contains("mp3", StringComparison.OrdinalIgnoreCase)
+                        : mimeType.Contains("flac", StringComparison.OrdinalIgnoreCase);
+                    bool fullTrack = !sample && !durationLooksLikePreview &&
+                        (fileType.Length == 0 || fileType.Equals("full", StringComparison.OrdinalIgnoreCase)) &&
+                        !hasFormatRestriction;
+                    bool hasStreamLocation = directUrl.Length > 0 ||
+                        (template.Length > 0 && segments > 0);
 
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
                         stage = "FILE_URL_RESPONSE",
-                        format_id = formatId,
+                        requested_format_id = formatId,
+                        returned_format_id = returnedFormatId,
                         http_status = (int)response.StatusCode,
                         response_bytes = Encoding.UTF8.GetByteCount(json),
                         elapsed_ms = timer.ElapsedMilliseconds,
@@ -494,12 +552,35 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                         url_template_present = template.Length > 0,
                         segment_count = segments,
                         track_key_present = encryptedKey.Length > 0,
-                        session_infos_present = _sessionInfos.Length > 0
+                        session_infos_present = _sessionInfos.Length > 0,
+                        mime_type = mimeType,
+                        file_type = fileType,
+                        sample,
+                        duration_seconds = duration,
+                        format_restricted = hasFormatRestriction
                     }));
 
-                    if (directUrl.Length == 0 && (template.Length == 0 || segments <= 0))
+                    if (!hasStreamLocation || !formatMatches || !codecMatches || !fullTrack)
                     {
-                        lastError = "Qobuz file/url вернул ответ без url и без сегментированного потока.";
+                        string reason = !hasStreamLocation ? "missing_stream_location" :
+                            !formatMatches ? "returned_format_mismatch" :
+                            !codecMatches ? "returned_codec_mismatch" :
+                            sample || durationLooksLikePreview || fileType.Equals("preview", StringComparison.OrdinalIgnoreCase)
+                                ? "preview_only" : "format_restricted";
+                        lastError = "Qobuz не предоставил полный поток формата " +
+                            formatId.ToString(CultureInfo.InvariantCulture) + " (" + reason + ").";
+                        AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                        {
+                            stage = "FILE_URL_QUALITY_REJECTED",
+                            requested_format_id = formatId,
+                            returned_format_id = returnedFormatId,
+                            reason,
+                            mime_type = mimeType,
+                            file_type = fileType,
+                            sample,
+                            duration_seconds = duration,
+                            track_duration_seconds = track.Duration
+                        }));
                         continue;
                     }
 
@@ -511,21 +592,12 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                         key = DeriveTrackKey(_sessionInfos, encryptedKey);
                     }
 
-                    int sampleRate = FindInt(root, "sampling_rate");
-                    int bitDepth = FindInt(root, "bits_depth");
-                    if (bitDepth <= 0) bitDepth = FindInt(root, "bit_depth");
-                    int channels = FindInt(root, "n_channels");
-                    if (channels <= 0) channels = FindInt(root, "channels");
-                    if (channels <= 0) channels = 2;
-                    double duration = FindDouble(root, "duration");
-                    string mimeType = FindString(root, "mime_type");
-                    string blob = FindString(root, "blob");
-
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
                         stage = "PLAYBACK_DESCRIPTOR_READY",
                         track_id = trackId,
-                        format_id = formatId,
+                        requested_format_id = formatId,
+                        format_id = returnedFormatId > 0 ? returnedFormatId : formatId,
                         sample_rate = sampleRate,
                         bit_depth = bitDepth,
                         channels,
@@ -533,22 +605,25 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                         direct_url_present = directUrl.Length > 0,
                         segmented = template.Length > 0,
                         segment_count = segments,
-                        encrypted_track_key_present = key is not null
+                        encrypted_track_key_present = key is not null,
+                        mime_type = mimeType
                     }));
 
                     return new QobuzStreamDescriptor(
                         directUrl, template, segments, key, sampleRate, bitDepth, channels,
-                        duration, mimeType, formatId, blob);
+                        duration, mimeType, returnedFormatId > 0 ? returnedFormatId : formatId, blob);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     timer.Stop();
                     lastError = ex.Message;
+                    if (formatId != 5)
+                        allowMp3Fallback = false;
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
                         stage = "FILE_URL_ATTEMPT_FAILED",
-                        format_id = formatId,
+                        requested_format_id = formatId,
                         exception_type = ex.GetType().FullName,
                         error_message = ex.Message,
                         elapsed_ms = timer.ElapsedMilliseconds
