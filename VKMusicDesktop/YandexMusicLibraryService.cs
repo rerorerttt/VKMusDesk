@@ -880,7 +880,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     if (item.ValueKind is JsonValueKind.String or JsonValueKind.Number)
                     {
                         string itemId = item.ToString();
-                        if (IsPositiveYandexTrackId(itemId)) ids.Add(itemId);
+                        if (IsPositiveYandexTrackReference(itemId)) ids.Add(itemId);
                     }
                     else if (item.ValueKind == JsonValueKind.Object)
                     {
@@ -1079,6 +1079,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 
     private static bool IsPositiveYandexTrackId(string id) =>
         long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numericId) && numericId > 0;
+
+    private static bool IsPositiveYandexTrackReference(string id)
+    {
+        string[] parts = id.Split(':', 2);
+        return IsPositiveYandexTrackId(parts[0]) &&
+            (parts.Length == 1 || IsPositiveYandexTrackId(parts[1]));
+    }
 
     private static string GetYandexTrackId(JsonElement node)
     {
