@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -137,11 +138,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private int _searchPreviewGeneration;
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
     private bool _playbackHistoryLoaded;
-    private TextBox? _donorImportLoginBox;
-    private TextBlock? _donorImportStatus;
-    private StackPanel? _donorImportPreviewHost;
-    private IReadOnlyList<VkMusicPlaylist> _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
-    private bool _donorImportBusy;
+    private TextBox? _textAlbumImportBox;
+    private TextBlock? _textAlbumImportStatus;
+    private StackPanel? _textAlbumImportPreviewHost;
+    private IReadOnlyList<VkMusicPlaylist> _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+    private bool _textImportBusy;
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
     private bool _artistMixesLoaded;
     private Task<IReadOnlyList<VkMusicArtistMix>>? _artistMixesLoadTask;
@@ -750,7 +751,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         if (hasProviderAlbums)
         {
             var import = MakeNavButton("Импорт");
-            import.Click += (_, _) => ShowDonorImportView();
+            import.Click += (_, _) => ShowTextImportView();
             Grid.SetColumn(import, 3); grid.Children.Add(import);
         }
         int backColumn = 4;
@@ -2352,7 +2353,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }, "Загрузка моей музыки…");
     }
 
-    private void ShowDonorImportView()
+    private sealed record AlbumImportTextPair(string AlbumTitle, string Artist);
+
+    private void ShowTextImportView()
     {
         if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal)) return;
         SaveCatalogPageForBack();
@@ -2366,64 +2369,59 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _hasMoreTrackPages = false;
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
-        _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
-        _donorImportBusy = false;
+        _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+        _textImportBusy = false;
         _backButton.Visibility = Visibility.Visible;
         _content.Children.Clear();
 
         var page = new StackPanel { Margin = new Thickness(4, 8, 4, 20) };
         page.Children.Add(new TextBlock
         {
-            Text = "Импорт альбомов из Яндекс.Музыки",
+            Text = "Универсальный импорт альбомов",
             FontSize = 23, FontWeight = FontWeights.SemiBold,
             Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 8)
         });
         page.Children.Add(new TextBlock
         {
-            Text = "Введите логин профиля-донора. Вход в аккаунт донора не требуется: поиск профиля выполняется без его авторизации, а добавление — в ваш текущий аккаунт.",
+            Text = "Вставьте текст из любого источника. Приложение ищет пары «название альбома — исполнитель» и «исполнитель — название альбома», игнорируя годы, подписи интерфейса и другую постороннюю информацию.",
             FontSize = 12, TextWrapping = TextWrapping.Wrap,
-            Foreground = Brush("#A1A1A1"), Margin = new Thickness(0, 0, 0, 14)
+            Foreground = Brush("#A1A1A1"), Margin = new Thickness(0, 0, 0, 12)
         });
 
-        var inputRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-        inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _donorImportLoginBox = new TextBox
+        _textAlbumImportBox = new TextBox
         {
-            Height = 38, MinWidth = 180, Padding = new Thickness(11, 7, 11, 7),
+            MinHeight = 210, MaxHeight = 430, Padding = new Thickness(11, 9, 11, 9),
             Background = Brush("#202020"), Foreground = Brush("#F5F5F5"),
             BorderBrush = Brush("#343434"), BorderThickness = new Thickness(1),
-            CaretBrush = Brush("#F5F5F5"), FontSize = 13,
-            VerticalContentAlignment = VerticalAlignment.Center
+            CaretBrush = Brush("#F5F5F5"), FontSize = 12,
+            AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalContentAlignment = VerticalAlignment.Top
         };
-        _donorImportLoginBox.ToolTip = "Логин Яндекс.Музыки без ссылки";
-        _donorImportLoginBox.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter) await SearchDonorAlbumsAsync();
-        };
-        Grid.SetColumn(_donorImportLoginBox, 0);
-        inputRow.Children.Add(_donorImportLoginBox);
-        var findButton = MakeButton("Найти альбомы", 142, true);
-        findButton.Margin = new Thickness(8, 0, 0, 0);
-        findButton.Click += async (_, _) => await SearchDonorAlbumsAsync();
-        Grid.SetColumn(findButton, 1);
-        inputRow.Children.Add(findButton);
-        page.Children.Add(inputRow);
+        _textAlbumImportBox.ToolTip = "Вставьте сюда весь текст со списком альбомов";
+        page.Children.Add(_textAlbumImportBox);
 
-        _donorImportStatus = new TextBlock
+        var findButton = MakeButton("Найти альбомы", 160, true);
+        findButton.Margin = new Thickness(0, 10, 0, 12);
+        findButton.HorizontalAlignment = HorizontalAlignment.Left;
+        findButton.Click += async (_, _) => await SearchTextAlbumsAsync();
+        page.Children.Add(findButton);
+
+        _textAlbumImportStatus = new TextBlock
         {
-            Text = "Введите логин и нажмите «Найти альбомы».",
+            Text = "Вставьте текст и нажмите «Найти альбомы». Ограничения на длину вставляемого текста не задаются.",
             FontSize = 12, Foreground = Brush("#A1A1A1"),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
         };
-        page.Children.Add(_donorImportStatus);
-        _donorImportPreviewHost = new StackPanel();
-        page.Children.Add(_donorImportPreviewHost);
+        page.Children.Add(_textAlbumImportStatus);
+        _textAlbumImportPreviewHost = new StackPanel();
+        page.Children.Add(_textAlbumImportPreviewHost);
         _content.Children.Add(page);
-        SetStatus("Импорт альбомов: ожидается логин донора");
+        SetStatus("Универсальный импорт: ожидается текст");
     }
 
-    private static void WriteDonorImportDiagnostic(string stage, object details)
+    private static void WriteTextImportDiagnostic(string stage, object details)
     {
         if (!AppLog.IsEnabled) return;
         try
@@ -2432,92 +2430,276 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             {
                 provider = "yandex",
                 stage,
-                endpoint = "donor-import-ui",
+                endpoint = "text-album-import",
                 details
             }));
         }
         catch { }
     }
 
-    private async Task SearchDonorAlbumsAsync()
+    private static bool IsAlbumImportNoise(string value)
     {
-        if (_donorImportBusy || _donorImportLoginBox is null ||
-            _donorImportStatus is null || _donorImportPreviewHost is null) return;
-        string login = _donorImportLoginBox.Text.Trim();
-        if (login.Length == 0)
+        string text = (value ?? "").Trim();
+        if (text.Length < 2) return true;
+        if (Regex.IsMatch(text, @"^(?:19|20)\d{2}$")) return true;
+        if (Regex.IsMatch(text, @"^\d+(?:[.,]\d+)?\s*(?:трек(?:а|ов)?|tracks?)$", RegexOptions.IgnoreCase)) return true;
+        if (Regex.IsMatch(text, @"^\d{1,2}:\d{2}(?::\d{2})?$")) return true;
+        if (Regex.IsMatch(text, @"^(?:год|year|исполнитель|artist|альбом|album|треки|tracklist|track listing|поделиться|share|скачать|download|слушать|play|купить)$", RegexOptions.IgnoreCase)) return true;
+        return false;
+    }
+
+    private static IReadOnlyList<AlbumImportTextPair> ExtractAlbumImportPairs(string rawText)
+    {
+        var groups = new List<string[]>();
+        string normalizedInput = (rawText ?? "").Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n').Replace('\u00A0', ' ');
+        foreach (string rawLine in normalizedInput.Split('\n'))
         {
-            _donorImportStatus.Text = "Введите логин Яндекс.Музыки.";
+            string line = Regex.Replace(rawLine, @"<[^>]+>", " ");
+            line = Regex.Replace(line, @"https?://\S+", " ", RegexOptions.IgnoreCase);
+            line = Regex.Replace(line, @"^\s*(?:\d{1,6}\s*[.)]\s*|[•·▪►]\s*)", "");
+            line = Regex.Replace(line, @"^\s*(?:альбом|album)\s*[:：\-]?\s*", "", RegexOptions.IgnoreCase);
+            line = Regex.Replace(line,
+                @"\s+(?:есть ваш лайк|ваш лайк|liked by you|you liked this|saved to library|added to library)\s*$",
+                "", RegexOptions.IgnoreCase);
+            line = Regex.Replace(line, @"^\s*(?:год|year|release year)\s*[:：]\s*", "", RegexOptions.IgnoreCase);
+            line = Regex.Replace(line, @"\s+", " ").Trim();
+            if (IsAlbumImportNoise(line)) continue;
+
+            string[] split = Regex.Split(line, @"\s+(?:[—–|])\s+|\s+-\s+|\t+")
+                .Select(part => part.Trim(' ', '\t', ':', ';', '•', '·'))
+                .Where(part => !IsAlbumImportNoise(part))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            var phrases = new List<string>();
+            if (split.Length > 1) phrases.AddRange(split);
+            phrases.Add(line);
+            string[] distinct = phrases
+                .Where(part => !IsAlbumImportNoise(part) && part.Length <= 240)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (distinct.Length > 0) groups.Add(distinct);
+        }
+
+        var pairs = new Dictionary<string, AlbumImportTextPair>(StringComparer.Ordinal);
+        void AddPair(string title, string artist)
+        {
+            string normalizedTitle = NormalizeAlbumImportValue(title);
+            string normalizedArtist = NormalizeAlbumImportValue(artist);
+            if (normalizedTitle.Length < 2 || normalizedArtist.Length < 2 ||
+                normalizedTitle == normalizedArtist) return;
+            string key = normalizedTitle + "\u001f" + normalizedArtist;
+            if (!pairs.ContainsKey(key))
+                pairs.Add(key, new AlbumImportTextPair(title.Trim(), artist.Trim()));
+        }
+
+        // Pair nearby meaningful lines rather than fixed record blocks. Noise-only
+        // lines have already been discarded, so years and UI labels do not break a pair.
+        for (int i = 0; i < groups.Count; i++)
+        {
+            int last = Math.Min(groups.Count - 1, i + 4);
+            for (int j = i; j <= last; j++)
+            {
+                string[] left = groups[i];
+                string[] right = groups[j];
+                if (i == j)
+                {
+                    for (int a = 0; a < left.Length; a++)
+                        for (int b = a + 1; b < left.Length; b++)
+                        {
+                            AddPair(left[a], left[b]);
+                            AddPair(left[b], left[a]);
+                        }
+                    continue;
+                }
+                foreach (string first in left)
+                    foreach (string second in right)
+                    {
+                        AddPair(first, second);
+                        AddPair(second, first);
+                    }
+            }
+        }
+        return pairs.Values.ToArray();
+    }
+
+    private static string NormalizeAlbumImportValue(string value)
+    {
+        string decomposed = (value ?? "").Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        bool pendingSpace = false;
+        foreach (char character in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
+                continue;
+            if (char.IsLetterOrDigit(character))
+            {
+                if (pendingSpace && builder.Length > 0) builder.Append(' ');
+                builder.Append(char.ToLowerInvariant(character));
+                pendingSpace = false;
+            }
+            else pendingSpace = true;
+        }
+        return builder.ToString().Trim();
+    }
+
+    private static bool AlbumImportArtistMatches(string albumArtist, string candidateArtist)
+    {
+        string candidate = NormalizeAlbumImportValue(candidateArtist);
+        if (candidate.Length == 0) return false;
+        string allArtists = NormalizeAlbumImportValue(albumArtist);
+        if (candidate == allArtists) return true;
+        return (albumArtist ?? "").Split(new[] { ',', ';', '/', '&' },
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(name => NormalizeAlbumImportValue(name) == candidate);
+    }
+
+    private async Task SearchTextAlbumsAsync()
+    {
+        if (_textImportBusy || _textAlbumImportBox is null ||
+            _textAlbumImportStatus is null || _textAlbumImportPreviewHost is null) return;
+        string input = _textAlbumImportBox.Text;
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            _textAlbumImportStatus.Text = "Сначала вставьте текст со списком альбомов.";
             return;
         }
 
-        _donorImportBusy = true;
-        _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
-        _donorImportPreviewHost.Children.Clear();
-        WriteDonorImportDiagnostic("DONOR_IMPORT_SEARCH_STARTED", new { login_length = login.Length });
-        _donorImportStatus.Text = "Ищем профиль и загружаем его сохранённые альбомы…";
+        _textImportBusy = true;
+        _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+        _textAlbumImportPreviewHost.Children.Clear();
+        IReadOnlyList<AlbumImportTextPair> pairs = ExtractAlbumImportPairs(input);
+        WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_STARTED", new
+        {
+            input_character_count = input.Length,
+            extracted_pair_count = pairs.Count,
+            distinct_album_title_candidates = pairs.Select(pair => NormalizeAlbumImportValue(pair.AlbumTitle))
+                .Distinct(StringComparer.Ordinal).Count()
+        });
+        _textAlbumImportStatus.Text = pairs.Count == 0
+            ? "Не удалось выделить пары «альбом — исполнитель». Попробуйте вставить исходный текст целиком."
+            : $"Выделено возможных пар: {pairs.Count}. Сопоставляем их с каталогом Яндекс Музыки…";
         try
         {
-            IReadOnlyList<VkMusicPlaylist> albums = await _service.GetDonorSavedAlbumsAsync(login);
-            _donorImportAlbums = albums;
-            WriteDonorImportDiagnostic("DONOR_IMPORT_PREVIEW_READY", new
+            if (pairs.Count == 0)
             {
-                returned_album_count = albums.Count,
-                first_two_preview_count = Math.Min(2, albums.Count)
-            });
-            if (albums.Count == 0)
-            {
-                _donorImportStatus.Text = "Профиль найден, но Яндекс не вернул доступных сохранённых альбомов. Проверьте логин или ограничения доступа к коллекции.";
-                SetStatus("У донора не найдено доступных сохранённых альбомов");
+                SetStatus("Импорт: пары альбомов не распознаны");
                 return;
             }
 
-            string firstTwo = string.Join("\n", albums.Take(2).Select((album, index) =>
+            var titleQueries = pairs
+                .GroupBy(pair => NormalizeAlbumImportValue(pair.AlbumTitle), StringComparer.Ordinal)
+                .Select(group => group.First().AlbumTitle)
+                .ToArray();
+            var searchGate = new SemaphoreSlim(3, 3);
+            var searchTasks = titleQueries.Select(async query =>
+            {
+                await searchGate.WaitAsync();
+                try
+                {
+                    IReadOnlyList<VkMusicPlaylist> found =
+                        await _service.SearchAlbumsAsync(query, count: 1000);
+                    return (Query: query, Albums: found, Error: "");
+                }
+                catch (Exception ex)
+                {
+                    return (Query: query, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
+                        Error: ex.GetType().Name);
+                }
+                finally { searchGate.Release(); }
+            }).ToArray();
+            var searchResults = await Task.WhenAll(searchTasks);
+            var resultByTitle = searchResults.ToDictionary(
+                result => NormalizeAlbumImportValue(result.Query), result => result,
+                StringComparer.Ordinal);
+
+            var matched = new Dictionary<string, VkMusicPlaylist>(StringComparer.Ordinal);
+            foreach (AlbumImportTextPair pair in pairs)
+            {
+                string titleKey = NormalizeAlbumImportValue(pair.AlbumTitle);
+                if (!resultByTitle.TryGetValue(titleKey, out var searchResult)) continue;
+                foreach (VkMusicPlaylist album in searchResult.Albums)
+                {
+                    if (!album.IsAlbum || string.IsNullOrWhiteSpace(album.Id) ||
+                        NormalizeAlbumImportValue(album.Title) != titleKey ||
+                        !AlbumImportArtistMatches(album.Artist, pair.Artist))
+                        continue;
+                    if (!matched.ContainsKey(album.Id)) matched.Add(album.Id, album);
+                }
+            }
+
+            _textImportAlbums = matched.Values
+                .OrderBy(album => album.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(album => album.Artist, StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+            int failedQueries = searchResults.Count(result => !string.IsNullOrEmpty(result.Error));
+            WriteTextImportDiagnostic("TEXT_IMPORT_MATCHING_FINISHED", new
+            {
+                extracted_pair_count = pairs.Count,
+                album_title_query_count = titleQueries.Length,
+                failed_query_count = failedQueries,
+                found_album_count = _textImportAlbums.Count
+            });
+
+            if (_textImportAlbums.Count == 0)
+            {
+                _textAlbumImportStatus.Text = $"Найдено альбомов: 0. Не удалось подтвердить точное совпадение названия и исполнителя. Ошибок запросов: {failedQueries}.";
+                SetStatus("В каталоге не найдено точных пар альбом — исполнитель");
+                return;
+            }
+
+            string fullList = string.Join(Environment.NewLine, _textImportAlbums.Select((album, index) =>
                 (index + 1).ToString(CultureInfo.InvariantCulture) + ". " + album.Title +
                 (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist)));
-            _donorImportStatus.Text = $"Найдено сохранённых альбомов: {albums.Count}. Первые два:\n{firstTwo}\n\nИмпортировать все найденные альбомы в вашу коллекцию?";
+            _textAlbumImportStatus.Text =
+                $"Найдено альбомов: {_textImportAlbums.Count}\n\n{fullList}\n\nИмпортировать все найденные альбомы в вашу коллекцию?";
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-            var yes = MakeButton("Да, импортировать все", 190, true);
-            yes.Click += async (_, _) => await ConfirmDonorAlbumImportAsync();
+            var yes = MakeButton("Да", 76, true);
+            yes.Click += async (_, _) => await ConfirmTextAlbumImportAsync();
             var no = MakeButton("Нет", 76);
             no.Click += (_, _) =>
             {
-                _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
-                _donorImportPreviewHost?.Children.Clear();
-                if (_donorImportStatus is not null) _donorImportStatus.Text = "Импорт отменён.";
+                _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+                _textAlbumImportPreviewHost?.Children.Clear();
+                if (_textAlbumImportStatus is not null) _textAlbumImportStatus.Text = "Импорт отменён.";
                 SetStatus("Импорт альбомов отменён");
             };
             actions.Children.Add(yes);
             actions.Children.Add(no);
-            _donorImportPreviewHost.Children.Add(actions);
-            SetStatus($"Найдено альбомов донора: {albums.Count}. Ожидается подтверждение.");
+            _textAlbumImportPreviewHost.Children.Add(actions);
+            SetStatus($"Найдено альбомов: {_textImportAlbums.Count}. Ожидается ответ Да/Нет.");
         }
         catch (Exception ex)
         {
-            WriteDonorImportDiagnostic("DONOR_IMPORT_SEARCH_FAILED", new
+            WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_FAILED", new
             {
-                exception_type = ex.GetType().FullName
+                exception_type = ex.GetType().FullName,
+                extracted_pair_count = pairs.Count
             });
-            _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
-            _donorImportStatus.Text = "Не удалось получить коллекцию донора: " + ex.Message;
+            _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+            _textAlbumImportStatus.Text = "Не удалось выполнить поиск альбомов: " + ex.Message;
             SetStatus("Импорт альбомов: ошибка поиска");
         }
         finally
         {
-            _donorImportBusy = false;
+            _textImportBusy = false;
         }
     }
 
-    private async Task ConfirmDonorAlbumImportAsync()
+    private async Task ConfirmTextAlbumImportAsync()
     {
-        if (_donorImportBusy || _donorImportAlbums.Count == 0 ||
-            _donorImportStatus is null || _donorImportPreviewHost is null) return;
-        VkMusicPlaylist[] albums = _donorImportAlbums.Where(album =>
-            album.IsAlbum && !string.IsNullOrWhiteSpace(album.Id)).ToArray();
+        if (_textImportBusy || _textImportAlbums.Count == 0 ||
+            _textAlbumImportStatus is null || _textAlbumImportPreviewHost is null) return;
+        VkMusicPlaylist[] albums = _textImportAlbums
+            .Where(album => album.IsAlbum && !string.IsNullOrWhiteSpace(album.Id))
+            .GroupBy(album => album.Id, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToArray();
         if (albums.Length == 0) return;
 
-        _donorImportBusy = true;
-        _donorImportPreviewHost.Children.Clear();
-        WriteDonorImportDiagnostic("DONOR_IMPORT_CONFIRMED", new { selected_album_count = albums.Length });
+        _textImportBusy = true;
+        _textAlbumImportPreviewHost.Children.Clear();
+        WriteTextImportDiagnostic("TEXT_IMPORT_CONFIRMED", new { selected_album_count = albums.Length });
         int imported = 0;
         var errors = new List<string>();
         try
@@ -2525,12 +2707,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             for (int i = 0; i < albums.Length; i++)
             {
                 VkMusicPlaylist album = albums[i];
-                _donorImportStatus.Text = $"Добавление альбомов: {i + 1} из {albums.Length} — {album.Title}";
+                _textAlbumImportStatus.Text = $"Добавление альбомов: {i + 1} из {albums.Length} — {album.Title}";
                 try
                 {
                     await _library.TogglePlaylistInMyMusicAsync(album, currentlySaved: false);
                     imported++;
-                    WriteDonorImportDiagnostic("DONOR_IMPORT_ALBUM_ADD_RESULT", new
+                    WriteTextImportDiagnostic("TEXT_IMPORT_ALBUM_ADD_RESULT", new
                     {
                         item_index = i + 1,
                         total_items = albums.Length,
@@ -2539,7 +2721,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 }
                 catch (Exception ex)
                 {
-                    WriteDonorImportDiagnostic("DONOR_IMPORT_ALBUM_ADD_RESULT", new
+                    WriteTextImportDiagnostic("TEXT_IMPORT_ALBUM_ADD_RESULT", new
                     {
                         item_index = i + 1,
                         total_items = albums.Length,
@@ -2550,23 +2732,23 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 }
             }
 
-            _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
-            string message = $"Импорт завершён. Добавлено запросами: {imported} из {albums.Length}.";
+            _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+            string message = $"Импорт завершён. Успешных запросов добавления: {imported} из {albums.Length}.";
             if (errors.Count > 0)
                 message += "\nНе удалось добавить: " + string.Join("; ", errors.Take(5)) +
                     (errors.Count > 5 ? $" и ещё {errors.Count - 5}." : ".");
-            WriteDonorImportDiagnostic("DONOR_IMPORT_FINISHED", new
+            WriteTextImportDiagnostic("TEXT_IMPORT_FINISHED", new
             {
                 selected_album_count = albums.Length,
                 successful_add_requests = imported,
                 failed_add_requests = errors.Count
             });
-            _donorImportStatus.Text = message;
+            _textAlbumImportStatus.Text = message;
             SetStatus($"Импорт альбомов завершён: {imported}/{albums.Length}");
         }
         finally
         {
-            _donorImportBusy = false;
+            _textImportBusy = false;
         }
     }
 
