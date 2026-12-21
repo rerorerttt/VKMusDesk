@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("VKMusicDesktop")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.2.62.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.2.62+b7964febc7b9500367f0bd9220e9371295fa80a7")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.2.62+cbfdbc49f3e902bde4e4b6b40b80d842ea333ab2")]
 [assembly: System.Reflection.AssemblyProductAttribute("VKMusicDesktop")]
 [assembly: System.Reflection.AssemblyTitleAttribute("VKMusicDesktop")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.2.62.0")]
