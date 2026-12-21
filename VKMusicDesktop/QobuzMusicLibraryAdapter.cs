@@ -248,9 +248,21 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
         string artistId, string artistName, string context = "", int count = 500,
-        CancellationToken cancellationToken = default) =>
-        await _service.GetAlbumsByArtistAsync(artistId, Math.Clamp(count, 1, 200), 0, cancellationToken)
-            .ConfigureAwait(false);
+        CancellationToken cancellationToken = default)
+    {
+        var result = new List<VkMusicPlaylist>();
+        const int pageSize = 200;
+        int target = Math.Clamp(count, 1, 5000);
+        for (int offset = 0; result.Count < target; offset += pageSize)
+        {
+            IReadOnlyList<VkMusicPlaylist> page = await _service.GetAlbumsByArtistAsync(
+                artistId, Math.Min(pageSize, target - result.Count), offset, cancellationToken)
+                .ConfigureAwait(false);
+            result.AddRange(page);
+            if (page.Count < pageSize) break;
+        }
+        return result.Take(target).ToArray();
+    }
 
     public async Task<PlaylistSaveResult> CreatePlaylistWithTracksAsync(
         string title, IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default,
