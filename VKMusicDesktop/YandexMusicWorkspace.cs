@@ -2448,56 +2448,6 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         return false;
     }
 
-    private static IReadOnlyList<string> ExtractAlbumImportPhrases(string rawText)
-    {
-        var phrases = new Dictionary<string, string>(StringComparer.Ordinal);
-        string normalizedInput = (rawText ?? "").Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n').Replace('\u00A0', ' ');
-        foreach (string rawLine in normalizedInput.Split('\n'))
-        {
-            string line = Regex.Replace(rawLine, @"<[^>]+>", " ");
-            line = Regex.Replace(line, @"https?://\S+", " ", RegexOptions.IgnoreCase);
-            line = Regex.Replace(line, @"^\s*(?:\d{1,6}\s*[.)]\s*|[•·▪►]\s*)", "");
-            line = Regex.Replace(line, @"^\s*(?:альбом|album)\s*[:：\-]?\s*", "", RegexOptions.IgnoreCase);
-            line = Regex.Replace(line,
-                @"\s+(?:есть ваш лайк|ваш лайк|liked by you|you liked this|saved to library|added to library)\s*$",
-                "", RegexOptions.IgnoreCase);
-            line = Regex.Replace(line, @"^\s*(?:год|year|release year)\s*[:：]\s*", "", RegexOptions.IgnoreCase);
-            line = Regex.Replace(line, @"\s+", " ").Trim();
-            if (IsAlbumImportNoise(line)) continue;
-
-            string[] split = Regex.Split(line, @"\s+(?:[—–|])\s+|\s+-\s+|\s+[:：]\s+|\t+|;\s*|,\s*")
-                .Select(part => part.Trim(' ', '\t', ':', ';', '•', '·'))
-                .Where(part => !IsAlbumImportNoise(part))
-                .ToArray();
-            var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            IEnumerable<string> seeds = split.Length > 1 ? split.Append(line) : new[] { line };
-            foreach (string seed in seeds)
-            {
-                candidates.Add(seed);
-                string[] words = seed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                // Sliding word windows also recover album/artist phrases when a source
-                // has flattened several records into one long line without separators
-                // or appended metadata such as a release year.
-                for (int start = 0; start < words.Length; start++)
-                {
-                    int maximumLength = Math.Min(8, words.Length - start);
-                    for (int length = 1; length <= maximumLength; length++)
-                        candidates.Add(string.Join(" ", words.Skip(start).Take(length)));
-                }
-            }
-            foreach (string candidate in candidates)
-            {
-                string phrase = candidate.Trim();
-                if (IsAlbumImportNoise(phrase) || phrase.Length > 240) continue;
-                string key = NormalizeAlbumImportValue(phrase);
-                if (key.Length >= 2 && !phrases.ContainsKey(key))
-                    phrases.Add(key, phrase);
-            }
-        }
-        return phrases.Values.ToArray();
-    }
-
     private static string NormalizeAlbumImportValue(string value)
     {
         string decomposed = (value ?? "").Normalize(NormalizationForm.FormD);
