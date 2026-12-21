@@ -3380,7 +3380,7 @@ public partial class MainWindow : Window
 
     private long _vkCurrentPlaybackGeneration;
 
-    private async Task StartVkTestPlaybackAsync(string url, long generation, bool yandexMusic = false)
+    private async Task StartVkTestPlaybackAsync(string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -3473,7 +3473,9 @@ public partial class MainWindow : Window
                 VkTestFormatInfo.Text = "MP3 · ожидание данных потока";
                 _vkTestAsioOutput.Start(url,
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
-                    sourceName: yandexMusic ? "Яндекс Музыка" : "VK");
+                    sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
+                    useRangeSeek: yandexMusic,
+                    durationSeconds: yandexMusic ? yandexDurationSeconds : 0);
                 try
                 {
                     await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20));
@@ -3657,7 +3659,7 @@ public partial class MainWindow : Window
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackId = "yandex_" + track.Id;
         _vkPendingTrackCompletion?.TrySetCanceled();
-        await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true);
+        await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true, yandexDurationSeconds: track.Duration);
         if (generation != _vkPendingTrackGeneration) return;
 
         _vkCurrentStreamUrl = streamUrl;
