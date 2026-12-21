@@ -14,8 +14,8 @@ namespace VKMusicDesktop;
 internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposable
 {
     private const string ApiBase = "https://api.music.yandex.net";
-    private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
-    private const string FileInfoCodecs = "flac,flac-mp4,mp3,aac,he-aac,aac-mp4,he-aac-mp4";
+    private const string FileInfoSecret = "p93jhgh689SBReK6ghtw62";
+    private const string FileInfoCodecs = "flac,flac-mp4,aac-mp4,he-aac-mp4,aac,he-aac,mp3";
     private const string ApiClientHeader = "YandexMusicAndroid/24023621";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
@@ -266,7 +266,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 try
                 {
                     using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
-                        ct: ct, clientHeader: DesktopClientHeader, webRequest: false);
+                        ct: ct, clientHeader: ApiClientHeader, webRequest: false);
                     JsonElement result = GetResult(doc.RootElement);
                     JsonElement downloadInfo = result;
                     if (result.ValueKind == JsonValueKind.Object &&
@@ -700,7 +700,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             id = track.Id,
             albumId = track.ContextId
         }).ToArray();
-        string diff = JsonSerializer.Serialize(new { op = "insert", at = 0, tracks = references });
+        string diff = JsonSerializer.Serialize(new { diff = new { op = "insert", at = 0, tracks = references } });
         await SendFormAsync($"/users/{Uri.EscapeDataString(_uid)}/playlists/{Uri.EscapeDataString(playlistId)}/change-relative",
             new Dictionary<string, string> { ["diff"] = diff, ["revision"] = revision }, cancellationToken);
         return new PlaylistSaveResult(true, tracks.Count, "Плейлист создан и заполнен.");
