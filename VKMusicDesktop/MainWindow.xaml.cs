@@ -3469,7 +3469,7 @@ public partial class MainWindow : Window
                     }));
                 };
 
-                VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source=VK_HTTP_MP3 decoder=NAudio.ACM output=isolated_ASIO_host");
+                VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={(yandexMusic ? "YANDEX" : "VK")}_HTTP_MP3 decoder=NAudio.ACM output=isolated_ASIO_host");
                 VkTestFormatInfo.Text = "MP3 · ожидание данных потока";
                 _vkTestAsioOutput.Start(url,
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
@@ -3525,7 +3525,7 @@ public partial class MainWindow : Window
         }
         finally { _standardPlayerGate.Release(); }
 
-        _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation);
+        _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation, yandexMusic ? "Яндекс" : "VK");
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
@@ -3542,7 +3542,7 @@ public partial class MainWindow : Window
         catch { return "системное устройство по умолчанию"; }
     }
 
-    private async Task InspectVkTestMediaAsync(Media media, long generation)
+    private async Task InspectVkTestMediaAsync(Media media, long generation, string providerName)
     {
         try
         {
@@ -3571,8 +3571,8 @@ public partial class MainWindow : Window
                 if (_vkCurrentPlaybackGeneration == generation)
                     VkTestFormatInfo.Text = details;
             }));
-            WriteDiagnostic("VK stream format: " + details);
-            VkTestLog("STREAM_FORMAT " + details);
+            WriteDiagnostic(providerName + " stream format: " + details);
+            VkTestLog(providerName.ToUpperInvariant() + "_STREAM_FORMAT " + details);
         }
         catch (Exception ex)
         {
@@ -3581,8 +3581,8 @@ public partial class MainWindow : Window
                 if (_vkCurrentPlaybackGeneration == generation)
                     VkTestFormatInfo.Text = "Поток подключён; анализ формата: " + ex.Message;
             }));
-            WriteDiagnostic("VK media parse: " + ex);
-            VkTestLog("LIBVLC_PARSE_EXCEPTION " + ex);
+            WriteDiagnostic(providerName + " media parse: " + ex);
+            VkTestLog(providerName.ToUpperInvariant() + "_LIBVLC_PARSE_EXCEPTION " + ex);
         }
     }
 
@@ -3937,7 +3937,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) || _vkPlaybackStopped) return;
         ratio = Math.Clamp(ratio, 0, 1);
         double duration = _vkCurrentTrackDurationSeconds;
-        if (duration <= 0) { StatusText.Text = "VK не сообщил длительность трека — перемотка недоступна."; return; }
+        if (duration <= 0) { StatusText.Text = "Сервис не сообщил длительность трека — перемотка недоступна."; return; }
         double targetSeconds = duration * ratio;
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
             _ = SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
@@ -3985,7 +3985,7 @@ public partial class MainWindow : Window
             _vkCurrentTrackArtist = "";
             _vkCurrentTrackDurationSeconds = 0;
             if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
-            if (VkTestNowPlaying is not null) VkTestNowPlaying.Text = "Выберите трек в VK";
+            if (VkTestNowPlaying is not null) VkTestNowPlaying.Text = "Выберите трек";
         }
         var asioToStop = _vkTestAsioOutput;
         _vkTestAsioOutput = null;
