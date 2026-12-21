@@ -3596,11 +3596,13 @@ public partial class MainWindow : Window
                 {
                     string rateText = (sampleRate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz";
                     string bitrateText = "≈" + (bitRate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps";
-                    string channelText = channels == 1 ? "Mono" : "Stereo";
+                    string channelText = channels switch { 1 => "Mono", 2 => "Stereo", 6 => "5.1", 8 => "7.1", _ => channels + " ch" };
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (_vkCurrentPlaybackGeneration == generation)
-                            VkTestFormatInfo.Text = $"MP3 · {bitrateText} · {rateText} · {channelText}";
+                            VkTestFormatInfo.Text = yandexMusic
+                                ? $"LibVLC S16N · источник {rateText} · {channelText}"
+                                : $"MP3 · {bitrateText} · {rateText} · {channelText}";
                     }));
                 };
                 _vkTestPlayerOutputMode = "asio";
@@ -3636,7 +3638,10 @@ public partial class MainWindow : Window
                                 VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
                         }
                         else if (message.StartsWith("ASIO_PCM_FORMAT", StringComparison.Ordinal))
-                            VkTestFormatInfo.Text = "PCM FL32 · " + message;
+                            VkTestFormatInfo.Text = yandexMusic
+                                ? "LibVLC S16N → ASIO FL32 · " + message
+                                : qobuzMusic ? "Qobuz FL32 → ASIO FL32 · " + message
+                                : "PCM FL32 · " + message;
                         else if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
                             StatusText.Text = $"ASIO активен: PCM поступает напрямую в {_audioOutputSettings.AsioDriver}.";
                         else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
