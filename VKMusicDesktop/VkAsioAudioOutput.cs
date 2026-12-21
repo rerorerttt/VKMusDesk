@@ -424,7 +424,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             YandexAsioDiagnostics.WriteException("LIBVLC_PIPELINE_FAILED", ex, new
             {
                 generation = Volatile.Read(ref _generation),
-                callbacks = Interlocked.Read(ref _callbacks),
+                callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
                 frames = Interlocked.Read(ref _frames),
                 bytes = Interlocked.Read(ref _bytes)
             });
@@ -435,7 +435,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             YandexAsioDiagnostics.Write("LIBVLC_STOP_BEGIN", new
             {
                 generation = Volatile.Read(ref _generation),
-                callbacks = Interlocked.Read(ref _callbacks),
+                callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
                 frames = Interlocked.Read(ref _frames),
                 bytes = Interlocked.Read(ref _bytes)
             });
@@ -537,7 +537,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             YandexAsioDiagnostics.WriteException("PCM_CALLBACK_FAILED", ex, new
             {
                 generation = Volatile.Read(ref _generation),
-                callbacks = Interlocked.Read(ref _callbacks),
+                callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
                 last_pts = Interlocked.Read(ref _yandexLastPts)
             });
             ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
@@ -811,13 +811,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
                                 packet_bytes = packet.Data.Length,
                                 buffered_bytes = bufferedBytes,
                                 queue_depth = packets.CanCount ? packets.Count : -1,
-                                callbacks = Interlocked.Read(ref _callbacks),
+                                callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
                                 frames = Interlocked.Read(ref _frames)
                             });
                         }
                         if (isYandex && Stopwatch.GetTimestamp() >= nextYandexReport)
                         {
-                            long callbacks = Interlocked.Read(ref _callbacks);
+                            long callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0);
                             long queueWait = Interlocked.Read(ref _yandexQueueWaitTicks);
                             YandexAsioDiagnostics.Write("PCM_PIPE_PROGRESS", new
                             {
@@ -863,7 +863,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             {
                 LastError = ex.ToString();
                 if (isYandex)
-                    YandexAsioDiagnostics.WriteException("PIPE_WRITER_FAILED", ex, new { generation, callbacks = Interlocked.Read(ref _callbacks) });
+                    YandexAsioDiagnostics.WriteException("PIPE_WRITER_FAILED", ex, new { generation, callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0) });
                 ReportStatus("ASIO_PIPE_FAILED error=" + LastError);
             }
         }
@@ -904,7 +904,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             YandexAsioDiagnostics.Write("HOST_STOP_COMPLETE", new
             {
                 generation = Volatile.Read(ref _generation),
-                callbacks = Interlocked.Read(ref _callbacks),
+                callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
                 frames = Interlocked.Read(ref _frames),
                 bytes = Interlocked.Read(ref _bytes),
                 last_error_present = !string.IsNullOrWhiteSpace(LastError)
@@ -927,7 +927,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             $"hostRunning={(_host is { HasExited: false })} hostPid={(_host is { HasExited: false } ? _host.Id : 0)} " +
             $"pipeConnected={_pipe?.IsConnected ?? false} hostSampleRate={_hostSampleRate} queueDepth={queueDepth} " +
             $"writerTask={_writerTask?.Status.ToString() ?? "none"} decodeTask={_decodeTask?.Status.ToString() ?? "none"} " +
-            $"callbacks={Interlocked.Read(ref _callbacks)} receivedFrames={Interlocked.Read(ref _frames)} " +
+            $"callbacks={Interlocked.CompareExchange(ref _callbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} " +
             $"receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} " +
             $"maxCallbackMs={Interlocked.Read(ref _yandexMaxCallbackTicks) * 1000d / Stopwatch.Frequency:0.###} " +
             $"maxQueueWaitMs={Interlocked.Read(ref _yandexMaxQueueWaitTicks) * 1000d / Stopwatch.Frequency:0.###} " +
@@ -942,7 +942,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 YandexAsioDiagnostics.Write("PLAYBACK_STOP_REQUEST", new
                 {
                     generation = Volatile.Read(ref _generation),
-                    callbacks = Interlocked.Read(ref _callbacks),
+                    callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
                     frames = Interlocked.Read(ref _frames),
                     bytes = Interlocked.Read(ref _bytes),
                     decode_task_status = _decodeTask?.Status.ToString() ?? "none"
