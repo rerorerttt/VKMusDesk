@@ -343,8 +343,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
             libVlc = new LibVLC("--no-video");
             player = new LibVLCSharp.Shared.MediaPlayer(libVlc);
             _decoderPlayer = player;
-            player.SetAudioCallbacks(ReceiveLibVlcAudio, null, null, FlushLibVlcAudio, null);
-            player.SetAudioFormatCallback(ConfigureLibVlcAudio, null);
+            LibVLCSharp.Shared.MediaPlayer.LibVLCAudioPlayCb playCallback =
+                (data, samples, count, pts) => ReceiveLibVlcAudio(samples, count, token);
+            LibVLCSharp.Shared.MediaPlayer.LibVLCAudioFlushCb flushCallback =
+                (_, _) => { if (!token.IsCancellationRequested) QueueCommand(-3); };
+            LibVLCSharp.Shared.MediaPlayer.LibVLCAudioSetupCb setupCallback =
+                (ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels) =>
+                    ConfigureLibVlcAudio(ref opaque, ref format, ref rate, ref channels, token);
+            player.SetAudioCallbacks(playCallback, null, null, flushCallback, null);
+            player.SetAudioFormatCallback(setupCallback, null);
             player.EndReached += (_, _) => completion.TrySetResult(true);
             player.EncounteredError += (_, _) => completion.TrySetException(
                 new InvalidOperationException("LibVLC не смог получить или декодировать поток Яндекс Музыки."));
@@ -385,10 +392,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
-    private int ConfigureLibVlcAudio(ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels)
+    private int ConfigureLibVlcAudio(ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels, CancellationToken token)
     {
         try
         {
+            token.ThrowIfCancellationRequested();
             if (format == IntPtr.Zero)
                 throw new InvalidOperationException("LibVLC не передал буфер описания PCM-формата.");
             if (rate < 8000 || rate > 384000)
@@ -408,12 +416,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
-    private void ReceiveLibVlcAudio(IntPtr data, IntPtr samples, uint count, long pts)
+    private void ReceiveLibVlcAudio(IntPtr samples, uint count, CancellationToken token)
     {
         try
         {
             if (samples == IntPtr.Zero || count == 0) return;
-            CancellationToken token = _playbackCts?.Token ?? CancellationToken.None;
             token.ThrowIfCancellationRequested();
             long byteCount = (long)count * 2 * sizeof(float);
             if (byteCount <= 0 || byteCount > 4 * 1024 * 1024)
@@ -434,14 +441,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 ReportStatus("ASIO_PCM_PROGRESS callbacks=" + packetCount + " frames=" + Interlocked.Read(ref _frames) + " bytes=" + Interlocked.Read(ref _bytes) + " dropped=" + Interlocked.Read(ref _dropped) + " decoder=LibVLC");
         }
         catch (OperationCanceledException) { }
+        catch (Exception) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             LastError = ex.ToString();
             ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
         }
     }
-
-    private void FlushLibVlcAudio(IntPtr data, long pts) => QueueCommand(-3);
 
     private static HttpRequestMessage CreateStreamRequest(string url, string referrer)
     {
