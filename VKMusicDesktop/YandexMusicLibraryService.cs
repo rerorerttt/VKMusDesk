@@ -14,10 +14,12 @@ namespace VKMusicDesktop;
 internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposable
 {
     private const string ApiBase = "https://api.music.yandex.net";
-    private const string FileInfoSecret = "p93jhgh689SBReK6ghtw62";
+    private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
     private const string FileInfoCodecs = "flac,flac-mp4,aac-mp4,he-aac-mp4,aac,he-aac,mp3";
     private const string ApiClientHeader = "YandexMusicAndroid/24023621";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
+    // /get-file-info validates the signed request against this exact desktop client identity.
+    private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.95.0";
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
     private string _token;
@@ -316,59 +318,42 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
     {
-        // The shared VLC player consumes a normal media URL; encraw requires AES-CTR decryption.
+        // /get-file-info requires the Windows desktop signing key and its matching
+        // X-Yandex-Music-Client header. The Android key/header pair is not valid here.
+        // raw returns an ordinary stream that LibVLC can consume without AES-CTR.
         const string transport = "raw";
-        string lastError = "";
+        const string quality = "lossless";
+        ct.ThrowIfCancellationRequested();
+
         long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        foreach (string quality in new[] { "lossless", "nq", "lq" })
-        {
-            string signingText = ts.ToString(CultureInfo.InvariantCulture) + track.Id + quality +
-                FileInfoCodecs.Replace(",", "", StringComparison.Ordinal) + transport;
-            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
-            string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
-            string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
-            for (int attempt = 0; attempt < 10; attempt++)
-            {
-                ct.ThrowIfCancellationRequested();
-                try
-                {
-                    using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
-                        ct: ct, clientHeader: ApiClientHeader, webRequest: false);
-                    JsonElement result = GetResult(doc.RootElement);
-                    JsonElement downloadInfo = result;
-                    if (result.ValueKind == JsonValueKind.Object &&
-                        result.TryGetProperty("downloadInfo", out JsonElement nestedDownloadInfo) &&
-                        nestedDownloadInfo.ValueKind == JsonValueKind.Object)
-                        downloadInfo = nestedDownloadInfo;
+        string signingText = ts.ToString(CultureInfo.InvariantCulture) + track.Id + quality +
+            FileInfoCodecs.Replace(",", "", StringComparison.Ordinal) + transport;
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
+        string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
+        string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
 
-                    string responseTrackId = FindString(downloadInfo, "trackId");
-                    // trackId is optional in the current FileInfo response model.
-                    // If supplied, it must match the requested track; if omitted,
-                    // the signed request itself remains bound to track.Id.
-                    if (!string.IsNullOrWhiteSpace(responseTrackId) &&
-                        !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
-                    {
-                        lastError = "Яндекс вернул аудиопоток для другого ID трека.";
-                        await Task.Delay(150, ct);
-                        continue;
-                    }
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
+            ct: ct, clientHeader: FileInfoClientHeader, webRequest: false);
+        JsonElement result = GetResult(doc.RootElement);
+        JsonElement downloadInfo = result;
+        if (result.ValueKind == JsonValueKind.Object &&
+            result.TryGetProperty("downloadInfo", out JsonElement nestedDownloadInfo) &&
+            nestedDownloadInfo.ValueKind == JsonValueKind.Object)
+            downloadInfo = nestedDownloadInfo;
 
-                    string url = FindString(downloadInfo, "url");
-                    if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(downloadInfo, out string found)) url = found;
-                    string codec = FindString(downloadInfo, "codec");
-                    if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
-                        return track with { StreamUrl = url, StreamCodec = codec };
-                    lastError = "ответ не содержит HTTPS URL";
-                    break;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    lastError = ex.Message;
-                    break;
-                }
-            }
-        }
-        throw new InvalidOperationException("Не удалось получить прямой поток Яндекс Музыки: " + lastError);
+        string responseTrackId = FindString(downloadInfo, "trackId");
+        if (!string.IsNullOrWhiteSpace(responseTrackId) &&
+            !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
+            throw new InvalidOperationException("Яндекс вернул аудиопоток для другого ID трека.");
+
+        string url = FindString(downloadInfo, "url");
+        if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(downloadInfo, out string found))
+            url = found;
+        string codec = FindString(downloadInfo, "codec");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Ответ Яндекса не содержит допустимый HTTPS URL аудиопотока.");
+
+        return track with { StreamUrl = url, StreamCodec = codec };
     }
 
     private static string GetRotorQueueId(VkMusicTrack track) =>
@@ -461,37 +446,50 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         }
 
     private static void CollectLikedTracks230(JsonElement node, List<VkMusicTrack> tracks, HashSet<string> seen)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
         {
-            if (node.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in node.EnumerateArray()) CollectLikedTracks230(item, tracks, seen);
-                return;
-            }
-            if (node.ValueKind != JsonValueKind.Object) return;
-            if (node.TryGetProperty("track", out var nestedTrack) && nestedTrack.ValueKind == JsonValueKind.Object)
-            {
-                CollectLikedTracks230(nestedTrack, tracks, seen);
-                return;
-            }
-            string id = FindDirect230(node, "id", "trackId");
-            string title = FindDirect230(node, "title", "name");
-            string durationText = FindDirect230(node, "durationMs", "duration");
-            if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title))
-            {
-                string artist = "";
-                if (node.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
-                    artist = string.Join(", ", artists.EnumerateArray().Select(a => FindDirect230(a, "name")).Where(x => x.Length > 0));
-                double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : 0;
-                if (duration > 10000) duration /= 1000d;
-                string cover = FindString(node, "coverUri", "ogImage");
-                if (cover.StartsWith("//")) cover = "https://" + cover;
-                cover = cover.Replace("%%", "400x400", StringComparison.Ordinal);
-                if (seen.Add(id)) tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover));
-            }
-            foreach (JsonProperty p in node.EnumerateObject())
-                if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectLikedTracks230(p.Value, tracks, seen);
+            foreach (var item in node.EnumerateArray()) CollectLikedTracks230(item, tracks, seen);
+            return;
         }
+        if (node.ValueKind != JsonValueKind.Object) return;
+        if (node.TryGetProperty("track", out var nestedTrack) && nestedTrack.ValueKind == JsonValueKind.Object)
+        {
+            CollectLikedTracks230(nestedTrack, tracks, seen);
+            return;
+        }
+
+        string id = FindDirect230(node, "id", "trackId");
+        string title = FindDirect230(node, "title", "name");
+        string durationText = FindDirect230(node, "durationMs", "duration");
+        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title))
+        {
+            string artist = "";
+            if (node.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
+                artist = string.Join(", ", artists.EnumerateArray().Select(a => FindDirect230(a, "name")).Where(x => x.Length > 0));
+            double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : 0;
+            if (duration > 10000) duration /= 1000d;
+            string cover = FindString(node, "coverUri", "ogImage");
+            if (cover.StartsWith("//")) cover = "https://" + cover;
+            cover = cover.Replace("%%", "400x400", StringComparison.Ordinal);
+
+            // Keep the album context returned by Yandex. A track can have distinct
+            // album editions; collapsing them by bare track ID loses that identity.
+            string albumId = FindDirect230(node, "albumId");
+            if (string.IsNullOrWhiteSpace(albumId) &&
+                node.TryGetProperty("albums", out JsonElement albumArray) &&
+                albumArray.ValueKind == JsonValueKind.Array && albumArray.GetArrayLength() > 0)
+                albumId = FindDirect230(albumArray[0], "id");
+
+            string identity = id + ":" + albumId;
+            if (seen.Add(identity))
+                tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
+        }
+        foreach (JsonProperty p in node.EnumerateObject())
+            if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+                CollectLikedTracks230(p.Value, tracks, seen);
+    }
 
     private static string FindDirect230(JsonElement node, params string[] names)
         {
