@@ -1157,7 +1157,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 durationValue > 0;
             bool hasTrackShape = track.TryGetProperty("artists", out JsonElement trackArtists) &&
                 trackArtists.ValueKind == JsonValueKind.Array &&
-                ((track.TryGetProperty("albums", out JsonElement trackAlbums) && trackAlbums.ValueKind == JsonValueKind.Array) ||
+                ((track.TryGetProperty("albums", out JsonElement albumsForShape) && albumsForShape.ValueKind == JsonValueKind.Array) ||
                  track.TryGetProperty("available", out _) || track.TryGetProperty("durationMs", out _));
             if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || (!hasDuration && !hasTrackShape))
                 continue;
@@ -1178,9 +1178,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                     if (!string.Equals(FindDirect(trackAlbum, "id"), albumId, StringComparison.Ordinal)) continue;
                     cover = FindDirect(trackAlbum, "coverUri", "ogImage");
                     if (string.IsNullOrWhiteSpace(cover) &&
-                        trackAlbum.TryGetProperty("cover", out JsonElement albumCover) &&
-                        albumCover.ValueKind == JsonValueKind.Object)
-                        cover = FindDirect(albumCover, "uri");
+                        trackAlbum.TryGetProperty("cover", out JsonElement nestedCover) &&
+                        nestedCover.ValueKind == JsonValueKind.Object)
+                        cover = FindDirect(nestedCover, "uri");
                     break;
                 }
             }
