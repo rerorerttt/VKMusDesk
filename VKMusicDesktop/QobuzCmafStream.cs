@@ -218,7 +218,7 @@ internal sealed class QobuzCmafStream : Stream
                     {
                         if (trackKey is null || trackKey.Length != 16)
                             throw new CryptographicException("Qobuz returned encrypted audio without a usable track key.");
-                        Array.Clear(iv);
+                        Array.Clear(iv, 0, iv.Length);
                         data.AsSpan(entry + 8, 8).CopyTo(iv);
                         DecryptAesCtr(data.AsSpan(sampleOffset, sampleSize), trackKey, iv);
                     }
