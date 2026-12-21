@@ -370,7 +370,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         Media? media = null;
         LibVLCSharp.Shared.MediaPlayer? player = null;
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var formatReady = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var formatReady = new TaskCompletionSource<(int SampleRate, uint SourceChannels)>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = token.Register(() =>
         {
             completion.TrySetCanceled(token);
@@ -393,6 +393,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     ConfigureLibVlcAudio(ref opaque, ref format, ref rate, ref channels, token, formatReady);
             player.SetAudioCallbacks(playCallback, null, null, flushCallback, null);
             player.SetAudioFormatCallback(setupCallback, null);
+            YandexAsioDiagnostics.Write("LIBVLC_AUDIO_CALLBACKS_REGISTERED", new
+            {
+                generation = Volatile.Read(ref _generation),
+                source_rate_policy = "preserve",
+                channel_policy = "stereo-downmix",
+                pcm_callback_format = "S16N"
+            });
             player.EndReached += (_, _) =>
             {
                 YandexAsioDiagnostics.Write("LIBVLC_END_REACHED", new { generation = Volatile.Read(ref _generation) });
@@ -414,15 +421,24 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 throw new InvalidOperationException("LibVLC не смог запустить поток Яндекс Музыки.");
             YandexAsioDiagnostics.Write("LIBVLC_PLAY_RETURNED_TRUE", new { generation = Volatile.Read(ref _generation) });
 
-            int sourceRate = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+            var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+            YandexAsioDiagnostics.Write("PCM_FORMAT_ACCEPTED", new
+            {
+                generation = Volatile.Read(ref _generation),
+                decoder_format = "S16N",
+                pipe_format = "FL32",
+                source_rate = pcmFormat.SampleRate,
+                source_channels = pcmFormat.SourceChannels,
+                output_channels = 2
+            });
             YandexAsioDiagnostics.Write("PCM_FORMAT_READY_FOR_HOST", new
             {
                 generation = Volatile.Read(ref _generation),
-                source_rate = sourceRate,
+                source_rate = pcmFormat.SampleRate,
                 output_channels = 2,
                 queue_capacity_packets = 512
             });
-            StartHost(sourceRate, 2, Volatile.Read(ref _generation));
+            StartHost(pcmFormat.SampleRate, 2, Volatile.Read(ref _generation));
             ReportStatus("ASIO_DECODER_READY decoder=LibVLC source=Yandex sourceFormat=S16N-stereo pipeFormat=FL32-stereo");
             await completion.Task.ConfigureAwait(false);
             if (!token.IsCancellationRequested)
@@ -473,17 +489,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
         ref uint rate,
         ref uint channels,
         CancellationToken token,
-        TaskCompletionSource<int> formatReady)
+        TaskCompletionSource<(int SampleRate, uint SourceChannels)> formatReady)
     {
         uint sourceChannels = channels;
         uint sourceRate = rate;
-        YandexAsioDiagnostics.Write("PCM_FORMAT_CALLBACK_BEGIN", new
-        {
-            generation = Volatile.Read(ref _generation),
-            source_rate = sourceRate,
-            source_channels = sourceChannels,
-            format_pointer_present = format != IntPtr.Zero
-        });
         try
         {
             token.ThrowIfCancellationRequested();
@@ -491,33 +500,16 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 throw new InvalidDataException("LibVLC вернул неподдерживаемую частоту PCM: " + rate + " Hz.");
 
             // Keep LibVLC's native S16N callback format. Do not write through its
-            // native format pointer: the official LibVLCSharp callback sample also
+            // native format pointer; the official LibVLCSharp callback sample also
             // leaves it untouched and consumes signed 16-bit PCM.
             // Keep the decoded source sample rate; request stereo downmix only.
             channels = 2;
-            YandexAsioDiagnostics.Write("PCM_FORMAT_ACCEPTED", new
-            {
-                generation = Volatile.Read(ref _generation),
-                decoder_format = "S16N",
-                pipe_format = "FL32",
-                source_rate = sourceRate,
-                source_channels = sourceChannels,
-                output_channels = channels
-            });
-            formatReady.TrySetResult((int)sourceRate);
+            formatReady.TrySetResult(((int)sourceRate, sourceChannels));
             return 0;
         }
         catch (Exception ex)
         {
-            LastError = ex.ToString();
             formatReady.TrySetException(ex);
-            YandexAsioDiagnostics.WriteException("PCM_FORMAT_CALLBACK_FAILED", ex, new
-            {
-                generation = Volatile.Read(ref _generation),
-                requested_rate = sourceRate,
-                requested_channels = sourceChannels
-            });
-            ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
             return -1;
         }
     }
