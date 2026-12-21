@@ -228,8 +228,9 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         try
         {
             _loginButton.IsEnabled = false;
-            _status.Text = "Подключение к Qobuz…";
-            string account = await _service.LoginAsync(dialog.Email, dialog.Password);
+            _status.Text = "Завершение авторизации Qobuz…";
+            string account = await _service.CompleteOAuthAsync(
+                dialog.AuthorizationCode, dialog.PrivateKey);
             _accountStatus.Text = "Подключён: " + account;
             _loginButton.Content = "Сменить аккаунт";
             _status.Text = "Авторизация успешна";
@@ -455,70 +456,106 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
 
 internal sealed class QobuzLoginDialog : Window
 {
-    private readonly TextBox _email = new();
-    private readonly PasswordBox _password = new();
-
-    public string Email => _email.Text.Trim();
-    public string Password => _password.Password;
+    private readonly Microsoft.Web.WebView2.Wpf.WebView2 _browser = new();
+    private readonly TextBlock _status = new();
+    public string AuthorizationCode { get; private set; } = "";
+    public string PrivateKey { get; private set; } = "";
 
     public QobuzLoginDialog()
     {
         Title = "Вход в Qobuz";
-        Width = 390;
-        Height = 245;
-        ResizeMode = ResizeMode.NoResize;
+        Width = 900;
+        Height = 680;
+        MinWidth = 640;
+        MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = new SolidColorBrush(Color.FromRgb(22, 22, 22));
         Foreground = Brushes.White;
         ShowInTaskbar = false;
 
-        var root = new Grid { Margin = new Thickness(20) };
-        for (int i = 0; i < 4; i++)
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var root = new Grid { Margin = new Thickness(12) };
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(22, 22, 22);
+        Grid.SetRow(_browser, 0);
+        root.Children.Add(_browser);
 
-        root.Children.Add(new TextBlock
+        var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
+        _status.Text = "Войдите в свой аккаунт Qobuz в открывшемся окне.";
+        _status.Foreground = new SolidColorBrush(Color.FromRgb(175, 175, 175));
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        footer.Children.Add(_status);
+        var cancel = new Button
         {
-            Text = "Электронная почта Qobuz",
-            Foreground = Brushes.White,
-            Margin = new Thickness(0, 0, 0, 5)
-        });
-        _email.Margin = new Thickness(0, 0, 0, 12);
-        _email.Padding = new Thickness(7);
-        _email.Background = new SolidColorBrush(Color.FromRgb(38, 38, 38));
-        _email.Foreground = Brushes.White;
-        _email.BorderBrush = new SolidColorBrush(Color.FromRgb(70, 70, 70));
-        Grid.SetRow(_email, 1);
-        root.Children.Add(_email);
-
-        var passwordLabel = new TextBlock { Text = "Пароль", Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 5) };
-        Grid.SetRow(passwordLabel, 2);
-        root.Children.Add(passwordLabel);
-        _password.Margin = new Thickness(0, 0, 0, 14);
-        _password.Padding = new Thickness(7);
-        _password.Background = new SolidColorBrush(Color.FromRgb(38, 38, 38));
-        _password.Foreground = Brushes.White;
-        _password.BorderBrush = new SolidColorBrush(Color.FromRgb(70, 70, 70));
-        Grid.SetRow(_password, 3);
-        root.Children.Add(_password);
-
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "Отмена", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
-        cancel.Click += (_, _) => DialogResult = false;
-        var login = new Button { Content = "Войти", Padding = new Thickness(12, 6, 12, 6), IsDefault = true };
-        login.Click += (_, _) =>
-        {
-            if (Email.Length == 0 || Password.Length == 0)
-            {
-                MessageBox.Show("Введите почту и пароль.", "Qobuz", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-            DialogResult = true;
+            Content = "Отмена",
+            Padding = new Thickness(14, 7, 14, 7),
+            Margin = new Thickness(12, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Right
         };
-        buttons.Children.Add(cancel);
-        buttons.Children.Add(login);
-        Grid.SetRow(buttons, 4);
-        root.Children.Add(buttons);
+        cancel.Click += (_, _) => DialogResult = false;
+        DockPanel.SetDock(cancel, Dock.Right);
+        footer.Children.Add(cancel);
+        Grid.SetRow(footer, 1);
+        root.Children.Add(footer);
         Content = root;
+
+        Loaded += async (_, _) => await InitializeBrowserAsync();
+    }
+
+    private async Task InitializeBrowserAsync()
+    {
+        try
+        {
+            await _browser.EnsureCoreWebView2Async();
+            _browser.CoreWebView2.NavigationStarting += (_, args) =>
+            {
+                if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out Uri? callback) ||
+                    !string.Equals(callback.Scheme, "qobuzapp", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                args.Cancel = true;
+                var values = ParseQuery(callback.Query);
+                foreach (var pair in ParseQuery(callback.Fragment))
+                    values[pair.Key] = pair.Value;
+                AuthorizationCode = Get(values, "code", "code_autorisation", "authorization_code");
+                PrivateKey = Get(values, "private_key", "privateKey");
+                if (AuthorizationCode.Length == 0 || PrivateKey.Length == 0)
+                {
+                    _status.Text = "Qobuz вернул неполный OAuth callback.";
+                    return;
+                }
+                _status.Text = "Авторизация завершена. Подключение…";
+                DialogResult = true;
+            };
+            string redirect = Uri.EscapeDataString("qobuzapp://discover");
+            string loginUrl = "https://www.qobuz.com/signin/oauth?ext_app_id=304027809&redirect_url=" + redirect;
+            _browser.CoreWebView2.Navigate(loginUrl);
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось открыть страницу входа Qobuz: " + ex.Message;
+        }
+    }
+
+    private static Dictionary<string, string> ParseQuery(string value)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string part in (value ?? "").TrimStart('?', '#').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int separator = part.IndexOf('=');
+            string key = separator < 0 ? part : part[..separator];
+            string item = separator < 0 ? "" : part[(separator + 1)..];
+            result[Uri.UnescapeDataString(key.Replace("+", " "))] =
+                Uri.UnescapeDataString(item.Replace("+", " "));
+        }
+        return result;
+    }
+
+    private static string Get(Dictionary<string, string> values, params string[] keys)
+    {
+        foreach (string key in keys)
+            if (values.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value))
+                return value;
+        return "";
     }
 }
