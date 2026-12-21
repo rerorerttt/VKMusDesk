@@ -193,7 +193,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 ["track-ids"] = string.Join(",", page.Select(reference => reference.ApiId))
             }, ct);
 
-        List<VkMusicTrack> parsed = ParseTracks(GetResult(fullTracksDocument.RootElement));
+        List<VkMusicTrack> parsed = ParseTracks(GetResult(fullTracksDocument.RootElement), preserveAlbumVariants: true);
         var byIdentity = parsed.GroupBy(track => track.Id + ":" + (track.ContextId ?? ""), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var byId = parsed.GroupBy(track => track.Id, StringComparer.Ordinal)
@@ -425,25 +425,26 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             foreach (var item in node.EnumerateArray()) CollectTrackIds(item, ids);
     }
 
-    private static List<VkMusicTrack> ParseTracks(JsonElement node)
+    private static List<VkMusicTrack> ParseTracks(JsonElement node, bool preserveAlbumVariants = false)
     {
         var tracks = new List<VkMusicTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        CollectTracks(node, tracks, seen);
+        CollectTracks(node, tracks, seen, preserveAlbumVariants);
         return tracks;
     }
 
-    private static void CollectTracks(JsonElement node, List<VkMusicTrack> tracks, HashSet<string> seen)
+    private static void CollectTracks(JsonElement node, List<VkMusicTrack> tracks,
+        HashSet<string> seen, bool preserveAlbumVariants = false)
     {
         if (node.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in node.EnumerateArray()) CollectTracks(item, tracks, seen);
+            foreach (var item in node.EnumerateArray()) CollectTracks(item, tracks, seen, preserveAlbumVariants);
             return;
         }
         if (node.ValueKind != JsonValueKind.Object) return;
         if (node.TryGetProperty("track", out var nestedTrack) && nestedTrack.ValueKind == JsonValueKind.Object)
         {
-            CollectTracks(nestedTrack, tracks, seen);
+            CollectTracks(nestedTrack, tracks, seen, preserveAlbumVariants);
             return;
         }
         string id = FindDirect(node, "id", "trackId");
@@ -480,11 +481,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             if (string.IsNullOrWhiteSpace(albumId) && node.TryGetProperty("albums", out var albumArray) &&
                 albumArray.ValueKind == JsonValueKind.Array && albumArray.GetArrayLength() > 0)
                 albumId = FindDirect(albumArray[0], "id");
-            if (seen.Add(id))
+            string identity = preserveAlbumVariants ? id + ":" + albumId : id;
+            if (seen.Add(identity))
                 tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
         }
         foreach (JsonProperty p in node.EnumerateObject())
-            if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen);
+            if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen, preserveAlbumVariants);
     }
 
     private static string FindDirect(JsonElement node, params string[] names)
@@ -569,7 +571,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             all.AddRange(batch);
             if (batch.Count < 200) break;
         }
-        return all.GroupBy(t => t.Id, StringComparer.Ordinal).Select(g => g.First()).ToArray();
+        return all.GroupBy(t => t.Id + ":" + t.ContextId, StringComparer.Ordinal).Select(g => g.First()).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetRecentTracksAsync(int maximumCount = 1000, CancellationToken cancellationToken = default)
