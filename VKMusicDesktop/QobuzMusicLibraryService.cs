@@ -19,7 +19,6 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     // in qobuz.md. They identify the API client; the user's access token is stored separately.
     private const string DefaultAppId = "312369995";
     private const string DefaultAppSecret = "e79f8b9be485692b0e5f9dd895826368";
-    private const string AppVersion = "9.7.0.3";
     private static readonly string TokenPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusDesk", "Qobuz", "auth-token.bin");
@@ -28,7 +27,6 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     private string _appId = DefaultAppId;
     private string _appSecret = DefaultAppSecret;
     private string _token = "";
-    private sealed record StoredCredentials(string AppId, string AppSecret, string Token);
     private string _userId = "";
     private string _displayName = "";
     private string _sessionId = "";
@@ -53,12 +51,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             Timeout = TimeSpan.FromSeconds(30)
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "Dalvik/2.1.0 (Linux; U; Android 9; Nexus 6P Build/PQ3A.190801.002) QobuzMobileAndroid/9.7.0.3-b26022717");
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-App-Id", AppId);
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-App-Version", AppVersion);
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Device-Platform", "android");
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Device-Model", "Nexus 6P");
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Device-Os-Version", "9");
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36");
         TryLoadToken();
     }
 
