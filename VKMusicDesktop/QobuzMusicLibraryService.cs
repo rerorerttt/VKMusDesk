@@ -201,7 +201,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         int offset = 0, int limit = 100, CancellationToken cancellationToken = default)
     {
         using JsonDocument doc = await SendJsonAsync(HttpMethod.Get,
-            "/favorite/getUserFavorites?type=tracks&limit=" + Math.Clamp(limit, 1, 500) +
+            "/favorite/getUserFavorites?user_id=" + Uri.EscapeDataString(_userId) +
+            "&type=tracks&limit=" + Math.Clamp(limit, 1, 500) +
             "&offset=" + Math.Max(0, offset), authenticated: true, cancellationToken: cancellationToken);
         JsonElement items = FindItems(doc.RootElement, "tracks");
         return ParseTracks(items);
@@ -211,7 +212,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         int offset = 0, int limit = 100, CancellationToken cancellationToken = default)
     {
         using JsonDocument doc = await SendJsonAsync(HttpMethod.Get,
-            "/favorite/getUserFavorites?type=albums&limit=" + Math.Clamp(limit, 1, 500) +
+            "/favorite/getUserFavorites?user_id=" + Uri.EscapeDataString(_userId) +
+            "&type=albums&limit=" + Math.Clamp(limit, 1, 500) +
             "&offset=" + Math.Max(0, offset), authenticated: true, cancellationToken: cancellationToken);
         JsonElement items = FindItems(doc.RootElement, "albums");
         return ParseAlbums(items);
@@ -221,7 +223,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         int offset = 0, int limit = 100, CancellationToken cancellationToken = default)
     {
         using JsonDocument doc = await SendJsonAsync(HttpMethod.Get,
-            "/playlist/getUserPlaylists?limit=" + Math.Clamp(limit, 1, 500) + "&offset=" + Math.Max(0, offset),
+            "/playlist/getUserPlaylists?user_id=" + Uri.EscapeDataString(_userId) +
+            "&filter=owner,subscriber&limit=" + Math.Clamp(limit, 1, 500) + "&offset=" + Math.Max(0, offset),
             authenticated: true, cancellationToken: cancellationToken);
         JsonElement items = FindItems(doc.RootElement, "playlists");
         return ParsePlaylists(items);
@@ -249,6 +252,92 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             authenticated: true, cancellationToken: cancellationToken);
         JsonElement items = FindItems(doc.RootElement, "tracks");
         return ParseTracks(items);
+    }
+
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetAllFavoriteTracksAsync(
+        int pageSize = 500, CancellationToken cancellationToken = default)
+    {
+        var all = new List<VkMusicTrack>();
+        int offset = 0;
+        int size = Math.Clamp(pageSize, 1, 500);
+        while (true)
+        {
+            IReadOnlyList<VkMusicTrack> page = await GetFavoriteTracksAsync(offset, size, cancellationToken);
+            if (page.Count == 0) break;
+            all.AddRange(page);
+            offset += page.Count;
+            if (page.Count < size) break;
+        }
+        return all;
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAllFavoriteAlbumsAsync(
+        int pageSize = 500, CancellationToken cancellationToken = default)
+    {
+        var all = new List<VkMusicPlaylist>();
+        int offset = 0;
+        int size = Math.Clamp(pageSize, 1, 500);
+        while (true)
+        {
+            IReadOnlyList<VkMusicPlaylist> page = await GetFavoriteAlbumsAsync(offset, size, cancellationToken);
+            if (page.Count == 0) break;
+            all.AddRange(page);
+            offset += page.Count;
+            if (page.Count < size) break;
+        }
+        return all;
+    }
+
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAllMyPlaylistsAsync(
+        int pageSize = 500, CancellationToken cancellationToken = default)
+    {
+        var all = new List<VkMusicPlaylist>();
+        int offset = 0;
+        int size = Math.Clamp(pageSize, 1, 500);
+        while (true)
+        {
+            IReadOnlyList<VkMusicPlaylist> page = await GetMyPlaylistsAsync(offset, size, cancellationToken);
+            if (page.Count == 0) break;
+            all.AddRange(page);
+            offset += page.Count;
+            if (page.Count < size) break;
+        }
+        return all;
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetAllPlaylistTracksAsync(
+        string playlistId, int pageSize = 500, CancellationToken cancellationToken = default)
+    {
+        var all = new List<VkMusicTrack>();
+        int offset = 0;
+        int size = Math.Clamp(pageSize, 1, 500);
+        while (true)
+        {
+            IReadOnlyList<VkMusicTrack> page = await GetPlaylistTracksAsync(playlistId, offset, size, cancellationToken);
+            if (page.Count == 0) break;
+            all.AddRange(page);
+            offset += page.Count;
+            if (page.Count < size) break;
+        }
+        return all;
+    }
+
+    public async Task<IReadOnlyList<VkMusicTrack>> GetAllAlbumTracksAsync(
+        string albumId, int pageSize = 500, CancellationToken cancellationToken = default)
+    {
+        var all = new List<VkMusicTrack>();
+        int offset = 0;
+        int size = Math.Clamp(pageSize, 1, 500);
+        while (true)
+        {
+            IReadOnlyList<VkMusicTrack> page = await GetAlbumTracksAsync(albumId, offset, size, cancellationToken);
+            if (page.Count == 0) break;
+            all.AddRange(page);
+            offset += page.Count;
+            if (page.Count < size) break;
+        }
+        return all;
     }
 
     public async Task<VkMusicTrack> ResolvePlayableTrackAsync(
@@ -502,15 +591,29 @@ internal sealed class QobuzMusicLibraryService : IDisposable
 
     private static string ReadImageUrl(JsonElement item)
     {
-        if (!item.TryGetProperty("image", out JsonElement image)) return "";
-        if (image.ValueKind == JsonValueKind.String) return image.GetString() ?? "";
-        if (image.ValueKind != JsonValueKind.Object) return "";
-        foreach (string key in new[] { "large", "extralarge", "mega", "medium", "small", "thumbnail" })
-            if (image.TryGetProperty(key, out JsonElement value) &&
-                value.ValueKind == JsonValueKind.String &&
-                Uri.TryCreate(value.GetString(), UriKind.Absolute, out Uri? uri) &&
-                uri.Scheme == Uri.UriSchemeHttps)
-                return uri.ToString();
+        foreach (string property in new[] { "image", "images300", "images150", "images", "image_rectangle" })
+        {
+            if (!item.TryGetProperty(property, out JsonElement image)) continue;
+            if (image.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement candidate in image.EnumerateArray())
+                    if (candidate.ValueKind == JsonValueKind.String &&
+                        Uri.TryCreate(candidate.GetString(), UriKind.Absolute, out Uri? arrayUri) &&
+                        arrayUri.Scheme == Uri.UriSchemeHttps)
+                        return arrayUri.ToString();
+            }
+            if (image.ValueKind == JsonValueKind.String &&
+                Uri.TryCreate(image.GetString(), UriKind.Absolute, out Uri? directUri) &&
+                directUri.Scheme == Uri.UriSchemeHttps)
+                return directUri.ToString();
+            if (image.ValueKind == JsonValueKind.Object)
+                foreach (string key in new[] { "large", "extralarge", "mega", "medium", "small", "thumbnail" })
+                    if (image.TryGetProperty(key, out JsonElement value) &&
+                        value.ValueKind == JsonValueKind.String &&
+                        Uri.TryCreate(value.GetString(), UriKind.Absolute, out Uri? uri) &&
+                        uri.Scheme == Uri.UriSchemeHttps)
+                        return uri.ToString();
+        }
         return "";
     }
 
