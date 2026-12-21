@@ -41,7 +41,7 @@ internal sealed class YandexMusicWorkspace : VkMusicWorkspace, IDisposable
                 track, offset, count, diagnosticOperationId: operationId),
             statusChanged, service.ResolveTrackAsync, autoLoadOnLoaded: false, providerName: "Яндекс",
             providerFeedback: (track, eventType) => service.SendWaveFeedbackAsync(eventType, track.Id,
-                eventType == "trackFinished" ? track.Duration : 0))
+                eventType == "trackFinished" ? track.Duration : 0), embeddedProvider: true)
     {
         _service = service;
     }
