@@ -16,7 +16,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
     private const string FileInfoCodecs = "flac,flac-mp4,aac-mp4,he-aac-mp4,aac,he-aac,mp3";
-    private const string ApiClientHeader = "YandexMusicAndroid/24023621";
+    private const string AsioFileInfoCodecs = "mp3";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
     // /get-file-info validates the signed request against this exact desktop client identity.
     private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.95.0";
@@ -62,7 +62,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         EnsureToken();
         using var request = new HttpRequestMessage(HttpMethod.Post, ApiBase + path);
-        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", ApiClientHeader);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", DesktopClientHeader);
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
@@ -316,21 +316,21 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             payload, ct, clientHeader: DesktopClientHeader);
     }
 
-    public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
+    public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default, bool asioCompatible = false)
     {
-        // /get-file-info requires the Windows desktop signing key and its matching
-        // X-Yandex-Music-Client header. The Android key/header pair is not valid here.
-        // raw returns an ordinary stream that LibVLC can consume without AES-CTR.
+        // Windows desktop signing identity; never substitute Android or web-player keys.
+        // ASIO currently has a verified MP3-only decoder; LibVLC accepts Yandex raw codecs.
         const string transport = "raw";
-        const string quality = "lossless";
+        string quality = asioCompatible ? "nq" : "lossless";
+        string codecs = asioCompatible ? AsioFileInfoCodecs : FileInfoCodecs;
         ct.ThrowIfCancellationRequested();
 
         long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         string signingText = ts.ToString(CultureInfo.InvariantCulture) + track.Id + quality +
-            FileInfoCodecs.Replace(",", "", StringComparison.Ordinal) + transport;
+            codecs.Replace(",", "", StringComparison.Ordinal) + transport;
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
         string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
-        string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
+        string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(codecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
 
         using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
             ct: ct, clientHeader: FileInfoClientHeader, webRequest: false);
@@ -342,14 +342,16 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             downloadInfo = nestedDownloadInfo;
 
         string responseTrackId = FindString(downloadInfo, "trackId");
-        if (!string.IsNullOrWhiteSpace(responseTrackId) &&
+        if (string.IsNullOrWhiteSpace(responseTrackId) ||
             !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
-            throw new InvalidOperationException("Яндекс вернул аудиопоток для другого ID трека.");
+            throw new InvalidOperationException("Яндекс не подтвердил ID аудиопотока: ответ не соответствует выбранному треку.");
 
         string url = FindString(downloadInfo, "url");
-        if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(downloadInfo, out string found))
-            url = found;
-        string codec = FindString(downloadInfo, "codec");
+        string codec = FindString(downloadInfo, "codec").ToLowerInvariant();
+        if (asioCompatible && !string.Equals(codec, "mp3", StringComparison.Ordinal))
+            throw new InvalidOperationException("Яндекс не вернул MP3-поток, совместимый с выбранным ASIO-декодером.");
+        if (string.IsNullOrWhiteSpace(codec))
+            throw new InvalidOperationException("Яндекс не указал кодек аудиопотока.");
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Ответ Яндекса не содержит допустимый HTTPS URL аудиопотока.");
 
