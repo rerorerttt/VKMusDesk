@@ -39,13 +39,22 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
         string query, int count = 1000, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicTrack>();
-        string needle = query.Trim();
-        IReadOnlyList<VkMusicTrack> all = await GetAllMyTracksAsync(cancellationToken).ConfigureAwait(false);
-        return all.Where(track =>
-                track.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-                track.Artist.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-                track.ContextTitle.Contains(needle, StringComparison.OrdinalIgnoreCase))
-            .Take(Math.Clamp(count, 1, 5000)).ToArray();
+        HashSet<string> favoriteIds = new(
+            await _service.GetFavoriteTrackIdsAsync(cancellationToken).ConfigureAwait(false),
+            StringComparer.Ordinal);
+        if (favoriteIds.Count == 0) return Array.Empty<VkMusicTrack>();
+
+        var result = new List<VkMusicTrack>();
+        const int pageSize = 200;
+        int target = Math.Clamp(count, 1, 5000);
+        for (int offset = 0; result.Count < target; offset += pageSize)
+        {
+            IReadOnlyList<VkMusicTrack> page = await _service.SearchTracksAsync(
+                query, pageSize, offset, cancellationToken).ConfigureAwait(false);
+            result.AddRange(page.Where(track => favoriteIds.Contains(track.Id)));
+            if (page.Count < pageSize) break;
+        }
+        return result.Take(target).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> SearchMyTracksPreviewAsync(
@@ -215,9 +224,19 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsPreviewAsync(
-        string query, int count = 6, CancellationToken cancellationToken = default) =>
-        (await SearchMyPlaylistsAndAlbumsAsync(query, 2, cancellationToken).ConfigureAwait(false))
+        string query, int count = 6, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<VkMusicPlaylist>();
+        IReadOnlyList<VkMusicPlaylist> playlists = await SearchMyPlaylistsAsync(
+            query, 2, cancellationToken).ConfigureAwait(false);
+        HashSet<string> favoriteAlbumIds = new(
+            await _service.GetFavoriteAlbumIdsAsync(cancellationToken).ConfigureAwait(false),
+            StringComparer.Ordinal);
+        IReadOnlyList<VkMusicPlaylist> albumMatches = await _service.SearchAlbumsAsync(
+            query, 200, 0, cancellationToken).ConfigureAwait(false);
+        return playlists.Concat(albumMatches.Where(album => favoriteAlbumIds.Contains(album.Id)))
             .Take(Math.Clamp(count, 1, 50)).ToArray();
+    }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsAsync(
         string query, int maximumPages = 50, CancellationToken cancellationToken = default)
@@ -225,12 +244,19 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
         string needle = query.Trim();
         IReadOnlyList<VkMusicPlaylist> playlists = await SearchMyPlaylistsAsync(
             needle, maximumPages, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<VkMusicPlaylist> albums = await GetMyAlbumsAsync(
-            0, 1000, cancellationToken).ConfigureAwait(false);
-        return playlists.Concat(albums.Where(album =>
-                album.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-                album.Artist.Contains(needle, StringComparison.OrdinalIgnoreCase)))
-            .ToArray();
+        HashSet<string> favoriteAlbumIds = new(
+            await _service.GetFavoriteAlbumIdsAsync(cancellationToken).ConfigureAwait(false),
+            StringComparer.Ordinal);
+        var albums = new List<VkMusicPlaylist>();
+        const int pageSize = 200;
+        for (int offset = 0; offset < 10000; offset += pageSize)
+        {
+            IReadOnlyList<VkMusicPlaylist> page = await _service.SearchAlbumsAsync(
+                needle, pageSize, offset, cancellationToken).ConfigureAwait(false);
+            albums.AddRange(page.Where(album => favoriteAlbumIds.Contains(album.Id)));
+            if (page.Count < pageSize) break;
+        }
+        return playlists.Concat(albums).ToArray();
     }
 
     public Task<IReadOnlyList<VkMusicArtistMix>> GetArtistMixesAsync(
