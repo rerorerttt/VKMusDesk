@@ -1078,6 +1078,19 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         return "";
     }
 
+    private static string GetYandexTrackId(JsonElement node)
+    {
+        string id = FindDirect(node, "id", "trackId");
+        if (long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long numericId) && numericId > 0)
+            return id;
+
+        // Some playlist track models expose a zero placeholder in `id` while
+        // `realId` contains the actual playable Yandex track identifier.
+        string realId = FindDirect(node, "realId");
+        return long.TryParse(realId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long realNumericId) &&
+            realNumericId > 0 ? realId : id;
+    }
+
     private static List<VkMusicTrack> ParseTracks(JsonElement node, bool preserveAlbumVariants = false, bool requirePlayableTracks = false)
     {
         var tracks = new List<VkMusicTrack>();
@@ -1100,7 +1113,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             CollectTracks(nestedTrack, tracks, seen, preserveAlbumVariants, requirePlayableTracks);
             return;
         }
-        string id = FindDirect(node, "id", "trackId");
+        string id = GetYandexTrackId(node);
         string title = FindDirect(node, "title", "name");
         string durationText = FindDirect(node, "durationMs", "duration");
         bool hasTrackArtists = node.TryGetProperty("artists", out var trackArtists) && trackArtists.ValueKind == JsonValueKind.Array;
@@ -1600,7 +1613,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 track = nestedTrack;
             if (track.ValueKind != JsonValueKind.Object) continue;
 
-            string id = FindDirect(track, "id", "trackId");
+            string id = GetYandexTrackId(track);
             string title = FindDirect(track, "title");
             string durationText = FindDirect(track, "durationMs", "duration");
             bool hasDuration = double.TryParse(durationText, NumberStyles.Any, CultureInfo.InvariantCulture, out double durationValue) &&
@@ -1940,29 +1953,38 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     {
         var items = new List<VkMusicPlaylist>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        void Walk(JsonElement current, DateTimeOffset? inheritedAddedAt = null)
+        void Walk(JsonElement current, DateTimeOffset? inheritedAddedAt = null,
+            int inheritedTrackCount = 0, bool inheritedOwned = false)
         {
             if (current.ValueKind == JsonValueKind.Array)
             {
-                foreach (var item in current.EnumerateArray()) Walk(item, inheritedAddedAt);
+                foreach (var item in current.EnumerateArray())
+                    Walk(item, inheritedAddedAt, inheritedTrackCount, inheritedOwned);
                 return;
             }
             if (current.ValueKind != JsonValueKind.Object) return;
 
-            // Like endpoints wrap entities and their actual library-add timestamp.
-            // Preserve that timestamp while parsing the nested entity.
+            // Collection landing blocks wrap playlist entities in tabs/items/data.
+            // Carry metadata from those wrappers down to the actual playlist model.
             string wrapperTimestamp = FindDirect(current, "timestamp");
             DateTimeOffset? wrapperAddedAt = ParseYandexDate(wrapperTimestamp) ?? inheritedAddedAt;
+            int localTrackCount = 0;
+            int.TryParse(FindDirect(current, "trackCount", "tracksCount", "track_count", "tracks_count"),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out localTrackCount);
+            int wrapperTrackCount = localTrackCount > 0 ? localTrackCount : inheritedTrackCount;
+            bool wrapperOwned = inheritedOwned ||
+                string.Equals(FindDirect(current, "type"), "created_playlist_tab", StringComparison.Ordinal);
+
             if (current.TryGetProperty("album", out JsonElement wrappedAlbum) &&
                 wrappedAlbum.ValueKind == JsonValueKind.Object)
             {
-                Walk(wrappedAlbum, wrapperAddedAt);
+                Walk(wrappedAlbum, wrapperAddedAt, wrapperTrackCount, wrapperOwned);
                 return;
             }
             if (current.TryGetProperty("playlist", out JsonElement wrappedPlaylist) &&
                 wrappedPlaylist.ValueKind == JsonValueKind.Object)
             {
-                Walk(wrappedPlaylist, wrapperAddedAt);
+                Walk(wrappedPlaylist, wrapperAddedAt, wrapperTrackCount, wrapperOwned);
                 return;
             }
 
@@ -1987,10 +2009,11 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 }
                 string fullCover = NormalizeYandexCover(cover, "orig");
                 cover = NormalizeYandexCover(cover);
-                int.TryParse(FindDirect(current, "trackCount", "tracksCount", "track_count", "tracks_count"), out int trackCount);
-                // Some collection/list responses contain a compact playlist model
-                // without the scalar count. Use its explicit track references as a
-                // fallback so a non-empty playlist is never displayed as "0 tracks".
+                int.TryParse(FindDirect(current, "trackCount", "tracksCount", "track_count", "tracks_count"),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out int trackCount);
+                // The landing-block wrapper carries the authoritative total count,
+                // while the nested playlist object can omit it entirely.
+                trackCount = Math.Max(trackCount, inheritedTrackCount);
                 int referencedTrackCount = 0;
                 if (current.TryGetProperty("trackIds", out JsonElement trackIds) &&
                     trackIds.ValueKind == JsonValueKind.Array)
@@ -1999,24 +2022,22 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     trackEntries.ValueKind == JsonValueKind.Array)
                     referencedTrackCount = Math.Max(referencedTrackCount, trackEntries.GetArrayLength());
                 trackCount = Math.Max(trackCount, referencedTrackCount);
-                // For liked items the wrapper timestamp is authoritative. For owned
-                // playlists the API's created field is the closest true add-to-library date.
                 DateTimeOffset? addedAt = wrapperAddedAt ??
                     ParseYandexDate(FindDirect(current, "timestamp")) ??
                     ParseYandexDate(FindDirect(current, "created"));
                 string identity = (albums ? "album:" : owner + ":") + id;
                 if (seen.Add(identity))
                     items.Add(new VkMusicPlaylist(id, owner, title, FindDirect(current, "description"),
-                        cover, trackCount, IsAlbum: albums, FullCoverUrl: fullCover, AddedAt: addedAt));
+                        cover, trackCount, IsAlbum: albums, FullCoverUrl: fullCover,
+                        IsOwned: wrapperOwned, AddedAt: addedAt));
             }
             foreach (JsonProperty property in current.EnumerateObject())
                 if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                    Walk(property.Value, wrapperAddedAt);
+                    Walk(property.Value, wrapperAddedAt, wrapperTrackCount, wrapperOwned);
         }
         Walk(node);
         return items;
     }
-
     private static List<VkMusicArtist> ParseArtists(JsonElement node)
     {
         var items = new List<VkMusicArtist>();
