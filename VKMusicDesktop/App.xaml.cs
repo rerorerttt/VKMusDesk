@@ -68,12 +68,12 @@ internal static class AppLog
         catch
         {
             string safe = details;
-            safe = Regex.Replace(safe, "(?i)\\\\b(?:Bearer|OAuth)\\\\s+[^\\\\s\\\"'&,]+", "[REDACTED]");
-            safe = Regex.Replace(safe, "(?i)([\\\"']?(?:access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password|passwd|secret|client_secret|sign|session[_-]?id|batch[_-]?id)[\\\"']?\\\\s*[:=]\\\\s*[\\\"']?)[^\\\"'\\\\s,;&}]+", "$1[REDACTED]");
-            safe = Regex.Replace(safe, "(?i)[A-Z]:\\\\\\\\Users\\\\\\\\[^\\\\/\\\"'\\\\s]+", "[USER_PROFILE]");
-            safe = Regex.Replace(safe, "(?i)(/users/)[^/?\\\\s\\\"']+", "$1[REDACTED]");
-            safe = Regex.Replace(safe, "(?i)\\\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}\\\\b", "[EMAIL]");
-            safe = Regex.Replace(safe, "(?i)([?&][^=&#\\\\s]+)=([^&#\\\\s]+)", "$1=[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)\b(?:Bearer|OAuth)\s+[^\s""'&,]+", "[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)([""']?(?:access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password|passwd|secret|client_secret|sign|session[_-]?id|batch[_-]?id)[""']?\s*[:=]\s*[""']?)[^""'\s,;&}]+", "$1[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)[A-Z]:\\Users\\[^\\/'""\s]+", "[USER_PROFILE]");
+            safe = Regex.Replace(safe, @"(?i)(/users/)[^/?\s""']+", "$1[REDACTED]");
+            safe = Regex.Replace(safe, @"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[EMAIL]");
+            safe = Regex.Replace(safe, @"(?i)([?&][^=&#\s]+)=([^&#\s]+)", "$1=[REDACTED]");
             return safe;
         }
     }
