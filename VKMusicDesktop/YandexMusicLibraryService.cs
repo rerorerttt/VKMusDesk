@@ -706,7 +706,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
-        if (document.RootElement.TryGetProperty("error", out JsonElement error) &&
+        if (document.RootElement.ValueKind == JsonValueKind.Object &&
+            document.RootElement.TryGetProperty("error", out JsonElement error) &&
             error.ValueKind != JsonValueKind.Null)
         {
             string message = error.TryGetProperty("message", out JsonElement msg) ? msg.ToString() : error.ToString();
@@ -1589,6 +1590,14 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         {
             if (current.ValueKind == JsonValueKind.Array) { foreach (var item in current.EnumerateArray()) Walk(item); return; }
             if (current.ValueKind != JsonValueKind.Object) return;
+            // Liked albums are returned as { album: Album, timestamp: ... }.
+            // Parse the actual Album object instead of treating its wrapper as a model.
+            if (albums && current.TryGetProperty("album", out JsonElement wrappedAlbum) &&
+                wrappedAlbum.ValueKind == JsonValueKind.Object)
+            {
+                Walk(wrappedAlbum);
+                return;
+            }
             string id = FindDirect(current, "kind", "id");
             string title = FindDirect(current, "title");
             if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
