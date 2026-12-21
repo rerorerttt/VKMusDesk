@@ -1571,9 +1571,21 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 $"Не удалось найти профиль Яндекс.Музыки «{login}»: HTTP {(int)profileResponse.StatusCode} — {ExtractError(profileJson)}");
 
         using JsonDocument profileDocument = JsonDocument.Parse(profileJson);
-        string donorUid = FindString(GetResult(profileDocument.RootElement), "uid", "userId", "id");
-        if (string.IsNullOrWhiteSpace(donorUid))
-            throw new InvalidOperationException("Яндекс не вернул числовой ID профиля по указанному логину.");
+        JsonElement profileResult = GetResult(profileDocument.RootElement);
+        // The profile endpoint documents uid as a direct field of result.
+        // Do not recursively search generic "id" fields: nested metadata can
+        // contain unrelated zero-valued IDs and produce /users/0 requests.
+        string donorUid = "";
+        if (profileResult.ValueKind == JsonValueKind.Object &&
+            profileResult.TryGetProperty("uid", out JsonElement uidValue) &&
+            uidValue.ValueKind is JsonValueKind.Number or JsonValueKind.String)
+            donorUid = uidValue.ToString().Trim();
+
+        if (!long.TryParse(donorUid, NumberStyles.None, CultureInfo.InvariantCulture, out long donorUidNumber) ||
+            donorUidNumber <= 0)
+            throw new InvalidOperationException(
+                "Яндекс не вернул корректный положительный UID профиля. Запрос коллекции не выполнялся.");
+        donorUid = donorUidNumber.ToString(CultureInfo.InvariantCulture);
 
         // Collection requests are authorized exclusively with the current app user's
         // token via SendAsync. The donor does not log in and supplies no credentials.
