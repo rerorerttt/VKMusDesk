@@ -18,7 +18,7 @@ using System.Windows.Threading;
 namespace VKMusicDesktop;
 
 /// <summary>App-owned VK Music screen. VK is used only through the library adapter.</summary>
-internal sealed class VkMusicWorkspace : UserControl
+internal class VkMusicWorkspace : UserControl
 {
     private readonly IMusicLibraryService _library;
     private readonly string _providerName;
