@@ -831,16 +831,18 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             };
             string signature = CreateSignature("sessionstart", signatureParameters, timestamp);
 
-            // The current reverse-engineered API contract sends all session/start
-            // parameters as application/x-www-form-urlencoded POST fields.
-            // Putting request_ts/request_sig only in the query string can yield
-            // HTTP 400 Invalid Request Signature even when the digest is correct.
-            using var request = CreateRequest(HttpMethod.Post, "session/start", null);
+            // Match the current Qobuz web-player session/start request:
+            // app_id, request_ts and request_sig are query parameters;
+            // profile is the sole application/x-www-form-urlencoded field.
+            using var request = CreateRequest(HttpMethod.Post, "session/start",
+                new Dictionary<string, string>
+                {
+                    ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
+                    ["request_sig"] = signature
+                });
             request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
-                ["profile"] = "qbz-1",
-                ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
-                ["request_sig"] = signature
+                ["profile"] = "qbz-1"
             });
 
             var timer = System.Diagnostics.Stopwatch.StartNew();
