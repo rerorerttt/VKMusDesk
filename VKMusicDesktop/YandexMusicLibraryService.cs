@@ -22,7 +22,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private readonly HttpClient _http;
     private string _token;
     private string _uid = "";
-    private List<LikedTrackReference>? _likedTrackReferences;
+    private List<string>? _likedTrackIds;
     private string _sessionId = "";
     private string _batchId = "";
     private readonly List<string> _waveQueueIds = new();
@@ -46,7 +46,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         {
             _token = nextToken;
             _uid = "";
-            _likedTrackReferences = null;
+            _likedTrackIds = null;
         }
     }
 
@@ -149,82 +149,36 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return ParseTracks(GetResult(doc.RootElement));
     }
 
-    private sealed record LikedTrackReference(string TrackId, string AlbumId)
-    {
-        public string ApiId => string.IsNullOrWhiteSpace(AlbumId) ? TrackId : TrackId + ":" + AlbumId;
-    }
-
     private async Task<IReadOnlyList<VkMusicTrack>> GetLikedTracksByOffsetAsync(
         int offset, int count, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(ct);
 
-        // Cache the short references for this authenticated account. Scrolling
-        // through later pages must not re-download the entire likes index.
-        if (_likedTrackReferences is null)
+        // Keep the exact liked-track lookup used by the working 0.2.30 build.
+        // The likes response is traversed recursively because its track references
+        // are not guaranteed to live only in result.library.tracks.
+        if (_likedTrackIds is null)
         {
             using JsonDocument likesDocument = await SendAsync(HttpMethod.Get,
-                $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks", ct: ct);
-            JsonElement result = GetResult(likesDocument.RootElement);
-            JsonElement library = result;
-            if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("library", out JsonElement libraryValue))
-                library = libraryValue;
-
-            if (library.ValueKind != JsonValueKind.Object ||
-                !library.TryGetProperty("tracks", out JsonElement likedItems) ||
-                likedItems.ValueKind != JsonValueKind.Array)
-                throw new InvalidOperationException("Яндекс вернул список понравившихся треков в неизвестном формате: отсутствует result.library.tracks.");
-
-            var loadedReferences = new List<LikedTrackReference>(likedItems.GetArrayLength());
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (JsonElement item in likedItems.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                string id = FindDirect(item, "id", "trackId");
-                string albumId = FindDirect(item, "albumId");
-                if (string.IsNullOrWhiteSpace(albumId) &&
-                    item.TryGetProperty("albums", out JsonElement albums) &&
-                    albums.ValueKind == JsonValueKind.Array && albums.GetArrayLength() > 0)
-                    albumId = FindDirect(albums[0], "id");
-
-                if (string.IsNullOrWhiteSpace(id)) continue;
-                var reference = new LikedTrackReference(id, albumId);
-                if (seen.Add(reference.ApiId)) loadedReferences.Add(reference);
-            }
-            _likedTrackReferences = loadedReferences;
+                $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks?if-modified-since=0", ct: ct);
+            var loadedIds = new List<string>();
+            CollectTrackIds(GetResult(likesDocument.RootElement), loadedIds);
+            _likedTrackIds = loadedIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
         }
-        List<LikedTrackReference> references = _likedTrackReferences;
 
-        int safeOffset = Math.Clamp(offset, 0, references.Count);
+        int safeOffset = Math.Clamp(offset, 0, _likedTrackIds.Count);
         int safeCount = Math.Clamp(count, 1, 200);
-        LikedTrackReference[] page = references.Skip(safeOffset).Take(safeCount).ToArray();
-        if (page.Length == 0) return Array.Empty<VkMusicTrack>();
+        string[] pageIds = _likedTrackIds.Skip(safeOffset).Take(safeCount).ToArray();
+        if (pageIds.Length == 0) return Array.Empty<VkMusicTrack>();
 
-        // The API contract is POST /tracks with application/x-www-form-urlencoded
-        // field "track-ids"; values are "trackId:albumId", comma-separated.
-        using JsonDocument fullTracksDocument = await SendFormAsync("/tracks",
-            new Dictionary<string, string>
-            {
-                ["track-ids"] = string.Join(",", page.Select(reference => reference.ApiId))
-            }, ct);
-
-        List<VkMusicTrack> parsed = ParseTracks(GetResult(fullTracksDocument.RootElement), preserveAlbumVariants: true);
-        var byIdentity = parsed.GroupBy(track => track.Id + ":" + (track.ContextId ?? ""), StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        var byId = parsed.GroupBy(track => track.Id, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-
-        // Keep the user's liked-list order instead of relying on the API response order.
-        var ordered = new List<VkMusicTrack>(page.Length);
-        foreach (LikedTrackReference reference in page)
-        {
-            string identity = reference.TrackId + ":" + reference.AlbumId;
-            if (byIdentity.TryGetValue(identity, out VkMusicTrack? exact))
-                ordered.Add(exact);
-            else if (byId.TryGetValue(reference.TrackId, out VkMusicTrack? fallback))
-                ordered.Add(fallback with { ContextId = reference.AlbumId });
-        }
-        return ordered;
+        // 0.2.30 resolved the collected IDs through GET /tracks?trackIds=...
+        // Keep this known-working request and its response parser unchanged.
+        using JsonDocument tracksDocument = await SendAsync(HttpMethod.Get,
+            "/tracks?trackIds=" + Uri.EscapeDataString(string.Join(",", pageIds)), ct: ct);
+        return ParseTracks(GetResult(tracksDocument.RootElement));
     }
 
     public Task<IReadOnlyList<VkMusicTrack>> GetLikedTracksAsync(
@@ -233,6 +187,43 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         int safePageSize = Math.Clamp(pageSize, 1, 200);
         int safePage = Math.Clamp(page, 0, 10000);
         return GetLikedTracksByOffsetAsync(safePage * safePageSize, safePageSize, ct);
+    }
+
+    private static void CollectTrackIds(JsonElement node, List<string> ids)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (node.TryGetProperty("id", out var id) &&
+                id.ValueKind is JsonValueKind.String or JsonValueKind.Number &&
+                (node.TryGetProperty("albumId", out _) || node.TryGetProperty("trackId", out _)))
+                ids.Add(id.ToString());
+
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                if (property.NameEquals("trackIds") && property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in property.Value.EnumerateArray())
+                    {
+                        if (item.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                            ids.Add(item.ToString());
+                        else if (item.ValueKind == JsonValueKind.Object)
+                        {
+                            string trackId = FindDirect(item, "id", "trackId");
+                            if (!string.IsNullOrWhiteSpace(trackId)) ids.Add(trackId);
+                        }
+                    }
+                }
+                else
+                {
+                    CollectTrackIds(property.Value, ids);
+                }
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in node.EnumerateArray())
+                CollectTrackIds(item, ids);
+        }
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(string playlistId, string ownerId, CancellationToken ct = default)
