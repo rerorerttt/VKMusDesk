@@ -156,7 +156,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         string path = string.IsNullOrWhiteSpace(ownerId)
             ? "/playlist/" + Uri.EscapeDataString(playlistId) + "?resumeStream=false&richTracks=false"
-            : "/users/" + Uri.EscapeDataString(ownerId) + "/playlists/" + Uri.EscapeDataString(playlistId) + "?resumeStream=false&richTracks=false";
+            : "/users/" + Uri.EscapeDataString(ownerId) + "/playlists/" + Uri.EscapeDataString(playlistId) + "?resumeStream=false&richTracks=true";
         using JsonDocument doc = await SendAsync(HttpMethod.Get, path, ct: ct);
         return ParseTracks(GetResult(doc.RootElement));
     }
@@ -480,7 +480,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
         using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/likes/albums", ct: cancellationToken);
-        return ParsePlaylists(GetResult(doc.RootElement)).Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
+        return ParsePlaylists(GetResult(doc.RootElement), true).Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
@@ -489,7 +489,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (playlist.IsAlbum)
         {
             using JsonDocument doc = await SendAsync(HttpMethod.Get,
-                $"/albums/{Uri.EscapeDataString(playlist.Id)}/with-tracks?resumeStream=false&richTracks=false&withListeningFinished=false",
+                $"/albums/{Uri.EscapeDataString(playlist.Id)}/with-tracks?resumeStream=false&richTracks=true&withListeningFinished=false",
                 ct: cancellationToken);
             tracks = ParseTracks(GetResult(doc.RootElement));
         }
