@@ -5,6 +5,7 @@ using System.IO.Pipes;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using NAudio.Wave;
 using LibVLCSharp.Shared;
@@ -12,8 +13,8 @@ using LibVLCSharp.Shared;
 namespace VKMusicDesktop;
 
 /// <summary>
-/// Direct VK MP3 -> NAudio MP3 frame decoder -> isolated ASIO host.
-/// LibVLC is deliberately not involved in the ASIO path.
+/// VK MP3 uses the existing NAudio frame decoder; Yandex uses LibVLC's universal
+/// decoder. Both paths feed decoded float PCM to the isolated ASIO host.
 /// </summary>
 internal sealed class VkAsioAudioOutput : IDisposable
 {
@@ -163,7 +164,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
         {
-            await DecodeYandexWithLibVlcAsync(url, referrer, token, generation).ConfigureAwait(false);
+            await DecodeYandexWithLibVlcAsync(url, referrer, token).ConfigureAwait(false);
             return;
         }
 
@@ -329,7 +330,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
-    private async Task DecodeYandexWithLibVlcAsync(string url, string referrer, CancellationToken token, int generation)
+    private async Task DecodeYandexWithLibVlcAsync(string url, string referrer, CancellationToken token)
     {
         LibVLC? libVlc = null;
         Media? media = null;
