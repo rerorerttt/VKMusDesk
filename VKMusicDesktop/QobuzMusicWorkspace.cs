@@ -131,6 +131,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         var footer = new Grid { Margin = new Thickness(0, 10, 0, 0) };
         footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _nowPlaying.Foreground = Brushes.White;
@@ -150,7 +151,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         _meterSlot.Margin = new Thickness(0, 8, 0, 0);
         _meterSlot.HorizontalAlignment = HorizontalAlignment.Stretch;
         _meterSlot.VerticalAlignment = VerticalAlignment.Bottom;
-        Grid.SetRow(_meterSlot, 3);
+        Grid.SetRow(_meterSlot, 2);
         Grid.SetColumn(_meterSlot, 0);
         Grid.SetColumnSpan(_meterSlot, 2);
         footer.Children.Add(_meterSlot);
