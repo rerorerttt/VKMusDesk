@@ -139,24 +139,70 @@ internal sealed class QobuzCmafStream : Stream
 
     private static byte[]? ExtractFlacHeader(byte[] init)
     {
-        // dfLa is a FullBox: 8-byte box header, 4-byte version/flags,
-        // followed by the native FLAC metadata blocks.
-        for (int position = 4; position + 8 <= init.Length; position++)
+        byte[]? metadata = FindFlacMetadataBlocks(init, 0, init.Length);
+        if (metadata is null || metadata.Length == 0) return null;
+        byte[] header = new byte[4 + metadata.Length];
+        "fLaC"u8.CopyTo(header);
+        Buffer.BlockCopy(metadata, 0, header, 4, metadata.Length);
+        return header;
+    }
+
+    private static byte[]? FindFlacMetadataBlocks(byte[] data, int start, int length)
+    {
+        int end = checked(start + length);
+        int position = start;
+        while (position + 8 <= end)
         {
-            if (init[position] != (byte)'d' || init[position + 1] != (byte)'f' ||
-                init[position + 2] != (byte)'L' || init[position + 3] != (byte)'a')
-                continue;
-            int boxStart = position - 4;
-            uint boxSize = ReadUInt32(init, boxStart);
-            if (boxSize < 12 || boxSize > int.MaxValue || boxStart + (long)boxSize > init.Length)
-                continue;
-            int metadataStart = boxStart + 12;
-            int metadataLength = (int)boxSize - 12;
-            if (metadataLength < 4) continue;
-            byte[] header = new byte[4 + metadataLength];
-            "fLaC"u8.CopyTo(header);
-            Buffer.BlockCopy(init, metadataStart, header, 4, metadataLength);
-            return header;
+            uint sizeValue = ReadUInt32(data, position);
+            if (sizeValue < 8 || sizeValue > int.MaxValue ||
+                position + (long)sizeValue > end)
+                break;
+            int boxSize = (int)sizeValue;
+            int bodyStart = position + 8;
+            int bodyLength = boxSize - 8;
+            bool isDfla = data[position + 4] == (byte)'d' &&
+                data[position + 5] == (byte)'f' &&
+                data[position + 6] == (byte)'L' &&
+                data[position + 7] == (byte)'a';
+            if (isDfla)
+            {
+                if (bodyLength > 4)
+                    return data.AsSpan(bodyStart + 4, bodyLength - 4).ToArray();
+            }
+
+            int nestedStart = -1;
+            int nestedLength = 0;
+            byte b0 = data[position + 4], b1 = data[position + 5],
+                b2 = data[position + 6], b3 = data[position + 7];
+            bool container = (b0 == (byte)'m' && b1 == (byte)'o' && b2 == (byte)'o' && b3 == (byte)'v') ||
+                (b0 == (byte)'t' && b1 == (byte)'r' && b2 == (byte)'a' && b3 == (byte)'k') ||
+                (b0 == (byte)'m' && b1 == (byte)'d' && b2 == (byte)'i' && b3 == (byte)'a') ||
+                (b0 == (byte)'m' && b1 == (byte)'i' && b2 == (byte)'n' && b3 == (byte)'f') ||
+                (b0 == (byte)'s' && b1 == (byte)'t' && b2 == (byte)'b' && b3 == (byte)'l');
+            bool stsd = b0 == (byte)'s' && b1 == (byte)'t' && b2 == (byte)'s' && b3 == (byte)'d';
+            bool flacEntry = b0 == (byte)'f' && b1 == (byte)'L' && b2 == (byte)'a' && b3 == (byte)'C';
+            if (container)
+            {
+                nestedStart = bodyStart;
+                nestedLength = bodyLength;
+            }
+            else if (stsd && boxSize >= 16)
+            {
+                nestedStart = position + 16;
+                nestedLength = boxSize - 16;
+            }
+            else if (flacEntry && boxSize >= 36)
+            {
+                nestedStart = position + 36;
+                nestedLength = boxSize - 36;
+            }
+
+            if (nestedStart >= 0 && nestedLength > 0)
+            {
+                byte[]? found = FindFlacMetadataBlocks(data, nestedStart, nestedLength);
+                if (found is not null) return found;
+            }
+            position += boxSize;
         }
         return null;
     }
@@ -192,7 +238,7 @@ internal sealed class QobuzCmafStream : Stream
                 data.AsSpan(position + 8, 16).SequenceEqual(Qbz1Uuid))
             {
                 int body = position + 24;
-                if (body + 12 > position + boxSize)
+                if (body + 12 > data.Length)
                     throw new InvalidDataException("Qobuz qbz-1 sample table is truncated.");
 
                 int rawOffset = checked((int)ReadUInt32(data, body + 4));
@@ -200,7 +246,7 @@ internal sealed class QobuzCmafStream : Stream
                 int tableStart = body + 12;
                 int sampleOffset = checked(position + rawOffset);
                 int boxEnd = checked(position + (int)boxSize);
-                if (sampleCount > 100000 || tableStart + (long)sampleCount * 16 > boxEnd ||
+                if (sampleCount > 100000 || tableStart + (long)sampleCount * 16 > data.Length ||
                     sampleOffset < position || sampleOffset > data.Length)
                     throw new InvalidDataException("Qobuz qbz-1 sample table contains invalid offsets.");
 
