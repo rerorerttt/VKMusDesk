@@ -597,7 +597,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (!bundleMatch.Success)
             {
-                AppLog.WriteQobuz("{""stage"":""WEB_PLAYER_CREDENTIAL_REFRESH_BUNDLE_NOT_FOUND""}");
+                AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_CREDENTIAL_REFRESH_BUNDLE_NOT_FOUND\"}");
                 return false;
             }
 
@@ -621,7 +621,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 RegexOptions.CultureInvariant);
             if (!pair.Success)
             {
-                AppLog.WriteQobuz("{""stage"":""WEB_PLAYER_CREDENTIAL_REFRESH_PAIR_NOT_FOUND""}");
+                AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_CREDENTIAL_REFRESH_PAIR_NOT_FOUND\"}");
                 return false;
             }
 
@@ -631,7 +631,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             if (string.Equals(appId, _appId, StringComparison.Ordinal) &&
                 string.Equals(appSecret, _appSecret, StringComparison.Ordinal))
             {
-                AppLog.WriteQobuz("{""stage"":""WEB_PLAYER_CREDENTIALS_ALREADY_CURRENT""}");
+                AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_CREDENTIALS_ALREADY_CURRENT\"}");
                 return false;
             }
 
