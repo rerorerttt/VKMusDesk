@@ -1390,3 +1390,11 @@
 - Restore, Build, existing VU/stereo smoke test, self-contained Windows publish, executable verification and artifact upload all completed successfully.
 - Artifact: `VKMusicDesktop-0.2.56-Qobuz-feature-win-x64`, artifact ID `17432846167`, SHA-256 `79ca7df90cf7e2139e5888efe164534dfc282b18b076500ad0620ce03b6a3a57`.
 - Статус: подтверждена компиляция и упаковка. Реальная авторизация Qobuz, получение пользовательской библиотеки и воспроизведение CMAF/FLAC через ASIO ещё не проверены на аккаунте; не объявлять runtime-интеграцию подтверждённой до такого теста.
+
+
+### 2026-12-21 — локальная сборка: CS0103 QobuzProviderButton
+- Симптом: локальная сборка пользователя сообщает CS0103 для `QobuzProviderButton` в `MainWindow.xaml.cs` (строки 4454–4455).
+- Проверка актуальной ветки: HEAD `044818f0f59df9b48240997e9195e3a391a1aa0b`; `MainWindow.xaml` содержит элемент `<Button x:Name="QobuzProviderButton" ... />` в корневом `Window`, а code-behind обращается к этому имени.
+- Проверка сборки: Windows workflow run `50789421806` для того же HEAD завершился `success`.
+- Причина локального расхождения пока не доказана; наиболее вероятно, локальный `MainWindow.xaml` не соответствует HEAD либо локальная сборка выполняется из другого состояния рабочей копии. Не добавлять ручное поле и не менять рабочий code-behind без воспроизведения на совпадающих исходниках.
+- Следующая проверка: сравнить локальный HEAD и `git status --short`, затем локальный `VKMusicDesktop/MainWindow.xaml` с файлом ветки. Не удалять пользовательские изменения ради синхронизации.
