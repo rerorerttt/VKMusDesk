@@ -2536,26 +2536,26 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private static string CleanAlbumImportLine(string rawLine)
     {
         string line = Regex.Replace(rawLine ?? "", @"<[^>]+>", " ");
-        line = Regex.Replace(line, @"https?://\\S+", " ", RegexOptions.IgnoreCase);
-        line = Regex.Replace(line, @"^\\s*(?:\\d{1,6}\\s*[.)]\\s*|[•·▪►]\\s*)", "");
-        line = Regex.Replace(line, @"^\\s*(?:альбом|album)\\s*[:：\\-]?\\s*", "", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"https?://\S+", " ", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"^\s*(?:\d{1,6}\s*[.)]\s*|[•·▪►]\s*)", "");
+        line = Regex.Replace(line, @"^\s*(?:альбом|album)\s*[:：\-]?\s*", "", RegexOptions.IgnoreCase);
         line = Regex.Replace(line,
-            @"\\s+(?:есть ваш лайк|ваш лайк|liked by you|you liked this|saved to library|added to library)\\s*$",
+            @"\s+(?:есть ваш лайк|ваш лайк|liked by you|you liked this|saved to library|added to library)\s*$",
             "", RegexOptions.IgnoreCase);
-        line = Regex.Replace(line, @"^\\s*(?:год|year|release year)\\s*[:：]\\s*", "", RegexOptions.IgnoreCase);
-        return Regex.Replace(line, @"\\s+", " ").Trim();
+        line = Regex.Replace(line, @"^\s*(?:год|year|release year)\s*[:：]\s*", "", RegexOptions.IgnoreCase);
+        return Regex.Replace(line, @"\s+", " ").Trim();
     }
 
     private static IReadOnlyList<(string Title, string Artist)> ExtractAlbumImportRecords(string rawText)
     {
-        string[] lines = (rawText ?? "").Replace("\\r\\n", "\\n", StringComparison.Ordinal)
-            .Replace('\\r', '\\n').Replace('\\u00A0', ' ').Split('\\n');
+        string[] lines = (rawText ?? "").Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n').Replace('\u00A0', ' ').Split('\n');
         var records = new List<(string Title, string Artist)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         for (int i = 0; i < lines.Length; i++)
         {
-            if (!Regex.IsMatch(lines[i], @"^\\s*(?:альбом|album)\\b", RegexOptions.IgnoreCase))
+            if (!Regex.IsMatch(lines[i], @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase))
                 continue;
 
             string title = CleanAlbumImportLine(lines[i]);
@@ -2564,7 +2564,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             string artist = "";
             for (int j = i + 1; j < Math.Min(lines.Length, i + 9); j++)
             {
-                if (Regex.IsMatch(lines[j], @"^\\s*(?:альбом|album)\\b", RegexOptions.IgnoreCase))
+                if (Regex.IsMatch(lines[j], @"^\s*(?:альбом|album)\b", RegexOptions.IgnoreCase))
                     break;
 
                 string candidate = CleanAlbumImportLine(lines[j]);
@@ -2578,7 +2578,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             }
 
             if (string.IsNullOrWhiteSpace(artist)) continue;
-            string key = NormalizeAlbumImportValue(title) + "\\u001f" +
+            string key = NormalizeAlbumImportValue(title) + "\u001f" +
                 NormalizeAlbumImportArtistSet(artist);
             if (seen.Add(key))
                 records.Add((title, artist));
@@ -2609,7 +2609,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             source_album_record_count = records.Count
         });
         _textAlbumImportStatus.Text = records.Count == 0
-            ? "Не удалось выделить пары «название альбома — исполнитель». Вставьте исходный текст, содержащий подписи «Альбом», или строки в формате «название — исполнитель»."
+            ? "Не удалось выделить пары «название альбома — исполнитель». Вставьте исходный текст, содержащий подписи «Альбом»."
             : $"Распознано исходных альбомов: {records.Count}. Проверяем точные пары «название — исполнитель» в каталоге Яндекс Музыки…";
         try
         {
@@ -2653,7 +2653,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             {
                 string titleKey = NormalizeAlbumImportValue(searchResult.Title);
                 string sourceArtistKey = NormalizeAlbumImportArtistSet(searchResult.Artist);
-                string sourceKey = titleKey + "\\u001f" + sourceArtistKey;
+                string sourceKey = titleKey + "\u001f" + sourceArtistKey;
                 if (matchedSourceKeys.Contains(sourceKey)) continue;
 
                 VkMusicPlaylist? exactMatch = searchResult.Albums.FirstOrDefault(album =>
@@ -2690,7 +2690,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 (index + 1).ToString(CultureInfo.InvariantCulture) + ". " + album.Title +
                 (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist)));
             _textAlbumImportStatus.Text =
-                $"Найдено альбомов: {_textImportAlbums.Count} из {records.Count} исходных\\n\\n{fullList}\\n\\nИмпортировать все найденные альбомы в вашу коллекцию?";
+                $"Найдено альбомов: {_textImportAlbums.Count} из {records.Count} исходных\n\n{fullList}\n\nИмпортировать все найденные альбомы в вашу коллекцию?";
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
             var yes = MakeButton("Да", 76, true);
             yes.Click += async (_, _) => await ConfirmTextAlbumImportAsync();
