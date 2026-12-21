@@ -83,7 +83,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         EnsureToken();
         using var request = new HttpRequestMessage(method, ApiBase + path);
-        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", clientHeader ?? ApiClientHeader);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", clientHeader ?? DesktopClientHeader);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
