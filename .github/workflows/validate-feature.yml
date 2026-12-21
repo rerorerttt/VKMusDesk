@@ -37,3 +37,5 @@ jobs:
           path: publish/
           if-no-files-found: error
           retention-days: 14
+
+# Re-run validation against the final 0.2.41 source commit.
