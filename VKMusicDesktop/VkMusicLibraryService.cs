@@ -37,7 +37,7 @@ internal sealed record VkMusicNewsFeedPage(
 /// VK-specific data adapter. All VK web API calls execute in the authenticated
 /// WebView2 page context; the rest of the application consumes stable models.
 /// </summary>
-internal sealed class VkMusicLibraryService
+internal sealed class VkMusicLibraryService : IMusicLibraryService
 {
     private int _similarPlaylistMaxTracks = 600;
     public int SimilarPlaylistMaxTracks
