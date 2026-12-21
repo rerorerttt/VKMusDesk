@@ -84,7 +84,7 @@ internal static class AppLog
         return k.Contains("token") || k.Contains("authorization") || k.Contains("cookie") ||
             k.Contains("password") || k.Contains("secret") || k == "sign" ||
             k.Contains("session") || k.Contains("batchid") || k is "uid" or "userid" or
-            "ownerid" or "login" or "email" or "phone" or "phonenumber" or
+            "ownerid" or "login" or "username" or "user" or "account" or "profile" or "name" or "email" or "phone" or "phonenumber" or
             "displayname" or "firstname" or "lastname" or "fullname" or
             "ip" or "ipaddress" or "address" or "url" or "urls" or
             "path" or "logpath" or "title" or "artist" or "album" or
