@@ -1151,14 +1151,15 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_youtubeFullscreen && e.Key == Key.Escape)
+        if (e.Key == Key.Escape)
         {
-            if (_vkMusicWorkspace?.HandleCoverPreviewEscape() == true)
+            if (_yandexMusicWorkspace?.HandleCoverPreviewEscape() == true ||
+                _vkMusicWorkspace?.HandleCoverPreviewEscape() == true)
             {
                 e.Handled = true;
                 return;
             }
-            if (YouTubeBrowser.CoreWebView2?.ContainsFullScreenElement != true)
+            if (_youtubeFullscreen && YouTubeBrowser.CoreWebView2?.ContainsFullScreenElement != true)
                 ExitYouTubeFullscreen();
         }
     }
@@ -2571,6 +2572,11 @@ public partial class MainWindow : Window
                 message => StatusText.Text = message);
             _vkMusicWorkspace.AttachYandexWorkspace(_yandexMusicWorkspace);
             _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
+            {
+                if (enabled) SetYouTubeFullscreen(true);
+                else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
+            };
+            _yandexMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
                 if (enabled) SetYouTubeFullscreen(true);
                 else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
