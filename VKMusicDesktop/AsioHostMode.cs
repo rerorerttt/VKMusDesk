@@ -7,14 +7,20 @@ namespace VKMusicDesktop;
 
 internal static class AsioHostMode
 {
+    private static bool _isYandexHost;
+
     private static void Log(string message)
     {
         try { Console.Error.WriteLine(message); Console.Error.Flush(); } catch { }
-        AppLog.Write("ASIO", message);
+        if (_isYandexHost)
+            YandexAsioDiagnostics.Write("HOST_EVENT", new { message });
+        else
+            AppLog.Write("ASIO", message);
     }
 
     public static int Run(string[] args)
     {
+        _isYandexHost = args.Length > 3 && string.Equals(args[3], "YANDEX", StringComparison.Ordinal);
         string pipeName = args[1];
         string driverName = args[2];
         Log("ASIO_HOST_START "+$"pid={Environment.ProcessId} driver={driverName}");
@@ -150,6 +156,12 @@ internal static class AsioHostMode
         }
         catch (Exception ex)
         {
+            if (_isYandexHost)
+                YandexAsioDiagnostics.WriteException("HOST_FATAL", ex, new
+                {
+                    process_id = Environment.ProcessId,
+                    driver = driverName
+                });
             Log("ASIO_HOST_FATAL "+ex.ToString());
             return 2;
         }
