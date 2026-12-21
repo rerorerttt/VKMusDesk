@@ -55,6 +55,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private volatile float _volume = 1f;
     private int _volumeCommandPending;
     private int _hostSampleRate;
+    private int _hostDeviceSampleRate;
     private bool _pauseAfterNextStart;
     private long _yandexQueueWaitTicks;
     private long _yandexMaxQueueWaitTicks;
@@ -442,6 +443,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
             Diagnostic("LIBVLC_PLAY_RETURNED_TRUE", new { generation = Volatile.Read(ref _generation) });
 
             var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+            if (!preserveFloat32 && string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
+            {
+                // Publish the decoded source format from the managed decode task,
+                // never from LibVLC's native setup callback.
+                try { FormatDetected?.Invoke(pcmFormat.SampleRate, 0, checked((int)pcmFormat.SourceChannels)); } catch { }
+            }
             Diagnostic("PCM_FORMAT_ACCEPTED", new
             {
                 generation = Volatile.Read(ref _generation),
@@ -718,39 +725,49 @@ internal sealed class VkAsioAudioOutput : IDisposable
         if (isYandex) start.ArgumentList.Add("YANDEX");
         _host = Process.Start(start) ?? throw new InvalidOperationException("Could not start isolated ASIO host.");
         Process hostProcess = _host;
+        int hostPid = hostProcess.Id;
         if (isYandex)
-            YandexAsioDiagnostics.Write("HOST_PROCESS_STARTED", new { generation, pid = hostProcess.Id, driver = _driverName });
+            YandexAsioDiagnostics.Write("HOST_PROCESS_STARTED", new { generation, pid = hostPid, driver = _driverName });
         Task<string> hostErrorTask = hostProcess.StandardError.ReadToEndAsync();
         _hostErrorTask = hostErrorTask;
         _hostSampleRate = rate;
         hostProcess.EnableRaisingEvents = true;
         hostProcess.Exited += async (_, _) =>
         {
-            int code;
-            try { code = hostProcess.ExitCode; } catch { code = -1; }
-            if (isYandex)
-                YandexAsioDiagnostics.Write("HOST_PROCESS_EXITED", new { generation, pid = hostProcess.Id, exit_code = code });
-            if (code != 0)
+            try
             {
-                string detail = "";
-                try { detail = (await hostErrorTask.ConfigureAwait(false)).Trim(); } catch { }
-                LastError = string.IsNullOrWhiteSpace(detail)
-                    ? "ASIO host exited with code " + code
-                    : detail;
+                int code;
+                try { code = hostProcess.ExitCode; } catch { code = -1; }
                 if (isYandex)
-                    YandexAsioDiagnostics.Write("HOST_PROCESS_ERROR", new { generation, pid = hostProcess.Id, exit_code = code, host_error = detail });
-                ReportStatus("ASIO_HOST_EXITED exitCode=" + code +
-                    (string.IsNullOrWhiteSpace(detail) ? "" : " error=" + detail));
+                    YandexAsioDiagnostics.Write("HOST_PROCESS_EXITED", new { generation, pid = hostPid, exit_code = code });
+                if (code != 0)
+                {
+                    string detail = "";
+                    try { detail = (await hostErrorTask.ConfigureAwait(false)).Trim(); } catch { }
+                    LastError = string.IsNullOrWhiteSpace(detail)
+                        ? "ASIO host exited with code " + code
+                        : detail;
+                    if (isYandex)
+                        YandexAsioDiagnostics.Write("HOST_PROCESS_ERROR", new { generation, pid = hostPid, exit_code = code, host_error = detail });
+                    ReportStatus("ASIO_HOST_EXITED exitCode=" + code +
+                        (string.IsNullOrWhiteSpace(detail) ? "" : " error=" + detail));
+                }
+                else ReportStatus("ASIO_HOST_STOPPED");
             }
-            else ReportStatus("ASIO_HOST_STOPPED");
+            catch (Exception ex)
+            {
+                if (isYandex)
+                    YandexAsioDiagnostics.WriteException("HOST_EXIT_HANDLER_FAILED", ex, new { generation, pid = hostPid });
+                try { ReportStatus("ASIO_HOST_EXIT_HANDLER_FAILED " + ex.Message); } catch { }
+            }
         };
 
         _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
         if (isYandex)
-            YandexAsioDiagnostics.Write("PIPE_CONNECT_BEGIN", new { generation, pid = hostProcess.Id, timeout_ms = 12000 });
+            YandexAsioDiagnostics.Write("PIPE_CONNECT_BEGIN", new { generation, pid = hostPid, timeout_ms = 12000 });
         _pipe.Connect(12000);
         if (isYandex)
-            YandexAsioDiagnostics.Write("PIPE_CONNECTED", new { generation, pid = hostProcess.Id, connected = _pipe.IsConnected });
+            YandexAsioDiagnostics.Write("PIPE_CONNECTED", new { generation, pid = hostPid, connected = _pipe.IsConnected });
         using (var writer = new BinaryWriter(_pipe, System.Text.Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(rate);
@@ -781,14 +798,22 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 : "ASIO host initialization failed: " + detail);
         }
 
+        int deviceRate;
+        using (var reader = new BinaryReader(_pipe, System.Text.Encoding.UTF8, leaveOpen: true))
+            deviceRate = reader.ReadInt32();
+        _hostDeviceSampleRate = deviceRate;
+
         var pipe = _pipe;
         var queue = _queue;
         if (isYandex)
-            YandexAsioDiagnostics.Write("HOST_READY", new { generation, pid = hostProcess.Id, sample_rate = rate, channels, pipe_connected = pipe.IsConnected });
+            YandexAsioDiagnostics.Write("HOST_READY", new { generation, pid = hostPid, sample_rate = rate, channels, pipe_connected = pipe.IsConnected });
         _writerTask = Task.Run(() => WriterLoop(pipe, queue.Reader, generation));
         SetVolume(_volume);
         LastError = "";
-        ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={_host.Id} rate={rate} channels={channels}");
+        ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={hostPid} sourceRate={rate} deviceRate={deviceRate} channels={channels} resampling={deviceRate != rate}");
+        string decoderFormat = isYandex ? "LibVLC-S16N" :
+            string.Equals(_streamSourceName, "Qobuz", StringComparison.Ordinal) ? "LibVLC-FL32" : "NAudio-PCM16";
+        ReportStatus($"ASIO_PCM_FORMAT decoder={decoderFormat} pipe=FL32 sourceRate={rate} deviceRate={deviceRate} channels={channels} resampling={deviceRate != rate}");
     }
 
     private int SafeExitCode()
@@ -965,6 +990,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         _host = null;
         _hostErrorTask = null;
         _hostSampleRate = 0;
+        _hostDeviceSampleRate = 0;
         _writerTask = null;
         if (isYandex)
             YandexAsioDiagnostics.Write("HOST_STOP_COMPLETE", new
@@ -992,7 +1018,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         bool isQobuz = string.Equals(_streamSourceName, "Qobuz", StringComparison.Ordinal);
         return $"ASIO_RUNTIME decoder={(isYandex || isQobuz ? "LibVLC" : "NAudio.ACM.MP3")} " +
             $"hostRunning={(_host is { HasExited: false })} hostPid={(_host is { HasExited: false } ? _host.Id : 0)} " +
-            $"pipeConnected={_pipe?.IsConnected ?? false} hostSampleRate={_hostSampleRate} queueDepth={queueDepth} " +
+            $"pipeConnected={_pipe?.IsConnected ?? false} hostSampleRate={_hostSampleRate} deviceSampleRate={_hostDeviceSampleRate} queueDepth={queueDepth} " +
             $"writerTask={_writerTask?.Status.ToString() ?? "none"} decodeTask={_decodeTask?.Status.ToString() ?? "none"} " +
             $"callbacks={Interlocked.CompareExchange(ref _callbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} " +
             $"receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} " +
