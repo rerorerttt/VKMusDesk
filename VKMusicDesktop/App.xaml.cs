@@ -15,6 +15,8 @@ namespace VKMusicDesktop;
 internal static class AppLog
 {
     private static readonly object Sync = new();
+    // The main process and isolated ASIO host append to the same file.
+    private static readonly Mutex CrossProcessSync = new(false, @"Local\\VKMusDesk_AppLog_Write");
     private const long MaxLogBytes = 16L * 1024 * 1024;
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -128,8 +130,13 @@ internal static class AppLog
     {
         // Keep only the end-to-end diagnostics needed to investigate playlist saving.
         if (!IsEnabled || !IsAllowedSource(source)) return;
+        bool mutexAcquired = false;
         try
         {
+            try { mutexAcquired = CrossProcessSync.WaitOne(TimeSpan.FromSeconds(2)); }
+            catch (AbandonedMutexException) { mutexAcquired = true; }
+            if (!mutexAcquired) return;
+
             lock (Sync)
             {
                 if (!IsEnabled || !IsAllowedSource(source)) return;
@@ -157,6 +164,11 @@ internal static class AppLog
         catch (Exception ex)
         {
             try { Debug.WriteLine("AppLog write failed: " + ex); } catch { }
+        }
+        finally
+        {
+            if (mutexAcquired)
+                try { CrossProcessSync.ReleaseMutex(); } catch { }
         }
     }
 
