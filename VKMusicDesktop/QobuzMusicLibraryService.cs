@@ -27,6 +27,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     private readonly HttpClient _http;
     private string _appId = DefaultAppId;
     private string _appSecret = DefaultAppSecret;
+    private List<string> _appSecretCandidates = new() { DefaultAppSecret };
     private string _token = "";
     private string _userId = "";
     private string _displayName = "";
@@ -616,33 +617,34 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             }
 
             string bundle = await bundleResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            Match pair = Regex.Match(bundle,
-                @"production:\{api:\{appId:""(?<id>\d{9})"",appSecret:""(?<secret>[0-9a-fA-F]{32})""",
-                RegexOptions.CultureInvariant);
-            if (!pair.Success)
+            if (!TryExtractWebPlayerSigningCredentials(bundle, out string appId, out List<string> secrets))
             {
-                AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_CREDENTIAL_REFRESH_PAIR_NOT_FOUND\"}");
+                AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_CREDENTIAL_REFRESH_CREDENTIALS_NOT_FOUND\"}");
                 return false;
             }
 
-            string appId = pair.Groups["id"].Value;
-            string appSecret = pair.Groups["secret"].Value;
             _nextWebPlayerCredentialRefresh = DateTimeOffset.UtcNow.AddHours(12);
-            if (string.Equals(appId, _appId, StringComparison.Ordinal) &&
-                string.Equals(appSecret, _appSecret, StringComparison.Ordinal))
+            _appSecretCandidates = secrets;
+            bool appIdChanged = !string.Equals(appId, _appId, StringComparison.Ordinal);
+            if (appIdChanged)
             {
-                AppLog.WriteQobuz("{\"stage\":\"WEB_PLAYER_CREDENTIALS_ALREADY_CURRENT\"}");
-                return false;
+                _appId = appId;
+                _sessionId = "";
+                _sessionInfos = "";
+                _sessionExpiresAt = default;
             }
 
-            SetCredentials(_token, appId, appSecret);
+            bool preferredSecretChanged = !string.Equals(secrets[0], _appSecret, StringComparison.Ordinal);
             AppLog.WriteQobuz(JsonSerializer.Serialize(new
             {
-                stage = "WEB_PLAYER_CREDENTIALS_REFRESHED",
+                stage = "WEB_PLAYER_SIGNING_CANDIDATES_REFRESHED",
                 app_id_chars = appId.Length,
-                app_secret_chars = appSecret.Length
+                candidate_count = secrets.Count,
+                timezone_candidate_count = secrets.Count - 1,
+                direct_secret_candidate_present = secrets.Count > 0,
+                app_id_changed = appIdChanged
             }));
-            return true;
+            return appIdChanged || preferredSecretChanged;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -657,62 +659,208 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         }
     }
 
+    private static bool TryExtractWebPlayerSigningCredentials(
+        string bundleText, out string appId, out List<string> secrets)
+    {
+        appId = "";
+        secrets = new List<string>();
+        Match appMatch = Regex.Match(bundleText,
+            @"production:\{api:\{appId:""(?<id>\d{9})"",appSecret:""(?<direct>[0-9a-fA-F]{32})""",
+            RegexOptions.CultureInvariant);
+        if (!appMatch.Success) return false;
+        appId = appMatch.Groups["id"].Value;
+        string directSecret = appMatch.Groups["direct"].Value;
+
+        // Current independent clients still extract all timezone-derived candidates.
+        // Do not assume the literal bundle appSecret is the signing secret accepted
+        // by every signed endpoint: validate candidates against session/start itself.
+        var seedsByZone = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var zoneOrder = new List<string>();
+        foreach (Match seedMatch in Regex.Matches(bundleText,
+            @"[a-z]\.initialSeed\(""(?<seed>[\w=]+)"",window\.utimezone\.(?<timezone>[a-z]+)\)",
+            RegexOptions.CultureInvariant))
+        {
+            string zone = seedMatch.Groups["timezone"].Value;
+            if (!seedsByZone.TryGetValue(zone, out List<string>? seeds))
+            {
+                seeds = new List<string>();
+                seedsByZone.Add(zone, seeds);
+                zoneOrder.Add(zone);
+            }
+            seeds.Add(seedMatch.Groups["seed"].Value);
+        }
+
+        if (zoneOrder.Count >= 2)
+            (zoneOrder[0], zoneOrder[1]) = (zoneOrder[1], zoneOrder[0]);
+
+        if (zoneOrder.Count > 0)
+        {
+            string[] capitalizedZones = zoneOrder.Select(zone =>
+                char.ToUpperInvariant(zone[0]) + zone.Substring(1)).ToArray();
+            string zoneAlternation = string.Join("|", capitalizedZones.Select(Regex.Escape));
+            MatchCollection infoMatches = Regex.Matches(bundleText,
+                $@"name:""\w+/(?<timezone>{zoneAlternation})"",info:""(?<info>[\w=]+)"",extras:""(?<extras>[\w=]+)""",
+                RegexOptions.CultureInvariant);
+            foreach (Match infoMatch in infoMatches)
+            {
+                string zone = infoMatch.Groups["timezone"].Value;
+                zone = char.ToLowerInvariant(zone[0]) + zone.Substring(1);
+                if (!seedsByZone.TryGetValue(zone, out List<string>? seeds)) continue;
+                seeds.Add(infoMatch.Groups["info"].Value);
+                seeds.Add(infoMatch.Groups["extras"].Value);
+            }
+
+            foreach (string zone in zoneOrder)
+            {
+                string combined = string.Concat(seedsByZone[zone]);
+                if (combined.Length <= 44) continue;
+                string encoded = combined.Substring(0, combined.Length - 44);
+                encoded = encoded.PadRight((encoded.Length + 3) / 4 * 4, '=');
+                try
+                {
+                    string candidate = Encoding.UTF8.GetString(Convert.FromBase64String(encoded)).Trim();
+                    if (Regex.IsMatch(candidate, @"\A[0-9a-fA-F]{32}\z") &&
+                        !secrets.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                        secrets.Add(candidate);
+                }
+                catch (FormatException) { }
+            }
+        }
+
+        if (!secrets.Contains(directSecret, StringComparer.OrdinalIgnoreCase))
+            secrets.Add(directSecret);
+        return secrets.Count > 0;
+    }
+
     private async Task EnsurePlaybackSessionAsync(CancellationToken cancellationToken)
     {
         if (_sessionId.Length > 0 && _sessionExpiresAt > DateTimeOffset.UtcNow.AddSeconds(60))
             return;
 
-        AppLog.WriteQobuz("{\"stage\":\"SESSION_START_BEGIN\",\"profile\":\"qbz-1\"}");
-        var timer = System.Diagnostics.Stopwatch.StartNew();
-        try
+        if (_appSecretCandidates.Count == 0 && _appSecret.Length > 0)
+            _appSecretCandidates.Add(_appSecret);
+
+        AppLog.WriteQobuz(JsonSerializer.Serialize(new
         {
+            stage = "SESSION_START_BEGIN",
+            profile = "qbz-1",
+            signing_candidate_count = _appSecretCandidates.Count
+        }));
+
+        Exception? lastError = null;
+        for (int candidateIndex = 0; candidateIndex < _appSecretCandidates.Count; candidateIndex++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string candidateSecret = _appSecretCandidates[candidateIndex];
+            _appSecret = candidateSecret;
             long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            string signature = CreateSignature("sessionstart",
-                new Dictionary<string, string>(StringComparer.Ordinal) { ["profile"] = "qbz-1" }, timestamp);
-            using var request = CreateRequest(HttpMethod.Post, "session/start", new Dictionary<string, string>
+            var signatureParameters = new Dictionary<string, string>(StringComparer.Ordinal)
             {
+                ["profile"] = "qbz-1"
+            };
+            string signature = CreateSignature("sessionstart", signatureParameters, timestamp);
+
+            // The current reverse-engineered API contract sends all session/start
+            // parameters as application/x-www-form-urlencoded POST fields.
+            // Putting request_ts/request_sig only in the query string can yield
+            // HTTP 400 Invalid Request Signature even when the digest is correct.
+            using var request = CreateRequest(HttpMethod.Post, "session/start", null);
+            request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["profile"] = "qbz-1",
                 ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
                 ["request_sig"] = signature
             });
-            request.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["profile"] = "qbz-1" });
-            using HttpResponseMessage response = await _http.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            timer.Stop();
-            using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz playback session");
-            JsonElement root = document.RootElement;
-            _sessionId = FindString(root, "session_id");
-            if (_sessionId.Length == 0)
-                throw new InvalidDataException("Qobuz session/start не вернул session_id.");
-            long expires = FindLong(root, "expires_at");
-            _sessionExpiresAt = expires > 0
-                ? DateTimeOffset.FromUnixTimeSeconds(expires)
-                : DateTimeOffset.UtcNow.AddHours(1);
-            _sessionInfos = FindString(root, "infos");
-            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            try
             {
-                stage = "SESSION_START_SUCCESS",
-                http_status = (int)response.StatusCode,
-                response_bytes = Encoding.UTF8.GetByteCount(json),
-                elapsed_ms = timer.ElapsedMilliseconds,
-                session_id_present = _sessionId.Length > 0,
-                session_infos_present = _sessionInfos.Length > 0,
-                expires_at_utc = _sessionExpiresAt.UtcDateTime
-            }));
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            timer.Stop();
-            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                using HttpResponseMessage response = await _http.SendAsync(
+                    request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                timer.Stop();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    string apiMessage = SafeApiMessage(json);
+                    lastError = new InvalidOperationException(
+                        "Qobuz playback session HTTP " + (int)response.StatusCode + ": " + apiMessage);
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = response.StatusCode == HttpStatusCode.BadRequest &&
+                            apiMessage.Contains("signature", StringComparison.OrdinalIgnoreCase)
+                                ? "SESSION_START_SECRET_REJECTED"
+                                : "SESSION_START_REJECTED",
+                        candidate_index = candidateIndex,
+                        candidate_count = _appSecretCandidates.Count,
+                        http_status = (int)response.StatusCode,
+                        response_bytes = Encoding.UTF8.GetByteCount(json),
+                        elapsed_ms = timer.ElapsedMilliseconds,
+                        api_error_message = apiMessage
+                    }));
+
+                    if (response.StatusCode == HttpStatusCode.BadRequest &&
+                        apiMessage.Contains("signature", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    throw lastError;
+                }
+
+                using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz playback session");
+                JsonElement root = document.RootElement;
+                string sessionId = FindString(root, "session_id");
+                if (sessionId.Length == 0)
+                    throw new InvalidDataException("Qobuz session/start не вернул session_id.");
+                long expires = FindLong(root, "expires_at");
+                _sessionId = sessionId;
+                _sessionExpiresAt = expires > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds(expires)
+                    : DateTimeOffset.UtcNow.AddHours(1);
+                _sessionInfos = FindString(root, "infos");
+
+                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                {
+                    stage = "SESSION_START_SUCCESS",
+                    candidate_index = candidateIndex,
+                    http_status = (int)response.StatusCode,
+                    response_bytes = Encoding.UTF8.GetByteCount(json),
+                    elapsed_ms = timer.ElapsedMilliseconds,
+                    session_id_present = _sessionId.Length > 0,
+                    session_infos_present = _sessionInfos.Length > 0,
+                    expires_at_utc = _sessionExpiresAt.UtcDateTime
+                }));
+
+                SaveToken();
+                return;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (candidateIndex + 1 < _appSecretCandidates.Count &&
+                ex is not InvalidDataException)
             {
-                stage = "SESSION_START_FAILED",
-                exception_type = ex.GetType().FullName,
-                error_message = ex.Message,
-                elapsed_ms = timer.ElapsedMilliseconds
-            }));
-            throw;
+                lastError = ex;
+                if (ex.Message.Contains("Invalid Request Signature", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                throw;
+            }
+            catch (Exception ex)
+            {
+                timer.Stop();
+                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                {
+                    stage = "SESSION_START_FAILED",
+                    candidate_index = candidateIndex,
+                    exception_type = ex.GetType().FullName,
+                    error_message = ex.Message,
+                    elapsed_ms = timer.ElapsedMilliseconds
+                }));
+                throw;
+            }
         }
+
+        _sessionId = "";
+        _sessionInfos = "";
+        _sessionExpiresAt = default;
+        throw lastError ?? new InvalidOperationException(
+            "Qobuz не принял ни один signing secret для session/start.");
     }
 
     private async Task<JsonDocument> SendGetAsync(
@@ -1142,6 +1290,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         _token = (token ?? "").Trim();
         _appId = (appId ?? "").Trim();
         _appSecret = (appSecret ?? "").Trim();
+        _appSecretCandidates = _appSecret.Length > 0 ? new List<string> { _appSecret } : new List<string>();
         _userId = "";
         _displayName = "";
         _sessionId = "";
