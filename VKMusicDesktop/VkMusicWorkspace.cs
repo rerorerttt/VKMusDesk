@@ -1269,8 +1269,8 @@ internal class VkMusicWorkspace : UserControl
                 _similarOffset += page.Count;
                 foreach (VkMusicTrack track in page)
                 {
-                    string key = track.OwnerId + "_" + track.Id;
-                    if (key == _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id) continue;
+                    string key = TrackIdentity(track);
+                    if (key == TrackIdentity(_similarSeedTrack)) continue;
                     if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
                 }
                 _similarHasMorePages = page.Count >= 100;
@@ -1298,7 +1298,7 @@ internal class VkMusicWorkspace : UserControl
 
     private Task<IReadOnlyList<VkMusicTrack>> GetOrStartSimilarWarmup(VkMusicTrack track)
     {
-        string identity = track.OwnerId + "_" + track.Id;
+        string identity = TrackIdentity(track);
         if (_similarWarmupTask is not null &&
             string.Equals(_similarWarmupIdentity, identity, StringComparison.Ordinal))
             return _similarWarmupTask;
@@ -1322,7 +1322,7 @@ internal class VkMusicWorkspace : UserControl
 
     private async Task ObserveSimilarWarmupAsync(VkMusicTrack track)
     {
-        string identity = track.OwnerId + "_" + track.Id;
+        string identity = TrackIdentity(track);
         try
         {
             IReadOnlyList<VkMusicTrack> tracks = await GetOrStartSimilarWarmup(track);
@@ -1373,7 +1373,7 @@ internal class VkMusicWorkspace : UserControl
         _similarQueue.Clear();
         _similarQueueIndex = -1;
         _queueIndex = -1;
-        string seedIdentity = sourceTrack.OwnerId + "_" + sourceTrack.Id;
+        string seedIdentity = TrackIdentity(sourceTrack);
         if (!string.Equals(_similarSelectionAttemptedSeedIdentity, seedIdentity, StringComparison.Ordinal))
         {
             _similarSelectionAttemptedSeedIdentity = seedIdentity;
@@ -1414,8 +1414,8 @@ internal class VkMusicWorkspace : UserControl
             {
                 foreach (VkMusicTrack candidate in tracks)
                 {
-                    string key = candidate.OwnerId + "_" + candidate.Id;
-                    if (key == sourceTrack.OwnerId + "_" + sourceTrack.Id) continue;
+                    string key = TrackIdentity(candidate);
+                    if (key == TrackIdentity(sourceTrack)) continue;
                     if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(candidate);
                 }
             }
@@ -1531,7 +1531,7 @@ internal class VkMusicWorkspace : UserControl
             var tracks = new List<VkMusicTrack>(_similarQueue.Count);
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
-            string seedIdentity = _similarSeedTrack.OwnerId + "_" + _similarSeedTrack.Id;
+            string seedIdentity = TrackIdentity(_similarSeedTrack);
             seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(_similarSeedTrack));
             seenTrackIdentities.Add(seedIdentity);
             int duplicateIdentityCount = 0, duplicateSongCount = 0, seedRepeatCount = 0;
@@ -1542,7 +1542,7 @@ internal class VkMusicWorkspace : UserControl
                 var decisions = new List<object>();
                 foreach (VkMusicTrack track in candidates)
                 {
-                    string identity = track.OwnerId + "_" + track.Id;
+                    string identity = TrackIdentity(track);
                     string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
                     string decision;
                     if (tracks.Count >= _library.SimilarPlaylistMaxTracks)
@@ -1638,7 +1638,7 @@ internal class VkMusicWorkspace : UserControl
                 var queueDecisions = new List<object>(page.Count);
                 foreach (VkMusicTrack track in page)
                 {
-                    string identity = track.OwnerId + "_" + track.Id;
+                    string identity = TrackIdentity(track);
                     bool addedToQueue = _similarSeenTrackIds.Add(identity);
                     if (identity != seedIdentity && addedToQueue)
                         _similarQueue.Add(track);
@@ -1767,7 +1767,7 @@ internal class VkMusicWorkspace : UserControl
             {
                 foreach (VkMusicTrack track in candidates)
                 {
-                    string identity = track.OwnerId + "_" + track.Id;
+                    string identity = TrackIdentity(track);
                     // Keep the playback buffer in sync with every item consumed
                     // while saving, so playback continues after the saved range
                     // instead of requesting and replaying those same items.
@@ -1859,14 +1859,14 @@ internal class VkMusicWorkspace : UserControl
         {
             VkMusicTrack indexed = _queue[_queueIndex];
             if (string.IsNullOrWhiteSpace(_currentTrackId) ||
-                string.Equals(indexed.OwnerId + "_" + indexed.Id, _currentTrackId, StringComparison.Ordinal))
+                string.Equals(TrackIdentity(indexed), _currentTrackId, StringComparison.Ordinal))
                 return indexed;
         }
 
         if (!string.IsNullOrWhiteSpace(_currentTrackId))
         {
             VkMusicTrack? matching = _queue.FirstOrDefault(track =>
-                string.Equals(track.OwnerId + "_" + track.Id, _currentTrackId, StringComparison.Ordinal));
+                string.Equals(TrackIdentity(track), _currentTrackId, StringComparison.Ordinal));
             if (matching is not null) return matching;
 
             if (_currentPlaybackTrack is { } playbackTrack)
@@ -1915,7 +1915,9 @@ internal class VkMusicWorkspace : UserControl
             Math.Round(track.Duration).ToString(CultureInfo.InvariantCulture));
     }
 
-    private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id;
+    private static string TrackIdentity(VkMusicTrack track) => TrackIdentity(track) +
+        (string.Equals(track.OwnerId, "yandex", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(track.ContextId)
+            ? "_" + track.ContextId : "");
 
     private void RegisterPlaybackTrackIdentity(VkMusicTrack selectedTrack)
     {
@@ -2342,7 +2344,7 @@ internal class VkMusicWorkspace : UserControl
             const int firstPage = MyPlaylistPageSize;
             var firstResult = await _library.GetMyPlaylistsPageAsync(count: firstPage);
             IReadOnlyList<VkMusicPlaylist> playlists = firstResult.Items;
-            foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            foreach (var playlist in playlists) _myPlaylistKeys.Add(TrackIdentity(playlist));
             ShowPlaylists(playlists, false);
             _playlistPageOffset = Math.Max(firstResult.RawCount, playlists.Count);
             // VK can return fewer parsed records than requested. Keep paging while
@@ -2914,7 +2916,7 @@ internal class VkMusicWorkspace : UserControl
 
             foreach (VkMusicTrack track in first)
             {
-                string key = track.OwnerId + "_" + track.Id;
+                string key = TrackIdentity(track);
                 if (_artistMixSeenTrackIds.Add(key)) _artistMixQueue.Add(track);
             }
             if (_artistMixQueue.Count == 0)
@@ -2946,7 +2948,7 @@ internal class VkMusicWorkspace : UserControl
                     return null;
                 foreach (VkMusicTrack track in page)
                 {
-                    string key = track.OwnerId + "_" + track.Id;
+                    string key = TrackIdentity(track);
                     if (!_artistMixSeenTrackIds.Add(key)) continue;
                     _artistMixQueue.Add(track);
                     UpdateSimilarSaveButton();
@@ -3253,7 +3255,7 @@ internal class VkMusicWorkspace : UserControl
             }
 
             var unseen = page
-                .Where(track => _loadedTrackKeys.Add(track.OwnerId + "_" + track.Id))
+                .Where(track => _loadedTrackKeys.Add(TrackIdentity(track)))
                 .ToArray();
             _trackPageOffset += page.Count;
             if (unseen.Length == 0)
@@ -3313,9 +3315,9 @@ internal class VkMusicWorkspace : UserControl
 
             _playlistPageOffset += consumed;
             foreach (var playlist in page)
-                _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+                _myPlaylistKeys.Add(TrackIdentity(playlist));
             var unseen = page
-                .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
+                .Where(item => _loadedPlaylistKeys.Add(TrackIdentity(item)))
                 .ToArray();
             // A short parsed page is not proof of the end. The next empty page confirms it.
             _hasMorePlaylistPages = true;
@@ -3624,7 +3626,7 @@ internal class VkMusicWorkspace : UserControl
 
     private void RegisterPlaylistSaveButton(VkMusicPlaylist playlist, Button button)
     {
-        string key = playlist.OwnerId + "_" + playlist.Id;
+        string key = TrackIdentity(playlist);
         if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons))
             _playlistSaveButtons[key] = buttons = new List<Button>();
         buttons.Add(button);
@@ -3654,7 +3656,7 @@ internal class VkMusicWorkspace : UserControl
 
     private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist)
     {
-        string key = playlist.OwnerId + "_" + playlist.Id;
+        string key = TrackIdentity(playlist);
         _playlistSaveDesiredStates[key] = !IsPlaylistSaved(key);
         RefreshPlaylistSaveButtons(key);
 
@@ -3919,7 +3921,7 @@ internal class VkMusicWorkspace : UserControl
         bool compact = false, bool registerInMainList = true, Func<Task>? playAction = null,
         Action? preparePlayback = null)
     {
-        string trackId = track.OwnerId + "_" + track.Id;
+        string trackId = TrackIdentity(track);
         if (registerInMainList) _loadedTrackKeys.Add(trackId);
         bool active = _currentTrackId == trackId && !string.IsNullOrEmpty(trackId);
         var row = new Grid
@@ -4312,7 +4314,7 @@ internal class VkMusicWorkspace : UserControl
             VerticalAlignment = VerticalAlignment.Center
         };
         titleLine.Children.Add(playlistTitle);
-        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
+        bool playlistSaved = _myPlaylistKeys.Contains(TrackIdentity(playlist));
         var savePlaylistButton = new Button
         {
             Content = CreateCenteredActionGlyph(playlistSaved ? "×" : "+", 21, FontWeights.Light),
@@ -4328,7 +4330,7 @@ internal class VkMusicWorkspace : UserControl
         RegisterPlaylistSaveButton(playlist, savePlaylistButton);
         savePlaylistButton.MouseEnter += (_, _) => savePlaylistButton.Foreground = Brush("#FFFFFF");
         savePlaylistButton.MouseLeave += (_, _) =>
-            savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id) ? "#F5F5F5" : "#A1A1A1");
+            savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(TrackIdentity(playlist)) ? "#F5F5F5" : "#A1A1A1");
         savePlaylistButton.Click += async (_, e) =>
         {
             e.Handled = true;
@@ -4856,7 +4858,7 @@ internal class VkMusicWorkspace : UserControl
         _playlistWrapHost = wrap;
         _content.Children.Add(wrap);
         VkMusicPlaylist[] snapshot = playlists
-            .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
+            .Where(item => _loadedPlaylistKeys.Add(TrackIdentity(item)))
             .ToArray();
         _playlistCatalogItems.AddRange(snapshot);
         // Keep the complete catalog data, but create only enough WPF cards to
@@ -4917,7 +4919,7 @@ internal class VkMusicWorkspace : UserControl
         };
         openButton.Click += async (_, _) => await OpenPlaylistAsync(playlist);
         cardHost.Children.Add(openButton);
-        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
+        bool playlistSaved = _myPlaylistKeys.Contains(TrackIdentity(playlist));
         var saveButton = new Button
         {
             Visibility = playlist.IsAlbum ? Visibility.Collapsed : Visibility.Visible,
@@ -4997,8 +4999,8 @@ internal class VkMusicWorkspace : UserControl
             _similarOffset += page.Count;
             foreach (VkMusicTrack track in page)
             {
-                string key = track.OwnerId + "_" + track.Id;
-                if (key == seedTrack.OwnerId + "_" + seedTrack.Id) continue;
+                string key = TrackIdentity(track);
+                if (key == TrackIdentity(seedTrack)) continue;
                 if (_similarSeenTrackIds.Add(key)) _similarQueue.Add(track);
             }
             _similarHasMorePages = page.Count >= 100;
