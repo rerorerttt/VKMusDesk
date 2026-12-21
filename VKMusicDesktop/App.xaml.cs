@@ -16,7 +16,7 @@ internal static class AppLog
 {
     private static readonly object Sync = new();
     // The main process and isolated ASIO host append to the same file.
-    private static readonly Mutex CrossProcessSync = new(false, @"Local\\VKMusDesk_AppLog_Write");
+    private static readonly Mutex CrossProcessSync = new(false, @"Local\VKMusDesk_AppLog_Write");
     private const long MaxLogBytes = 16L * 1024 * 1024;
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
