@@ -1798,7 +1798,7 @@ internal class VkMusicWorkspace : UserControl
             PlaylistSaveResult saveResult = await _library.CreatePlaylistWithTracksAsync(
                 title, tracks, diagnosticOperationId: operationId);
             if (!saveResult.Created)
-                throw new InvalidOperationException("VK не подтвердил создание плейлиста. Повторный запрос заблокирован.");
+                throw new InvalidOperationException(_providerName + " не подтвердил создание плейлиста. Повторный запрос заблокирован.");
 
             _artistMixSelectionSaved = true;
             SetStatus(title + " · " + saveResult.TrackCount + " уникальных треков сохранено");
@@ -2454,12 +2454,12 @@ internal class VkMusicWorkspace : UserControl
                 ? BuildArtistMixCards(null)
                 : new TextBlock
                 {
-                    Text = "VK пока не предоставил подборки исполнителей для этого аккаунта.",
+                    Text = _providerName + " пока не предоставил подборки исполнителей для этого аккаунта.",
                     FontSize = 13, Foreground = Brush("#A1A1A1"),
                     Margin = new Thickness(0, 0, 0, 22)
                 };
             _content.Children.Insert(0, artistContent);
-            SetStatus(_artistMixes.Count + " миксов VK");
+            SetStatus(_artistMixes.Count + " миксов " + _providerName);
         }, "Загрузка «Микс по артистам»…");
     }
 
@@ -3805,7 +3805,7 @@ internal class VkMusicWorkspace : UserControl
         SetStatus(loading);
         _content.Children.Clear();
         try { await action(); }
-        catch (Exception ex) { SetStatus("VK: " + ex.Message); }
+        catch (Exception ex) { SetStatus(_providerName + ": " + ex.Message); }
     }
 
     private void ShowTracks(IEnumerable<VkMusicTrack> tracks, string title)
