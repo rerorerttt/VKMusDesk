@@ -22,6 +22,7 @@ internal class VkMusicWorkspace : UserControl
 {
     private readonly IMusicLibraryService _library;
     private readonly string _providerName;
+    private readonly Func<VkMusicTrack, string, Task>? _providerFeedback;
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
     private readonly Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
@@ -230,10 +231,12 @@ internal class VkMusicWorkspace : UserControl
         Action<string>? statusChanged = null,
         Func<VkMusicTrack, Task<VkMusicTrack>>? prepareTrackStream = null,
         bool autoLoadOnLoaded = true,
-        string providerName = "VK")
+        string providerName = "VK",
+        Func<VkMusicTrack, string, Task>? providerFeedback = null)
     {
         _library = library;
         _providerName = providerName;
+        _providerFeedback = providerFeedback;
         _playTrack = playTrack;
         _playPause = playPause;
         _stop = stop;
@@ -1214,6 +1217,8 @@ internal class VkMusicWorkspace : UserControl
 
     private async Task AdvanceSimilarQueueAfterEndAsync()
     {
+        if (_providerFeedback is not null && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
+            await _providerFeedback(_similarQueue[_similarQueueIndex], "trackFinished");
         // If a background page is already being filtered, wait for it rather
         // than dropping the end-of-track event and leaving playback stopped.
         if (_similarPagePrefetchTask is { } prefetch)
@@ -4892,6 +4897,8 @@ internal class VkMusicWorkspace : UserControl
         {
             SetStatus("Подготовка потока…");
             BeginSimilarWarmup(_similarQueue[index]);
+            if (_providerFeedback is not null)
+                await _providerFeedback(_similarQueue[index], "trackStarted");
             await _playTrack(_similarQueue[index]);
             RegisterPlaybackTrackIdentity(_similarQueue[index]);
             RecordPlaybackHistory(_similarQueue[index]);
@@ -4987,6 +4994,8 @@ internal class VkMusicWorkspace : UserControl
         {
             int nextSimilar = _similarQueueIndex < 0 ? (direction > 0 ? 0 : _similarQueue.Count - 1) :
                 (_similarQueueIndex + direction + _similarQueue.Count) % _similarQueue.Count;
+            if (_providerFeedback is not null && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
+                await _providerFeedback(_similarQueue[_similarQueueIndex], "skip");
             await PlaySimilarAtAsync(nextSimilar);
             return;
         }
