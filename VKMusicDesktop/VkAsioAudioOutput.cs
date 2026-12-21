@@ -43,6 +43,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private int _bufferTargetBytes;
     private string _pipeName = "";
     private string _streamUrl = "";
+    private string _streamReferrer = "https://vk.com/";
+    private string _streamSourceName = "VK";
     private double _seekStartSeconds;
     private float _volume = 1f;
     private int _hostSampleRate;
@@ -65,19 +67,22 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     public VkAsioAudioOutput(string driverName) => _driverName = driverName;
 
-    public void Start(string streamUrl, double startSeconds = 0)
+    public void Start(string streamUrl, double startSeconds = 0,
+        string referrer = "https://vk.com/", string sourceName = "VK")
     {
         lock (_lifecycleSync)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             Stop();
             _streamUrl = streamUrl;
+            _streamReferrer = string.IsNullOrWhiteSpace(referrer) ? "https://vk.com/" : referrer;
+            _streamSourceName = string.IsNullOrWhiteSpace(sourceName) ? "VK" : sourceName;
             _seekStartSeconds = Math.Max(0, startSeconds);
             LastError = "";
             _playbackCts = new CancellationTokenSource();
             var token = _playbackCts.Token;
             int generation = Interlocked.Increment(ref _generation);
-            _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, token, generation), token);
+            _decodeTask = Task.Run(() => DecodeAndForwardAsync(streamUrl, _streamReferrer, _streamSourceName, token, generation), token);
             ReportStatus("ASIO_STREAM_CONNECTING driver=" + _driverName);
         }
     }
@@ -120,7 +125,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             QueueCommand(-3);
 
             var token = _playbackCts.Token;
-            _decodeTask = Task.Run(() => DecodeAndForwardAsync(url, token, generation), token);
+            _decodeTask = Task.Run(() => DecodeAndForwardAsync(url, _streamReferrer, _streamSourceName, token, generation), token);
         }
     }
 
@@ -128,14 +133,14 @@ internal sealed class VkAsioAudioOutput : IDisposable
     // work off the WPF dispatcher so a seek never freezes the player window.
     public Task SeekAsync(double seconds) => Task.Run(() => Seek(seconds));
 
-    private async Task DecodeAndForwardAsync(string url, CancellationToken token, int generation)
+    private async Task DecodeAndForwardAsync(string url, string referrer, string sourceName, CancellationToken token, int generation)
     {
         IMp3FrameDecompressor? decoder = null;
         HttpResponseMessage? response = null;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Referrer = new Uri("https://vk.com/");
+            request.Headers.Referrer = new Uri(referrer);
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
             response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             _activeResponse = response;
@@ -145,7 +150,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             Mp3Frame? frame = Mp3Frame.LoadFromStream(stream);
             if (frame is null)
-                throw new InvalidDataException("VK returned an empty or invalid MP3 stream.");
+                throw new InvalidDataException(sourceName + " вернул пустой или некорректный MP3-поток.");
 
             int sourceChannels = frame.ChannelMode == ChannelMode.Mono ? 1 : 2;
             long bitrateTotal = frame.BitRate;
@@ -439,6 +444,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
             _playbackCts = null;
             _decodeTask = null;
             _streamUrl = "";
+            _streamReferrer = "https://vk.com/";
+            _streamSourceName = "VK";
             _seekStartSeconds = 0;
         }
     }
