@@ -22,6 +22,7 @@ internal class VkMusicWorkspace : UserControl
 {
     private readonly IMusicLibraryService _library;
     private readonly string _providerName;
+    private readonly bool _embeddedProvider;
     private readonly Func<VkMusicTrack, string, Task>? _providerFeedback;
     private readonly Func<VkMusicTrack, Task> _playTrack;
     private readonly Func<VkMusicTrack, Task>? _showSpectrogram;
@@ -105,10 +106,10 @@ internal class VkMusicWorkspace : UserControl
     private const int PlaybackHistoryLimit = 1000;
     private static readonly string PlaybackHistoryDirectory = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusDesk");
-    private static readonly string PlaybackHistoryPath = System.IO.Path.Combine(
-        PlaybackHistoryDirectory, "playback-history.jsonl");
-    private static readonly string LegacyPlaybackHistoryPath = System.IO.Path.Combine(
-        PlaybackHistoryDirectory, "playback-history.json");
+    private string PlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
+        string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ? "playback-history-yandex.jsonl" : "playback-history.jsonl");
+    private string LegacyPlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
+        "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
     private enum SearchCategory { MyPlaylists, MyTracks, AllTracks, AllPlaylists, Albums }
     private readonly Dictionary<SearchCategory, StackPanel> _searchPreviewHosts = new();
@@ -238,6 +239,7 @@ internal class VkMusicWorkspace : UserControl
     {
         _library = library;
         _providerName = providerName;
+        _embeddedProvider = embeddedProvider;
         _providerFeedback = providerFeedback;
         _playTrack = playTrack;
         _playPause = playPause;
@@ -320,7 +322,6 @@ internal class VkMusicWorkspace : UserControl
     public async Task InitializeAsync()
     {
         await LoadMyMusicAsync();
-        _ = PreloadArtistMixesAsync();
     }
 
     public void SelectRelative(int direction) => PlayRelative(direction);
@@ -612,13 +613,10 @@ internal class VkMusicWorkspace : UserControl
             else await LoadPlaylistsAsync();
         };
         Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
-        var artistMix = MakeNavButton("Микс по артистам");
-        artistMix.Click += async (_, _) => await LoadArtistMixAsync();
-        Grid.SetColumn(artistMix, 2); grid.Children.Add(artistMix);
         var history = MakeNavButton("История");
         history.Click += async (_, _) => await LoadHistoryAsync();
-        Grid.SetColumn(history, 3); grid.Children.Add(history);
-        int backColumn = 4;
+        Grid.SetColumn(history, 2); grid.Children.Add(history);
+        int backColumn = 3;
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
@@ -4678,7 +4676,7 @@ internal class VkMusicWorkspace : UserControl
         UpdateCoverPreviewHeaderHeight();
         // The artwork occupies a single centered viewport with matching
         // top and bottom breathing room; the player floats above it.
-        const double verticalBreathingRoom = 88;
+        double verticalBreathingRoom = _embeddedProvider ? 16 : 88;
         _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 48);
         _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - verticalBreathingRoom * 2);
     }
@@ -4692,19 +4690,22 @@ internal class VkMusicWorkspace : UserControl
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Collapsed;
         _coverPreviewOverlay.Background = Brushes.Black;
-        if (_coverPreviewHeaderPanel?.Children.Contains(_playerPanel) == true)
-            _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
-        else
+        if (!_embeddedProvider)
         {
-            _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
-            if (_coverPreviewPlayerOriginalIndex >= 0) _pageContent.Children.Remove(_playerPanel);
-        }
-        if (_coverPreviewLayout is not null)
-        {
-            Grid.SetRow(_playerPanel, 1);
-            _playerPanel.VerticalAlignment = VerticalAlignment.Top;
-            Panel.SetZIndex(_playerPanel, 20);
-            _coverPreviewLayout.Children.Add(_playerPanel);
+            if (_coverPreviewHeaderPanel?.Children.Contains(_playerPanel) == true)
+                _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
+            else
+            {
+                _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
+                if (_coverPreviewPlayerOriginalIndex >= 0) _pageContent.Children.Remove(_playerPanel);
+            }
+            if (_coverPreviewLayout is not null)
+            {
+                Grid.SetRow(_playerPanel, 1);
+                _playerPanel.VerticalAlignment = VerticalAlignment.Top;
+                Panel.SetZIndex(_playerPanel, 20);
+                _coverPreviewLayout.Children.Add(_playerPanel);
+            }
         }
         _coverPreviewImage.MaxWidth = double.PositiveInfinity;
         _coverPreviewImage.MaxHeight = double.PositiveInfinity;
@@ -4726,15 +4727,18 @@ internal class VkMusicWorkspace : UserControl
         if (_coverPreviewImage is null || _coverPreviewFrame is null) return;
         _coverPreviewFullScreen = false;
         _coverPreviewTimer?.Stop();
-        if (_coverPreviewLayout is not null && _coverPreviewLayout.Children.Contains(_playerPanel))
-            _coverPreviewLayout.Children.Remove(_playerPanel);
-        if (_coverPreviewHeaderPanel is not null && !_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
-            _coverPreviewHeaderPanel.Children.Add(_playerPanel);
-        else if (!_pageContent.Children.Contains(_playerPanel) && _coverPreviewHeaderPanel is null)
+        if (!_embeddedProvider)
         {
-            int insertIndex = _coverPreviewPlayerOriginalIndex >= 0
-                ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
-            _pageContent.Children.Insert(insertIndex, _playerPanel);
+            if (_coverPreviewLayout is not null && _coverPreviewLayout.Children.Contains(_playerPanel))
+                _coverPreviewLayout.Children.Remove(_playerPanel);
+            if (_coverPreviewHeaderPanel is not null && !_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
+                _coverPreviewHeaderPanel.Children.Add(_playerPanel);
+            else if (!_pageContent.Children.Contains(_playerPanel) && _coverPreviewHeaderPanel is null)
+            {
+                int insertIndex = _coverPreviewPlayerOriginalIndex >= 0
+                    ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
+                _pageContent.Children.Insert(insertIndex, _playerPanel);
+            }
         }
         if (_coverPreviewLayout is not null)
         {
@@ -4742,8 +4746,11 @@ internal class VkMusicWorkspace : UserControl
             if (_coverPreviewHeaderRow is not null)
                 _coverPreviewHeaderRow.Height = GridLength.Auto;
         }
-        Grid.SetRow(_playerPanel, 0);
-        _playerPanel.VerticalAlignment = VerticalAlignment.Stretch;
+        if (!_embeddedProvider)
+        {
+            Grid.SetRow(_playerPanel, 0);
+            _playerPanel.VerticalAlignment = VerticalAlignment.Stretch;
+        }
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Visible;
         if (_coverPreviewOverlay is not null)
@@ -4779,9 +4786,9 @@ internal class VkMusicWorkspace : UserControl
         _coverPreviewPreviousScrollOffset = _scrollViewer.VerticalOffset;
         _scrollViewer.ScrollToVerticalOffset(0);
         // Preserve the exact original ordering when the normal preview closes.
-        _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
+        _coverPreviewPlayerOriginalIndex = _embeddedProvider ? -1 : _pageContent.Children.IndexOf(_playerPanel);
         // Keep the normal preview's player and VU panels above the opaque cover backdrop.
-        if (_coverPreviewHeaderPanel is not null)
+        if (!_embeddedProvider && _coverPreviewHeaderPanel is not null)
         {
             if (_coverPreviewVuMeterHost is not null && ReferenceEquals(_coverPreviewVuMeterHost.Parent, _pageContent))
             {
@@ -4808,7 +4815,7 @@ internal class VkMusicWorkspace : UserControl
         _coverPreviewOverlay.Visibility = Visibility.Collapsed;
         if (_coverPreviewHeaderPanel is not null)
         {
-            if (_coverPreviewHeaderPanel.Children.Contains(_playerPanel)) _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
+            if (!_embeddedProvider && _coverPreviewHeaderPanel.Children.Contains(_playerPanel)) _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
             if (_coverPreviewHeaderPanel.Children.Contains(_coverPreviewVuMeterHost)) _coverPreviewHeaderPanel.Children.Remove(_coverPreviewVuMeterHost);
         }
         // Restore the VU host first, then the audio panel. Their saved child
@@ -4819,7 +4826,7 @@ internal class VkMusicWorkspace : UserControl
                 ? Math.Clamp(_coverPreviewVuOriginalIndex, 0, _pageContent.Children.Count) : 0;
             _pageContent.Children.Insert(index, _coverPreviewVuMeterHost);
         }
-        if (!_pageContent.Children.Contains(_playerPanel))
+        if (!_embeddedProvider && !_pageContent.Children.Contains(_playerPanel))
         {
             int index = _coverPreviewPlayerOriginalIndex >= 0
                 ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
