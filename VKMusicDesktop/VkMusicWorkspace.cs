@@ -105,7 +105,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private static readonly string PlaybackHistoryDirectory = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusDesk");
     private string PlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
-        string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ? "playback-history-yandex.jsonl" : "playback-history.jsonl");
+        string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ? "playback-history-yandex.jsonl" :
+        string.Equals(_providerName, "Qobuz", StringComparison.Ordinal) ? "playback-history-qobuz.jsonl" : "playback-history.jsonl");
     private string LegacyPlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
         "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
@@ -567,7 +568,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal);
+        bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ||
+            string.Equals(_providerName, "Qobuz", StringComparison.Ordinal);
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var my = MakeNavButton("Моя музыка");
@@ -2217,7 +2219,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 }
                 _playbackHistoryEntries.Reverse();
             }
-            else if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) && File.Exists(LegacyPlaybackHistoryPath))
+            else if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) &&
+                !string.Equals(_providerName, "Qobuz", StringComparison.Ordinal) && File.Exists(LegacyPlaybackHistoryPath))
             {
                 List<PlaybackHistoryEntry>? legacy =
                     JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(File.ReadAllText(LegacyPlaybackHistoryPath));
@@ -4289,6 +4292,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand,
+            Visibility = string.Equals(_providerName, "Qobuz", StringComparison.Ordinal)
+                ? Visibility.Collapsed : Visibility.Visible,
             ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
         };
         RegisterPlaylistSaveButton(playlist, savePlaylistButton);
@@ -4895,7 +4900,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
         var saveButton = new Button
         {
-            Visibility = playlist.IsAlbum ? Visibility.Collapsed : Visibility.Visible,
+            Visibility = playlist.IsAlbum || string.Equals(_providerName, "Qobuz", StringComparison.Ordinal)
+                ? Visibility.Collapsed : Visibility.Visible,
             Content = playlistSaved ? "×" : "+", Width = 32, Height = 32,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 6, compact ? 4 : 22, 0), Padding = new Thickness(0),
