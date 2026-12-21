@@ -1874,10 +1874,43 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         return ParsePlaylists(GetResult(doc.RootElement)).Take(Math.Clamp(count, 1, 1000)).ToArray();
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "")
+    public async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(
+        string query, int count = 1000, CancellationToken cancellationToken = default,
+        string artistQuery = "", Func<VkMusicPlaylist, bool>? stopWhenMatched = null)
     {
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/search?text={Uri.EscapeDataString(query.Trim())}&type=album&page=0", ct: cancellationToken);
-        return ParsePlaylists(GetResult(doc.RootElement), true).Take(Math.Clamp(count, 1, 1000)).ToArray();
+        int limit = Math.Clamp(count, 1, 1000);
+        int pageLimit = stopWhenMatched is null ? 1 : 50;
+        var results = new List<VkMusicPlaylist>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        string previousPageSignature = "";
+
+        for (int page = 0; page < pageLimit && results.Count < limit; page++)
+        {
+            using JsonDocument doc = await SendAsync(HttpMethod.Get,
+                $"/search?text={Uri.EscapeDataString(query.Trim())}&type=album&page={page}",
+                ct: cancellationToken);
+            IReadOnlyList<VkMusicPlaylist> pageItems = ParsePlaylists(GetResult(doc.RootElement), true);
+            if (pageItems.Count == 0) break;
+
+            string pageSignature = string.Join("|", pageItems.Select(item => item.Id));
+            if (string.Equals(pageSignature, previousPageSignature, StringComparison.Ordinal))
+                break;
+            previousPageSignature = pageSignature;
+
+            foreach (VkMusicPlaylist album in pageItems)
+            {
+                if (string.IsNullOrWhiteSpace(album.Id) || !seenIds.Add(album.Id)) continue;
+                results.Add(album);
+                if (results.Count >= limit) break;
+            }
+
+            // Text import can request additional pages only after the first page
+            // failed to contain its exact pair. Stop as soon as the pair appears.
+            if (stopWhenMatched is not null && pageItems.Any(stopWhenMatched))
+                break;
+        }
+
+        return results;
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "")
