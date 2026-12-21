@@ -171,9 +171,9 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
             Background = new SolidColorBrush(Color.FromRgb(15, 15, 15)),
             Foreground = Brushes.White,
             BorderThickness = new Thickness(0),
-            Padding = new Thickness(4),
-            ScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            Padding = new Thickness(4)
         };
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
         list.DisplayMemberPath = nameof(QobuzListItem.DisplayText);
         return list;
     }
