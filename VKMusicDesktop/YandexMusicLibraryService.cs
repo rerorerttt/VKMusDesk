@@ -40,7 +40,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         _token = (token ?? "").Trim();
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.40");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.41");
     }
 
     private static void Diagnostic(string stage, string endpoint, object? details = null)
@@ -151,7 +151,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
-        request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.40");
+        request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.41");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         request.Content = new FormUrlEncodedContent(values);
         var timer = Stopwatch.StartNew();
