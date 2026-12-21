@@ -1600,8 +1600,9 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         JsonElement profileResult = GetResult(profileRoot);
         // Never log the donor UID itself. Record enough shape/type/validation data
         // to distinguish an API contract change from a malformed profile value.
+        JsonElement uidValue = default;
         bool uidPresent = profileResult.ValueKind == JsonValueKind.Object &&
-            profileResult.TryGetProperty("uid", out JsonElement uidValue);
+            profileResult.TryGetProperty("uid", out uidValue);
         string donorUid = uidPresent && uidValue.ValueKind is JsonValueKind.Number or JsonValueKind.String
             ? uidValue.ToString().Trim() : "";
         bool uidNumeric = long.TryParse(donorUid, NumberStyles.None,
