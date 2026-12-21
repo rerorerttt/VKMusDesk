@@ -600,15 +600,17 @@ internal class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal);
-        if (hasProviderAlbums)
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var my = MakeNavButton("Моя музыка");
         my.Click += async (_, _) => await LoadMyMusicAsync();
         Grid.SetColumn(my, 0); grid.Children.Add(my);
-        var playlists = MakeNavButton("Плейлисты");
-        playlists.Click += async (_, _) => await LoadPlaylistsAsync();
+        var playlists = MakeNavButton(hasProviderAlbums ? "Альбомы" : "Плейлисты");
+        playlists.Click += async (_, _) =>
+        {
+            if (hasProviderAlbums) await LoadMyAlbumsAsync();
+            else await LoadPlaylistsAsync();
+        };
         Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
         var artistMix = MakeNavButton("Микс по артистам");
         artistMix.Click += async (_, _) => await LoadArtistMixAsync();
@@ -617,13 +619,6 @@ internal class VkMusicWorkspace : UserControl
         history.Click += async (_, _) => await LoadHistoryAsync();
         Grid.SetColumn(history, 3); grid.Children.Add(history);
         int backColumn = 4;
-        if (hasProviderAlbums)
-        {
-            var albums = MakeNavButton("Альбомы");
-            albums.Click += async (_, _) => await LoadMyAlbumsAsync();
-            Grid.SetColumn(albums, 4); grid.Children.Add(albums);
-            backColumn = 5;
-        }
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
@@ -4925,6 +4920,7 @@ internal class VkMusicWorkspace : UserControl
         bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
         var saveButton = new Button
         {
+            Visibility = playlist.IsAlbum ? Visibility.Collapsed : Visibility.Visible,
             Content = playlistSaved ? "×" : "+", Width = 32, Height = 32,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 6, compact ? 4 : 22, 0), Padding = new Thickness(0),
