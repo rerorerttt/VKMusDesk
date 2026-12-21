@@ -202,9 +202,17 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return tracks;
     }
 
+    private string GetRotorFrom()
+    {
+        if (string.Equals(_activeStationSeed, "user:onyourwave", StringComparison.Ordinal))
+            return "desktop-wave_landing_screen-my_wave-radio-default";
+        return "desktop-radio-" + _activeStationSeed.Replace(':', '-') + "-default";
+    }
+
     public async Task SendWaveFeedbackAsync(string type, string trackId, double playedSeconds = 0, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_sessionId)) return;
+        string from = GetRotorFrom();
         var ev = new Dictionary<string, object?>
         {
             ["type"] = type,
@@ -212,7 +220,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         };
         bool radioStarted = string.Equals(type, "radioStarted", StringComparison.Ordinal);
         if (radioStarted)
-            ev["from"] = _activeStationSeed;
+            ev["from"] = from;
         else
         {
             string fullTrackId = trackId;
@@ -230,7 +238,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 ev["trackLengthSeconds"] = playedSeconds;
         }
 
-        var payload = new Dictionary<string, object?> { ["event"] = ev, ["from"] = _activeStationSeed };
+        var payload = new Dictionary<string, object?> { ["event"] = ev, ["from"] = from };
         // Yandex explicitly requires batchId to be omitted for radioStarted.
         if (!radioStarted && !string.IsNullOrWhiteSpace(_batchId))
             payload["batchId"] = _batchId;
