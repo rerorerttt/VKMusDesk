@@ -209,11 +209,15 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 library.TryGetProperty("tracks", out JsonElement tracksNode)
                     ? tracksNode : library;
             CollectLikedTrackReferences(likedReferences, ids);
+            if (ids.Count == 0)
+                CollectTrackIds230(likesResult, ids);
             _likedTrackIdsCache = ids
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             _likedTrackDiscoveryConnected = true;
+            if (_likedTrackIdsCache.Count == 0)
+                throw new InvalidOperationException("Яндекс вернул пустой список library.tracks для «Мне нравится».");
         }
 
         int safeOffset = Math.Max(0, offset);
@@ -224,8 +228,37 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         // Full track models must be fetched with the album-qualified IDs via
         // POST /tracks. A bare GET trackIds lookup can silently resolve another
         // edition of the same recording and lose the user's saved album context.
-        using JsonDocument tracksDocument = await SendTrackModelsAsync(pageIds, ct);
-        return ParseLikedTracks230(GetResult(tracksDocument.RootElement), pageIds);
+        string[] bareIds = pageIds.Select(id => id.Split(':', 2)[0])
+            .Distinct(StringComparer.Ordinal).ToArray();
+        Exception? postError = null;
+        try
+        {
+            using JsonDocument tracksDocument = await SendTrackModelsAsync(pageIds, ct);
+            List<VkMusicTrack> parsed = ParseLikedTracks230(GetResult(tracksDocument.RootElement), pageIds);
+            if (parsed.Count > 0) return parsed;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { postError = ex; }
+
+        // Compatibility fallback retained from 0.2.30. It is only used when
+        // the album-qualified POST model lookup yields no playable models.
+        string query = Uri.EscapeDataString(string.Join(",", bareIds));
+        try
+        {
+            using JsonDocument legacyTracks = await SendAsync(HttpMethod.Get,
+                "/tracks?trackIds=" + query, ct: ct);
+            List<VkMusicTrack> parsed = ParseLikedTracks230(GetResult(legacyTracks.RootElement), pageIds);
+            if (parsed.Count > 0) return parsed;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new InvalidOperationException(
+                "Яндекс получил ID понравившихся треков, но не вернул их модели. POST /tracks: " +
+                (postError?.Message ?? "пустой ответ") + "; резервный GET /tracks: " + ex.Message, ex);
+        }
+
+        throw new InvalidOperationException(
+            "Яндекс получил ID понравившихся треков, но не вернул ни одной модели. " +
+            (postError?.Message ?? "POST /tracks вернул пустой список."));
     }
 
     public Task<IReadOnlyList<VkMusicTrack>> GetLikedTracksAsync(
@@ -527,13 +560,19 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
         string id = FindDirect230(node, "id", "trackId");
         string albumId = FindDirect230(node, "albumId");
-        if (string.IsNullOrWhiteSpace(id) &&
-            node.TryGetProperty("track", out JsonElement nestedTrack) &&
+        if (node.TryGetProperty("track", out JsonElement nestedTrack) &&
             nestedTrack.ValueKind == JsonValueKind.Object)
         {
-            id = FindDirect230(nestedTrack, "id", "trackId");
+            if (string.IsNullOrWhiteSpace(id))
+                id = FindDirect230(nestedTrack, "id", "trackId");
             if (string.IsNullOrWhiteSpace(albumId))
+            {
                 albumId = FindDirect230(nestedTrack, "albumId");
+                if (string.IsNullOrWhiteSpace(albumId) &&
+                    nestedTrack.TryGetProperty("albums", out JsonElement nestedAlbums) &&
+                    nestedAlbums.ValueKind == JsonValueKind.Array && nestedAlbums.GetArrayLength() > 0)
+                    albumId = FindDirect230(nestedAlbums[0], "id");
+            }
         }
         if (!string.IsNullOrWhiteSpace(id))
         {
