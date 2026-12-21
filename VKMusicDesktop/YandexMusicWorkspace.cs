@@ -2423,6 +2423,22 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         SetStatus("Импорт альбомов: ожидается логин донора");
     }
 
+    private static void WriteDonorImportDiagnostic(string stage, object details)
+    {
+        if (!AppLog.IsEnabled) return;
+        try
+        {
+            AppLog.Write("YANDEX_DIAGNOSTICS", JsonSerializer.Serialize(new
+            {
+                provider = "yandex",
+                stage,
+                endpoint = "donor-import-ui",
+                details
+            }));
+        }
+        catch { }
+    }
+
     private async Task SearchDonorAlbumsAsync()
     {
         if (_donorImportBusy || _donorImportLoginBox is null ||
@@ -2437,11 +2453,17 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _donorImportBusy = true;
         _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
         _donorImportPreviewHost.Children.Clear();
+        WriteDonorImportDiagnostic("DONOR_IMPORT_SEARCH_STARTED", new { login_length = login.Length });
         _donorImportStatus.Text = "Ищем профиль и загружаем его сохранённые альбомы…";
         try
         {
             IReadOnlyList<VkMusicPlaylist> albums = await _service.GetDonorSavedAlbumsAsync(login);
             _donorImportAlbums = albums;
+            WriteDonorImportDiagnostic("DONOR_IMPORT_PREVIEW_READY", new
+            {
+                returned_album_count = albums.Count,
+                first_two_preview_count = Math.Min(2, albums.Count)
+            });
             if (albums.Count == 0)
             {
                 _donorImportStatus.Text = "Профиль найден, но Яндекс не вернул доступных сохранённых альбомов. Проверьте логин или ограничения доступа к коллекции.";
@@ -2471,6 +2493,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }
         catch (Exception ex)
         {
+            WriteDonorImportDiagnostic("DONOR_IMPORT_SEARCH_FAILED", new
+            {
+                exception_type = ex.GetType().FullName
+            });
             _donorImportAlbums = Array.Empty<VkMusicPlaylist>();
             _donorImportStatus.Text = "Не удалось получить коллекцию донора: " + ex.Message;
             SetStatus("Импорт альбомов: ошибка поиска");
@@ -2491,6 +2517,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
         _donorImportBusy = true;
         _donorImportPreviewHost.Children.Clear();
+        WriteDonorImportDiagnostic("DONOR_IMPORT_CONFIRMED", new { selected_album_count = albums.Length });
         int imported = 0;
         var errors = new List<string>();
         try
@@ -2503,9 +2530,22 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 {
                     await _library.TogglePlaylistInMyMusicAsync(album, currentlySaved: false);
                     imported++;
+                    WriteDonorImportDiagnostic("DONOR_IMPORT_ALBUM_ADD_RESULT", new
+                    {
+                        item_index = i + 1,
+                        total_items = albums.Length,
+                        success = true
+                    });
                 }
                 catch (Exception ex)
                 {
+                    WriteDonorImportDiagnostic("DONOR_IMPORT_ALBUM_ADD_RESULT", new
+                    {
+                        item_index = i + 1,
+                        total_items = albums.Length,
+                        success = false,
+                        exception_type = ex.GetType().FullName
+                    });
                     errors.Add(album.Title + ": " + ex.Message);
                 }
             }
@@ -2515,6 +2555,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             if (errors.Count > 0)
                 message += "\nНе удалось добавить: " + string.Join("; ", errors.Take(5)) +
                     (errors.Count > 5 ? $" и ещё {errors.Count - 5}." : ".");
+            WriteDonorImportDiagnostic("DONOR_IMPORT_FINISHED", new
+            {
+                selected_album_count = albums.Length,
+                successful_add_requests = imported,
+                failed_add_requests = errors.Count
+            });
             _donorImportStatus.Text = message;
             SetStatus($"Импорт альбомов завершён: {imported}/{albums.Length}");
         }
