@@ -57,7 +57,8 @@ internal static class AsioHostMode
                 int[] candidateRates =
                 {
                     44100, 48000, 88200, 96000, 176400, 192000,
-                    32000, 22050, 16000, 11025, 8000, 352800, 384000
+                    22050, 32000, 64000, 16000, 11025, 8000,
+                    128000, 256000, 352800, 384000, 705600, 768000
                 };
                 int[] supportedRates = candidateRates.Distinct()
                     .Where(asio.IsSampleRateSupported)
