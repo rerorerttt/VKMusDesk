@@ -13,7 +13,7 @@ namespace VKMusicDesktop;
 /// Yandex Music HTTP adapter. It is intentionally independent from the VK WebView
 /// and reuses only the application's neutral playback track model.
 /// </summary>
-internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposable
+internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, IDisposable
 {
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
