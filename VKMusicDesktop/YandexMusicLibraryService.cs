@@ -25,6 +25,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private string _token;
     private string _uid = "";
     private bool _likedTrackDiscoveryConnected;
+    private List<string>? _likedTrackIdsCache;
     private string _sessionId = "";
     private string _batchId = "";
     private readonly List<string> _waveQueueIds = new();
@@ -49,6 +50,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             _token = nextToken;
             _uid = "";
             _likedTrackDiscoveryConnected = false;
+            _likedTrackIdsCache = null;
         }
     }
 
@@ -69,6 +71,35 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.30");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         request.Content = new FormUrlEncodedContent(values);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        string json = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
+        JsonDocument document = JsonDocument.Parse(json);
+        if (document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
+        {
+            string message = error.TryGetProperty("message", out var msg) ? msg.ToString() : error.ToString();
+            document.Dispose();
+            throw new InvalidOperationException("Яндекс API: " + message);
+        }
+        return document;
+    }
+
+    private async Task<JsonDocument> SendTrackModelsAsync(IReadOnlyList<string> trackIds, CancellationToken ct)
+    {
+        EnsureToken();
+        using var request = new HttpRequestMessage(HttpMethod.Post, ApiBase + "/tracks");
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", DesktopClientHeader);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
+
+        // The API schema defines track-ids as an array. Send one repeated form
+        // field per album-qualified ID; a comma-joined scalar is not equivalent.
+        var fields = trackIds.Select(id => new KeyValuePair<string, string>("track-ids", id))
+            .Append(new KeyValuePair<string, string>("with-positions", "true"));
+        request.Content = new FormUrlEncodedContent(fields);
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         string json = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
@@ -161,23 +192,26 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
         // Port of the complete liked-track discovery path from 0.2.30.
         // Keep this endpoint flow isolated from newer playback/library APIs.
-        using JsonDocument likesDocument = await SendTrackDiscoveryRequestAsync(
-            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks?if-modified-since=0", ct);
-        var ids = new List<string>();
-        CollectTrackIds230(likesDocument.RootElement.TryGetProperty("result", out JsonElement result)
-            ? result : likesDocument.RootElement, ids);
+        if (_likedTrackIdsCache is null)
+        {
+            using JsonDocument likesDocument = await SendTrackDiscoveryRequestAsync(
+                $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks?if-modified-since=0", ct);
+            var ids = new List<string>();
+            JsonElement likesResult = likesDocument.RootElement.TryGetProperty("result", out JsonElement result)
+                ? result : likesDocument.RootElement;
+            CollectTrackIds230(likesResult, ids);
+            _likedTrackIdsCache = ids
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+        }
 
         int safeOffset = Math.Max(0, offset);
         int safeCount = Math.Clamp(count, 1, 200);
-        string[] pageIds = ids.Skip(safeOffset).Take(safeCount).Distinct(StringComparer.Ordinal).ToArray();
+        string[] pageIds = _likedTrackIdsCache.Skip(safeOffset).Take(safeCount).ToArray();
         if (pageIds.Length == 0) return Array.Empty<VkMusicTrack>();
 
-        using JsonDocument tracksDocument = await SendFormAsync("/tracks",
-            new Dictionary<string, string>
-            {
-                ["track-ids"] = string.Join(",", pageIds),
-                ["with-positions"] = "True"
-            }, ct);
+        using JsonDocument tracksDocument = await SendTrackModelsAsync(pageIds, ct);
         return ParseLikedTracks230(GetResult(tracksDocument.RootElement), pageIds);
     }
 
@@ -350,7 +384,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
         string responseTrackId = FindDirect(downloadInfo, "trackId");
         if (string.IsNullOrWhiteSpace(responseTrackId) ||
-            !string.Equals(responseTrackId, requestTrackId, StringComparison.Ordinal))
+            (!string.Equals(responseTrackId, requestTrackId, StringComparison.Ordinal) &&
+             !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal)))
             throw new InvalidOperationException("Яндекс не подтвердил ID аудиопотока: ответ не соответствует выбранному треку и альбому.");
 
         // Current Yandex responses can expose one URL or an ordered mirror list.
@@ -904,7 +939,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 $"/users/{Uri.EscapeDataString(_uid)}/likes/albums", ct: cancellationToken);
             items = ParsePlaylists(GetResult(liked.RootElement), true);
         }
-        return items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
+        return items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 500)).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
