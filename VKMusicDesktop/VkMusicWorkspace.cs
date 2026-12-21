@@ -1179,11 +1179,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     public void PlayNextAfterEnd()
     {
-        if (_yandexContent is YandexMusicWorkspace yandex && yandex.Visibility == Visibility.Visible)
-        {
-            yandex.PlayNextAfterEnd();
-            return;
-        }
         if (_isArtistMixMode)
         {
             _ = AdvanceArtistMixQueueAfterEndAsync();
