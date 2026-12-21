@@ -17,10 +17,10 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 {
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
-    private const string FileInfoCodecs = "flac,mp3,aac,he-aac";
+    private const string FileInfoCodecs = "flac,aac,he-aac,mp3";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
     // /get-file-info validates the signed request against this exact desktop client identity.
-    private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.95.0";
+    private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.13.2";
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
     private string _token;
@@ -40,7 +40,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         _token = (token ?? "").Trim();
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.39");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.40");
     }
 
     private static void Diagnostic(string stage, string endpoint, object? details = null)
@@ -151,7 +151,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
-        request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.39");
+        request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.40");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         request.Content = new FormUrlEncodedContent(values);
         var timer = Stopwatch.StartNew();
@@ -585,8 +585,9 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         // Keep the exact album-qualified reference from the collection all the
         // way into the signed file-info request. Prefer FLAC, then MP3/AAC;
         // MP4-only variants remain a final fallback for tracks without a raw codec.
-        string requestTrackId = string.IsNullOrWhiteSpace(track.ContextId)
-            ? track.Id : track.Id + ":" + track.ContextId;
+        // /get-file-info accepts the numeric track ID. Album context belongs
+        // to collection/track-model requests and must not be appended here.
+        string requestTrackId = track.Id;
         string lastError = "Яндекс не вернул данные потока.";
 
         foreach (string quality in qualities)
@@ -611,9 +612,10 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     info = nested;
 
                 string responseTrackId = FindDirect(info, "trackId");
-                if (string.IsNullOrWhiteSpace(responseTrackId) ||
-                    (!string.Equals(responseTrackId, requestTrackId, StringComparison.Ordinal) &&
-                     !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal)))
+                // Some valid file-info responses omit trackId. If present, it
+                // must match the requested track; absence alone is not a failure.
+                if (!string.IsNullOrWhiteSpace(responseTrackId) &&
+                    !string.Equals(responseTrackId, requestTrackId, StringComparison.Ordinal))
                 {
                     lastError = "Ответ file-info относится к другому ID трека.";
                     continue;
@@ -1119,16 +1121,35 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         await SendFormAsync(
             $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/add-multiple",
             new Dictionary<string, string> { ["track-ids"] = track.Id }, cancellationToken);
+
+        // The current likes snapshot is cached by the library browser. Invalidate
+        // it only after Yandex acknowledges the add, so the next collection read
+        // cannot hide the newly saved standalone track behind a stale snapshot.
+        _likedTrackIdsCache = null;
+        _likedAlbumModelsCache = null;
+        Diagnostic("TRACK_LIKE_ADDED", "/users/{uid}/likes/tracks/add-multiple",
+            new { track_id = track.Id, album_context_id = track.ContextId });
         return track.Id;
     }
 
     public async Task RemoveTrackFromMyMusicAsync(string savedCopyIdentity, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        string id = savedCopyIdentity.Contains('_') ? savedCopyIdentity[(savedCopyIdentity.LastIndexOf('_') + 1)..] : savedCopyIdentity;
+        // Workspace identities are yandex_<trackId>[_<albumId>]. The
+        // remove endpoint expects the track ID, never the trailing album context.
+        string id = savedCopyIdentity;
+        if (id.StartsWith("yandex_", StringComparison.Ordinal))
+        {
+            string[] parts = id.Split('_', 3);
+            if (parts.Length >= 2) id = parts[1];
+        }
         await SendFormAsync(
             $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/remove",
             new Dictionary<string, string> { ["track-ids"] = id }, cancellationToken);
+        _likedTrackIdsCache = null;
+        _likedAlbumModelsCache = null;
+        Diagnostic("TRACK_LIKE_REMOVED", "/users/{uid}/likes/tracks/remove",
+            new { track_id = id });
     }
 
     public async Task TogglePlaylistInMyMusicAsync(VkMusicPlaylist playlist, bool currentlySaved, CancellationToken cancellationToken = default)
