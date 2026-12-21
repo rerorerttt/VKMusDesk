@@ -72,8 +72,11 @@ public partial class MainWindow : Window
     private VkMusicLibraryService? _vkMusicLibrary;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
-    private VkMusicWorkspace? ActiveMusicWorkspace =>
-        _yandexMusicWorkspace is { Visibility: Visibility.Visible } ? _yandexMusicWorkspace : _vkMusicWorkspace;
+    private string _selectedMusicProvider = "vk";
+    private string _activePlaybackProvider = "vk";
+    private IMusicWorkspaceSurface? ActiveMusicWorkspace =>
+        string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase)
+            ? _yandexMusicWorkspace : _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
     private readonly SemaphoreSlim _standardPlayerGate = new(1, 1);
@@ -2570,7 +2573,12 @@ public partial class MainWindow : Window
                 ApplyVkPlayerVolume,
                 ShowTrackSpectrogramAsync,
                 message => StatusText.Text = message);
-            _vkMusicWorkspace.AttachYandexWorkspace(_yandexMusicWorkspace);
+            _yandexMusicWorkspace.Visibility = Visibility.Collapsed;
+            _yandexMusicWorkspace.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _yandexMusicWorkspace.VerticalAlignment = VerticalAlignment.Stretch;
+            _yandexMusicWorkspace.Margin = new Thickness(0);
+            ContentHost.Children.Add(_yandexMusicWorkspace);
+            Panel.SetZIndex(_yandexMusicWorkspace, 11);
             _vkMusicWorkspace.CoverFullScreenChanged += enabled =>
             {
                 if (enabled) SetYouTubeFullscreen(true);
@@ -2731,6 +2739,7 @@ public partial class MainWindow : Window
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
         if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
+        if (_yandexMusicWorkspace is not null) _yandexMusicWorkspace.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
             ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
         VuMeterHost.Clip = null;
@@ -2745,11 +2754,11 @@ public partial class MainWindow : Window
             LogActivity("SECTION_CHANGED");
         UpdateIdleModuleTracking(section);
         PageViewport.ClearValue(FrameworkElement.HeightProperty);
-        if (section == 0 && _vkMusicWorkspace is not null)
+        if (section == 0 && ActiveMusicWorkspace is { } activeWorkspace)
         {
             if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, RootLayoutGrid))
                 oldParent.Children.Remove(VuMeterHost);
-            _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
+            activeWorkspace.AttachVuMeterHost(VuMeterHost);
             RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         }
         else if (section == 4)
@@ -2764,6 +2773,7 @@ public partial class MainWindow : Window
         else
         {
             _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            _yandexMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, PageViewport))
                 oldParent.Children.Remove(VuMeterHost);
             if (!PageViewport.Children.Contains(VuMeterHost))
@@ -3667,6 +3677,7 @@ public partial class MainWindow : Window
         _vkPendingTrackCompletion?.TrySetCanceled();
         await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true, yandexDurationSeconds: track.Duration);
         if (generation != _vkPendingTrackGeneration) return;
+        _activePlaybackProvider = "yandex";
 
         _vkCurrentStreamUrl = streamUrl;
         ResetDownloadButton();
@@ -3726,6 +3737,7 @@ public partial class MainWindow : Window
         _vkPendingTrackId = resolved.OwnerId + "_" + resolved.Id;
         await StartVkTestPlaybackAsync(streamUrl, generation);
         if (generation != _vkPendingTrackGeneration) return;
+        _activePlaybackProvider = "vk";
 
         _vkCurrentStreamUrl = streamUrl;
         ResetDownloadButton();
@@ -3824,7 +3836,7 @@ public partial class MainWindow : Window
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
-        foreach (var workspace in new VkMusicWorkspace?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
+        foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
         {
             workspace?.SetPlaybackState(
                 _vkCurrentTrackId,
@@ -3854,8 +3866,8 @@ public partial class MainWindow : Window
         _vkPlaybackStopped = true;
         _vkTestPaused = false;
         _vkPlayerTimer?.Stop();
-        if (_yandexMusicWorkspace is not null && _yandexMusicWorkspace.Visibility == Visibility.Visible)
-            _yandexMusicWorkspace.PlayNextAfterEnd();
+        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
+            _yandexMusicWorkspace?.PlayNextAfterEnd();
         else
             _vkMusicWorkspace?.PlayNextAfterEnd();
         UpdateVkPlayerUi();
@@ -4032,8 +4044,8 @@ public partial class MainWindow : Window
         SelectMusicProvider("yandex");
         try
         {
-            if (_vkMusicWorkspace is not null)
-                await _vkMusicWorkspace.SelectProviderAsync("yandex");
+            if (_yandexMusicWorkspace is not null)
+                await _yandexMusicWorkspace.EnsureAuthenticatedAsync();
         }
         catch (TaskCanceledException) { }
         catch (Exception ex)
@@ -4046,7 +4058,16 @@ public partial class MainWindow : Window
     private void SelectMusicProvider(string provider)
     {
         bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
-        _vkMusicWorkspace?.SelectProvider(isVk ? "vk" : "yandex");
+        _selectedMusicProvider = isVk ? "vk" : "yandex";
+        if (_vkMusicWorkspace is not null)
+            _vkMusicWorkspace.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
+        if (_yandexMusicWorkspace is not null)
+            _yandexMusicWorkspace.Visibility = isVk ? Visibility.Collapsed : Visibility.Visible;
+        if (_activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace)
+        {
+            activeWorkspace.AttachVuMeterHost(VuMeterHost);
+            UpdateMusicScrollMetrics(activeWorkspace.VerticalOffset, activeWorkspace.ScrollableHeight);
+        }
         VkProviderButton.Background = new SolidColorBrush(isVk ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
         VkProviderButton.Foreground = new SolidColorBrush(isVk ? Colors.White : Color.FromRgb(189, 189, 189));
         YandexProviderButton.Background = new SolidColorBrush(isVk ? Colors.Transparent : Color.FromRgb(41, 41, 41));
@@ -4310,6 +4331,7 @@ public partial class MainWindow : Window
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
         if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
+        if (_yandexMusicWorkspace is not null) _yandexMusicWorkspace.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         if (_activeSection > 4) return;
         if (VuMeterHost.Visibility == Visibility.Visible)
@@ -4566,8 +4588,8 @@ public partial class MainWindow : Window
         bool browserOwnsVuMeter = section > 0 && section < 4 &&
             ReferenceEquals(VuMeterHost.Parent, PageViewport);
         bool workspaceOwnsVuMeter = section == 0 &&
-            _vkMusicWorkspace is not null &&
-            _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
+            ActiveMusicWorkspace is { } activeWorkspace &&
+            activeWorkspace.ContainsVuMeterHost(VuMeterHost);
         VuMeterHost.RenderTransform = Transform.Identity;
         PageViewport.RenderTransform = Transform.Identity;
         PageViewport.ClearValue(FrameworkElement.HeightProperty);
@@ -4615,8 +4637,8 @@ public partial class MainWindow : Window
     {
         double width = _activeSection == 4
             ? SettingsScrollContent.ActualWidth
-            : _activeSection == 0 && _vkMusicWorkspace is not null
-                ? _vkMusicWorkspace.ActualWidth
+            : _activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace
+                ? activeWorkspace.ActualWidth
                 : ContentHost.ActualWidth;
         if (width <= 1) width = PageViewport.ActualWidth;
         if (width <= 1) width = ActualWidth - 232;
