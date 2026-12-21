@@ -273,10 +273,11 @@ public partial class MainWindow : Window
             _currentYandexTrack is { } playing &&
             string.Equals(playing.Id, track.Id, StringComparison.Ordinal) &&
             string.Equals(playing.ContextId ?? "", track.ContextId ?? "", StringComparison.Ordinal) &&
+            string.Equals(playing.StreamCodec, "flac", StringComparison.OrdinalIgnoreCase) &&
             Uri.TryCreate(playing.StreamUrl, UriKind.Absolute, out Uri? playingUri) &&
             playingUri.Scheme == Uri.UriSchemeHttps
                 ? playing
-                : await library.ResolveDirectStreamAsync(track);
+                : await library.ResolveDownloadStreamAsync(track);
         if (!Uri.TryCreate(resolved.StreamUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Яндекс не вернул прямую ссылку на аудиопоток.");
         string safeName = SanitizeDownloadName(string.Join(" - ",
@@ -328,7 +329,7 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(directory);
         for (int index = 0; index < tracks.Count; index++)
         {
-            VkMusicTrack resolved = await library.ResolveDirectStreamAsync(tracks[index]);
+            VkMusicTrack resolved = await library.ResolveDownloadStreamAsync(tracks[index]);
             if (!Uri.TryCreate(resolved.StreamUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
                 throw new InvalidOperationException("Не удалось получить ссылку на трек: " + tracks[index].Title);
             string trackName = SanitizeDownloadName(string.Join(" - ",
