@@ -529,7 +529,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             byte[] sourcePcm = new byte[(int)sourceByteCount];
             Marshal.Copy(samples, sourcePcm, 0, sourcePcm.Length);
-            int packetCount = Interlocked.Increment(ref _callbacks);
+            Interlocked.Increment(ref _callbacks);
             Interlocked.Exchange(ref _yandexLastPts, pts);
 
             // Copy only in the native callback. Conversion, metering and pipe I/O
