@@ -2469,17 +2469,14 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 .Where(part => !IsAlbumImportNoise(part))
                 .ToArray();
             var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (split.Length > 1)
+            IEnumerable<string> seeds = split.Length > 1 ? split.Append(line) : new[] { line };
+            foreach (string seed in seeds)
             {
-                foreach (string part in split) candidates.Add(part);
-                candidates.Add(line);
-            }
-            else
-            {
-                candidates.Add(line);
-                string[] words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                candidates.Add(seed);
+                string[] words = seed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 // Sliding word windows also recover album/artist phrases when a source
-                // has flattened several records into one long line without separators.
+                // has flattened several records into one long line without separators
+                // or appended metadata such as a release year.
                 for (int start = 0; start < words.Length; start++)
                 {
                     int maximumLength = Math.Min(8, words.Length - start);
