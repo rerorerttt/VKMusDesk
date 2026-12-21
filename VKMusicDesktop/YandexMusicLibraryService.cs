@@ -211,13 +211,17 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             CollectLikedTrackReferences(likedReferences, ids);
             if (ids.Count == 0)
                 CollectTrackIds230(likesResult, ids);
-            _likedTrackIdsCache = ids
+            List<string> discoveredIds = ids
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
-            _likedTrackDiscoveryConnected = true;
-            if (_likedTrackIdsCache.Count == 0)
+            if (discoveredIds.Count == 0)
+            {
+                _likedTrackDiscoveryConnected = false;
                 throw new InvalidOperationException("Яндекс вернул пустой список library.tracks для «Мне нравится».");
+            }
+            _likedTrackIdsCache = discoveredIds;
+            _likedTrackDiscoveryConnected = true;
         }
 
         int safeOffset = Math.Max(0, offset);
