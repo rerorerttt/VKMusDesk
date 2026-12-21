@@ -31,7 +31,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         _token = (token ?? "").Trim();
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.30");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.31");
     }
 
     public string UserId => _uid;
@@ -119,7 +119,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         var ids = new List<string>();
         CollectTrackIds(result, ids);
         int start = Math.Clamp(page, 0, 10000) * Math.Clamp(pageSize, 1, 200);
-        string[] slice = ids.Skip(start).Take(Math.Clamp(pageSize, 1, 200)).Distinct().ToArray();
+        string[] slice = ids.Distinct(StringComparer.Ordinal).Skip(start).Take(Math.Clamp(pageSize, 1, 200)).ToArray();
         if (slice.Length == 0) return Array.Empty<VkMusicTrack>();
         using JsonDocument tracks = await SendAsync(HttpMethod.Get,
             "/tracks?trackIds=" + Uri.EscapeDataString(string.Join(",", slice)), ct: ct);
@@ -187,11 +187,19 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             string signingText = ts.ToString() + track.Id + quality + FileInfoCodecs.Replace(",", "") + transport;
             using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(FileInfoSecret));
             string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
-            string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
+            string albumParameter = string.IsNullOrWhiteSpace(track.ContextId) ? "" : "&albumId=" + Uri.EscapeDataString(track.ContextId);
+            string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}{albumParameter}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
             try
             {
                 using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct, clientHeader: WebClientHeader, webRequest: true);
                 JsonElement result = GetResult(doc.RootElement);
+                string responseTrackId = FindString(result, "trackId");
+                if (!string.IsNullOrWhiteSpace(responseTrackId) &&
+                    !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
+                {
+                    lastError = "Яндекс вернул аудиопоток для другого ID трека.";
+                    continue;
+                }
                 string url = FindString(result, "url");
                 if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(result, out string found)) url = found;
                 if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
