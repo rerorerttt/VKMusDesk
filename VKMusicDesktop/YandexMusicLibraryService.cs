@@ -17,10 +17,10 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 {
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
-    private const string FileInfoCodecs = "flac,aac,he-aac,mp3";
+    private const string FileInfoCodecs = "flac,flac-mp4,aac-mp4,he-aac-mp4,aac,he-aac,mp3";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
     // /get-file-info validates the signed request against this exact desktop client identity.
-    private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.13.2";
+    private const string FileInfoClientHeader = "YandexMusicDesktopAppWindows/5.95.0";
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
     private string _token;
@@ -582,12 +582,11 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         string[] qualities = { "lossless", "hq", "nq", "lq" };
         ct.ThrowIfCancellationRequested();
 
-        // Keep the exact album-qualified reference from the collection all the
-        // way into the signed file-info request. Prefer FLAC, then MP3/AAC;
-        // MP4-only variants remain a final fallback for tracks without a raw codec.
-        // /get-file-info accepts the numeric track ID. Album context belongs
-        // to collection/track-model requests and must not be appended here.
-        string requestTrackId = track.Id;
+        // Restore the proven 0.2.38 desktop request contract. The desktop
+        // signing key is bound to client 5.95.0 and the complete seven-codec
+        // list; send the selected track ID exactly, including album context.
+        string requestTrackId = string.IsNullOrWhiteSpace(track.ContextId)
+            ? track.Id : track.Id + ":" + track.ContextId;
         string lastError = "Яндекс не вернул данные потока.";
 
         foreach (string quality in qualities)
@@ -602,6 +601,11 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 string sign = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signingText))).TrimEnd('=');
                 string query = $"ts={ts}&trackId={Uri.EscapeDataString(requestTrackId)}&quality={quality}&codecs={Uri.EscapeDataString(codecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
 
+                Diagnostic("FILE_INFO_REQUEST", "/get-file-info", new
+                {
+                    track_id = track.Id, requested_track_id = requestTrackId, quality,
+                    codecs, transport, client_header = FileInfoClientHeader
+                });
                 using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query,
                     ct: ct, clientHeader: FileInfoClientHeader, webRequest: false);
                 JsonElement result = GetResult(doc.RootElement);
@@ -653,6 +657,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 {
                     track_id = track.Id, album_context_id = track.ContextId, response_track_id = responseTrackId,
                     title = track.Title, artist = track.Artist, codec, quality,
+                    response_quality = FindDirect(info, "quality"),
+                    response_bitrate = FindDirect(info, "bitrate"),
                     https_url_received = true
                 });
                 return track with { StreamUrl = url, StreamCodec = codec };
