@@ -6,6 +6,7 @@ on:
       - 'VKMusicDesktop/**'
       - 'tools/VuMeterSmokeTest/**'
       - '.github/workflows/validate-feature.yml'
+      - 'ERROR_LOG.md'
 permissions:
   contents: read
 concurrency:
