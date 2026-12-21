@@ -22,7 +22,6 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private readonly HttpClient _http;
     private string _token;
     private string _uid = "";
-    private List<string>? _likedTrackIds;
     private string _sessionId = "";
     private string _batchId = "";
     private readonly List<string> _waveQueueIds = new();
@@ -46,7 +45,6 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         {
             _token = nextToken;
             _uid = "";
-            _likedTrackIds = null;
         }
     }
 
@@ -154,28 +152,22 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(ct);
 
-        // Keep the exact liked-track lookup used by the working 0.2.30 build.
-        // The likes response is traversed recursively because its track references
-        // are not guaranteed to live only in result.library.tracks.
-        if (_likedTrackIds is null)
-        {
-            using JsonDocument likesDocument = await SendAsync(HttpMethod.Get,
-                $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks?if-modified-since=0", ct: ct);
-            var loadedIds = new List<string>();
-            CollectTrackIds(GetResult(likesDocument.RootElement), loadedIds);
-            _likedTrackIds = loadedIds
-                .Where(id => !string.IsNullOrWhiteSpace(id))
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-        }
+        // Match 0.2.30 exactly: read the live likes response on each request,
+        // recursively collect IDs, then resolve them with GET /tracks?trackIds=.
+        // Do not cache an empty/transient response as the user's permanent library.
+        using JsonDocument likesDocument = await SendAsync(HttpMethod.Get,
+            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks?if-modified-since=0", ct: ct);
+        var ids = new List<string>();
+        CollectTrackIds(GetResult(likesDocument.RootElement), ids);
 
-        int safeOffset = Math.Clamp(offset, 0, _likedTrackIds.Count);
+        int safeOffset = Math.Max(0, offset);
         int safeCount = Math.Clamp(count, 1, 200);
-        string[] pageIds = _likedTrackIds.Skip(safeOffset).Take(safeCount).ToArray();
+        string[] pageIds = ids.Skip(safeOffset).Take(safeCount)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         if (pageIds.Length == 0) return Array.Empty<VkMusicTrack>();
 
-        // 0.2.30 resolved the collected IDs through GET /tracks?trackIds=...
-        // Keep this known-working request and its response parser unchanged.
         using JsonDocument tracksDocument = await SendAsync(HttpMethod.Get,
             "/tracks?trackIds=" + Uri.EscapeDataString(string.Join(",", pageIds)), ct: ct);
         return ParseTracks(GetResult(tracksDocument.RootElement));
@@ -426,7 +418,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             return;
         }
         string id = FindDirect(node, "id", "trackId");
-        string title = FindDirect(node, "title");
+        string title = FindDirect(node, "title", "name");
         string durationText = FindDirect(node, "durationMs", "duration");
         bool hasTrackArtists = node.TryGetProperty("artists", out var trackArtists) && trackArtists.ValueKind == JsonValueKind.Array;
         if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title))
