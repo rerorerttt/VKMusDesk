@@ -2469,7 +2469,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             const int firstPage = MyPlaylistPageSize;
             var firstResult = await _library.GetMyPlaylistsPageAsync(count: firstPage);
             IReadOnlyList<VkMusicPlaylist> playlists = firstResult.Items;
-            foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+            foreach (var playlist in playlists) _myPlaylistKeys.Add(PlaylistSaveKey(playlist));
             ShowPlaylists(playlists, false);
             _playlistPageOffset = Math.Max(firstResult.RawCount, playlists.Count);
             // VK can return fewer parsed records than requested. Keep paging while
@@ -3440,9 +3440,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
             _playlistPageOffset += consumed;
             foreach (var playlist in page)
-                _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+                _myPlaylistKeys.Add(PlaylistSaveKey(playlist));
             var unseen = page
-                .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
+                .Where(item => _loadedPlaylistKeys.Add(PlaylistSaveKey(item)))
                 .ToArray();
             // A short parsed page is not proof of the end. The next empty page confirms it.
             _hasMorePlaylistPages = true;
@@ -3749,9 +3749,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         return savedCopy is not null;
     }
 
+    private static string PlaylistSaveKey(VkMusicPlaylist playlist) =>
+        playlist.IsAlbum ? "album_" + playlist.Id : playlist.OwnerId + "_" + playlist.Id;
+
     private void RegisterPlaylistSaveButton(VkMusicPlaylist playlist, Button button)
     {
-        string key = playlist.OwnerId + "_" + playlist.Id;
+        string key = PlaylistSaveKey(playlist);
         if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons))
             _playlistSaveButtons[key] = buttons = new List<Button>();
         buttons.Add(button);
@@ -3784,7 +3787,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private async Task TogglePlaylistSavedAsync(VkMusicPlaylist playlist)
     {
-        string key = playlist.OwnerId + "_" + playlist.Id;
+        string key = PlaylistSaveKey(playlist);
         _playlistSaveDesiredStates[key] = !IsPlaylistSaved(key);
         RefreshPlaylistSaveButtons(key);
 
@@ -4443,7 +4446,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             VerticalAlignment = VerticalAlignment.Center
         };
         titleLine.Children.Add(playlistTitle);
-        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
+        bool playlistSaved = IsPlaylistSaved(PlaylistSaveKey(playlist));
         var savePlaylistButton = new Button
         {
             Content = CreateCenteredActionGlyph(playlistSaved ? "×" : "+", 21, FontWeights.Light),
@@ -4453,13 +4456,15 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Cursor = Cursors.Hand,
-            ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
+            Cursor = Cursors.Hand, Tag = playlist.IsAlbum,
+            ToolTip = playlistSaved
+                ? (playlist.IsAlbum ? "Удалить из моих альбомов" : "Удалить из моей коллекции")
+                : (playlist.IsAlbum ? "Добавить в мои альбомы" : "Добавить в мою коллекцию")
         };
         RegisterPlaylistSaveButton(playlist, savePlaylistButton);
         savePlaylistButton.MouseEnter += (_, _) => savePlaylistButton.Foreground = Brush("#FFFFFF");
         savePlaylistButton.MouseLeave += (_, _) =>
-            savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id) ? "#F5F5F5" : "#A1A1A1");
+            savePlaylistButton.Foreground = Brush(IsPlaylistSaved(PlaylistSaveKey(playlist)) ? "#F5F5F5" : "#A1A1A1");
         savePlaylistButton.Click += async (_, e) =>
         {
             e.Handled = true;
@@ -5003,10 +5008,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         VkMusicPlaylist[] allItems = playlists.ToArray();
         foreach (VkMusicPlaylist item in allItems)
             if (item.IsSaved)
-                _myPlaylistKeys.Add(item.OwnerId + "_" + item.Id);
+                _myPlaylistKeys.Add(PlaylistSaveKey(item));
 
         VkMusicPlaylist[] snapshot = allItems
-            .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
+            .Where(item => _loadedPlaylistKeys.Add(PlaylistSaveKey(item)))
             .ToArray();
         _playlistCatalogItems.AddRange(snapshot);
         RenderNextPlaylistBatch(50);
@@ -5036,7 +5041,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         double coverSize = compact ? 72 : coverSizeOverride > 0 ? coverSizeOverride : 168;
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
-        // Prefer VK's full-resolution artwork for playlist cards. CoverUrl is only a fallback because it may be a small thumbnail.
+        // Keep catalog cards lightweight; the original-resolution image is fetched only in the cover preview.
         string cardCoverUrl = playlist.CoverUrl;
         var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl, compact ? coverSize * 2 : 504);
         var cover = new Border
@@ -5065,7 +5070,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         };
         openButton.Click += async (_, _) => await OpenPlaylistAsync(playlist);
         cardHost.Children.Add(openButton);
-        bool playlistSaved = IsPlaylistSaved(playlist.OwnerId + "_" + playlist.Id);
+        bool playlistSaved = IsPlaylistSaved(PlaylistSaveKey(playlist));
         var saveButton = new Button
         {
             Visibility = Visibility.Visible,
