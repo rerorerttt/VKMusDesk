@@ -3964,6 +3964,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var downloadButton = MakeDownloadActionButton();
+        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
+        {
+            downloadButton.Visibility = Visibility.Collapsed;
+            downloadButton.IsHitTestVisible = false;
+        }
         downloadButton.Margin = new Thickness(1, 0, 1, 0);
         downloadButton.Click += async (_, e) =>
         {
@@ -4326,6 +4331,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             FontSize = 11, VerticalAlignment = VerticalAlignment.Center
         });
         var playlistDownload = MakeDownloadActionButton();
+        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
+        {
+            playlistDownload.Visibility = Visibility.Collapsed;
+            playlistDownload.IsHitTestVisible = false;
+        }
         playlistDownload.Margin = new Thickness(10, 0, 0, 0);
         playlistDownload.Opacity = 1;
         playlistDownload.IsHitTestVisible = true;
