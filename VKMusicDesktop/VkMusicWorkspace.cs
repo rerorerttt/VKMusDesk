@@ -44,6 +44,7 @@ internal class VkMusicWorkspace : UserControl
     private ScrollViewer _scrollViewer = null!;
     private Grid _rootGrid = null!;
     private Border _playerPanel = null!;
+    private UIElement? _navigationPanel;
     private Border? _coverPreviewDim;
     private Border? _coverPreviewTopHitArea;
     private Border? _coverPreviewFrame;
@@ -232,7 +233,8 @@ internal class VkMusicWorkspace : UserControl
         Func<VkMusicTrack, Task<VkMusicTrack>>? prepareTrackStream = null,
         bool autoLoadOnLoaded = true,
         string providerName = "VK",
-        Func<VkMusicTrack, string, Task>? providerFeedback = null)
+        Func<VkMusicTrack, string, Task>? providerFeedback = null,
+        bool embeddedProvider = false)
     {
         _library = library;
         _providerName = providerName;
@@ -261,10 +263,20 @@ internal class VkMusicWorkspace : UserControl
         _providerContentLayer = contentLayer;
         contentLayer.Children.Add(_content);
         _playerPanel = player;
-        _pageContent.Margin = new Thickness(0, 0, 0, 80);
-        _pageContent.Children.Add(player);
-        _pageContent.Children.Add(navigation);
-        _pageContent.Children.Add(contentLayer);
+        _navigationPanel = navigation;
+        if (embeddedProvider)
+        {
+            _pageContent.Margin = new Thickness(0);
+            _pageContent.Children.Add(navigation);
+            _pageContent.Children.Add(contentLayer);
+        }
+        else
+        {
+            _pageContent.Margin = new Thickness(0, 0, 0, 80);
+            _pageContent.Children.Add(player);
+            _pageContent.Children.Add(navigation);
+            _pageContent.Children.Add(contentLayer);
+        }
 
         _scrollViewer = new ScrollViewer
         {
@@ -336,6 +348,8 @@ internal class VkMusicWorkspace : UserControl
     {
         bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
         _content.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
+        if (_navigationPanel is not null)
+            _navigationPanel.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
         if (_yandexContent is not null)
             _yandexContent.Visibility = isVk ? Visibility.Collapsed : Visibility.Visible;
         _statusChanged?.Invoke(isVk ? "Музыка · ВК" : "Музыка · Яндекс");
