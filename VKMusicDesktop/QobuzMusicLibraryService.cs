@@ -186,15 +186,19 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         return result;
     }
 
+    public Task<IReadOnlyList<VkMusicTrack>> GetAlbumTracksAsync(
+        string albumId, CancellationToken cancellationToken = default) =>
+        GetAlbumTracksAsync(albumId, 0, 50, cancellationToken);
+
     public async Task<IReadOnlyList<VkMusicTrack>> GetAlbumTracksAsync(
-        string albumId, CancellationToken cancellationToken = default)
+        string albumId, int offset, int limit, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(albumId)) return Array.Empty<VkMusicTrack>();
         using JsonDocument document = await SendGetAsync("album/get", new Dictionary<string, string>
         {
             ["album_id"] = albumId,
-            ["limit"] = "50",
-            ["offset"] = "0"
+            ["limit"] = Math.Clamp(limit, 1, 50).ToString(CultureInfo.InvariantCulture),
+            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
         }, cancellationToken).ConfigureAwait(false);
         JsonElement album = document.RootElement.TryGetProperty("album", out JsonElement nested)
             ? nested : document.RootElement;
