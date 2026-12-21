@@ -250,6 +250,14 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         return albums.Where(album => album is not null).Cast<VkMusicPlaylist>().ToArray();
     }
 
+    public Task<IReadOnlyList<string>> GetFavoriteTrackIdsAsync(
+        CancellationToken cancellationToken = default) =>
+        GetFavoriteIdsAsync("tracks", cancellationToken);
+
+    public Task<IReadOnlyList<string>> GetFavoriteAlbumIdsAsync(
+        CancellationToken cancellationToken = default) =>
+        GetFavoriteIdsAsync("albums", cancellationToken);
+
     private async Task<IReadOnlyList<string>> GetFavoriteIdsAsync(
         string collection, CancellationToken cancellationToken)
     {
