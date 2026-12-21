@@ -64,6 +64,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.30");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         request.Content = new FormUrlEncodedContent(values);
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
