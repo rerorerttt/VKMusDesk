@@ -278,8 +278,9 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             }
 
             int sampleRate = FindInt(root, "sampling_rate");
-            int bitDepth = FindInt(root, "bits_depth");
-            int channels = FindInt(root, "n_channels");
+            int bitDepth = FindInt(root, "bit_depth");
+            int channels = FindInt(root, "channels");
+            if (channels <= 0) channels = 2;
             double duration = FindDouble(root, "duration");
             string mimeType = FindString(root, "mime_type");
             string blob = FindString(root, "blob");
@@ -550,9 +551,14 @@ internal sealed class QobuzMusicLibraryService : IDisposable
 
     private static int FindInt(JsonElement root, string name)
     {
-        if (root.ValueKind == JsonValueKind.Object &&
-            root.TryGetProperty(name, out JsonElement value) &&
-            value.TryGetInt32(out int result)) return result;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(name, out JsonElement value) ||
+            value.ValueKind != JsonValueKind.Number)
+            return 0;
+        if (value.TryGetInt32(out int integer)) return integer;
+        if (value.TryGetDouble(out double number) && double.IsFinite(number) &&
+            number >= int.MinValue && number <= int.MaxValue)
+            return (int)Math.Round(number);
         return 0;
     }
 
