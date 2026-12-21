@@ -77,6 +77,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             throw new InvalidDataException("Qobuz OAuth callback не вернул пользовательский токен.");
 
         SetToken(token);
+        string oauthUserId = FindString(document.RootElement, "user_id");
+        if (oauthUserId.Length > 0) _userId = oauthUserId;
         await ConnectAsync(cancellationToken).ConfigureAwait(false);
         SaveToken();
         return string.IsNullOrWhiteSpace(_displayName) ? "Qobuz" : _displayName;
@@ -85,10 +87,19 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     public async Task<string> ConnectAsync(CancellationToken cancellationToken = default)
     {
         EnsureToken();
-        using JsonDocument document = await SendGetAsync("user/get", null, cancellationToken).ConfigureAwait(false);
-        JsonElement user = document.RootElement.TryGetProperty("user", out JsonElement nested)
-            ? nested : document.RootElement;
+        using var request = CreateRequest(HttpMethod.Post, "user/login", null);
+        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["extra"] = "partner"
+        });
+        using HttpResponseMessage response = await _http.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz user/login");
+        JsonElement root = document.RootElement;
+        JsonElement user = root.TryGetProperty("user", out JsonElement nested) ? nested : root;
         _userId = FindString(user, "id", "user_id");
+        if (_userId.Length == 0) _userId = FindString(root, "user_id");
         _displayName = FindString(user, "display_name", "displayName", "login", "username", "email");
         if (string.IsNullOrWhiteSpace(_userId))
             throw new InvalidOperationException("Qobuz не вернул ID авторизованного пользователя.");
