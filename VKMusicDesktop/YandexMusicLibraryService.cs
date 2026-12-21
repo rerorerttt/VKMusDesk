@@ -348,7 +348,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             nestedDownloadInfo.ValueKind == JsonValueKind.Object)
             downloadInfo = nestedDownloadInfo;
 
-        string responseTrackId = FindString(downloadInfo, "trackId");
+        string responseTrackId = FindDirect(downloadInfo, "trackId");
         if (string.IsNullOrWhiteSpace(responseTrackId) ||
             !string.Equals(responseTrackId, requestTrackId, StringComparison.Ordinal))
             throw new InvalidOperationException("Яндекс не подтвердил ID аудиопотока: ответ не соответствует выбранному треку и альбому.");
@@ -356,7 +356,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         // Current Yandex responses can expose one URL or an ordered mirror list.
         // Prefer the singular legacy field, then the first explicit mirror; do not
         // recursively pick an unrelated URL from another response field.
-        string url = FindString(downloadInfo, "url");
+        string url = FindDirect(downloadInfo, "url");
         if (string.IsNullOrWhiteSpace(url) &&
             downloadInfo.ValueKind == JsonValueKind.Object &&
             downloadInfo.TryGetProperty("urls", out JsonElement urls) &&
@@ -374,7 +374,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 }
             }
         }
-        string codec = FindString(downloadInfo, "codec").ToLowerInvariant();
+        string codec = FindDirect(downloadInfo, "codec").ToLowerInvariant();
         if (asioCompatible && !string.Equals(codec, "mp3", StringComparison.Ordinal))
             throw new InvalidOperationException("Яндекс не вернул MP3-поток, совместимый с выбранным ASIO-декодером.");
         if (string.IsNullOrWhiteSpace(codec))
