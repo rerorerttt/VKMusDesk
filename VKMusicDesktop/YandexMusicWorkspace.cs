@@ -2733,6 +2733,40 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     {
                         IReadOnlyList<VkMusicPlaylist> found =
                             await _service.SearchAlbumsAsync(record.SearchQuery, count: 1000);
+
+                        // If the API does not find a combined artist+title query,
+                        // retry only contiguous prefixes/suffixes of that same phrase.
+                        // A result is still accepted only when its complete title and
+                        // complete artist exactly reconstruct the original phrase.
+                        if (record.MatchAsCombinedPhrase &&
+                            !found.Any(album => album.IsAlbum &&
+                                AlbumImportCatalogPairMatchesPhrase(album, record.SearchQuery)))
+                        {
+                            string[] words = NormalizeAlbumImportValue(record.SearchQuery)
+                                .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                            if (words.Length is >= 2 and <= 12)
+                            {
+                                var fallbackQueries = new HashSet<string>(StringComparer.Ordinal);
+                                for (int split = 1; split < words.Length; split++)
+                                {
+                                    fallbackQueries.Add(string.Join(" ", words.Skip(split)));
+                                    fallbackQueries.Add(string.Join(" ", words.Take(split)));
+                                }
+
+                                foreach (string fallbackQuery in fallbackQueries
+                                    .OrderByDescending(query => query.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length))
+                                {
+                                    IReadOnlyList<VkMusicPlaylist> fallback =
+                                        await _service.SearchAlbumsAsync(fallbackQuery, count: 1000);
+                                    if (!fallback.Any(album => album.IsAlbum &&
+                                        AlbumImportCatalogPairMatchesPhrase(album, record.SearchQuery)))
+                                        continue;
+                                    found = fallback;
+                                    break;
+                                }
+                            }
+                        }
+
                         return (Source: record, Albums: found, Error: "");
                     }
                     catch (Exception ex)
