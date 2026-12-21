@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading.Channels;
 using NAudio.Wave;
+using LibVLCSharp.Shared;
 
 namespace VKMusicDesktop;
 
@@ -54,6 +55,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private int _volumeCommandPending;
     private int _hostSampleRate;
     private bool _pauseAfterNextStart;
+    private LibVLCSharp.Shared.MediaPlayer? _decoderPlayer;
 
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
@@ -125,6 +127,19 @@ internal sealed class VkAsioAudioOutput : IDisposable
             string url = _streamUrl;
             if (string.IsNullOrWhiteSpace(url)) return;
 
+            // LibVLC owns Yandex stream seeking; keep its decoder and the initialized
+            // ASIO device alive, discard queued pre-seek PCM and continue at the target.
+            if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal) &&
+                _decoderPlayer is { } yandexPlayer)
+            {
+                Interlocked.Increment(ref _generation);
+                _seekStartSeconds = Math.Max(0, seconds);
+                QueueCommand(-3);
+                try { yandexPlayer.Time = (long)(_seekStartSeconds * 1000d); }
+                catch (Exception ex) { LastError = ex.ToString(); ReportStatus("ASIO_SEEK_FAILED error=" + LastError); }
+                return;
+            }
+
             // Keep the initialized ASIO device alive. Cancel only the network/decode
             // pass, clear queued output, and refill the same host from the new position.
             int generation = Interlocked.Increment(ref _generation);
@@ -146,6 +161,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private async Task DecodeAndForwardAsync(string url, string referrer, string sourceName, CancellationToken token, int generation)
     {
+        if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
+        {
+            await DecodeYandexWithLibVlcAsync(url, referrer, token, generation).ConfigureAwait(false);
+            return;
+        }
+
         IMp3FrameDecompressor? decoder = null;
         HttpResponseMessage? response = null;
         try
@@ -307,6 +328,119 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (generation == Volatile.Read(ref _generation)) StopHost();
         }
     }
+
+    private async Task DecodeYandexWithLibVlcAsync(string url, string referrer, CancellationToken token, int generation)
+    {
+        LibVLC? libVlc = null;
+        Media? media = null;
+        LibVLCSharp.Shared.MediaPlayer? player = null;
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = token.Register(() => completion.TrySetCanceled(token));
+        try
+        {
+            Core.Initialize();
+            libVlc = new LibVLC("--no-video");
+            player = new LibVLCSharp.Shared.MediaPlayer(libVlc);
+            _decoderPlayer = player;
+            player.SetAudioCallbacks(ReceiveLibVlcAudio, null, null, FlushLibVlcAudio, null);
+            player.SetAudioFormatCallback(ConfigureLibVlcAudio, null);
+            player.EndReached += (_, _) => completion.TrySetResult(true);
+            player.EncounteredError += (_, _) => completion.TrySetException(
+                new InvalidOperationException("LibVLC не смог получить или декодировать поток Яндекс Музыки."));
+
+            media = new Media(libVlc, new Uri(url));
+            media.AddOption(":http-referrer=" + referrer);
+            media.AddOption(":network-caching=250");
+            media.AddOption(":no-video");
+            if (!player.Play(media))
+                throw new InvalidOperationException("LibVLC не смог запустить поток Яндекс Музыки.");
+
+            ReportStatus("ASIO_DECODER_READY decoder=LibVLC source=Yandex output=FL32-stereo");
+            await completion.Task.ConfigureAwait(false);
+            if (!token.IsCancellationRequested)
+                ReportStatus("ASIO_STREAM_ENDED");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            ReportStatus("ASIO_STREAM_CANCELLED");
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.ToString();
+            ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
+        }
+        finally
+        {
+            bool ownsPlayback = player is not null && ReferenceEquals(_decoderPlayer, player);
+            if (ownsPlayback) _decoderPlayer = null;
+            if (player is not null)
+            {
+                try { player.Stop(); } catch { }
+                try { player.Dispose(); } catch { }
+            }
+            try { media?.Dispose(); } catch { }
+            try { libVlc?.Dispose(); } catch { }
+            if (ownsPlayback) StopHost();
+        }
+    }
+
+    private int ConfigureLibVlcAudio(ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels)
+    {
+        try
+        {
+            if (format == IntPtr.Zero)
+                throw new InvalidOperationException("LibVLC не передал буфер описания PCM-формата.");
+            if (rate < 8000 || rate > 384000)
+                throw new InvalidDataException("LibVLC вернул неподдерживаемую частоту PCM: " + rate + " Hz.");
+
+            Marshal.Copy(new byte[] { (byte)'F', (byte)'L', (byte)'3', (byte)'2' }, 0, format, 4);
+            channels = 2;
+            StartHost((int)rate, 2, Volatile.Read(ref _generation));
+            ReportStatus("ASIO_PCM_FORMAT codecDecodedBy=LibVLC format=FL32 rate=" + rate + " channels=2");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.ToString();
+            ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
+            return -1;
+        }
+    }
+
+    private void ReceiveLibVlcAudio(IntPtr data, IntPtr samples, uint count, long pts)
+    {
+        try
+        {
+            if (samples == IntPtr.Zero || count == 0) return;
+            CancellationToken token = _playbackCts?.Token ?? CancellationToken.None;
+            token.ThrowIfCancellationRequested();
+            long byteCount = (long)count * 2 * sizeof(float);
+            if (byteCount <= 0 || byteCount > 4 * 1024 * 1024)
+                throw new InvalidDataException("LibVLC вернул некорректный размер PCM-блока: " + byteCount);
+
+            byte[] pcm = new byte[(int)byteCount];
+            Marshal.Copy(samples, pcm, 0, pcm.Length);
+            ReportAudioLevels(pcm);
+            int packetCount = Interlocked.Increment(ref _callbacks);
+            _queue.Writer.WriteAsync(new Packet(pcm, 0, 0, Volatile.Read(ref _generation)), token)
+                .AsTask().GetAwaiter().GetResult();
+
+            Interlocked.Add(ref _frames, count);
+            Interlocked.Add(ref _bytes, pcm.Length);
+            if (packetCount == 1)
+                ReportStatus("ASIO_PCM_FIRST_CALLBACK frames=" + count + " bytes=" + pcm.Length + " decoder=LibVLC");
+            else if (packetCount % 250 == 0)
+                ReportStatus("ASIO_PCM_PROGRESS callbacks=" + packetCount + " frames=" + Interlocked.Read(ref _frames) + " bytes=" + Interlocked.Read(ref _bytes) + " dropped=" + Interlocked.Read(ref _dropped) + " decoder=LibVLC");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            LastError = ex.ToString();
+            ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
+        }
+    }
+
+    private void FlushLibVlcAudio(IntPtr data, long pts) => QueueCommand(-3);
 
     private static HttpRequestMessage CreateStreamRequest(string url, string referrer)
     {
@@ -585,7 +719,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     }
 
     public string GetDiagnosticsSnapshot() =>
-        $"ASIO_RUNTIME directMp3Decode=true isolatedHost={(_host is { HasExited: false })} pid={(_host is { HasExited: false } ? _host.Id : 0)} callbacks={Interlocked.CompareExchange(ref _callbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} lastError={LastError}";
+        $"ASIO_RUNTIME decoder={(_streamSourceName == "Яндекс Музыка" ? "LibVLC" : "NAudio.ACM.MP3")} isolatedHost={(_host is { HasExited: false })} pid={(_host is { HasExited: false } ? _host.Id : 0)} callbacks={Interlocked.CompareExchange(ref _callbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} lastError={LastError}";
 
     public void Stop()
     {
