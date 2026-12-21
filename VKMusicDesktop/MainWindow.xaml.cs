@@ -3550,7 +3550,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            await _standardPlayerGate.WaitAsync();
+            await _standardPlayerGate.WaitAsync(cancellationToken);
             try
             {
                 await Task.Run(() =>
@@ -3608,13 +3608,16 @@ public partial class MainWindow : Window
     private async Task StartVkTestPlaybackAsync(
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
         bool qobuzMusic = false, QobuzStreamServer? qobuzStreamServer = null,
-        string? yandexSourceCodec = null)
+        string? yandexSourceCodec = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (generation != _vkPendingTrackGeneration) return;
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
         _currentQobuzStreamServer = qobuzStreamServer;
-        await Task.WhenAll(_asioStopTask, _standardPlayerStopTask);
+        await Task.WhenAll(_asioStopTask, _standardPlayerStopTask).WaitAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         if (generation != _vkPendingTrackGeneration)
         {
             if (qobuzMusic)
@@ -3751,7 +3754,7 @@ public partial class MainWindow : Window
                     YandexAsioDiagnostics.Write("UI_WAITING_FOR_FIRST_PCM", new { generation });
                 try
                 {
-                    await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                    await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
                     if (yandexMusic)
                         YandexAsioDiagnostics.Write("UI_FIRST_PCM_SIGNAL_RECEIVED", new { generation });
                     if (generation != _vkPendingTrackGeneration) return;
@@ -4011,7 +4014,8 @@ public partial class MainWindow : Window
                     return;
                 }
                 await StartVkTestPlaybackAsync(streamUrl, generation,
-                    qobuzMusic: true, qobuzStreamServer: streamServer);
+                    qobuzMusic: true, qobuzStreamServer: streamServer,
+                    cancellationToken: cancellationToken);
             }
             finally
             {
