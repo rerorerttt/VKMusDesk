@@ -3553,8 +3553,11 @@ public partial class MainWindow : Window
                 var firstPcm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _vkTestAsioOutput.StatusChanged += message =>
                 {
-                    if (yandexMusic)
-                        YandexAsioDiagnostics.Write("OUTPUT_STATUS", new { generation, message });
+                    if (yandexMusic &&
+                        (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
+                         message.StartsWith("ASIO_PIPE_FAILED", StringComparison.Ordinal) ||
+                         message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal)))
+                        YandexAsioDiagnostics.Write("OUTPUT_FAILURE_STATUS", new { generation, message });
                     if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
                         firstPcm.TrySetResult(true);
                     else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
