@@ -429,13 +429,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<IReadOnlyList<VkMusicTrack>> GetRecentTracksAsync(int maximumCount = 1000, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/history/tracks", ct: cancellationToken);
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/music-history?fullModelsCount=" + Math.Clamp(maximumCount, 1, 200), ct: cancellationToken);
         return ParseTracks(GetResult(doc.RootElement)).Take(Math.Clamp(maximumCount, 1, 1000)).ToArray();
     }
 
     public async Task<VkMusicNewsFeedPage> GetNewsFeedAudioPageAsync(string startFrom = "", int count = 30, CancellationToken cancellationToken = default)
     {
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, "/landing3", ct: cancellationToken);
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, "/feed", ct: cancellationToken);
         JsonElement result = GetResult(doc.RootElement);
         var tracks = ParseTracks(result).Take(Math.Clamp(count, 1, 100)).ToArray();
         var playlists = ParsePlaylists(result).Take(40).ToArray();
@@ -445,7 +445,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             "yandex-landing3",
             "Музыкальная лента",
             "",
-            "Новые релизы и подборки",
+            "Персональные подборки и рекомендации",
             DateTime.UtcNow,
             tracks,
             playlists);
