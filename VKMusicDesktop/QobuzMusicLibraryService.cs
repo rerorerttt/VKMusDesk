@@ -1101,7 +1101,12 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
         var request = new HttpRequestMessage(method, ApiBase + endpoint + "?" + queryText);
         request.Headers.TryAddWithoutValidation("X-App-Id", _appId);
+        // The current Qobuz playback API authenticates session/start and file/url
+        // with an OAuth-style Bearer token. Keep the legacy header as well for
+        // compatibility with user/catalog endpoints.
         request.Headers.TryAddWithoutValidation("X-User-Auth-Token", _token);
+        request.Headers.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
         return request;
     }
 
