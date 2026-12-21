@@ -204,6 +204,7 @@ internal sealed class QobuzCmafStream : Stream
                     sampleOffset < position || sampleOffset > data.Length)
                     throw new InvalidDataException("Qobuz qbz-1 sample table contains invalid offsets.");
 
+                byte[] iv = new byte[16];
                 for (int index = 0; index < sampleCount; index++)
                 {
                     int entry = tableStart + index * 16;
@@ -217,8 +218,7 @@ internal sealed class QobuzCmafStream : Stream
                     {
                         if (trackKey is null || trackKey.Length != 16)
                             throw new CryptographicException("Qobuz returned encrypted audio without a usable track key.");
-                        Span<byte> iv = stackalloc byte[16];
-                        iv.Clear();
+                        Array.Clear(iv);
                         data.AsSpan(entry + 8, 8).CopyTo(iv);
                         DecryptAesCtr(data.AsSpan(sampleOffset, sampleSize), trackKey, iv);
                     }
