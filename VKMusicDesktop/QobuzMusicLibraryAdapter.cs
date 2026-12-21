@@ -104,9 +104,18 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
     {
         if (playlist.IsAlbum)
         {
-            IReadOnlyList<VkMusicTrack> tracks = await _service.GetAlbumTracksAsync(
-                playlist.Id, cancellationToken).ConfigureAwait(false);
-            return tracks.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 500)).ToArray();
+            var albumTracks = new List<VkMusicTrack>();
+            const int pageSize = 50;
+            int target = Math.Clamp(count, 1, 5000);
+            for (int pageOffset = Math.Max(0, offset); albumTracks.Count < target; pageOffset += pageSize)
+            {
+                IReadOnlyList<VkMusicTrack> page = await _service.GetAlbumTracksAsync(
+                    playlist.Id, pageOffset, Math.Min(pageSize, target - albumTracks.Count),
+                    cancellationToken).ConfigureAwait(false);
+                albumTracks.AddRange(page);
+                if (page.Count < pageSize) break;
+            }
+            return albumTracks.Take(target).ToArray();
         }
         return await _service.GetPlaylistTracksAsync(
             playlist.Id, offset, Math.Clamp(count, 1, 500), cancellationToken).ConfigureAwait(false);
