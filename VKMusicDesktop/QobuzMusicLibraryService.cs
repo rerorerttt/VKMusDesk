@@ -492,9 +492,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         {
             string id = ReadString(item, "id"), title = ReadString(item, "name", "title");
             if (id.Length == 0 || title.Length == 0) continue;
-            string cover = "";
-            if (item.TryGetProperty("image", out JsonElement image) && image.ValueKind == JsonValueKind.String)
-                cover = "https://static.qobuz.com/images/covers/" + image.GetString() + "/600.jpg";
+            string cover = ReadImageUrl(item);
             result.Add(new VkMusicPlaylist(id, ReadString(item, "owner_id", "user_id", "owner"), title,
                 ReadString(item, "description"), cover, ReadInt(item, "tracks_count", 0)));
         }
