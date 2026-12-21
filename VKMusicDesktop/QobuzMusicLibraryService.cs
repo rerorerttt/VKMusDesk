@@ -394,7 +394,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         }
         builder.Append(timestamp.ToString(CultureInfo.InvariantCulture));
         builder.Append(AppSecret);
-        return Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+        return Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(builder.ToString()))).ToLowerInvariant();
     }
 
     private byte[] DeriveTrackKey(string sessionInfos, string keyField)
@@ -630,19 +630,6 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             if (!string.IsNullOrWhiteSpace(token)) SetToken(token);
         }
         catch { }
-    }
-
-    private static string CreateSignature(string method, IReadOnlyDictionary<string, string> parameters, long timestamp)
-    {
-        var builder = new StringBuilder(method);
-        foreach (var pair in parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-        {
-            builder.Append(pair.Key);
-            builder.Append(pair.Value);
-        }
-        builder.Append(timestamp.ToString(CultureInfo.InvariantCulture));
-        builder.Append(AppSecret);
-        return Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
