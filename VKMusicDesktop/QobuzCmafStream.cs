@@ -195,7 +195,7 @@ internal sealed class QobuzCmafStream : Stream
                 int sampleOffset = checked(position + rawOffset);
                 int boxEnd = checked(position + (int)boxSize);
                 if (sampleCount > 100000 || tableStart + (long)sampleCount * 16 > boxEnd ||
-                    sampleOffset < position || sampleOffset > boxEnd)
+                    sampleOffset < position || sampleOffset > data.Length)
                     throw new InvalidDataException("Qobuz qbz-1 sample table contains invalid offsets.");
 
                 for (int index = 0; index < sampleCount; index++)
@@ -204,7 +204,7 @@ internal sealed class QobuzCmafStream : Stream
                     int sampleSize = checked((int)ReadUInt32(data, entry));
                     bool encrypted = ReadUInt16(data, entry + 6) != 0;
                     int sampleEnd = checked(sampleOffset + sampleSize);
-                    if (sampleSize < 0 || sampleEnd > boxEnd)
+                    if (sampleSize < 0 || sampleEnd > data.Length)
                         throw new InvalidDataException("Qobuz qbz-1 sample exceeds its media box.");
 
                     if (encrypted)
