@@ -2700,7 +2700,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     cursor++;
                 }
 
-                if (acceptedAlbum is null && availableWords >= 4)
+                if (acceptedAlbum is null && availableWords >= 2)
                 {
                     string finalPrefix = string.Join(" ", tokens.Skip(cursor).Take(availableWords));
                     string finalPrefixKey = NormalizeAlbumImportValue(finalPrefix);
