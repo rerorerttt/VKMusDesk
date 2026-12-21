@@ -428,6 +428,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         {
             await EnsurePlaybackSessionAsync(cancellationToken).ConfigureAwait(false);
             string lastError = "Qobuz не вернул доступный полный аудиопоток.";
+            QobuzStreamDescriptor? previewFallback = null;
 
             // Qobuz playback in VKMusDesk is FLAC-only: never request MP3 or accept a preview fallback.
             foreach (int formatId in new[] { 27, 7, 6 })
@@ -451,6 +452,14 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                     ["request_sig"] = signature
                 });
                 request.Headers.TryAddWithoutValidation("X-Session-Id", _sessionId);
+
+                bool bearerHeaderPresent =
+                    request.Headers.Authorization is { Scheme: var scheme, Parameter: var parameter } &&
+                    scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(parameter);
+                bool legacyTokenHeaderPresent =
+                    request.Headers.TryGetValues("X-User-Auth-Token", out IEnumerable<string>? authValues) &&
+                    authValues.Any(value => !string.IsNullOrWhiteSpace(value));
 
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 try
@@ -552,11 +561,34 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                         duration_seconds = duration,
                         format_restricted = hasFormatRestriction,
                         user_uncredentialed = userUncredentialed,
-                        restriction_codes = restrictionCodes
+                        restriction_codes = restrictionCodes,
+                        bearer_header_present = bearerHeaderPresent,
+                        legacy_token_header_present = legacyTokenHeaderPresent
                     }));
 
                     if (!hasStreamLocation || !formatMatches || !codecMatches || !fullTrack)
                     {
+                        bool explicitPreview = userUncredentialed &&
+                            directUrl.Length > 0 &&
+                            mimeType.StartsWith("audio/mpeg", StringComparison.OrdinalIgnoreCase) &&
+                            (fileType.Equals("preview", StringComparison.OrdinalIgnoreCase) ||
+                             durationLooksLikePreview || returnedFormatId == 5);
+                        if (explicitPreview && previewFallback is null)
+                        {
+                            previewFallback = new QobuzStreamDescriptor(
+                                directUrl, "", 0, null, sampleRate, bitDepth, channels,
+                                duration, mimeType, returnedFormatId > 0 ? returnedFormatId : 5, blob);
+                            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                            {
+                                stage = "PLAYBACK_PREVIEW_FALLBACK_CANDIDATE",
+                                requested_format_id = formatId,
+                                returned_format_id = returnedFormatId,
+                                duration_seconds = duration,
+                                track_duration_seconds = track.Duration,
+                                message = "Полный поток Qobuz недоступен для этой авторизации. Будет запущен доступный ознакомительный фрагмент."
+                            }));
+                        }
+
                         string reason = userUncredentialed ? "user_uncredentialed" :
                             !hasStreamLocation ? "missing_stream_location" :
                             !formatMatches ? "returned_format_mismatch" :
@@ -625,6 +657,19 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                         elapsed_ms = timer.ElapsedMilliseconds
                     }));
                 }
+            }
+
+            if (previewFallback is not null)
+            {
+                AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                {
+                    stage = "PLAYBACK_PREVIEW_FALLBACK_SELECTED",
+                    format_id = previewFallback.FormatId,
+                    mime_type = previewFallback.MimeType,
+                    duration_seconds = previewFallback.DurationSeconds,
+                    message = "Qobuz не предоставил полный трек для текущей авторизации. Воспроизводится доступный 30-секундный ознакомительный фрагмент."
+                }));
+                return previewFallback;
             }
 
             throw new InvalidOperationException(lastError);
