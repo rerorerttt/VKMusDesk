@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using Path = System.IO.Path;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -278,7 +279,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         contentLayer.Children.Add(_content);
         _playerPanel = player;
         _navigationPanel = navigation;
-        if (embeddedProvider)
+        if (_embeddedProvider)
         {
             _pageContent.Margin = new Thickness(0);
             _pageContent.Children.Add(navigation);
