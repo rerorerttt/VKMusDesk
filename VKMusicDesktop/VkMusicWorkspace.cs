@@ -3844,7 +3844,7 @@ internal class VkMusicWorkspace : UserControl
             _scrollViewer.ScrollToVerticalOffset(0);
             _ = Dispatcher.BeginInvoke(new Action(() =>
                 _scrollViewer.ScrollToVerticalOffset(0)), DispatcherPriority.Loaded);
-        }, "Загрузка плейлиста…");
+        }, playlist.IsAlbum ? "Загрузка альбома…" : "Загрузка плейлиста…");
     }
 
     private async Task RunLoadAsync(Func<Task> action, string loading)
