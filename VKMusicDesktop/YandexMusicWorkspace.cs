@@ -39,7 +39,9 @@ internal sealed class YandexMusicWorkspace : VkMusicWorkspace, IDisposable
             seek, volume, showSpectrogram,
             (track, offset, count, operationId) => service.GetRecommendationsAsync(
                 track, offset, count, diagnosticOperationId: operationId),
-            statusChanged, service.ResolveTrackAsync, autoLoadOnLoaded: false, providerName: "Яндекс")
+            statusChanged, service.ResolveTrackAsync, autoLoadOnLoaded: false, providerName: "Яндекс",
+            providerFeedback: (track, eventType) => service.SendWaveFeedbackAsync(eventType, track.Id,
+                eventType == "trackFinished" ? track.Duration : 0))
     {
         _service = service;
     }
