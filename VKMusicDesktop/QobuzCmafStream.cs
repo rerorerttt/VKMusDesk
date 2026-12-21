@@ -190,7 +190,7 @@ internal sealed class QobuzCmafStream : Stream
                     throw new InvalidDataException("Qobuz qbz-1 sample table is truncated.");
 
                 int rawOffset = checked((int)ReadUInt32(data, body + 4));
-                int sampleCount = ReadUInt24(data, body + 9);
+                int sampleCount = checked((int)ReadUInt24(data, body + 9));
                 int tableStart = body + 12;
                 int sampleOffset = checked(position + rawOffset);
                 int boxEnd = checked(position + (int)boxSize);
@@ -212,6 +212,7 @@ internal sealed class QobuzCmafStream : Stream
                         if (trackKey is null || trackKey.Length != 16)
                             throw new CryptographicException("Qobuz returned encrypted audio without a usable track key.");
                         Span<byte> iv = stackalloc byte[16];
+                        iv.Clear();
                         data.AsSpan(entry + 8, 8).CopyTo(iv);
                         DecryptAesCtr(data.AsSpan(sampleOffset, sampleSize), trackKey, iv);
                     }
