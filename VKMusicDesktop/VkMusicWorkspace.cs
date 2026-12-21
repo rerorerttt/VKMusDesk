@@ -1233,10 +1233,17 @@ internal class VkMusicWorkspace : UserControl
         _ = PlayAtAsync(nextIndex);
     }
 
+    private async Task SendProviderFeedbackSafelyAsync(VkMusicTrack track, string eventType)
+    {
+        if (_providerFeedback is null) return;
+        try { await _providerFeedback(track, eventType); }
+        catch (Exception ex) { SetStatus(_providerName + " · ошибка обратной связи радио: " + ex.Message); }
+    }
+
     private async Task AdvanceSimilarQueueAfterEndAsync()
     {
         if (_providerFeedback is not null && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
-            await _providerFeedback(_similarQueue[_similarQueueIndex], "trackFinished");
+            await SendProviderFeedbackSafelyAsync(_similarQueue[_similarQueueIndex], "trackFinished");
         // If a background page is already being filtered, wait for it rather
         // than dropping the end-of-track event and leaving playback stopped.
         if (_similarPagePrefetchTask is { } prefetch)
@@ -2251,7 +2258,7 @@ internal class VkMusicWorkspace : UserControl
                 }
                 _playbackHistoryEntries.Reverse();
             }
-            else if (File.Exists(LegacyPlaybackHistoryPath))
+            else if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) && File.Exists(LegacyPlaybackHistoryPath))
             {
                 List<PlaybackHistoryEntry>? legacy =
                     JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(File.ReadAllText(LegacyPlaybackHistoryPath));
@@ -2985,7 +2992,7 @@ internal class VkMusicWorkspace : UserControl
         {
             BeginSimilarWarmup(_artistMixQueue[index]);
             if (_providerFeedback is not null)
-                await _providerFeedback(_artistMixQueue[index], "trackStarted");
+                await SendProviderFeedbackSafelyAsync(_artistMixQueue[index], "trackStarted");
             await _playTrack(_artistMixQueue[index]);
             RegisterPlaybackTrackIdentity(_artistMixQueue[index]);
             RecordPlaybackHistory(_artistMixQueue[index]);
@@ -3003,7 +3010,7 @@ internal class VkMusicWorkspace : UserControl
     {
         if (_loadingArtistMixTrack || !_isArtistMixMode) return;
         if (_providerFeedback is not null && _artistMixQueueIndex >= 0 && _artistMixQueueIndex < _artistMixQueue.Count)
-            await _providerFeedback(_artistMixQueue[_artistMixQueueIndex], skipped ? "skip" : "trackFinished");
+            await SendProviderFeedbackSafelyAsync(_artistMixQueue[_artistMixQueueIndex], skipped ? "skip" : "trackFinished");
         _loadingArtistMixTrack = true;
         try
         {
@@ -4968,7 +4975,7 @@ internal class VkMusicWorkspace : UserControl
             SetStatus("Подготовка потока…");
             BeginSimilarWarmup(_similarQueue[index]);
             if (_providerFeedback is not null)
-                await _providerFeedback(_similarQueue[index], "trackStarted");
+                await SendProviderFeedbackSafelyAsync(_similarQueue[index], "trackStarted");
             await _playTrack(_similarQueue[index]);
             RegisterPlaybackTrackIdentity(_similarQueue[index]);
             RecordPlaybackHistory(_similarQueue[index]);
@@ -5057,7 +5064,7 @@ internal class VkMusicWorkspace : UserControl
                 if (_artistMixQueueIndex > 0)
                 {
                     if (_providerFeedback is not null && _artistMixQueueIndex < _artistMixQueue.Count)
-                        await _providerFeedback(_artistMixQueue[_artistMixQueueIndex], "skip");
+                        await SendProviderFeedbackSafelyAsync(_artistMixQueue[_artistMixQueueIndex], "skip");
                     await PlayArtistMixAtAsync(_artistMixQueueIndex - 1);
                 }
                 return;
@@ -5070,7 +5077,7 @@ internal class VkMusicWorkspace : UserControl
             int nextSimilar = _similarQueueIndex < 0 ? (direction > 0 ? 0 : _similarQueue.Count - 1) :
                 (_similarQueueIndex + direction + _similarQueue.Count) % _similarQueue.Count;
             if (_providerFeedback is not null && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
-                await _providerFeedback(_similarQueue[_similarQueueIndex], "skip");
+                await SendProviderFeedbackSafelyAsync(_similarQueue[_similarQueueIndex], "skip");
             await PlaySimilarAtAsync(nextSimilar);
             return;
         }
