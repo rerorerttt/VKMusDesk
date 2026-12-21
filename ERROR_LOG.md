@@ -1002,3 +1002,11 @@
 - Дополнительно: сохранение Yandex-трека/плейлиста использует расширение фактического codec из ответа file-info, а не всегда `.mp3`.
 - Статус: изменения находятся в финальном коммите ветки 231; требуется Windows Build, smoke test, publish и проверка artifact.
 - Запрет: не запускать повторный Yandex rotor session из фонового warmup во время текущей «Моей волны»; не обрезать серверную batch до размера предварительной загрузки.
+
+
+### 2026-12-21 — Windows Build 231 final verification
+- Ветка: `MusDesk-0.00231`; проверенный кодовый commit: `131b7fe19a564a17e73abc1f1e4fdb8f9d3f8a21`.
+- GitHub Actions run `50700486733`: Restore, Build, smoke test VU frame archive/stereo rendering, self-contained publish, проверка EXE и загрузка artifact завершились успешно; job/run conclusion = success; Build = 0 ошибок.
+- Artifact: `VKMusicDesktop-0.2.31-win-x64`, ID `17395614775`, размер 246802526 байт.
+- Ограничение: smoke test проверяет VU meter, а не реальные API-вызовы Яндекса; OAuth уже был подтверждён пользователем, но поток, роторная очередь, сохранение и скачивание должны быть окончательно проверены в установленном приложении на его аккаунте.
+- Статус: Windows-сборка 231 опубликована.
