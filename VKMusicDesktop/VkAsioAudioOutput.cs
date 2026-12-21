@@ -844,7 +844,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                                 frames = Interlocked.Read(ref _frames)
                             });
                             ReportStatus("ASIO_PCM_FIRST_CALLBACK frames=" +
-                                Interlocked.Read(ref _frames) + " bytes=" + packet.Data.Length +
+                                Interlocked.Read(ref _frames) + " bytes=" + outputData.Length +
                                 " decoder=LibVLC S16N");
                         }
                         if (isYandex && Stopwatch.GetTimestamp() >= nextYandexReport)
