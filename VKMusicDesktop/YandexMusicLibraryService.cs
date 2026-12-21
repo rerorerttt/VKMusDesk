@@ -50,6 +50,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         using var request = new HttpRequestMessage(method, ApiBase + path);
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", clientHeader ?? DesktopClientHeader);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
         if (webRequest)
         {
             request.Headers.TryAddWithoutValidation("Origin", "https://music.yandex.ru");
@@ -128,8 +130,10 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(string playlistId, string ownerId, CancellationToken ct = default)
     {
-        using JsonDocument doc = await SendAsync(HttpMethod.Get,
-            $"/playlist/{Uri.EscapeDataString(string.IsNullOrWhiteSpace(ownerId) ? playlistId : ownerId + ":" + playlistId)}?resumeStream=false&richTracks=false", ct: ct);
+        string path = string.IsNullOrWhiteSpace(ownerId)
+            ? "/playlist/" + Uri.EscapeDataString(playlistId) + "?resumeStream=false&richTracks=false"
+            : "/users/" + Uri.EscapeDataString(ownerId) + "/playlists/" + Uri.EscapeDataString(playlistId) + "?resumeStream=false&richTracks=false";
+        using JsonDocument doc = await SendAsync(HttpMethod.Get, path, ct: ct);
         return ParseTracks(GetResult(doc.RootElement));
     }
 
@@ -436,8 +440,14 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<(IReadOnlyList<VkMusicPlaylist> Items, int RawCount)> GetMyPlaylistsPageAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
-        var items = ParsePlaylists(GetResult(doc.RootElement));
+        using JsonDocument kindsDocument = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
+        var kinds = new List<string>();
+        CollectPlaylistKinds(GetResult(kindsDocument.RootElement), kinds);
+        if (kinds.Count == 0) return (Array.Empty<VkMusicPlaylist>(), 0);
+        string kindQuery = string.Join(",", kinds.Distinct(StringComparer.Ordinal));
+        using JsonDocument playlistsDocument = await SendAsync(HttpMethod.Get,
+            $"/users/{Uri.EscapeDataString(_uid)}/playlists?kinds={Uri.EscapeDataString(kindQuery)}", ct: cancellationToken);
+        var items = ParsePlaylists(GetResult(playlistsDocument.RootElement));
         return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray(), items.Count);
     }
 
@@ -517,6 +527,25 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default) =>
         ResolveDirectStreamAsync(track, cancellationToken);
 
+    private static void CollectPlaylistKinds(JsonElement node, List<string> kinds)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in node.EnumerateArray()) CollectPlaylistKinds(item, kinds);
+            return;
+        }
+        if (node.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+        {
+            kinds.Add(node.ToString());
+            return;
+        }
+        if (node.ValueKind != JsonValueKind.Object) return;
+        string kind = FindDirect(node, "kind", "id");
+        if (!string.IsNullOrWhiteSpace(kind)) kinds.Add(kind);
+        else foreach (JsonProperty property in node.EnumerateObject())
+            if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectPlaylistKinds(property.Value, kinds);
+    }
+
     private static List<VkMusicPlaylist> ParsePlaylists(JsonElement node, bool albums = false)
     {
         var items = new List<VkMusicPlaylist>();
@@ -528,7 +557,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             string id = FindDirect(current, "kind", "id");
             string title = FindDirect(current, "title");
             if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
-                (current.TryGetProperty("trackCount", out _) || current.TryGetProperty("tracksCount", out _) || current.TryGetProperty("kind", out _) || albums))
+                (current.TryGetProperty("trackCount", out _) || current.TryGetProperty("tracksCount", out _) || current.TryGetProperty("kind", out _) || (albums && !current.TryGetProperty("durationMs", out _) && !current.TryGetProperty("duration", out _))))
             {
                 string owner = FindDirect(current, "uid", "ownerId", "userId");
                 string cover = FindString(current, "coverUri", "ogImage").Replace("%%", "400x400", StringComparison.Ordinal);
