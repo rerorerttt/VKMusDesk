@@ -1383,3 +1383,10 @@
 - Исправление: добавить оба явных импорта. Не рассчитывать на implicit usings для новых файлов, особенно для IO/HTTP.
 - Дополнительное предупреждение того же Build: `QobuzMusicWorkspace.ActualWidth` скрывал `FrameworkElement.ActualWidth`; заменить публичное скрытие явной реализацией `IMusicWorkspaceSurface.ActualWidth`.
 - Статус: исправления внесены; требуется повторный Windows Build. Предыдущая сборка не прошла, приложение не публиковалось.
+
+
+### 2026-12-21 — Qobuz feature branch Windows CI passed
+- Workflow: [run 50788968127](https://github.com/rerorerttt/VKMusDesk/actions/runs/50788968127), commit `afbfa50d19dd27dc5bb58bb6569335eab88f6a9a`.
+- Restore, Build, existing VU/stereo smoke test, self-contained Windows publish, executable verification and artifact upload all completed successfully.
+- Artifact: `VKMusicDesktop-0.2.56-Qobuz-feature-win-x64`, artifact ID `17432846167`, SHA-256 `79ca7df90cf7e2139e5888efe164534dfc282b18b076500ad0620ce03b6a3a57`.
+- Статус: подтверждена компиляция и упаковка. Реальная авторизация Qobuz, получение пользовательской библиотеки и воспроизведение CMAF/FLAC через ASIO ещё не проверены на аккаунте; не объявлять runtime-интеграцию подтверждённой до такого теста.
