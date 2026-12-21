@@ -277,8 +277,8 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
     private Task EnsureAuthenticatedAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!_service.IsAuthenticated)
-            throw new InvalidOperationException("Сначала войдите в Qobuz.");
+        if (!_service.IsSessionValidated)
+            throw new InvalidOperationException("Сначала выполните вход в Qobuz и дождитесь подтверждения сессии.");
         return Task.CompletedTask;
     }
 }
