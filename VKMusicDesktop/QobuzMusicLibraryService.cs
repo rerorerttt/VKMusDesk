@@ -55,34 +55,16 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         TryLoadToken();
     }
 
-    public async Task<string> CompleteOAuthAsync(
-        string authorizationCode, string privateKey, CancellationToken cancellationToken = default)
+    public async Task<string> ConnectWithTokenAsync(
+        string userAuthToken, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        if (string.IsNullOrWhiteSpace(authorizationCode) || string.IsNullOrWhiteSpace(privateKey))
-            throw new InvalidOperationException("Qobuz не вернул код авторизации и private_key.");
-
-        // Qobuz's browser OAuth flow performs the interactive login (including
-        // CAPTCHA) in its own web page. The native app only exchanges the callback.
-        string url = ApiBase + "oauth/callback?app_id=304027809&code=" +
-            Uri.EscapeDataString(authorizationCode.Trim()) + "&private_key=" +
-            Uri.EscapeDataString(privateKey.Trim());
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.TryAddWithoutValidation("X-App-Id", "304027809");
-        using HttpResponseMessage response = await _http.SendAsync(
-            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz OAuth callback");
-        string token = FindString(document.RootElement, "token", "user_auth_token", "access_token");
-        if (token.Length == 0)
-            throw new InvalidDataException("Qobuz OAuth callback не вернул пользовательский токен.");
-
-        SetToken(token);
-        string oauthUserId = FindString(document.RootElement, "user_id");
-        if (oauthUserId.Length > 0) _userId = oauthUserId;
-        await ConnectAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(userAuthToken))
+            throw new InvalidOperationException("Qobuz не передал user_auth_token из авторизованной сессии.");
+        SetToken(userAuthToken.Trim());
+        string account = await ConnectAsync(cancellationToken).ConfigureAwait(false);
         SaveToken();
-        return string.IsNullOrWhiteSpace(_displayName) ? "Qobuz" : _displayName;
+        return account;
     }
 
     public async Task<string> ConnectAsync(CancellationToken cancellationToken = default)
