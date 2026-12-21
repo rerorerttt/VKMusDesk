@@ -890,6 +890,19 @@ internal sealed class QobuzLoginDialog : Window
     {
         appId = "";
         appSecret = "";
+        // Bundle 8.x exposes the active production app_id/app_secret pair directly.
+        // Prefer that exact pair: the legacy timezone reconstruction can produce a
+        // different secret and makes signed playback requests fail with HTTP 400.
+        Match directPairMatch = Regex.Match(bundleText,
+            @"production:\{api:\{appId:""(?<id>\d{9})"",appSecret:""(?<secret>[0-9a-fA-F]{32})""");
+        if (directPairMatch.Success)
+        {
+            appId = directPairMatch.Groups["id"].Value;
+            appSecret = directPairMatch.Groups["secret"].Value;
+            return true;
+        }
+
+        // Compatibility fallback for older bundles that do not expose appSecret directly.
         Match appMatch = Regex.Match(bundleText,
             @"production:\{api:\{appId:""(?<id>\d{9})"",appSecret:""[^""]+""");
         if (!appMatch.Success) return false;
