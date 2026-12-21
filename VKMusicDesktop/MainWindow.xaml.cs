@@ -3813,7 +3813,10 @@ public partial class MainWindow : Window
         _vkPlaybackStopped = true;
         _vkTestPaused = false;
         _vkPlayerTimer?.Stop();
-        _vkMusicWorkspace?.PlayNextAfterEnd();
+        if (_yandexMusicWorkspace is not null && _yandexMusicWorkspace.Visibility == Visibility.Visible)
+            _yandexMusicWorkspace.PlayNextAfterEnd();
+        else
+            _vkMusicWorkspace?.PlayNextAfterEnd();
         UpdateVkPlayerUi();
     }
 
