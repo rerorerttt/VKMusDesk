@@ -1,7 +1,7 @@
-name: Validate feature branch - MusDesk 0.00240
+name: Validate feature branch - MusDesk 0.00241
 on:
   push:
-    branches: [ feature/vu-meter-fixed-stack, feature/vk-test-stream-player, feature/fullscreen-cover-exit-fix, feature/cover-fullscreen-click-exit, MusDesk-0.001, MusDesk-0.0021, MusDesk-0.00211, MusDesk-0.00212, MusDesk-0.00213, MusDesk-0.00214, MusDesk-0.00215, MusDesk-0.00216, MusDesk-0.00217, MusDesk-0.00219, MusDesk-0.00220, MusDesk-0.00221, MusDesk-0.00222, MusDesk-0.00226, MusDesk-0.00227, MusDesk-0.00228, MusDesk-0.00229, MusDesk-0.00230, MusDesk-0.00231, MusDesk-0.00232, MusDesk-0.00233, MusDesk-0.00239, MusDesk-0.00240 ]
+    branches: [ feature/vu-meter-fixed-stack, feature/vk-test-stream-player, feature/fullscreen-cover-exit-fix, feature/cover-fullscreen-click-exit, MusDesk-0.001, MusDesk-0.0021, MusDesk-0.00211, MusDesk-0.00212, MusDesk-0.00213, MusDesk-0.00214, MusDesk-0.00215, MusDesk-0.00216, MusDesk-0.00217, MusDesk-0.00219, MusDesk-0.00220, MusDesk-0.00221, MusDesk-0.00222, MusDesk-0.00226, MusDesk-0.00227, MusDesk-0.00228, MusDesk-0.00229, MusDesk-0.00230, MusDesk-0.00231, MusDesk-0.00232, MusDesk-0.00233, MusDesk-0.00239, MusDesk-0.00241 ]
     paths:
       - 'VKMusicDesktop/**'
       - 'tools/VuMeterSmokeTest/**'
@@ -33,7 +33,7 @@ jobs:
           if (!(Test-Path 'publish/VKMusicDesktop.exe')) { throw 'Published executable was not found.' }
       - uses: actions/upload-artifact@v4
         with:
-          name: VKMusicDesktop-0.2.40-win-x64
+          name: VKMusicDesktop-0.2.41-win-x64
           path: publish/
           if-no-files-found: error
           retention-days: 14
