@@ -410,7 +410,7 @@ internal class VkMusicWorkspace : UserControl
             try { await OpenCurrentTrackContextAsync(); }
             catch (Exception ex) { SetStatus("Не удалось открыть альбом или плейлист: " + ex.Message); }
         };
-        _artist.Text = "VK Музыка";
+        _artist.Text = "Музыка";
         _artist.FontSize = 11;
         _artist.Foreground = Brush("#A1A1A1");
         labels.Children.Add(_nowPlaying);
@@ -946,7 +946,7 @@ internal class VkMusicWorkspace : UserControl
                 Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
             });
-            SetStatus("Поиск альбомов по всей VK");
+            SetStatus("Поиск альбомов");
         }
         catch (Exception ex)
         {
@@ -1079,9 +1079,9 @@ internal class VkMusicWorkspace : UserControl
         {
             SearchCategory.MyPlaylists => "Поиск в моих плейлистах и альбомах…",
             SearchCategory.MyTracks => "Поиск в моих треках…",
-            SearchCategory.AllTracks => "Поиск всех треков VK…",
-            SearchCategory.AllPlaylists => "Поиск плейлистов VK…",
-            SearchCategory.Albums => "Поиск альбомов VK…",
+            SearchCategory.AllTracks => "Поиск всех треков…",
+            SearchCategory.AllPlaylists => "Поиск плейлистов…",
+            SearchCategory.Albums => "Поиск альбомов…",
             _ => "Поиск…"
         };
         int generation = ++_renderGeneration;
@@ -1137,7 +1137,7 @@ internal class VkMusicWorkspace : UserControl
         catch (Exception ex)
         {
             if (generation == _renderGeneration)
-                SetStatus("VK: " + ex.Message);
+                SetStatus(_providerName + ": " + ex.Message);
         }
     }
 
@@ -1164,7 +1164,7 @@ internal class VkMusicWorkspace : UserControl
         }
 
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
-        _artist.Text = string.IsNullOrWhiteSpace(artist) ? "VK Музыка" : artist;
+        _artist.Text = string.IsNullOrWhiteSpace(artist) ? "Музыка" : artist;
         UpdateCurrentTrackSaveButton();
         bool hasTrackContext = GetCurrentTrackContextPlaylist() is not null;
         _nowPlaying.Cursor = hasTrackContext ? Cursors.Hand : Cursors.Arrow;
@@ -1674,7 +1674,7 @@ internal class VkMusicWorkspace : UserControl
             });
 
             if (tracks.Count == 0)
-                throw new InvalidOperationException("VK не вернул уникальные треки для сохранения этой подборки.");
+                throw new InvalidOperationException(_providerName + " не вернул уникальные треки для сохранения этой подборки.");
 
             IReadOnlyList<VkMusicPlaylist> ownedPlaylists =
                 await _library.SearchMyPlaylistsAsync("Подборка", filters: "all");
@@ -1695,11 +1695,11 @@ internal class VkMusicWorkspace : UserControl
                     .ToArray()
             });
 
-            SetStatus("Сохраняем " + tracks.Count + " уникальных треков в VK…");
+            SetStatus("Сохраняем " + tracks.Count + " уникальных треков в " + _providerName + "…");
             PlaylistSaveResult saveResult = await _library.CreatePlaylistWithTracksAsync(
                 title, tracks, diagnosticOperationId: operationId);
             if (!saveResult.Created)
-                throw new InvalidOperationException("VK не подтвердил создание плейлиста. Повторный запрос заблокирован.");
+                throw new InvalidOperationException(_providerName + " не подтвердил создание плейлиста. Повторный запрос заблокирован.");
 
             _similarSelectionSaved = true;
             SetStatus(title + " · " + saveResult.TrackCount + " уникальных треков сохранено");
@@ -1734,7 +1734,7 @@ internal class VkMusicWorkspace : UserControl
         try
         {
             SetStatus("Собираем до " + _library.SimilarPlaylistMaxTracks +
-                " уникальных композиций из микса VK…");
+                " уникальных композиций из микса " + _providerName + "…");
 
             // Finish any already-started one-track prefetch before making the
             // save loop's sequential requests to the same VK stream.
@@ -1778,7 +1778,7 @@ internal class VkMusicWorkspace : UserControl
             }
 
             if (tracks.Count == 0)
-                throw new InvalidOperationException("VK не вернул композиции для сохранения этой подборки.");
+                throw new InvalidOperationException(_providerName + " не вернул композиции для сохранения этой подборки.");
 
             IReadOnlyList<VkMusicPlaylist> ownedPlaylists =
                 await _library.SearchMyPlaylistsAsync("Подборка", filters: "all");
@@ -2415,7 +2415,7 @@ internal class VkMusicWorkspace : UserControl
             else
                 _content.Children.Add(new TextBlock
                 {
-                    Text = "VK пока не предоставил подборки исполнителей для этого аккаунта.",
+                    Text = _providerName + " пока не предоставил подборки исполнителей для этого аккаунта.",
                     FontSize = 13, Foreground = Brush("#A1A1A1"),
                     Margin = new Thickness(0, 0, 0, 22)
                 });
@@ -2429,7 +2429,7 @@ internal class VkMusicWorkspace : UserControl
                 ShowNewsFeedEmptyState();
             else
                 _ = LoadNewsFeedFirstPageAsync(generation);
-            SetStatus(_artistMixes.Count + " миксов VK");
+            SetStatus(_artistMixes.Count + " миксов " + _providerName);
             return;
         }
 
@@ -2438,7 +2438,7 @@ internal class VkMusicWorkspace : UserControl
             int pageGeneration = _renderGeneration;
             var artistLoading = new TextBlock
             {
-                Text = "Загружаем официальный блок VK…",
+                Text = "Загружаем подборки исполнителей…",
                 FontSize = 13, Foreground = Brush("#A1A1A1"),
                 Margin = new Thickness(0, 0, 0, 22)
             };
@@ -2484,7 +2484,7 @@ internal class VkMusicWorkspace : UserControl
         section.Children.Add(header);
         section.Children.Add(new TextBlock
         {
-            Text = "Аудиозаписи и плейлисты из публикаций сообществ VK",
+            Text = "Музыкальная лента",
             FontSize = 11, Foreground = Brush("#858585"),
             Margin = new Thickness(1, 0, 0, 13)
         });
@@ -2852,7 +2852,7 @@ internal class VkMusicWorkspace : UserControl
         _similarQueue.Clear();
         _similarQueueIndex = -1;
         UpdateSimilarSaveButton();
-        SetStatus("Запускаем микс VK: " + mix.Title + "…");
+        SetStatus("Запускаем микс " + _providerName + ": " + mix.Title + "…");
         UIElement selectedArtistCards = BuildArtistMixCards(mix);
         if (_content.Children.Count > 0)
         {
@@ -2868,7 +2868,7 @@ internal class VkMusicWorkspace : UserControl
             if (selectionGeneration != _artistMixSelectionGeneration || !_isArtistMixMode)
                 return;
             if (first.Count == 0)
-                throw new InvalidOperationException("VK пока не вернул трек для выбранного артиста.");
+                throw new InvalidOperationException(_providerName + " пока не вернул трек для выбранного артиста.");
 
             foreach (VkMusicTrack track in first)
             {
@@ -2876,7 +2876,7 @@ internal class VkMusicWorkspace : UserControl
                 if (_artistMixSeenTrackIds.Add(key)) _artistMixQueue.Add(track);
             }
             if (_artistMixQueue.Count == 0)
-                throw new InvalidOperationException("VK не вернул корректную аудиозапись для микса.");
+                throw new InvalidOperationException(_providerName + " не вернул корректную аудиозапись для микса.");
 
             UpdateSimilarSaveButton();
             await PlayArtistMixAtAsync(0);
@@ -2946,7 +2946,7 @@ internal class VkMusicWorkspace : UserControl
             RegisterPlaybackTrackIdentity(_artistMixQueue[index]);
             RecordPlaybackHistory(_artistMixQueue[index]);
             RefreshTrackSaveButtons(_artistMixQueue[index]);
-            SetStatus("Микс VK · " + _activeArtistMix?.Title);
+            SetStatus("Микс " + _providerName + " · " + _activeArtistMix?.Title);
             _ = EnsureArtistMixPrefetchAsync();
         }
         catch (Exception ex)
@@ -2974,7 +2974,7 @@ internal class VkMusicWorkspace : UserControl
                 _artistMixPrefetchTask = null;
                 if (next is null)
                 {
-                    SetStatus("VK пока не предоставил следующий трек микса.");
+                    SetStatus(_providerName + " пока не предоставил следующий трек микса.");
                     return;
                 }
                 nextIndex = _artistMixQueue.Count - 1;
@@ -3490,7 +3490,7 @@ internal class VkMusicWorkspace : UserControl
                 if (!FindSavedTrack(sourceTrack, currentTracks, out VkMusicTrack? confirmedCopy) ||
                     confirmedCopy is null)
                     throw new InvalidOperationException(
-                        "VK не подтвердил добавление трека; повторю после проверки библиотеки.", addError);
+                        _providerName + " не подтвердил добавление трека; повторю после проверки библиотеки.", addError);
                 savedCopyIdentity = TrackIdentity(confirmedCopy);
             }
 
@@ -3517,7 +3517,7 @@ internal class VkMusicWorkspace : UserControl
                     string.Equals(TrackIdentity(item), savedCopyIdentity, StringComparison.Ordinal));
                 if (stillPresent)
                     throw new InvalidOperationException(
-                        "VK не подтвердил удаление трека; повторю после проверки библиотеки.", deleteError);
+                        _providerName + " не подтвердил удаление трека; повторю после проверки библиотеки.", deleteError);
             }
 
             SetTrackConfirmedState(track, identity, false, savedCopyIdentity);
@@ -3526,7 +3526,7 @@ internal class VkMusicWorkspace : UserControl
         try { await SaveTrackLinksAsync(); }
         catch (Exception ex)
         {
-            SetStatus("VK изменил трек, но локальная связь ID не сохранена: " + ex.Message);
+            SetStatus(_providerName + " изменил трек, но локальная связь ID не сохранена: " + ex.Message);
         }
     }
 
@@ -3679,7 +3679,7 @@ internal class VkMusicWorkspace : UserControl
         catch (Exception ex)
         {
             _playlistSaveDesiredStates[key] = _myPlaylistKeys.Contains(key);
-            SetStatus("VK не изменил мои плейлисты: " + ex.Message);
+            SetStatus(_providerName + " не изменил мои плейлисты: " + ex.Message);
         }
         finally
         {
