@@ -27,6 +27,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     private readonly ListBox _favoriteAlbums = CreateList();
     private readonly ListBox _playlists = CreateList();
     private readonly Border _meterSlot = new();
+    private ListBox _activeTrackList;
     private VkMusicTrack? _currentTrack;
     private bool _disposed;
 
@@ -43,6 +44,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _playTrack = playTrack ?? throw new ArgumentNullException(nameof(playTrack));
+        _activeTrackList = _tracks;
         Background = new SolidColorBrush(Color.FromRgb(9, 9, 9));
 
         var root = new Grid { Margin = new Thickness(18, 12, 18, 12) };
@@ -257,6 +259,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
             await Task.WhenAll(tracksTask, albumsTask, artistsTask);
             _tracks.ItemsSource = tracksTask.Result.Select(track =>
                 new QobuzListItem(FormatTrack(track), Track: track)).ToList();
+            _activeTrackList = _tracks;
             _albums.ItemsSource = albumsTask.Result.Select(album =>
                 new QobuzListItem(FormatAlbum(album), Album: album)).ToList();
             _artists.ItemsSource = artistsTask.Result.Select(artist =>
@@ -308,6 +311,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         if (list.SelectedItem is not QobuzListItem { Track: { } track }) return;
         try
         {
+            _activeTrackList = list;
             _currentTrack = track;
             _status.Text = "Получение аудиопотока…";
             await _playTrack(track);
@@ -339,6 +343,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
             var tracks = await _service.GetAlbumTracksAsync(album.Id);
             _tracks.ItemsSource = tracks.Select(track =>
                 new QobuzListItem(FormatTrack(track), Track: track)).ToList();
+            _activeTrackList = _tracks;
             if (Parent is not null)
             {
                 if (_scrollViewer.Content is TabControl tabs) tabs.SelectedIndex = 0;
@@ -361,6 +366,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
             var tracks = await _service.GetPlaylistTracksAsync(playlist.Id);
             _tracks.ItemsSource = tracks.Select(track =>
                 new QobuzListItem(FormatTrack(track), Track: track)).ToList();
+            _activeTrackList = _tracks;
             if (_scrollViewer.Content is TabControl tabs) tabs.SelectedIndex = 0;
             _status.Text = "Плейлист: " + playlist.Title + " · " + tracks.Count + " треков";
         }
@@ -407,6 +413,12 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
             _nowPlaying.Text = "Ничего не воспроизводится";
             return;
         }
+        if (_currentTrack is null && trackId.StartsWith("qobuz_", StringComparison.Ordinal))
+        {
+            string id = trackId["qobuz_".Length..];
+            _currentTrack = _activeTrackList.Items.Cast<object>().OfType<QobuzListItem>()
+                .FirstOrDefault(item => item.Track?.Id == id)?.Track;
+        }
         _nowPlaying.Text = (paused ? "Пауза · " : "") +
             (string.IsNullOrWhiteSpace(artist) ? title : artist + " — " + title) +
             " · " + TimeSpan.FromSeconds(Math.Max(0, position)).ToString(@"m\:ss") +
@@ -419,7 +431,7 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
     public void PlayNextAfterEnd()
     {
         SelectRelative(1);
-        _ = PlaySelectedAsync(_tracks);
+        _ = PlaySelectedAsync(_activeTrackList);
     }
     public void SetStatus(string message) => _status.Text = message;
     public void SetDownloadEnabled(bool enabled) { }
@@ -427,11 +439,12 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
 
     public void SelectRelative(int direction)
     {
-        var items = _tracks.Items;
+        ListBox list = _activeTrackList ?? _tracks;
+        var items = list.Items;
         if (items.Count == 0) return;
-        int index = _tracks.SelectedIndex < 0 ? 0 : _tracks.SelectedIndex;
-        _tracks.SelectedIndex = Math.Clamp(index + Math.Sign(direction), 0, items.Count - 1);
-        _tracks.ScrollIntoView(_tracks.SelectedItem);
+        int index = list.SelectedIndex < 0 ? 0 : list.SelectedIndex;
+        list.SelectedIndex = Math.Clamp(index + Math.Sign(direction), 0, items.Count - 1);
+        list.ScrollIntoView(list.SelectedItem);
     }
 
     public void ScrollToVerticalOffset(double offset) => _scrollViewer.ScrollToVerticalOffset(offset);
