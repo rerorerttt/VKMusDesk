@@ -506,7 +506,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             page = await StartWaveAsync(cancellationToken);
         else
             page = await GetNextWaveBatchAsync(_waveQueueIds, cancellationToken);
-        return page.Take(Math.Clamp(count, 1, 200)).ToArray();
+        // A rotor response is a complete ordered batch. Never truncate it to the
+        // caller's one-track warmup size or the rest of that batch is skipped.
+        return page;
     }
 
     public async Task<VkMusicRecommendationPage> GetFilteredRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
