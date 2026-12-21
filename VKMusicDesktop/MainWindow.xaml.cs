@@ -2783,8 +2783,7 @@ public partial class MainWindow : Window
         RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
             ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
         VuMeterHost.Clip = null;
-        // Keep the VK global offset when switching tabs; the VU and workspace
-        // are re-positioned from this single saved value when Music is shown again.
+        // Each provider keeps its own scroll offset; the VU is docked into the selected workspace.
         int previousSection = _activeSection;
         if (section == 4 && previousSection != 4)
             _settingsScrollOffset = 0;
@@ -2879,11 +2878,11 @@ public partial class MainWindow : Window
             }
             finally { _updatingGlobalScrollBar = false; }
         }
-        else if (section == 0 && ActiveMusicWorkspace is { } activeWorkspace)
+        else if (section == 0 && ActiveMusicWorkspace is { } scrollWorkspace)
         {
             GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
             GlobalScrollBar.Minimum = 0;
-            GlobalScrollBar.Maximum = activeWorkspace.ScrollableHeight;
+            GlobalScrollBar.Maximum = scrollWorkspace.ScrollableHeight;
             GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
             GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplyActiveMusicWorkspaceGlobalScroll(ActiveWorkspaceGlobalScrollOffset);
