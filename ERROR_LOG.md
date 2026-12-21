@@ -970,3 +970,11 @@
 - Источник OAuth implicit flow: официальная документация Яндекс OAuth описывает перенаправление с `access_token` во фрагменте URL: https://yandex.com/dev/id/doc/en/tokens/debug-token . Заголовок API `Authorization: OAuth <token>` сохраняется.
 - Статус: логика окна и извлечения результата добавлена в исходники. До завершения Windows CI и реального входа пользователя нельзя заявлять, что авторизация проверена на работающем аккаунте.
 - Запрет: не возвращать ручное копирование/вставку токена как обязательный пользовательский шаг. Никогда не выводить токен в статус, MessageBox или журнал ошибок.
+
+
+### 2026-12-21 — Windows Build 231: несовместимая сигнатура resolver и отсутствующий CultureInfo
+- Симптом: GitHub Actions run `50699385473`, job `156444523251` завершил Build с CS1503 в `YandexMusicWorkspace.cs(42,28)` и CS0103 в `YandexMusicLibraryService.cs(227,46)`.
+- Причина: метод `ResolveTrackAsync` принимает дополнительный необязательный `CancellationToken`, поэтому method group не приводился к `Func<VkMusicTrack, Task<VkMusicTrack>>`; новый расчёт подписи потока использовал `CultureInfo.InvariantCulture` без импорта `System.Globalization`.
+- Исправление: передан однопараметрический адаптер `track => service.ResolveTrackAsync(track)`; добавлен явный `using System.Globalization;`. Удалён лишний модификатор `new` у `Dispose`.
+- Статус: исправления отправлены в ветку `MusDesk-0.00231`; требуется повторная Windows Build, smoke test и self-contained publish.
+- Запрет: при передаче методов с необязательными дополнительными параметрами в делегаты проверять совместимость сигнатуры; для новых культурно-зависимых преобразований явно проверять импорт `System.Globalization`.
