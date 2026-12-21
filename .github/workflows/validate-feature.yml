@@ -38,4 +38,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Validate Yandex track parsing and player build in 0.2.45.
+# Validate Yandex track parsing, invalid-ID rejection and player build in 0.2.45.
