@@ -435,6 +435,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (node.ValueKind == JsonValueKind.Object)
         {
+            if (node.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement candidate in urls.EnumerateArray())
+                    if (candidate.ValueKind == JsonValueKind.String &&
+                        candidate.GetString()!.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    { url = candidate.GetString()!; return true; }
+            }
             if (node.TryGetProperty("url", out var value) && value.ValueKind == JsonValueKind.String &&
                 value.GetString()!.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             { url = value.GetString()!; return true; }
