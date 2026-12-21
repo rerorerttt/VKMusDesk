@@ -2517,6 +2517,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         if (title.Length == 0 || artist.Length == 0) return false;
 
         string[] source = sourceTokens.Skip(startIndex)
+            .TakeWhile(token => token != "\u001e")
             .Select(NormalizeAlbumImportValue)
             .Where(token => token.Length > 0)
             .ToArray();
@@ -2545,8 +2546,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     {
         // Explicit list separators start a new local segment. Other punctuation
         // is retained for tokenization so multi-artist credits remain intact.
-        string normalizedInput = (rawText ?? "").Replace("|", "\n", StringComparison.Ordinal)
-            .Replace(";", "\n", StringComparison.Ordinal)
+        string normalizedInput = (rawText ?? "").Replace("|", "\n\u001e\n", StringComparison.Ordinal)
+            .Replace(";", "\n\u001e\n", StringComparison.Ordinal)
             .Replace("\r\n", "\n", StringComparison.Ordinal)
             .Replace('\r', '\n').Replace('\u00A0', ' ');
         string[] lines = normalizedInput.Split('\n');
@@ -2555,6 +2556,13 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
         foreach (string rawLine in lines)
         {
+            if (rawLine == "\u001e")
+            {
+                tokens.Add("\u001e");
+                previousMeaningfulLine = "";
+                continue;
+            }
+
             string line = CleanAlbumImportLine(rawLine);
             if (string.IsNullOrWhiteSpace(line) || IsAlbumImportNoise(line) ||
                 IsAlbumImportYear(line)) continue;
@@ -2622,13 +2630,24 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 VkMusicPlaylist? acceptedAlbum = null;
                 int acceptedWordCount = 0;
 
-                for (int queryWordCount = 2; queryWordCount <= Math.Min(6, tokens.Count - cursor); queryWordCount++)
+                if (tokens[cursor] == "\u001e")
+                {
+                    cursor++;
+                    continue;
+                }
+
+                int availableWords = 0;
+                while (cursor + availableWords < tokens.Count &&
+                    availableWords < 6 && tokens[cursor + availableWords] != "\u001e")
+                    availableWords++;
+
+                for (int queryWordCount = 2; queryWordCount <= availableWords; queryWordCount++)
                 {
                     string query = string.Join(" ", tokens.Skip(cursor).Take(queryWordCount));
                     string queryKey = NormalizeAlbumImportValue(query);
                     if (queryKey.Length == 0) continue;
 
-                    if (!queryCache.TryGetValue(queryKey, out IReadOnlyList<VkMusicPlaylist>? candidates))
+                    if (!queryCache.TryGetValue(queryKey, out IReadOnlyList<VkMusicPlaylist> candidates))
                     {
                         try
                         {
