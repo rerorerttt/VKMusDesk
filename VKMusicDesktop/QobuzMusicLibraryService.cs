@@ -153,27 +153,66 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     public async Task<IReadOnlyList<VkMusicTrack>> GetFavoriteTracksAsync(
         int offset = 0, int limit = 200, CancellationToken cancellationToken = default)
     {
-        using JsonDocument document = await SendGetAsync("favorite/getUserFavorites", new Dictionary<string, string>
-        {
-            ["type"] = "tracks",
-            ["limit"] = Math.Clamp(limit, 1, 500).ToString(CultureInfo.InvariantCulture),
-            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
-        }, cancellationToken).ConfigureAwait(false);
-        JsonElement items = FindCollection(document.RootElement, "tracks", "items");
-        return ParseTracks(items);
+        IReadOnlyList<string> allIds = await GetFavoriteIdsAsync("tracks", cancellationToken).ConfigureAwait(false);
+        long[] pageIds = allIds.Skip(Math.Max(0, offset)).Take(Math.Clamp(limit, 1, 500))
+            .Select(id => long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed) ? parsed : 0)
+            .Where(id => id > 0).ToArray();
+        if (pageIds.Length == 0) return Array.Empty<VkMusicTrack>();
+
+        using var request = CreateRequest(HttpMethod.Post, "track/getList", null);
+        request.Content = new StringContent(
+            JsonSerializer.Serialize(new { tracks_id = pageIds }),
+            Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await _http.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz track/getList");
+        return ParseTracks(FindCollection(document.RootElement, "tracks", "items"));
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetFavoriteAlbumsAsync(
         int offset = 0, int limit = 200, CancellationToken cancellationToken = default)
     {
-        using JsonDocument document = await SendGetAsync("favorite/getUserFavorites", new Dictionary<string, string>
+        IReadOnlyList<string> allIds = await GetFavoriteIdsAsync("albums", cancellationToken).ConfigureAwait(false);
+        string[] pageIds = allIds.Skip(Math.Max(0, offset)).Take(Math.Clamp(limit, 1, 200))
+            .Where(id => !string.IsNullOrWhiteSpace(id)).ToArray();
+        if (pageIds.Length == 0) return Array.Empty<VkMusicPlaylist>();
+
+        using var semaphore = new SemaphoreSlim(4, 4);
+        var tasks = pageIds.Select(async id =>
         {
-            ["type"] = "albums",
-            ["limit"] = Math.Clamp(limit, 1, 500).ToString(CultureInfo.InvariantCulture),
-            ["offset"] = Math.Max(0, offset).ToString(CultureInfo.InvariantCulture)
+            await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try { return await GetAlbumSummaryAsync(id, cancellationToken).ConfigureAwait(false); }
+            finally { semaphore.Release(); }
+        }).ToArray();
+        VkMusicPlaylist?[] albums = await Task.WhenAll(tasks).ConfigureAwait(false);
+        return albums.Where(album => album is not null).Cast<VkMusicPlaylist>().ToArray();
+    }
+
+    private async Task<IReadOnlyList<string>> GetFavoriteIdsAsync(
+        string collection, CancellationToken cancellationToken)
+    {
+        using JsonDocument document = await SendGetAsync(
+            "favorite/getUserFavoriteIds", null, cancellationToken).ConfigureAwait(false);
+        if (!document.RootElement.TryGetProperty(collection, out JsonElement ids) ||
+            ids.ValueKind != JsonValueKind.Array)
+            return Array.Empty<string>();
+        return ids.EnumerateArray().Select(item => item.ToString())
+            .Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
+    }
+
+    private async Task<VkMusicPlaylist?> GetAlbumSummaryAsync(
+        string albumId, CancellationToken cancellationToken)
+    {
+        using JsonDocument document = await SendGetAsync("album/get", new Dictionary<string, string>
+        {
+            ["album_id"] = albumId,
+            ["limit"] = "50",
+            ["offset"] = "0"
         }, cancellationToken).ConfigureAwait(false);
-        JsonElement items = FindCollection(document.RootElement, "albums", "items");
-        return ParseAlbums(items);
+        JsonElement album = document.RootElement.TryGetProperty("album", out JsonElement nested)
+            ? nested : document.RootElement;
+        return ParseAlbum(album);
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(
@@ -460,17 +499,25 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         if (items.ValueKind != JsonValueKind.Array) return result;
         foreach (JsonElement item in items.EnumerateArray())
         {
-            string id = FindString(item, "id");
-            string title = FindString(item, "title");
-            string artist = FindNestedString(item, "artist", "name") ??
-                FindNestedString(item, "artists", "name") ?? "";
-            if (id.Length == 0 || title.Length == 0) continue;
-            int count = FindInt(item, "tracks_count");
-            string owner = FindNestedString(item, "artist", "id") ?? "";
-            result.Add(new VkMusicPlaylist(id, owner, title, "", FindImage(item), count,
-                "", true, FindImage(item), artist, false, false));
+            VkMusicPlaylist? album = ParseAlbum(item);
+            if (album is not null) result.Add(album);
         }
         return result;
+    }
+
+    private static VkMusicPlaylist? ParseAlbum(JsonElement item)
+    {
+        string id = FindString(item, "id");
+        string title = FindString(item, "title");
+        string artist = FindNestedString(item, "artist", "name") ?? "";
+        if (artist.Length == 0 && item.TryGetProperty("artists", out JsonElement artists) &&
+            artists.ValueKind == JsonValueKind.Array && artists.GetArrayLength() > 0)
+            artist = FindString(artists[0], "name");
+        if (id.Length == 0 || title.Length == 0) return null;
+        int count = FindInt(item, "tracks_count");
+        string owner = FindNestedString(item, "artist", "id") ?? "";
+        return new VkMusicPlaylist(id, owner, title, "", FindImage(item), count,
+            "", true, FindImage(item), artist, false, false);
     }
 
     private static IReadOnlyList<VkMusicPlaylist> ParsePlaylists(JsonElement items)
