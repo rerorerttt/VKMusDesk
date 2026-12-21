@@ -3508,6 +3508,15 @@ public partial class MainWindow : Window
 
         if (_audioOutputSettings.Mode == "asio")
         {
+            if (yandexMusic)
+                YandexAsioDiagnostics.Write("UI_ASIO_START_BEGIN", new
+                {
+                    generation,
+                    driver = _audioOutputSettings.AsioDriver,
+                    duration_seconds = yandexDurationSeconds,
+                    volume = _vkPlaybackVolume,
+                    first_pcm_timeout_seconds = 20
+                });
             if (string.IsNullOrWhiteSpace(_audioOutputSettings.AsioDriver))
                 throw new InvalidOperationException("В настройках не выбран ASIO-драйвер.");
 
@@ -3544,6 +3553,8 @@ public partial class MainWindow : Window
                 var firstPcm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _vkTestAsioOutput.StatusChanged += message =>
                 {
+                    if (yandexMusic)
+                        YandexAsioDiagnostics.Write("OUTPUT_STATUS", new { generation, message });
                     if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
                         firstPcm.TrySetResult(true);
                     else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
@@ -3595,13 +3606,23 @@ public partial class MainWindow : Window
                     sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
                     useRangeSeek: false,
                     durationSeconds: 0);
+                if (yandexMusic)
+                    YandexAsioDiagnostics.Write("UI_WAITING_FOR_FIRST_PCM", new { generation });
                 try
                 {
                     await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                    if (yandexMusic)
+                        YandexAsioDiagnostics.Write("UI_FIRST_PCM_SIGNAL_RECEIVED", new { generation });
                     if (generation != _vkPendingTrackGeneration) return;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    if (yandexMusic)
+                        YandexAsioDiagnostics.WriteException("UI_FIRST_PCM_WAIT_FAILED", ex, new
+                        {
+                            generation,
+                            output_snapshot = _vkTestAsioOutput?.GetDiagnosticsSnapshot()
+                        });
                     if (_vkCurrentPlaybackGeneration == generation) StopVkTestPlayback();
                     throw;
                 }
@@ -3611,6 +3632,8 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
+                if (yandexMusic)
+                    YandexAsioDiagnostics.WriteException("UI_ASIO_START_FAILED", ex, new { generation });
                 VkTestLog("ASIO_DIRECT_PIPELINE_START_FAILED " + ex);
                 throw;
             }
