@@ -275,11 +275,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                         downloadInfo = nestedDownloadInfo;
 
                     string responseTrackId = FindString(downloadInfo, "trackId");
-                    if (!string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
+                    // trackId is optional in the current FileInfo response model.
+                    // If supplied, it must match the requested track; if omitted,
+                    // the signed request itself remains bound to track.Id.
+                    if (!string.IsNullOrWhiteSpace(responseTrackId) &&
+                        !string.Equals(responseTrackId, track.Id, StringComparison.Ordinal))
                     {
-                        lastError = string.IsNullOrWhiteSpace(responseTrackId)
-                            ? "Яндекс не подтвердил ID аудиопотока."
-                            : "Яндекс вернул аудиопоток для другого ID трека.";
+                        lastError = "Яндекс вернул аудиопоток для другого ID трека.";
                         await Task.Delay(150, ct);
                         continue;
                     }
