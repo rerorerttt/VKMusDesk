@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -207,7 +208,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
+            Diagnostic("API_TRANSPORT_FAILURE", "/tracks", new { exception = ex.ToString() });
             throw;
         }
         timer.Stop();
