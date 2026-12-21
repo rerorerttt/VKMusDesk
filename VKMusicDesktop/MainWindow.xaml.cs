@@ -252,14 +252,15 @@ public partial class MainWindow : Window
         string safeName = SanitizeDownloadName(string.Join(" - ",
             new[] { resolved.Artist, resolved.Title }.Where(value => !string.IsNullOrWhiteSpace(value))));
         if (string.IsNullOrWhiteSpace(safeName)) safeName = "Yandex audio";
+        string extension = GetYandexAudioExtension(resolved);
         var dialog = new SaveFileDialog
         {
             Title = "Скачать аудиозапись",
-            FileName = safeName + ".mp3",
-            DefaultExt = ".mp3",
+            FileName = safeName + extension,
+            DefaultExt = extension,
             AddExtension = true,
             OverwritePrompt = true,
-            Filter = "Аудиофайл (*.mp3)|*.mp3|Все файлы (*.*)|*.*"
+            Filter = $"Аудиофайл (*{extension})|*{extension}|Все файлы (*.*)|*.*"
         };
         if (dialog.ShowDialog(this) != true) throw new OperationCanceledException();
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -302,7 +303,8 @@ public partial class MainWindow : Window
             string trackName = SanitizeDownloadName(string.Join(" - ",
                 new[] { resolved.Artist, resolved.Title }.Where(value => !string.IsNullOrWhiteSpace(value))));
             if (string.IsNullOrWhiteSpace(trackName)) trackName = "Yandex audio";
-            string filePath = Path.Combine(directory, (index + 1).ToString("D2", CultureInfo.InvariantCulture) + " - " + trackName + ".mp3");
+            string extension = GetYandexAudioExtension(resolved);
+            string filePath = Path.Combine(directory, (index + 1).ToString("D2", CultureInfo.InvariantCulture) + " - " + trackName + extension);
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Referrer = new Uri("https://music.yandex.ru/");
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
@@ -524,6 +526,16 @@ public partial class MainWindow : Window
     {
         if (_vkSeekPreviewToolTip is not null) _vkSeekPreviewToolTip.IsOpen = false;
     }
+
+    private static string GetYandexAudioExtension(VkMusicTrack track) =>
+        (track.StreamCodec ?? "").ToLowerInvariant() switch
+        {
+            "flac" => ".flac",
+            "mp3" => ".mp3",
+            "aac" or "he-aac" => ".aac",
+            "flac-mp4" or "aac-mp4" or "he-aac-mp4" => ".m4a",
+            _ => ".audio"
+        };
 
     private static string SanitizeDownloadName(string value)
     {

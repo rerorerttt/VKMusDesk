@@ -9,7 +9,7 @@ internal sealed record VkMusicTrack(
     string Id, string OwnerId, string Title, string Artist, double Duration,
     string CoverUrl = "", string AccessKey = "", string StreamUrl = "",
     string ContextId = "", string ContextOwnerId = "", string ContextTitle = "",
-    string ContextAccessKey = "", bool ContextIsAlbum = true);
+    string ContextAccessKey = "", bool ContextIsAlbum = true, string StreamCodec = "");
 
 internal sealed record VkMusicArtist(string Id, string Name, string PhotoUrl = "", string Context = "");
 

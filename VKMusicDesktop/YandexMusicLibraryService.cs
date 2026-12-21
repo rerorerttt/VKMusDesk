@@ -264,8 +264,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
                     string url = FindString(downloadInfo, "url");
                     if (string.IsNullOrWhiteSpace(url) && TryFindFirstUrl(downloadInfo, out string found)) url = found;
+                    string codec = FindString(downloadInfo, "codec");
                     if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
-                        return track with { StreamUrl = url };
+                        return track with { StreamUrl = url, StreamCodec = codec };
                     lastError = "ответ не содержит HTTPS URL";
                     break;
                 }
