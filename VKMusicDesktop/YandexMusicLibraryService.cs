@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -24,6 +25,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
     private string _token;
+    private readonly ConcurrentDictionary<string, (string Url, string Codec, DateTimeOffset ExpiresAt)> _resolvedStreamCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task<VkMusicTrack>>> _streamResolutionTasks = new(StringComparer.Ordinal);
     private string _uid = "";
     private bool _likedTrackDiscoveryConnected;
     private List<string>? _likedTrackIdsCache;
@@ -131,6 +134,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             _likedTrackDiscoveryConnected = false;
             _likedTrackIdsCache = null;
             _likedAlbumModelsCache = null;
+            _resolvedStreamCache.Clear();
+            _streamResolutionTasks.Clear();
         }
     }
 
@@ -576,6 +581,37 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     }
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        string cacheKey = string.IsNullOrWhiteSpace(track.ContextId) ? track.Id : track.Id + ":" + track.ContextId;
+        if (_resolvedStreamCache.TryGetValue(cacheKey, out var cached))
+        {
+            if (cached.ExpiresAt > DateTimeOffset.UtcNow &&
+                Uri.TryCreate(cached.Url, UriKind.Absolute, out Uri? cachedUri) &&
+                cachedUri.Scheme == Uri.UriSchemeHttps)
+                return track with { StreamUrl = cached.Url, StreamCodec = cached.Codec };
+            _resolvedStreamCache.TryRemove(cacheKey, out _);
+        }
+
+        Lazy<Task<VkMusicTrack>> pending = _streamResolutionTasks.GetOrAdd(cacheKey,
+            _ => new Lazy<Task<VkMusicTrack>>(
+                () => ResolveDirectStreamCoreAsync(track, ct),
+                LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            VkMusicTrack resolved = await pending.Value;
+            if (Uri.TryCreate(resolved.StreamUrl, UriKind.Absolute, out Uri? uri) &&
+                uri.Scheme == Uri.UriSchemeHttps && !string.IsNullOrWhiteSpace(resolved.StreamCodec))
+                _resolvedStreamCache[cacheKey] = (resolved.StreamUrl, resolved.StreamCodec, DateTimeOffset.UtcNow.AddMinutes(4));
+            return resolved;
+        }
+        finally
+        {
+            _streamResolutionTasks.TryRemove(cacheKey, out _);
+        }
+    }
+
+    private async Task<VkMusicTrack> ResolveDirectStreamCoreAsync(VkMusicTrack track, CancellationToken ct)
     {
         const string transport = "raw";
         string codecs = FileInfoCodecs;
@@ -1843,5 +1879,10 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         return items;
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _resolvedStreamCache.Clear();
+        _streamResolutionTasks.Clear();
+        _http.Dispose();
+    }
 }
