@@ -2720,18 +2720,19 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
             for (int albumIndex = 0; albumIndex < _textImportAlbums.Count; albumIndex++)
             {
-                VkMusicPlaylist album = _textImportAlbums[albumIndex];
+                int rowIndex = albumIndex;
+                VkMusicPlaylist album = _textImportAlbums[rowIndex];
                 var itemRow = new Grid
                 {
                     Margin = new Thickness(0, 1, 0, 1),
                     MinHeight = 28
                 };
-                itemRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 itemRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                itemRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var itemText = new TextBlock
                 {
-                    Text = $"{albumIndex + 1}. {album.Title}" +
+                    Text = $"{rowIndex + 1}. {album.Title}" +
                         (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist),
                     FontSize = 12,
                     Foreground = Brush("#D8D8D8"),
@@ -2739,7 +2740,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 3, 8, 3)
                 };
-                Grid.SetColumn(itemText, 1);
+                Grid.SetColumn(itemText, 0);
                 itemRow.Children.Add(itemText);
 
                 var excludeButton = new Button
@@ -2760,7 +2761,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 };
                 excludeButton.Click += (_, _) =>
                 {
-                    if (!_textImportExcludedAlbumIndices.Add(albumIndex))
+                    if (!_textImportExcludedAlbumIndices.Add(rowIndex))
                         return;
 
                     itemText.TextDecorations = TextDecorations.Strikethrough;
@@ -2769,7 +2770,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     UpdateTextImportSelectionStatus();
                     SetStatus($"Исключён вариант: {album.Title}");
                 };
-                Grid.SetColumn(excludeButton, 0);
+                Grid.SetColumn(excludeButton, 1);
                 itemRow.Children.Add(excludeButton);
                 _textAlbumImportPreviewHost.Children.Add(itemRow);
             }
