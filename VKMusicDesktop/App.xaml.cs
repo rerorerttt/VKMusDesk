@@ -50,7 +50,7 @@ internal static class AppLog
     }
 
     private static bool IsAllowedSource(string source) =>
-        source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS";
+        source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or "YANDEX_DIAGNOSTICS" or "PERFORMANCE";
 
     public static void Write(string source, string details)
     {
