@@ -352,7 +352,7 @@ internal class VkMusicWorkspace : UserControl
             _navigationPanel.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
         if (_yandexContent is not null)
             _yandexContent.Visibility = isVk ? Visibility.Collapsed : Visibility.Visible;
-        _statusChanged?.Invoke(isVk ? "Музыка · ВК" : "Музыка · Яндекс");
+        _statusChanged?.Invoke("Музыка");
     }
 
     public void AttachVuMeterHost(Border host)
