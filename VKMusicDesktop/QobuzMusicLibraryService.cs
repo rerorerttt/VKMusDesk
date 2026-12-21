@@ -428,15 +428,11 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         {
             await EnsurePlaybackSessionAsync(cancellationToken).ConfigureAwait(false);
             string lastError = "Qobuz не вернул доступный полный аудиопоток.";
-            bool allowMp3Fallback = true;
 
-            // Prefer the best available FLAC tier. MP3 is considered only after
-            // all three lossless tiers have been rejected as unavailable.
-            foreach (int formatId in new[] { 27, 7, 6, 5 })
+            // Qobuz playback in VKMusDesk is FLAC-only: never request MP3 or accept a preview fallback.
+            foreach (int formatId in new[] { 27, 7, 6 })
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (formatId == 5 && !allowMp3Fallback)
-                    break;
 
                 long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 var signatureParameters = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -474,8 +470,6 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                             apiMessage.Contains("FormatRestrictedByFormatAvailability", StringComparison.OrdinalIgnoreCase) ||
                             apiMessage.Contains("format not available", StringComparison.OrdinalIgnoreCase) ||
                             apiMessage.Contains("format is not available", StringComparison.OrdinalIgnoreCase);
-                        if (formatId != 5 && !formatUnavailable)
-                            allowMp3Fallback = false;
 
                         AppLog.WriteQobuz(JsonSerializer.Serialize(new
                         {
@@ -515,28 +509,27 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                         duration + 5 < track.Duration;
 
                     bool hasFormatRestriction = false;
+                    bool userUncredentialed = false;
+                    var restrictionCodes = new List<string>();
                     if (root.TryGetProperty("restrictions", out JsonElement restrictions) &&
                         restrictions.ValueKind == JsonValueKind.Array)
                     {
                         foreach (JsonElement restriction in restrictions.EnumerateArray())
                         {
                             string code = FindString(restriction, "code");
+                            if (code.Length > 0) restrictionCodes.Add(code);
                             if (code.Equals("FormatRestrictedByFormatAvailability", StringComparison.OrdinalIgnoreCase))
-                            {
                                 hasFormatRestriction = true;
-                                break;
-                            }
+                            if (code.Equals("UserUncredentialed", StringComparison.OrdinalIgnoreCase))
+                                userUncredentialed = true;
                         }
                     }
 
                     bool formatMatches = returnedFormatId == 0 || returnedFormatId == formatId;
-                    bool codecMatches = formatId == 5
-                        ? mimeType.Contains("mpeg", StringComparison.OrdinalIgnoreCase) ||
-                          mimeType.Contains("mp3", StringComparison.OrdinalIgnoreCase)
-                        : mimeType.Contains("flac", StringComparison.OrdinalIgnoreCase);
+                    bool codecMatches = mimeType.Contains("flac", StringComparison.OrdinalIgnoreCase);
                     bool fullTrack = !sample && !durationLooksLikePreview &&
                         (fileType.Length == 0 || fileType.Equals("full", StringComparison.OrdinalIgnoreCase)) &&
-                        !hasFormatRestriction;
+                        !hasFormatRestriction && !userUncredentialed;
                     bool hasStreamLocation = directUrl.Length > 0 ||
                         (template.Length > 0 && segments > 0);
 
@@ -557,18 +550,23 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                         file_type = fileType,
                         sample,
                         duration_seconds = duration,
-                        format_restricted = hasFormatRestriction
+                        format_restricted = hasFormatRestriction,
+                        user_uncredentialed = userUncredentialed,
+                        restriction_codes = restrictionCodes
                     }));
 
                     if (!hasStreamLocation || !formatMatches || !codecMatches || !fullTrack)
                     {
-                        string reason = !hasStreamLocation ? "missing_stream_location" :
+                        string reason = userUncredentialed ? "user_uncredentialed" :
+                            !hasStreamLocation ? "missing_stream_location" :
                             !formatMatches ? "returned_format_mismatch" :
                             !codecMatches ? "returned_codec_mismatch" :
                             sample || durationLooksLikePreview || fileType.Equals("preview", StringComparison.OrdinalIgnoreCase)
                                 ? "preview_only" : "format_restricted";
-                        lastError = "Qobuz не предоставил полный поток формата " +
-                            formatId.ToString(CultureInfo.InvariantCulture) + " (" + reason + ").";
+                        lastError = userUncredentialed
+                            ? "Qobuz пометил аккаунт как UserUncredentialed: полный FLAC-поток недоступен для текущей авторизации."
+                            : "Qobuz не предоставил полный FLAC-поток формата " +
+                                formatId.ToString(CultureInfo.InvariantCulture) + " (" + reason + ").";
                         AppLog.WriteQobuz(JsonSerializer.Serialize(new
                         {
                             stage = "FILE_URL_QUALITY_REJECTED",
@@ -618,8 +616,6 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 {
                     timer.Stop();
                     lastError = ex.Message;
-                    if (formatId != 5)
-                        allowMp3Fallback = false;
                     AppLog.WriteQobuz(JsonSerializer.Serialize(new
                     {
                         stage = "FILE_URL_ATTEMPT_FAILED",
