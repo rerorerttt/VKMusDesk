@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
 
 namespace VKMusicDesktop;
 
@@ -30,3 +33,34 @@ internal sealed record VkMusicNewsFeedEntry(
 
 internal sealed record VkMusicNewsFeedPage(
     IReadOnlyList<VkMusicNewsFeedEntry> Entries, string NextFrom, bool HasMore);
+
+internal static class MusicTrackIdentity
+{
+        internal static string GetDeduplicationKey(VkMusicTrack track)
+        {
+            static string NormalizePart(string value)
+            {
+                string normalized = (value ?? "").Normalize(NormalizationForm.FormKC);
+                // VK metadata can contain invisible Unicode format characters
+                // (zero-width marks, directional controls) that look identical in UI.
+                normalized = string.Concat(normalized.Where(character =>
+                    CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.Format));
+                normalized = normalized.Normalize(NormalizationForm.FormKC).Trim();
+                return string.Join(" ", normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            }
+    
+            string title = NormalizePart(track.Title);
+            if (title.Length == 0)
+                return "id:" + track.OwnerId + "_" + track.Id;
+    
+            string artist = NormalizePart(track.Artist);
+    
+            // A song is unique by its normalized artist + title. Different artists
+            // with the same title remain separate; title variants (e.g. remixes)
+            // also remain separate. VK IDs are checked independently by callers.
+            return artist.Length == 0
+                ? "title:" + title
+                : artist + "\u001f" + title;
+        }
+    
+}
