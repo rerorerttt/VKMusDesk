@@ -1395,16 +1395,18 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             items = ParsePlaylists(GetResult(collection.RootElement))
                 .Select(item =>
                 {
-                    string key = item.OwnerId + "_" + item.Id;
+                    string owner = string.IsNullOrWhiteSpace(item.OwnerId) && item.IsOwned ? _uid : item.OwnerId;
+                    string key = owner + "_" + item.Id;
                     DateTimeOffset? likedAt = likedPlaylistDates.TryGetValue(key, out DateTimeOffset? exactDate)
                         ? exactDate
                         : likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? dates) && dates.Count == 1
                             ? dates[0] : null;
                     return item with
                     {
+                        OwnerId = owner,
                         IsSaved = likedPlaylistDates.ContainsKey(key) ||
                             (likedAt.HasValue && likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? idDates) && idDates.Count == 1),
-                        IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal),
+                        IsOwned = item.IsOwned || string.Equals(owner, _uid, StringComparison.Ordinal),
                         AddedAt = likedAt ?? item.AddedAt
                     };
                 }).ToList();
@@ -1423,16 +1425,18 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 items = ParsePlaylists(GetResult(owned.RootElement))
                     .Select(item =>
                     {
-                        string key = item.OwnerId + "_" + item.Id;
+                        string owner = string.IsNullOrWhiteSpace(item.OwnerId) && item.IsOwned ? _uid : item.OwnerId;
+                        string key = owner + "_" + item.Id;
                         DateTimeOffset? likedAt = likedPlaylistDates.TryGetValue(key, out DateTimeOffset? exactDate)
                             ? exactDate
                             : likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? dates) && dates.Count == 1
                                 ? dates[0] : null;
                         return item with
                         {
+                            OwnerId = owner,
                             IsSaved = likedPlaylistDates.ContainsKey(key) ||
                                 (likedAt.HasValue && likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? idDates) && idDates.Count == 1),
-                            IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal),
+                            IsOwned = item.IsOwned || string.Equals(owner, _uid, StringComparison.Ordinal),
                             AddedAt = likedAt ?? item.AddedAt
                         };
                     }).ToList();
@@ -1451,6 +1455,28 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             throw new InvalidOperationException("Не удалось загрузить плейлисты коллекции Яндекса: " +
                 collectionError + "; " + likesError);
 
+        // The created-playlists landing tab provides identity and trackCount but
+        // can omit the creation timestamp. Fetch metadata only for owned entries
+        // whose real creation date is missing, then sort the unified collection.
+        VkMusicPlaylist[] ownedWithoutDate = items
+            .Where(item => item.IsOwned && !item.AddedAt.HasValue)
+            .ToArray();
+        if (ownedWithoutDate.Length > 0)
+        {
+            using var metadataGate = new SemaphoreSlim(4, 4);
+            items = (await Task.WhenAll(items.Select(async item =>
+            {
+                if (!item.IsOwned || item.AddedAt.HasValue) return item;
+                await metadataGate.WaitAsync(cancellationToken);
+                try { return await EnrichOwnedPlaylistMetadataAsync(item, cancellationToken); }
+                finally { metadataGate.Release(); }
+            }))).ToList();
+
+            Diagnostic("OWNED_PLAYLIST_METADATA_ENRICHED", "/users/{uid}/playlists/{id}",
+                new { requested_count = ownedWithoutDate.Length,
+                    dated_count = items.Count(item => item.IsOwned && item.AddedAt.HasValue) });
+        }
+
         items = items
             .GroupBy(item => item.OwnerId + "_" + item.Id, StringComparer.Ordinal)
             .Select(group =>
@@ -1468,6 +1494,38 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             })
             .ToList();
         return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 1000)).ToArray(), items.Count);
+    }
+
+    private async Task<VkMusicPlaylist> EnrichOwnedPlaylistMetadataAsync(
+        VkMusicPlaylist playlist, CancellationToken cancellationToken)
+    {
+        try
+        {
+            string owner = string.IsNullOrWhiteSpace(playlist.OwnerId) ? _uid : playlist.OwnerId;
+            using JsonDocument doc = await SendAsync(HttpMethod.Get,
+                $"/users/{Uri.EscapeDataString(owner)}/playlists/{Uri.EscapeDataString(playlist.Id)}?resumeStream=false&richTracks=false",
+                ct: cancellationToken);
+            JsonElement details = GetResult(doc.RootElement);
+            if (details.ValueKind == JsonValueKind.Object &&
+                details.TryGetProperty("playlist", out JsonElement nested) &&
+                nested.ValueKind == JsonValueKind.Object)
+                details = nested;
+
+            int.TryParse(FindDirect(details, "trackCount", "tracksCount", "track_count", "tracks_count"),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out int detailTrackCount);
+            DateTimeOffset? createdAt = ParseYandexDate(FindDirect(details, "created"));
+            return playlist with
+            {
+                TrackCount = playlist.TrackCount > 0 ? playlist.TrackCount : detailTrackCount,
+                AddedAt = playlist.AddedAt ?? createdAt
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Diagnostic("OWNED_PLAYLIST_METADATA_ENRICH_FAILED", "/users/{uid}/playlists/{id}",
+                new { error = ex.Message });
+            return playlist;
+        }
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
