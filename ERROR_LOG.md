@@ -1375,3 +1375,11 @@
 - Причина: сетевое ограничение текущей среды выполнения; это не ошибка исходного кода и не результат компиляции.
 - Статус: локальная сборка не выполнена. Для проверки требуется GitHub Actions Windows workflow; отсутствие workflow run пока не позволяет объявить сборку успешной.
 - Условие: не трактовать неудачный clone как ошибку Qobuz-кода и не заявлять о компиляции до результата Windows CI.
+
+
+### 2026-12-21 — Qobuz Windows CI build: missing explicit namespace imports
+- Симптом: Windows workflow `50788671196`, шаг Build завершился ошибкой `CS0246`: в `QobuzCmafStreamServer.cs` не распознаны типы `Stream` и `HttpClient`.
+- Причина: новый файл не содержал явных `using System.IO` и `using System.Net.Http`; эти пространства имён не предоставляются настройками implicit usings проекта.
+- Исправление: добавить оба явных импорта. Не рассчитывать на implicit usings для новых файлов, особенно для IO/HTTP.
+- Дополнительное предупреждение того же Build: `QobuzMusicWorkspace.ActualWidth` скрывал `FrameworkElement.ActualWidth`; заменить публичное скрытие явной реализацией `IMusicWorkspaceSurface.ActualWidth`.
+- Статус: исправления внесены; требуется повторный Windows Build. Предыдущая сборка не прошла, приложение не публиковалось.
