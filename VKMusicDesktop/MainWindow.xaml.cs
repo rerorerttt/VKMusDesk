@@ -2553,7 +2553,13 @@ public partial class MainWindow : Window
             var yandexLibrary = new YandexMusicLibraryService("");
             _yandexMusicWorkspace = new YandexMusicWorkspace(
                 yandexLibrary,
-                async track => await PlayYandexTrackAsync(await yandexLibrary.ResolveDirectStreamAsync(track)),
+                async track =>
+                {
+                    LoadAudioOutputSettings();
+                    bool asioCompatible = string.Equals(_audioOutputSettings.Mode, "asio", StringComparison.OrdinalIgnoreCase);
+                    VkMusicTrack resolved = await yandexLibrary.ResolveDirectStreamAsync(track, asioCompatible: asioCompatible);
+                    await PlayYandexTrackAsync(resolved);
+                },
                 () => VkTestPlayPause_Click(this, new RoutedEventArgs()),
                 () => VkTestStop_Click(this, new RoutedEventArgs()),
                 () => VkTestDownload_Click(this, new RoutedEventArgs()),
@@ -3374,7 +3380,7 @@ public partial class MainWindow : Window
 
     private long _vkCurrentPlaybackGeneration;
 
-    private async Task StartVkTestPlaybackAsync(string url, long generation)
+    private async Task StartVkTestPlaybackAsync(string url, long generation, bool yandexMusic = false)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -3465,7 +3471,9 @@ public partial class MainWindow : Window
 
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source=VK_HTTP_MP3 decoder=NAudio.ACM output=isolated_ASIO_host");
                 VkTestFormatInfo.Text = "MP3 · ожидание данных потока";
-                _vkTestAsioOutput.Start(url);
+                _vkTestAsioOutput.Start(url,
+                    referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
+                    sourceName: yandexMusic ? "Яндекс Музыка" : "VK");
                 try
                 {
                     await firstPcm.Task.WaitAsync(TimeSpan.FromSeconds(20));
@@ -3504,7 +3512,7 @@ public partial class MainWindow : Window
                 EnsureVkTestMediaPlayer();
                 _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
-                media.AddOption(":http-referrer=https://vk.com/");
+                media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
                 media.AddOption(":network-caching=800");
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
@@ -3649,7 +3657,7 @@ public partial class MainWindow : Window
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackId = "yandex_" + track.Id;
         _vkPendingTrackCompletion?.TrySetCanceled();
-        await StartVkTestPlaybackAsync(streamUrl, generation);
+        await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true);
         if (generation != _vkPendingTrackGeneration) return;
 
         _vkCurrentStreamUrl = streamUrl;
