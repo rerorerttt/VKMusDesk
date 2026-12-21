@@ -532,7 +532,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     private string GetRotorFrom()
     {
-        if (string.Equals(_activeStationSeed, "user:onyourwave", StringComparison.Ordinal))
+        if (_activeStationSeed.Split('|', StringSplitOptions.RemoveEmptyEntries)
+            .Any(seed => string.Equals(seed, "user:onyourwave", StringComparison.Ordinal)))
             return "desktop-wave_landing_screen-my_wave-radio-default";
         return "desktop-radio-" + _activeStationSeed.Replace(':', '-') + "-default";
     }
