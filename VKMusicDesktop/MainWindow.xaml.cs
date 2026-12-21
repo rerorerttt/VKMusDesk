@@ -3657,7 +3657,7 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Яндекс не предоставил прямой HTTPS-аудиопоток.");
 
         long generation = ++_vkPendingTrackGeneration;
-        _vkPendingTrackId = "yandex_" + track.Id;
+        _vkPendingTrackId = "yandex_" + track.Id + (string.IsNullOrWhiteSpace(track.ContextId) ? "" : "_" + track.ContextId);
         _vkPendingTrackCompletion?.TrySetCanceled();
         await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true, yandexDurationSeconds: track.Duration);
         if (generation != _vkPendingTrackGeneration) return;
