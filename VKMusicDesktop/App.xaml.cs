@@ -68,12 +68,12 @@ internal static class AppLog
         catch
         {
             string safe = details;
-            safe = Regex.Replace(safe, @"(?i)\\b(?:Bearer|OAuth)\\s+[^\\s\"'&,]+", "[REDACTED]");
-            safe = Regex.Replace(safe, @"(?i)([\"']?(?:access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password|passwd|secret|client_secret|sign|session[_-]?id|batch[_-]?id)[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,;&}]+", "$1[REDACTED]");
-            safe = Regex.Replace(safe, @"(?i)[A-Z]:\\Users\\[^\\/\"'\\s]+", @"[USER_PROFILE]");
-            safe = Regex.Replace(safe, @"(?i)(/users/)[^/?\\s\"']+", "$1[REDACTED]");
-            safe = Regex.Replace(safe, @"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b", "[EMAIL]");
-            safe = Regex.Replace(safe, @"(?i)([?&][^=&#\\s]+)=([^&#\\s]+)", "$1=[REDACTED]");
+            safe = Regex.Replace(safe, "(?i)\\\\b(?:Bearer|OAuth)\\\\s+[^\\\\s\\\"'&,]+", "[REDACTED]");
+            safe = Regex.Replace(safe, "(?i)([\\\"']?(?:access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password|passwd|secret|client_secret|sign|session[_-]?id|batch[_-]?id)[\\\"']?\\\\s*[:=]\\\\s*[\\\"']?)[^\\\"'\\\\s,;&}]+", "$1[REDACTED]");
+            safe = Regex.Replace(safe, "(?i)[A-Z]:\\\\\\\\Users\\\\\\\\[^\\\\/\\\"'\\\\s]+", "[USER_PROFILE]");
+            safe = Regex.Replace(safe, "(?i)(/users/)[^/?\\\\s\\\"']+", "$1[REDACTED]");
+            safe = Regex.Replace(safe, "(?i)\\\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}\\\\b", "[EMAIL]");
+            safe = Regex.Replace(safe, "(?i)([?&][^=&#\\\\s]+)=([^&#\\\\s]+)", "$1=[REDACTED]");
             return safe;
         }
     }
@@ -89,7 +89,7 @@ internal static class AppLog
             "ip" or "ipaddress" or "address" or "url" or "urls" or
             "path" or "logpath" or "title" or "artist" or "album" or
             "playlist" or "playlistid" or "trackid" or "trackids" or
-            "track_ids" or "station" or "seed" or "deviceid" or
+            "firstids" or "requestedids" or "ids" or "id" or "station" or "seed" or "deviceid" or
             "machinename" or "hostname" or "processname" or "cpu" or "gpuadapters";
     }
 
