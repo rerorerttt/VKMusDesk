@@ -16,7 +16,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     private const string ApiBase = "https://api.music.yandex.net";
     private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
     private const string FileInfoCodecs = "flac,flac-mp4,mp3,aac,he-aac,aac-mp4,he-aac-mp4";
-    private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.13.2";
+    private const string ApiClientHeader = "YandexMusicAndroid/24023621";
+    private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.126.1";
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
     private string _token;
@@ -49,7 +50,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         EnsureToken();
         using var request = new HttpRequestMessage(HttpMethod.Post, ApiBase + path);
-        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", DesktopClientHeader);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", ApiClientHeader);
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
@@ -74,7 +75,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         EnsureToken();
         using var request = new HttpRequestMessage(method, ApiBase + path);
-        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", clientHeader ?? DesktopClientHeader);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", clientHeader ?? ApiClientHeader);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Frontend", "new");
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Without-Invocation-Info", "1");
@@ -168,14 +169,14 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(ct);
         string waveSeed = string.IsNullOrWhiteSpace(seed) ? "user:onyourwave" : seed.Trim();
         using JsonDocument doc = await SendAsync(HttpMethod.Post, "/rotor/session/new",
-            new { seeds = new[] { waveSeed }, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, ct);
+            new { seeds = new[] { waveSeed }, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, ct, clientHeader: DesktopClientHeader);
         JsonElement result = GetResult(doc.RootElement);
         _sessionId = FindString(result, "radioSessionId", "radio_session_id");
         _batchId = FindString(result, "batchId", "batch_id");
         var tracks = ParseTracks(result);
         _waveQueueIds.Clear();
         _waveQueueIds.AddRange(tracks.Select(GetRotorQueueId));
-        _activeStationSeed = "user:onyourwave";
+        _activeStationSeed = waveSeed;
         if (tracks.Count > 0 && !string.IsNullOrWhiteSpace(_sessionId))
             await SendWaveFeedbackAsync("radioStarted", tracks[0].Id, 0, ct);
         return tracks;
@@ -188,7 +189,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         string path = "/rotor/session/" + Uri.EscapeDataString(_sessionId) + "/tracks";
         string[] queued = queue.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
         using JsonDocument doc = await SendAsync(HttpMethod.Post, path,
-            new { queue = queued }, ct);
+            new { queue = queued }, ct, clientHeader: DesktopClientHeader);
         JsonElement batchResult = GetResult(doc.RootElement);
         string nextBatchId = FindString(batchResult, "batchId", "batch_id");
         if (!string.IsNullOrWhiteSpace(nextBatchId)) _batchId = nextBatchId;
@@ -235,7 +236,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             payload["batchId"] = _batchId;
         await SendAsync(HttpMethod.Post,
             "/rotor/session/" + Uri.EscapeDataString(_sessionId) + "/feedback",
-            payload, ct);
+            payload, ct, clientHeader: DesktopClientHeader);
     }
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
@@ -638,7 +639,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (!string.Equals(_activeStationSeed, mix.MixId, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(_sessionId))
         {
             using JsonDocument session = await SendAsync(HttpMethod.Post, "/rotor/session/new",
-                new { seeds = new[] { mix.MixId }, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, cancellationToken);
+                new { seeds = new[] { mix.MixId }, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, cancellationToken, clientHeader: DesktopClientHeader);
             JsonElement result = GetResult(session.RootElement);
             _sessionId = FindString(result, "radioSessionId", "radio_session_id");
             _batchId = FindString(result, "batchId", "batch_id");
