@@ -1987,7 +1987,18 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 }
                 string fullCover = NormalizeYandexCover(cover, "orig");
                 cover = NormalizeYandexCover(cover);
-                int.TryParse(FindDirect(current, "trackCount", "tracksCount"), out int trackCount);
+                int.TryParse(FindDirect(current, "trackCount", "tracksCount", "track_count", "tracks_count"), out int trackCount);
+                // Some collection/list responses contain a compact playlist model
+                // without the scalar count. Use its explicit track references as a
+                // fallback so a non-empty playlist is never displayed as "0 tracks".
+                int referencedTrackCount = 0;
+                if (current.TryGetProperty("trackIds", out JsonElement trackIds) &&
+                    trackIds.ValueKind == JsonValueKind.Array)
+                    referencedTrackCount = trackIds.GetArrayLength();
+                if (current.TryGetProperty("tracks", out JsonElement trackEntries) &&
+                    trackEntries.ValueKind == JsonValueKind.Array)
+                    referencedTrackCount = Math.Max(referencedTrackCount, trackEntries.GetArrayLength());
+                trackCount = Math.Max(trackCount, referencedTrackCount);
                 // For liked items the wrapper timestamp is authoritative. For owned
                 // playlists the API's created field is the closest true add-to-library date.
                 DateTimeOffset? addedAt = wrapperAddedAt ??
