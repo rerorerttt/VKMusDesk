@@ -994,12 +994,24 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        // This is the user's actual saved-albums library, not the landing-page
-        // recommendation block (which is curated and incomplete).
+        // Build the collection from its authoritative sources: liked albums
+        // plus pre-saved albums (both upcoming and already released). The landing
+        // block is only a curated preview and is not the complete library.
         using JsonDocument liked = await SendAsync(HttpMethod.Get,
             $"/users/{Uri.EscapeDataString(_uid)}/likes/albums?rich=true", ct: cancellationToken);
-        List<VkMusicPlaylist> items = ParsePlaylists(GetResult(liked.RootElement), true);
-        return items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 500)).ToArray();
+        var items = ParsePlaylists(GetResult(liked.RootElement), true);
+
+        using JsonDocument presaves = await SendAsync(HttpMethod.Get,
+            $"/users/{Uri.EscapeDataString(_uid)}/presaves?includeReleased=true&includeUpcoming=true",
+            ct: cancellationToken);
+        items.AddRange(ParsePlaylists(GetResult(presaves.RootElement), true));
+
+        return items
+            .GroupBy(album => album.Id, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .Skip(Math.Max(0, offset))
+            .Take(Math.Clamp(count, 1, 1000))
+            .ToArray();
     }
 
     private static IReadOnlyList<VkMusicTrack> ParseAlbumTracks(JsonElement albumResult, string albumId)
