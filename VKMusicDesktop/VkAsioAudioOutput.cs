@@ -100,6 +100,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             Interlocked.Exchange(ref _dropped, 0);
             Interlocked.Exchange(ref _yandexQueueWaitTicks, 0);
             Interlocked.Exchange(ref _yandexMaxQueueWaitTicks, 0);
+            Interlocked.Exchange(ref _yandexMaxCallbackTicks, 0);
             Interlocked.Exchange(ref _yandexSlowCallbacks, 0);
             Interlocked.Exchange(ref _yandexLastPts, 0);
             _playbackCts = new CancellationTokenSource();
@@ -414,6 +415,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            YandexAsioDiagnostics.Write("LIBVLC_CANCELLED", new { generation = Volatile.Read(ref _generation) });
             ReportStatus("ASIO_STREAM_CANCELLED");
         }
         catch (Exception ex)
@@ -710,6 +712,14 @@ internal sealed class VkAsioAudioOutput : IDisposable
         int ready = _pipe.ReadByte();
         if (ready != 1)
         {
+            if (isYandex)
+                YandexAsioDiagnostics.Write("HOST_READY_REJECTED", new
+                {
+                    generation,
+                    ready_byte = ready,
+                    host_exited = hostProcess.HasExited,
+                    host_exit_code = SafeExitCode()
+                });
             try { _host?.WaitForExit(2000); } catch { }
             string detail = "";
             try
@@ -909,8 +919,20 @@ internal sealed class VkAsioAudioOutput : IDisposable
         AppLog.Write("ASIO", message);
     }
 
-    public string GetDiagnosticsSnapshot() =>
-        $"ASIO_RUNTIME decoder={(_streamSourceName == "Яндекс Музыка" ? "LibVLC" : "NAudio.ACM.MP3")} isolatedHost={(_host is { HasExited: false })} pid={(_host is { HasExited: false } ? _host.Id : 0)} callbacks={Interlocked.CompareExchange(ref _callbacks, 0, 0)} receivedFrames={Interlocked.Read(ref _frames)} receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} lastError={LastError}";
+    public string GetDiagnosticsSnapshot()
+    {
+        bool isYandex = string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal);
+        int queueDepth = _queue.Reader.CanCount ? _queue.Reader.Count : -1;
+        return $"ASIO_RUNTIME decoder={(isYandex ? "LibVLC" : "NAudio.ACM.MP3")} " +
+            $"hostRunning={(_host is { HasExited: false })} hostPid={(_host is { HasExited: false } ? _host.Id : 0)} " +
+            $"pipeConnected={_pipe?.IsConnected ?? false} hostSampleRate={_hostSampleRate} queueDepth={queueDepth} " +
+            $"writerTask={_writerTask?.Status.ToString() ?? "none"} decodeTask={_decodeTask?.Status.ToString() ?? "none"} " +
+            $"callbacks={Interlocked.Read(ref _callbacks)} receivedFrames={Interlocked.Read(ref _frames)} " +
+            $"receivedBytes={Interlocked.Read(ref _bytes)} droppedPackets={Interlocked.Read(ref _dropped)} " +
+            $"maxCallbackMs={Interlocked.Read(ref _yandexMaxCallbackTicks) * 1000d / Stopwatch.Frequency:0.###} " +
+            $"maxQueueWaitMs={Interlocked.Read(ref _yandexMaxQueueWaitTicks) * 1000d / Stopwatch.Frequency:0.###} " +
+            $"slowCallbacksOver10ms={Interlocked.Read(ref _yandexSlowCallbacks)} lastError={LastError}";
+    }
 
     public void Stop()
     {
