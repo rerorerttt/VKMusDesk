@@ -533,12 +533,19 @@ internal sealed class QobuzLoginDialog : Window
         }));
         try
         {
-            await _browser.EnsureCoreWebView2Async();
+            string userDataFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "VKMusDesk", "Qobuz", "WebView2");
+            Directory.CreateDirectory(userDataFolder);
+            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
+                browserExecutableFolder: null, userDataFolder: userDataFolder);
+            await _browser.EnsureCoreWebView2Async(environment);
             var core = _browser.CoreWebView2;
             AppLog.WriteQobuz(JsonSerializer.Serialize(new
             {
                 stage = "WEBVIEW2_INITIALIZED",
-                browser_version = core.Environment.BrowserVersionString
+                browser_version = core.Environment.BrowserVersionString,
+                persistent_user_data = true
             }));
 
             // Observe all Qobuz hosts, then record only API calls. This catches
