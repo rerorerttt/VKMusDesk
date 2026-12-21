@@ -41,7 +41,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         _token = (token ?? "").Trim();
         _http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
         _http.Timeout = TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.33");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.34");
     }
 
     private static void Diagnostic(string stage, string endpoint, object? details = null)
