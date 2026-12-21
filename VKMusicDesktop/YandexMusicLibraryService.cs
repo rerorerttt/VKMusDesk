@@ -424,6 +424,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     private static string FindDirect(JsonElement node, params string[] names)
     {
+        if (node.ValueKind != JsonValueKind.Object) return "";
         foreach (string name in names)
             if (node.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.String or JsonValueKind.Number)
                 return value.ToString();
