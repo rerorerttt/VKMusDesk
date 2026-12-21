@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Diagnostics;
 
 namespace VKMusicDesktop;
 
@@ -41,6 +42,83 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("VKMusDesk/0.2.33");
     }
 
+    private static void Diagnostic(string stage, string endpoint, object? details = null)
+    {
+        if (!AppLog.IsEnabled) return;
+        try { AppLog.Write("YANDEX_DIAGNOSTICS", JsonSerializer.Serialize(new { provider = "yandex", stage, endpoint = SanitizeEndpoint(endpoint), details })); }
+        catch { }
+    }
+
+    private static string SanitizeEndpoint(string endpoint)
+    {
+        int query = endpoint.IndexOf('?');
+        string path = query < 0 ? endpoint : endpoint[..query];
+        if (query < 0) return path;
+        var safe = new List<string>();
+        foreach (string pair in endpoint[(query + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int equals = pair.IndexOf('=');
+            string key = equals < 0 ? pair : pair[..equals];
+            string decoded = Uri.UnescapeDataString(key);
+            safe.Add(decoded.Equals("sign", StringComparison.OrdinalIgnoreCase) || decoded.Contains("token", StringComparison.OrdinalIgnoreCase)
+                ? key + "=[REDACTED]" : pair);
+        }
+        return path + "?" + string.Join("&", safe);
+    }
+
+    private static string SanitizeResponse(string json)
+    {
+        const int maximumCharacters = 262144;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream)) WriteSanitizedJson(writer, document.RootElement);
+            string safe = Encoding.UTF8.GetString(stream.ToArray());
+            return safe.Length <= maximumCharacters ? safe : safe[..maximumCharacters] + "...[TRUNCATED; sanitized_chars=" + safe.Length + "]";
+        }
+        catch { return "[unparseable response; chars=" + json.Length + "]"; }
+    }
+
+    private static void WriteSanitizedJson(Utf8JsonWriter writer, JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (JsonProperty property in value.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    string key = property.Name;
+                    bool sensitive = key.Contains("token", StringComparison.OrdinalIgnoreCase) ||
+                        key.Contains("authorization", StringComparison.OrdinalIgnoreCase) ||
+                        key.Contains("cookie", StringComparison.OrdinalIgnoreCase) ||
+                        key.Contains("password", StringComparison.OrdinalIgnoreCase) ||
+                        key.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+                        key.Equals("sign", StringComparison.OrdinalIgnoreCase) ||
+                        key.Equals("url", StringComparison.OrdinalIgnoreCase) ||
+                        key.Equals("urls", StringComparison.OrdinalIgnoreCase) ||
+                        key.Contains("sessionId", StringComparison.OrdinalIgnoreCase) ||
+                        key.Equals("batchId", StringComparison.OrdinalIgnoreCase);
+                    if (sensitive) writer.WriteStringValue("[REDACTED]");
+                    else WriteSanitizedJson(writer, property.Value);
+                }
+                writer.WriteEndObject(); break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (JsonElement item in value.EnumerateArray()) WriteSanitizedJson(writer, item);
+                writer.WriteEndArray(); break;
+            default: value.WriteTo(writer); break;
+        }
+    }
+
+    private static void DiagnosticApiResponse(string method, string path, HttpResponseMessage response, string json, long elapsedMs)
+    {
+        Diagnostic("API_RESPONSE", path, new { method, status = (int)response.StatusCode, reason = response.ReasonPhrase,
+            elapsed_ms = elapsedMs, content_type = response.Content.Headers.ContentType?.MediaType,
+            content_length = response.Content.Headers.ContentLength, body_chars = json.Length, body = SanitizeResponse(json) });
+    }
+
     public string UserId => _uid;
     public void SetToken(string token)
     {
@@ -71,8 +149,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Headers.UserAgent.ParseAdd("VKMusDesk/0.2.30");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         request.Content = new FormUrlEncodedContent(values);
+        var timer = Stopwatch.StartNew();
+        Diagnostic("API_REQUEST", path, new { method = "POST", client = DesktopClientHeader, form_fields = values.Keys.ToArray() });
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         string json = await response.Content.ReadAsStringAsync(ct);
+        timer.Stop();
+        DiagnosticApiResponse("POST", path, response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
@@ -100,8 +182,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         var fields = trackIds.Select(id => new KeyValuePair<string, string>("track-ids", id))
             .Append(new KeyValuePair<string, string>("with-positions", "true"));
         request.Content = new FormUrlEncodedContent(fields);
+        var timer = Stopwatch.StartNew();
+        Diagnostic("API_REQUEST", "/tracks", new { method = "POST", client = DesktopClientHeader, track_ids = trackIds.ToArray(), with_positions = true });
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         string json = await response.Content.ReadAsStringAsync(ct);
+        timer.Stop();
+        DiagnosticApiResponse("POST", "/tracks", response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
@@ -134,8 +220,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
         if (body is not null)
             request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        var timer = Stopwatch.StartNew();
+        Diagnostic("API_REQUEST", path, new { method = method.Method, client = clientHeader ?? DesktopClientHeader,
+            body = body is null ? null : JsonSerializer.Serialize(body) });
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         string json = await response.Content.ReadAsStringAsync(ct);
+        timer.Stop();
+        DiagnosticApiResponse(method.Method, path, response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
@@ -215,6 +306,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
+            Diagnostic("LIKED_TRACK_REFERENCES_PARSED", "/users/{uid}/likes/tracks", new
+            {
+                discovered_count = discoveredIds.Count,
+                first_ids = discoveredIds.Take(25).ToArray(),
+                parser = ids.Count > 0 ? "structured_or_230_fallback" : "none"
+            });
             if (discoveredIds.Count == 0)
             {
                 _likedTrackDiscoveryConnected = false;
@@ -239,9 +336,15 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         {
             using JsonDocument tracksDocument = await SendTrackModelsAsync(pageIds, ct);
             List<VkMusicTrack> parsed = ParseLikedTracks230(GetResult(tracksDocument.RootElement), pageIds);
+            Diagnostic("LIKED_TRACK_MODELS_PARSED", "/tracks", new { requested = pageIds.Length, parsed = parsed.Count,
+                tracks = parsed.Take(30).Select(t => new { t.Id, t.ContextId, t.Title, t.Artist, t.Duration }).ToArray() });
             if (parsed.Count > 0) return parsed;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { postError = ex; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            postError = ex;
+            Diagnostic("LIKED_TRACK_POST_FAILED", "/tracks", new { exception = ex.ToString(), requested_ids = pageIds });
+        }
 
         // Compatibility fallback retained from 0.2.30. It is only used when
         // the album-qualified POST model lookup yields no playable models.
@@ -329,6 +432,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         _sessionId = FindString(result, "radioSessionId", "radio_session_id");
         _batchId = FindString(result, "batchId", "batch_id");
         var tracks = ParseTracks(result);
+        Diagnostic("MY_WAVE_INITIAL_BATCH_PARSED", "/rotor/session/new", new
+        {
+            seed = waveSeed, session_received = !string.IsNullOrWhiteSpace(_sessionId),
+            batch_received = !string.IsNullOrWhiteSpace(_batchId), parsed_count = tracks.Count,
+            tracks = tracks.Take(100).Select(t => new { t.Id, t.ContextId, t.Title, t.Artist, t.Duration, t.RadioSeed }).ToArray()
+        });
         _waveQueueIds.Clear();
         _waveQueueIds.AddRange(tracks.Select(GetRotorQueueId));
         _activeStationSeed = waveSeed;
@@ -349,6 +458,11 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         string nextBatchId = FindString(batchResult, "batchId", "batch_id");
         if (!string.IsNullOrWhiteSpace(nextBatchId)) _batchId = nextBatchId;
         var tracks = ParseTracks(batchResult);
+        Diagnostic("MY_WAVE_NEXT_BATCH_PARSED", "/rotor/session/{id}/tracks", new
+        {
+            requested_queue_count = queued.Length, parsed_count = tracks.Count,
+            tracks = tracks.Take(100).Select(t => new { t.Id, t.ContextId, t.Title, t.Artist, t.Duration, t.RadioSeed }).ToArray()
+        });
         foreach (var track in tracks)
         {
             string queueId = GetRotorQueueId(track);
@@ -489,6 +603,11 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             }
         }
 
+        Diagnostic("DIRECT_STREAM_RESOLUTION_FAILED", "/get-file-info", new
+        {
+            track_id = track.Id, album_context_id = track.ContextId, title = track.Title,
+            artist = track.Artist, asio_compatible = asioCompatible, last_error = lastError
+        });
         throw new InvalidOperationException("Не удалось получить прямой поток Яндекс Музыки: " + lastError);
     }
 
@@ -521,8 +640,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", TrackDiscoveryClientHeader);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + _token);
+        var timer = Stopwatch.StartNew();
+        Diagnostic("API_REQUEST", path, new { method = "GET", client = TrackDiscoveryClientHeader });
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         string json = await response.Content.ReadAsStringAsync(ct);
+        timer.Stop();
+        DiagnosticApiResponse("GET", path, response, json, timer.ElapsedMilliseconds);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
@@ -1098,6 +1221,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             throw new InvalidOperationException("Не удалось загрузить альбомы коллекции Яндекса: " +
                 string.Join("; ", errors));
 
+        Diagnostic("ALBUM_COLLECTION_PARSED", "likes/albums + presaves", new
+        {
+            raw_parsed_count = items.Count,
+            unique_count = items.Select(album => album.Id).Distinct(StringComparer.Ordinal).Count(),
+            albums = items.Take(100).Select(album => new { album.Id, album.Title, album.Artist, album.IsAlbum }).ToArray(),
+            errors
+        });
         return items
             .GroupBy(album => album.Id, StringComparer.Ordinal)
             .Select(group => group.First())
@@ -1202,6 +1332,11 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
                 $"/albums/{Uri.EscapeDataString(playlist.Id)}/with-tracks?resumeStream=false&richTracks=true&withListeningFinished=false",
                 ct: cancellationToken);
             tracks = ParseAlbumTracks(GetResult(doc.RootElement), playlist.Id);
+            Diagnostic("ALBUM_TRACKS_PARSED", "/albums/{id}/with-tracks", new
+            {
+                album_id = playlist.Id, album_title = playlist.Title, parsed_count = tracks.Count,
+                tracks = tracks.Take(100).Select(t => new { t.Id, t.ContextId, t.Title, t.Artist, t.Duration }).ToArray()
+            });
         }
         else tracks = await GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId, cancellationToken);
         string radioSeed = playlist.IsAlbum
