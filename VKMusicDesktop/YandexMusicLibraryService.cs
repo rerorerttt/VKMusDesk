@@ -1346,13 +1346,23 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
         var likedPlaylistDates = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
+        var likedPlaylistDatesById = new Dictionary<string, List<DateTimeOffset>>(StringComparer.Ordinal);
         string likesError = "";
         try
         {
             using JsonDocument liked = await SendAsync(HttpMethod.Get,
                 $"/users/{Uri.EscapeDataString(_uid)}/likes/playlists", ct: cancellationToken);
             foreach (VkMusicPlaylist playlist in ParsePlaylists(GetResult(liked.RootElement)))
-                likedPlaylistDates[playlist.OwnerId + "_" + playlist.Id] = playlist.AddedAt;
+            {
+                string key = playlist.OwnerId + "_" + playlist.Id;
+                likedPlaylistDates[key] = playlist.AddedAt;
+                if (playlist.AddedAt.HasValue)
+                {
+                    if (!likedPlaylistDatesById.TryGetValue(playlist.Id, out List<DateTimeOffset>? dates))
+                        likedPlaylistDatesById[playlist.Id] = dates = new List<DateTimeOffset>();
+                    dates.Add(playlist.AddedAt.Value);
+                }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1370,10 +1380,20 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 "/landing-blocks/collection/playlists-liked-and-playlists-created?count=500",
                 ct: cancellationToken, clientHeader: DesktopClientHeader);
             items = ParsePlaylists(GetResult(collection.RootElement))
-                .Select(item => item with
+                .Select(item =>
                 {
-                    IsSaved = likedPlaylistDates.ContainsKey(item.OwnerId + "_" + item.Id),
-                IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
+                    string key = item.OwnerId + "_" + item.Id;
+                    DateTimeOffset? likedAt = likedPlaylistDates.TryGetValue(key, out DateTimeOffset? exactDate)
+                        ? exactDate
+                        : likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? dates) && dates.Count == 1
+                            ? dates[0] : null;
+                    return item with
+                    {
+                        IsSaved = likedPlaylistDates.ContainsKey(key) ||
+                            (likedAt.HasValue && likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? idDates) && idDates.Count == 1),
+                        IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal),
+                        AddedAt = likedAt ?? item.AddedAt
+                    };
                 }).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1388,10 +1408,20 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 using JsonDocument owned = await SendAsync(HttpMethod.Get,
                     $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
                 items = ParsePlaylists(GetResult(owned.RootElement))
-                    .Select(item => item with
+                    .Select(item =>
                     {
-                        IsSaved = likedPlaylistDates.ContainsKey(item.OwnerId + "_" + item.Id),
-                    IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
+                        string key = item.OwnerId + "_" + item.Id;
+                        DateTimeOffset? likedAt = likedPlaylistDates.TryGetValue(key, out DateTimeOffset? exactDate)
+                            ? exactDate
+                            : likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? dates) && dates.Count == 1
+                                ? dates[0] : null;
+                        return item with
+                        {
+                            IsSaved = likedPlaylistDates.ContainsKey(key) ||
+                                (likedAt.HasValue && likedPlaylistDatesById.TryGetValue(item.Id, out List<DateTimeOffset>? idDates) && idDates.Count == 1),
+                            IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal),
+                            AddedAt = likedAt ?? item.AddedAt
+                        };
                     }).ToList();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1409,11 +1439,20 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 collectionError + "; " + likesError);
 
         items = items
-            .Select(item => likedPlaylistDates.TryGetValue(item.OwnerId + "_" + item.Id, out DateTimeOffset? likedAt)
-                ? item with { AddedAt = likedAt ?? item.AddedAt }
-                : item)
             .GroupBy(item => item.OwnerId + "_" + item.Id, StringComparer.Ordinal)
-            .Select(group => group.FirstOrDefault(item => item.IsSaved) ?? group.First())
+            .Select(group =>
+            {
+                VkMusicPlaylist[] entries = group.ToArray();
+                VkMusicPlaylist selected = entries
+                    .OrderByDescending(item => item.IsSaved)
+                    .ThenByDescending(item => item.AddedAt.HasValue)
+                    .ThenByDescending(item => item.AddedAt)
+                    .First();
+                DateTimeOffset? latestKnownDate = entries.Where(item => item.AddedAt.HasValue)
+                    .OrderByDescending(item => item.AddedAt)
+                    .Select(item => item.AddedAt).FirstOrDefault();
+                return latestKnownDate.HasValue ? selected with { AddedAt = latestKnownDate } : selected;
+            })
             .ToList();
         return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 1000)).ToArray(), items.Count);
     }
@@ -1476,7 +1515,19 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             .GroupBy(item => item.IsAlbum
                 ? "album:" + item.Id
                 : "playlist:" + item.OwnerId + ":" + item.Id, StringComparer.Ordinal)
-            .Select(group => group.OrderByDescending(item => item.IsSaved).First())
+            .Select(group =>
+            {
+                VkMusicPlaylist[] entries = group.ToArray();
+                VkMusicPlaylist selected = entries
+                    .OrderByDescending(item => item.IsSaved)
+                    .ThenByDescending(item => item.AddedAt.HasValue)
+                    .ThenByDescending(item => item.AddedAt)
+                    .First();
+                DateTimeOffset? latestKnownDate = entries.Where(item => item.AddedAt.HasValue)
+                    .OrderByDescending(item => item.AddedAt)
+                    .Select(item => item.AddedAt).FirstOrDefault();
+                return latestKnownDate.HasValue ? selected with { AddedAt = latestKnownDate } : selected;
+            })
             .ToArray();
 
         Diagnostic("ALBUM_COLLECTION_PARSED", "likes/albums + presaves + playlists", new
@@ -1484,9 +1535,12 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             raw_parsed_count = items.Count,
             unique_count = unique.Length,
             saved_count = unique.Count(item => item.IsSaved),
-            albums = unique.Take(100).Select(item => new
+            dated_count = unique.Count(item => item.AddedAt.HasValue),
+            undated_count = unique.Count(item => !item.AddedAt.HasValue),
+            albums = unique.Take(500).Select(item => new
             {
-                item.Id, item.OwnerId, item.Title, item.Artist, item.IsAlbum, item.IsSaved
+                item.Id, item.OwnerId, item.Title, item.Artist, item.IsAlbum, item.IsSaved,
+                added_at = item.AddedAt?.ToString("O", CultureInfo.InvariantCulture)
             }).ToArray(),
             errors
         });
