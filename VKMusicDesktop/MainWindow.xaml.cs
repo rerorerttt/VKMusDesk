@@ -2814,8 +2814,15 @@ public partial class MainWindow : Window
         VkPlayerPanel.Visibility = Visibility.Collapsed;
         if (_vkMusicWorkspace is not null)
         {
-            _vkMusicWorkspace.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Panel.SetZIndex(_vkMusicWorkspace, section == 0 ? 10 : 0);
+            bool showVkWorkspace = section == 0 && string.Equals(_selectedMusicProvider, "vk", StringComparison.OrdinalIgnoreCase);
+            _vkMusicWorkspace.Visibility = showVkWorkspace ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(_vkMusicWorkspace, showVkWorkspace ? 10 : 0);
+        }
+        if (_yandexMusicWorkspace is not null)
+        {
+            bool showYandexWorkspace = section == 0 && string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase);
+            _yandexMusicWorkspace.Visibility = showYandexWorkspace ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(_yandexMusicWorkspace, showYandexWorkspace ? 11 : 0);
         }
         if (section == 4)
         {
@@ -2832,11 +2839,11 @@ public partial class MainWindow : Window
             }
             finally { _updatingGlobalScrollBar = false; }
         }
-        else if (section == 0 && _vkMusicWorkspace is not null)
+        else if (section == 0 && ActiveMusicWorkspace is { } activeWorkspace)
         {
             GlobalScrollBar.ClearValue(FrameworkElement.HeightProperty);
             GlobalScrollBar.Minimum = 0;
-            GlobalScrollBar.Maximum = _vkMusicWorkspace.ScrollableHeight;
+            GlobalScrollBar.Maximum = activeWorkspace.ScrollableHeight;
             GlobalScrollBar.ViewportSize = Math.Max(1, PageViewport.ActualHeight);
             GlobalScrollBar.Visibility = GlobalScrollBar.Maximum > 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplyVkWorkspaceGlobalScroll(_vkWorkspaceGlobalScrollOffset);
@@ -4434,7 +4441,7 @@ public partial class MainWindow : Window
         double maxHeightByWindow = Math.Max(minimumHeight, ActualHeight - 170);
         double height = Math.Clamp(requestedHeight, minimumHeight, Math.Max(minimumHeight, Math.Min(maxHeightByWidth, maxHeightByWindow)));
         VuMeterHost.Height = height;
-        bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
+        bool vuInWorkspace = ActiveMusicWorkspace is { } activeWorkspace && activeWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
         bool vuInBrowserCanvas = ReferenceEquals(VuMeterHost.Parent, PageViewport) &&
             _activeSection > 0 && _activeSection < 4;
@@ -4483,8 +4490,8 @@ public partial class MainWindow : Window
             Canvas.SetLeft(VuMeterHost, 0);
             Canvas.SetTop(VuMeterHost, -offset);
         }
-        GlobalScrollBar.ViewportSize = _activeSection == 0 && _vkMusicWorkspace is not null
-            ? _vkMusicWorkspace.ViewportHeight
+        GlobalScrollBar.ViewportSize = _activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace
+            ? activeWorkspace.ViewportHeight
             : height;
         if (_vuMeterRenderer is not null && VuMeterHost.Visibility == Visibility.Visible) UpdateVuMeterSize(VuMeterHost.Height);
         ApplyVuMeterScrollPosition(_activeSection);
@@ -4669,7 +4676,7 @@ public partial class MainWindow : Window
         if (VuMeterHost.Visibility != Visibility.Visible) return;
         double newHeight = ClampVuMeterHeight(VuMeterHost.ActualHeight + e.VerticalChange);
         VuMeterHost.Height = newHeight;
-        bool vuInWorkspace = _vkMusicWorkspace is not null && _vkMusicWorkspace.ContainsVuMeterHost(VuMeterHost);
+        bool vuInWorkspace = ActiveMusicWorkspace is { } activeWorkspace && activeWorkspace.ContainsVuMeterHost(VuMeterHost);
         bool vuInSettings = ReferenceEquals(VuMeterHost.Parent, SettingsScrollContent);
         bool vuInBrowserCanvas = ReferenceEquals(VuMeterHost.Parent, PageViewport) &&
             _activeSection > 0 && _activeSection < 4;
