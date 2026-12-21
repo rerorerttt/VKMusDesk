@@ -569,19 +569,62 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<(IReadOnlyList<VkMusicPlaylist> Items, int RawCount)> GetMyPlaylistsPageAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        using JsonDocument playlistsDocument = await SendAsync(HttpMethod.Get,
-            $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
-        // This endpoint already returns the user's complete Playlist models. Do not
-        // transform them into kinds and issue a second, incomplete /playlists request.
-        var items = ParsePlaylists(GetResult(playlistsDocument.RootElement));
+        List<VkMusicPlaylist> items = new();
+        string collectionError = "";
+        try
+        {
+            // The collection block contains both playlists the user liked and playlists
+            // they created. /users/{uid}/playlists/list alone omits the liked section.
+            using JsonDocument collection = await SendAsync(HttpMethod.Get,
+                "/landing-blocks/collection/playlists-liked-and-playlists-created?count=500",
+                ct: cancellationToken, clientHeader: DesktopClientHeader);
+            items = ParsePlaylists(GetResult(collection.RootElement));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            collectionError = ex.Message;
+        }
+
+        if (items.Count == 0)
+        {
+            try
+            {
+                using JsonDocument owned = await SendAsync(HttpMethod.Get,
+                    $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
+                items = ParsePlaylists(GetResult(owned.RootElement));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (!string.IsNullOrWhiteSpace(collectionError))
+                    throw new InvalidOperationException("Не удалось загрузить плейлисты коллекции Яндекса: " +
+                        collectionError + "; резервный запрос также завершился ошибкой: " + ex.Message, ex);
+                throw;
+            }
+        }
+
         return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray(), items.Count);
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyAlbumsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/likes/albums", ct: cancellationToken);
-        return ParsePlaylists(GetResult(doc.RootElement), true).Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
+        List<VkMusicPlaylist> items = new();
+        try
+        {
+            using JsonDocument collection = await SendAsync(HttpMethod.Get,
+                "/landing-blocks/collection/albums-liked-and-albums-presaved?count=500",
+                ct: cancellationToken, clientHeader: DesktopClientHeader);
+            items = ParsePlaylists(GetResult(collection.RootElement), true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Keep the older liked-albums endpoint as a fallback for accounts where
+            // the collection block is unavailable.
+            using JsonDocument liked = await SendAsync(HttpMethod.Get,
+                $"/users/{Uri.EscapeDataString(_uid)}/likes/albums", ct: cancellationToken);
+            items = ParsePlaylists(GetResult(liked.RootElement), true);
+        }
+        return items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(VkMusicPlaylist playlist, int offset = 0, int count = 200, CancellationToken cancellationToken = default)
