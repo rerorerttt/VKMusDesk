@@ -43,7 +43,8 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
         IReadOnlyList<VkMusicTrack> all = await GetAllMyTracksAsync(cancellationToken).ConfigureAwait(false);
         return all.Where(track =>
                 track.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-                track.Artist.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                track.Artist.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                track.ContextTitle.Contains(needle, StringComparison.OrdinalIgnoreCase))
             .Take(Math.Clamp(count, 1, 5000)).ToArray();
     }
 
@@ -196,7 +197,11 @@ internal sealed class QobuzMusicLibraryAdapter : IVkMusicLibraryService
             if (items.Count < pageSize) break;
         }
         if (string.IsNullOrWhiteSpace(query)) return result;
-        return result.Where(item => item.Title.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
+        string needle = query.Trim();
+        return result.Where(item =>
+                item.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                item.Description.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                item.Artist.Contains(needle, StringComparison.OrdinalIgnoreCase))
             .ToArray();
     }
 
