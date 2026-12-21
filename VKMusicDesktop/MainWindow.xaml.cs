@@ -3551,7 +3551,15 @@ public partial class MainWindow : Window
         StopVkTestPlayback();
         _currentQobuzStreamServer = qobuzStreamServer;
         await Task.WhenAll(_asioStopTask, _standardPlayerStopTask);
-        if (generation != _vkPendingTrackGeneration) return;
+        if (generation != _vkPendingTrackGeneration)
+        {
+            if (qobuzMusic)
+            {
+                _currentQobuzStreamServer?.Dispose();
+                _currentQobuzStreamServer = null;
+            }
+            return;
+        }
         _vkCurrentPlaybackGeneration = generation;
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
@@ -3910,7 +3918,13 @@ public partial class MainWindow : Window
 
             await StartVkTestPlaybackAsync(streamUrl, generation,
                 qobuzMusic: true, qobuzStreamServer: streamServer);
-            if (generation != _vkPendingTrackGeneration) return;
+            if (generation != _vkPendingTrackGeneration)
+            {
+                streamServer?.Dispose();
+                if (ReferenceEquals(_currentQobuzStreamServer, streamServer))
+                    _currentQobuzStreamServer = null;
+                return;
+            }
 
             _activePlaybackProvider = "qobuz";
             _currentQobuzTrack = track;
@@ -4031,6 +4045,11 @@ public partial class MainWindow : Window
             _yandexMusicWorkspace?.SelectRelative(direction);
             return;
         }
+        if (string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase))
+        {
+            _qobuzMusicWorkspace?.SelectRelative(direction);
+            return;
+        }
         if (_vkMusicWorkspace?.HasCurrentTrack == true)
         {
             _vkMusicWorkspace.SelectRelative(direction);
@@ -4092,7 +4111,8 @@ public partial class MainWindow : Window
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
             VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped &&
             !string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase);
-            VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
+            VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress &&
+                !string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase);
         }
         finally { _updatingVkPlayerUi = false; }
         foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace, _qobuzMusicWorkspace })
