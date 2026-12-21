@@ -18,9 +18,9 @@ using System.Windows.Threading;
 namespace VKMusicDesktop;
 
 /// <summary>App-owned VK Music screen. VK is used only through the library adapter.</summary>
-internal class VkMusicWorkspace : UserControl
+internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 {
-    private readonly IMusicLibraryService _library;
+    private readonly IVkMusicLibraryService _library;
     private readonly string _providerName;
     private readonly bool _embeddedProvider;
     private readonly Func<VkMusicTrack, string, Task>? _providerFeedback;
@@ -37,9 +37,7 @@ internal class VkMusicWorkspace : UserControl
     private readonly Action<double> _seek;
     private readonly Action<double> _volume;
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
-    private Grid? _providerContentLayer;
-    private UserControl? _yandexContent;
-    private WrapPanel? _artistMixCardsHost;
+        private WrapPanel? _artistMixCardsHost;
     private StackPanel? _artistMixCardsSection;
     private readonly StackPanel _pageContent = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
     private ScrollViewer _scrollViewer = null!;
@@ -219,7 +217,7 @@ internal class VkMusicWorkspace : UserControl
     private int _coverPreviewVuOriginalIndex = -1;
 
     public VkMusicWorkspace(
-        IMusicLibraryService library,
+        IVkMusicLibraryService library,
         Func<VkMusicTrack, Task> playTrack,
         Action playPause,
         Action stop,
@@ -262,7 +260,6 @@ internal class VkMusicWorkspace : UserControl
 
 
         var contentLayer = new Grid { Background = Brush("#090909") };
-        _providerContentLayer = contentLayer;
         contentLayer.Children.Add(_content);
         _playerPanel = player;
         _navigationPanel = navigation;
@@ -325,43 +322,6 @@ internal class VkMusicWorkspace : UserControl
     }
 
     public void SelectRelative(int direction) => PlayRelative(direction);
-
-    public void AttachYandexWorkspace(UserControl workspace)
-    {
-        // Yandex owns its own ScrollViewer. Host it beside the VK ScrollViewer,
-        // not inside VK's scrollable page, otherwise WPF nests two vertical
-        // scroll surfaces and the outer one can pull the whole page to its end.
-        if (_yandexContent is not null) _rootGrid.Children.Remove(_yandexContent);
-        _yandexContent = workspace;
-        workspace.HorizontalAlignment = HorizontalAlignment.Stretch;
-        workspace.VerticalAlignment = VerticalAlignment.Stretch;
-        workspace.Margin = new Thickness(0);
-        workspace.Visibility = Visibility.Collapsed;
-        _rootGrid.Children.Add(workspace);
-        Panel.SetZIndex(workspace, 10);
-    }
-
-    public void SelectProvider(string provider) => ShowProvider(provider);
-
-    public async Task SelectProviderAsync(string provider)
-    {
-        ShowProvider(provider);
-        if (!string.Equals(provider, "yandex", StringComparison.OrdinalIgnoreCase)) return;
-        if (_yandexContent is YandexMusicWorkspace yandex)
-            await yandex.EnsureAuthenticatedAsync();
-    }
-
-    private void ShowProvider(string provider)
-    {
-        bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
-        _scrollViewer.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
-        _content.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
-        if (_navigationPanel is not null)
-            _navigationPanel.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
-        if (_yandexContent is not null)
-            _yandexContent.Visibility = isVk ? Visibility.Collapsed : Visibility.Visible;
-        _statusChanged?.Invoke("Музыка");
-    }
 
     public void AttachVuMeterHost(Border host)
     {
