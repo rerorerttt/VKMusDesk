@@ -1095,7 +1095,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 
         // Yandex may expose id=0 as a placeholder. Use realId only when it is
         // a positive numeric track ID; otherwise reject the model instead of
-        // leaking the placeholder into playback.
+        // leaking the placeholder into playback. This is important because the
+        // shared parser recursively visits non-track metadata as well as tracks.
         string realId = FindDirect(node, "realId");
         return IsPositiveYandexTrackId(realId) ? realId : "";
     }
