@@ -1,3 +1,4 @@
+using System;
 using System.Windows.Controls;
 
 namespace VKMusicDesktop;
@@ -12,6 +13,7 @@ internal interface IMusicWorkspaceSurface
     double ScrollableHeight { get; }
     double ViewportHeight { get; }
     double VerticalOffset { get; }
+    double ActualWidth { get; }
     void AttachVuMeterHost(Border host);
     void DetachVuMeterHost(Border host);
     bool ContainsVuMeterHost(Border host);
