@@ -859,6 +859,12 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         _sessionId = "";
         _sessionInfos = "";
         _sessionExpiresAt = default;
+        AppLog.WriteQobuz(JsonSerializer.Serialize(new
+        {
+            stage = "SESSION_START_ALL_SIGNING_CANDIDATES_REJECTED",
+            candidate_count = _appSecretCandidates.Count,
+            error_message = lastError?.Message ?? "Qobuz не принял ни один signing secret для session/start."
+        }));
         throw lastError ?? new InvalidOperationException(
             "Qobuz не принял ни один signing secret для session/start.");
     }
