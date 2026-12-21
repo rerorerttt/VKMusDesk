@@ -2541,7 +2541,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _textImportBusy = true;
         _textImportAlbums = Array.Empty<VkMusicPlaylist>();
         _textAlbumImportPreviewHost.Children.Clear();
-        IReadOnlyList<string> phrases = ExtractAlbumImportPhrases(input);
+        IReadOnlyList<string> phrases = await Task.Run(() => ExtractAlbumImportPhrases(input));
         WriteTextImportDiagnostic("TEXT_IMPORT_SEARCH_STARTED", new
         {
             input_character_count = input.Length,
@@ -2558,24 +2558,32 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 return;
             }
 
-            var searchGate = new SemaphoreSlim(3, 3);
-            var searchTasks = phrases.Select(async phrase =>
+            using var searchGate = new SemaphoreSlim(3, 3);
+            var searchResults = new List<(string Phrase, IReadOnlyList<VkMusicPlaylist> Albums, string Error)>();
+            const int searchBatchSize = 50;
+            for (int offset = 0; offset < phrases.Count; offset += searchBatchSize)
             {
-                await searchGate.WaitAsync();
-                try
+                string[] batch = phrases.Skip(offset).Take(searchBatchSize).ToArray();
+                var searchTasks = batch.Select(async phrase =>
                 {
-                    IReadOnlyList<VkMusicPlaylist> found =
-                        await _service.SearchAlbumsAsync(phrase, count: 1000);
-                    return (Phrase: phrase, Albums: found, Error: "");
-                }
-                catch (Exception ex)
-                {
-                    return (Phrase: phrase, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
-                        Error: ex.GetType().Name);
-                }
-                finally { searchGate.Release(); }
-            }).ToArray();
-            var searchResults = await Task.WhenAll(searchTasks);
+                    await searchGate.WaitAsync();
+                    try
+                    {
+                        IReadOnlyList<VkMusicPlaylist> found =
+                            await _service.SearchAlbumsAsync(phrase, count: 1000);
+                        return (Phrase: phrase, Albums: found, Error: "");
+                    }
+                    catch (Exception ex)
+                    {
+                        return (Phrase: phrase, Albums: (IReadOnlyList<VkMusicPlaylist>)Array.Empty<VkMusicPlaylist>(),
+                            Error: ex.GetType().Name);
+                    }
+                    finally { searchGate.Release(); }
+                }).ToArray();
+                searchResults.AddRange(await Task.WhenAll(searchTasks));
+                _textAlbumImportStatus.Text =
+                    $"Проверено фрагментов: {searchResults.Count} из {phrases.Count}. Найденные альбомы сверяются по исполнителям…";
+            }
             string[] artistCandidates = phrases
                 .Where(phrase => NormalizeAlbumImportValue(phrase).Length >= 2)
                 .ToArray();
@@ -2597,15 +2605,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 }
             }
 
-            _textImportAlbums = matched.Values
-                .OrderBy(album => album.Title, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(album => album.Artist, StringComparer.CurrentCultureIgnoreCase)
-                .ToArray();
+            _textImportAlbums = matched.Values.ToArray();
             int failedQueries = searchResults.Count(result => !string.IsNullOrEmpty(result.Error));
             WriteTextImportDiagnostic("TEXT_IMPORT_MATCHING_FINISHED", new
             {
                 extracted_phrase_count = phrases.Count,
-                catalog_search_count = searchResults.Length,
+                catalog_search_count = searchResults.Count,
                 failed_query_count = failedQueries,
                 found_album_count = _textImportAlbums.Count
             });
