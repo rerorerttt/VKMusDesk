@@ -142,6 +142,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private TextBlock? _textAlbumImportStatus;
     private StackPanel? _textAlbumImportPreviewHost;
     private IReadOnlyList<VkMusicPlaylist> _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+    private readonly HashSet<string> _textImportExcludedAlbumIds = new(StringComparer.Ordinal);
     private bool _textImportBusy;
     private IReadOnlyList<VkMusicArtistMix> _artistMixes = Array.Empty<VkMusicArtistMix>();
     private bool _artistMixesLoaded;
@@ -2368,6 +2369,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _hasMorePlaylistPages = false;
         _openedPlaylist = null;
         _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+        _textImportExcludedAlbumIds.Clear();
         _textImportBusy = false;
         _backButton.Visibility = Visibility.Visible;
         _content.Children.Clear();
@@ -2600,6 +2602,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
         _textImportBusy = true;
         _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+        _textImportExcludedAlbumIds.Clear();
         _textAlbumImportPreviewHost.Children.Clear();
         IReadOnlyList<(string Title, string Artist)> records =
             await Task.Run(() => ExtractAlbumImportRecords(input));
@@ -2686,25 +2689,95 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 return;
             }
 
-            string fullList = string.Join(Environment.NewLine, _textImportAlbums.Select((album, index) =>
-                (index + 1).ToString(CultureInfo.InvariantCulture) + ". " + album.Title +
-                (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist)));
-            _textAlbumImportStatus.Text =
-                $"Найдено альбомов: {_textImportAlbums.Count} из {records.Count} исходных\n\n{fullList}\n\nИмпортировать все найденные альбомы в вашу коллекцию?";
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            _textAlbumImportStatus.Text = $"Найдено альбомов: {_textImportAlbums.Count}. Отметьте крестиком варианты, которые не нужно импортировать.";
+            _textAlbumImportPreviewHost.Children.Clear();
+
+            void UpdateTextImportSelectionStatus()
+            {
+                int excluded = _textImportExcludedAlbumIds.Count;
+                int remaining = _textImportAlbums.Count - excluded;
+                _textAlbumImportStatus.Text =
+                    $"Найдено альбомов: {_textImportAlbums.Count}. Исключено: {excluded}. К импорту: {remaining}.";
+                yes.IsEnabled = remaining > 0;
+            }
+
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
             var yes = MakeButton("Да", 76, true);
             yes.Click += async (_, _) => await ConfirmTextAlbumImportAsync();
             var no = MakeButton("Нет", 76);
             no.Click += (_, _) =>
             {
                 _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+                _textImportExcludedAlbumIds.Clear();
                 _textAlbumImportPreviewHost?.Children.Clear();
                 if (_textAlbumImportStatus is not null) _textAlbumImportStatus.Text = "Импорт отменён.";
                 SetStatus("Импорт альбомов отменён");
             };
+
+            foreach (VkMusicPlaylist album in _textImportAlbums)
+            {
+                var itemRow = new Grid
+                {
+                    Margin = new Thickness(0, 1, 0, 1),
+                    MinHeight = 28
+                };
+                itemRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                itemRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var itemText = new TextBlock
+                {
+                    Text = $"{_textImportAlbums.IndexOf(album) + 1}. {album.Title}" +
+                        (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist),
+                    FontSize = 12,
+                    Foreground = Brush("#D8D8D8"),
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 3, 8, 3)
+                };
+                Grid.SetColumn(itemText, 0);
+                itemRow.Children.Add(itemText);
+
+                var excludeButton = new Button
+                {
+                    Content = "×",
+                    Width = 27,
+                    Height = 25,
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Background = Brushes.Transparent,
+                    BorderBrush = Brushes.Transparent,
+                    Foreground = Brush("#D77A7A"),
+                    FontSize = 19,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Исключить этот альбом из импорта",
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                excludeButton.Click += (_, _) =>
+                {
+                    if (string.IsNullOrWhiteSpace(album.Id) ||
+                        !_textImportExcludedAlbumIds.Add(album.Id))
+                        return;
+
+                    itemText.TextDecorations = TextDecorations.Strikethrough;
+                    itemText.Foreground = Brush("#777777");
+                    excludeButton.IsEnabled = false;
+                    UpdateTextImportSelectionStatus();
+                    SetStatus($"Исключён вариант: {album.Title}");
+                };
+                Grid.SetColumn(excludeButton, 1);
+                itemRow.Children.Add(excludeButton);
+                _textAlbumImportPreviewHost.Children.Add(itemRow);
+            }
+
             actions.Children.Add(yes);
             actions.Children.Add(no);
             _textAlbumImportPreviewHost.Children.Add(actions);
+            UpdateTextImportSelectionStatus();
             SetStatus($"Найдено альбомов: {_textImportAlbums.Count}. Ожидается ответ Да/Нет.");
         }
         catch (Exception ex)
@@ -2729,7 +2802,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         if (_textImportBusy || _textImportAlbums.Count == 0 ||
             _textAlbumImportStatus is null || _textAlbumImportPreviewHost is null) return;
         VkMusicPlaylist[] albums = _textImportAlbums
-            .Where(album => album.IsAlbum && !string.IsNullOrWhiteSpace(album.Id))
+            .Where(album => album.IsAlbum &&
+                !string.IsNullOrWhiteSpace(album.Id) &&
+                !_textImportExcludedAlbumIds.Contains(album.Id))
             .GroupBy(album => album.Id, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToArray();
@@ -2737,7 +2812,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
         _textImportBusy = true;
         _textAlbumImportPreviewHost.Children.Clear();
-        WriteTextImportDiagnostic("TEXT_IMPORT_CONFIRMED", new { selected_album_count = albums.Length });
+        WriteTextImportDiagnostic("TEXT_IMPORT_CONFIRMED", new { selected_album_count = albums.Length, excluded_album_count = _textImportExcludedAlbumIds.Count });
         int imported = 0;
         var errors = new List<string>();
         try
@@ -2771,6 +2846,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             }
 
             _textImportAlbums = Array.Empty<VkMusicPlaylist>();
+            _textImportExcludedAlbumIds.Clear();
             string message = $"Импорт завершён. Успешных запросов добавления: {imported} из {albums.Length}.";
             if (errors.Count > 0)
                 message += "\nНе удалось добавить: " + string.Join("; ", errors.Take(5)) +
