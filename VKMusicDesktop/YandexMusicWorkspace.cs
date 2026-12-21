@@ -2692,6 +2692,14 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             _textAlbumImportStatus.Text = $"Найдено альбомов: {_textImportAlbums.Count}. Отметьте крестиком варианты, которые не нужно импортировать.";
             _textAlbumImportPreviewHost.Children.Clear();
 
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            var yes = MakeButton("Да", 76, true);
+            yes.Click += async (_, _) => await ConfirmTextAlbumImportAsync();
+
             void UpdateTextImportSelectionStatus()
             {
                 int excluded = _textImportExcludedAlbumIds.Count;
@@ -2700,14 +2708,6 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     $"Найдено альбомов: {_textImportAlbums.Count}. Исключено: {excluded}. К импорту: {remaining}.";
                 yes.IsEnabled = remaining > 0;
             }
-
-            var actions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 8, 0, 0)
-            };
-            var yes = MakeButton("Да", 76, true);
-            yes.Click += async (_, _) => await ConfirmTextAlbumImportAsync();
             var no = MakeButton("Нет", 76);
             no.Click += (_, _) =>
             {
@@ -2718,8 +2718,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 SetStatus("Импорт альбомов отменён");
             };
 
-            foreach (VkMusicPlaylist album in _textImportAlbums)
+            for (int albumIndex = 0; albumIndex < _textImportAlbums.Count; albumIndex++)
             {
+                VkMusicPlaylist album = _textImportAlbums[albumIndex];
                 var itemRow = new Grid
                 {
                     Margin = new Thickness(0, 1, 0, 1),
@@ -2730,7 +2731,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
                 var itemText = new TextBlock
                 {
-                    Text = $"{_textImportAlbums.IndexOf(album) + 1}. {album.Title}" +
+                    Text = $"{albumIndex + 1}. {album.Title}" +
                         (string.IsNullOrWhiteSpace(album.Artist) ? "" : " — " + album.Artist),
                     FontSize = 12,
                     Foreground = Brush("#D8D8D8"),
