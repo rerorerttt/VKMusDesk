@@ -215,7 +215,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         else
         {
             string fullTrackId = trackId;
-            if (!trackId.Contains(':', StringComparison.Ordinal))
+            if (!trackId.Contains(':'))
             {
                 string contextualId = _waveQueueIds.FirstOrDefault(x =>
                     x.StartsWith(trackId + ":", StringComparison.Ordinal)) ?? "";
