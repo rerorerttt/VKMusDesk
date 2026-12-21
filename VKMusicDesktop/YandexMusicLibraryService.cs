@@ -1345,14 +1345,14 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     public async Task<(IReadOnlyList<VkMusicPlaylist> Items, int RawCount)> GetMyPlaylistsPageAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        var likedPlaylistKeys = new HashSet<string>(StringComparer.Ordinal);
+        var likedPlaylistDates = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
         string likesError = "";
         try
         {
             using JsonDocument liked = await SendAsync(HttpMethod.Get,
                 $"/users/{Uri.EscapeDataString(_uid)}/likes/playlists", ct: cancellationToken);
             foreach (VkMusicPlaylist playlist in ParsePlaylists(GetResult(liked.RootElement)))
-                likedPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
+                likedPlaylistDates[playlist.OwnerId + "_" + playlist.Id] = playlist.AddedAt;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1372,7 +1372,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             items = ParsePlaylists(GetResult(collection.RootElement))
                 .Select(item => item with
                 {
-                    IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id),
+                    IsSaved = likedPlaylistDates.ContainsKey(item.OwnerId + "_" + item.Id),
                 IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
                 }).ToList();
         }
@@ -1390,7 +1390,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 items = ParsePlaylists(GetResult(owned.RootElement))
                     .Select(item => item with
                     {
-                        IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id),
+                        IsSaved = likedPlaylistDates.ContainsKey(item.OwnerId + "_" + item.Id),
                     IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
                     }).ToList();
             }
@@ -1409,6 +1409,9 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 collectionError + "; " + likesError);
 
         items = items
+            .Select(item => likedPlaylistDates.TryGetValue(item.OwnerId + "_" + item.Id, out DateTimeOffset? likedAt)
+                ? item with { AddedAt = likedAt ?? item.AddedAt }
+                : item)
             .GroupBy(item => item.OwnerId + "_" + item.Id, StringComparer.Ordinal)
             .Select(group => group.FirstOrDefault(item => item.IsSaved) ?? group.First())
             .ToList();
