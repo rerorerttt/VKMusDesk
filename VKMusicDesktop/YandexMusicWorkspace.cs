@@ -2575,8 +2575,14 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 blankRun = 0;
                 if (IsAlbumImportMarker(lines[j])) break;
                 string candidate = clean[j];
+                if (IsAlbumImportYear(candidate))
+                {
+                    // A year marks a completed card boundary. Do not reach
+                    // behind it and accidentally assign the previous card's
+                    // artist to the title printed after that year.
+                    break;
+                }
                 if (string.IsNullOrWhiteSpace(candidate) || IsAlbumImportNoise(candidate) ||
-                    IsAlbumImportYear(candidate) ||
                     NormalizeAlbumImportValue(candidate) == NormalizeAlbumImportValue(title))
                     continue;
                 artist = candidate;
