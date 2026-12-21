@@ -202,10 +202,16 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         var ev = new Dictionary<string, object?>
         {
             ["type"] = type,
-            ["trackId"] = trackId,
             ["timestamp"] = DateTimeOffset.UtcNow.ToString("O")
         };
-        if (playedSeconds > 0) ev["totalPlayedSeconds"] = playedSeconds;
+        if (string.Equals(type, "radioStarted", StringComparison.Ordinal))
+            ev["from"] = _activeStationSeed;
+        else
+        {
+            ev["trackId"] = trackId;
+            if (string.Equals(type, "trackFinished", StringComparison.Ordinal))
+                ev["totalPlayedSeconds"] = Math.Max(0, playedSeconds);
+        }
         await SendAsync(HttpMethod.Post,
             "/rotor/session/" + Uri.EscapeDataString(_sessionId) + "/feedback",
             new { @event = ev, batchId = _batchId }, ct);
