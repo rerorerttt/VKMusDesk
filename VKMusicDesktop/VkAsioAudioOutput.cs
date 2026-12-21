@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading.Channels;
 using NAudio.Wave;
 
@@ -46,6 +47,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private string _streamReferrer = "https://vk.com/";
     private string _streamSourceName = "VK";
     private double _seekStartSeconds;
+    private double _durationSeconds;
+    private bool _useRangeSeek;
     private float _volume = 1f;
     private int _hostSampleRate;
     private bool _pauseAfterNextStart;
@@ -68,7 +71,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public VkAsioAudioOutput(string driverName) => _driverName = driverName;
 
     public void Start(string streamUrl, double startSeconds = 0,
-        string referrer = "https://vk.com/", string sourceName = "VK")
+        string referrer = "https://vk.com/", string sourceName = "VK",
+        bool useRangeSeek = false, double durationSeconds = 0)
     {
         lock (_lifecycleSync)
         {
@@ -78,6 +82,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
             _streamReferrer = string.IsNullOrWhiteSpace(referrer) ? "https://vk.com/" : referrer;
             _streamSourceName = string.IsNullOrWhiteSpace(sourceName) ? "VK" : sourceName;
             _seekStartSeconds = Math.Max(0, startSeconds);
+            _useRangeSeek = useRangeSeek;
+            _durationSeconds = Math.Max(0, durationSeconds);
             LastError = "";
             _playbackCts = new CancellationTokenSource();
             var token = _playbackCts.Token;
@@ -139,14 +145,76 @@ internal sealed class VkAsioAudioOutput : IDisposable
         HttpResponseMessage? response = null;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Referrer = new Uri(referrer);
-            request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
-            response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            double skipSeconds = _seekStartSeconds;
+            if (_useRangeSeek && skipSeconds > 0 && _durationSeconds > 0)
+            {
+                using var probeRequest = CreateStreamRequest(url, referrer);
+                probeRequest.Headers.Range = new RangeHeaderValue(0, 9);
+                var probeResponse = await Http.SendAsync(probeRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                if (probeResponse.StatusCode == HttpStatusCode.PartialContent &&
+                    probeResponse.Content.Headers.ContentRange?.Length is long fileLength && fileLength > 0)
+                {
+                    byte[] id3Header = new byte[10];
+                    await using (var probeStream = await probeResponse.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+                    {
+                        int received = 0;
+                        while (received < id3Header.Length)
+                        {
+                            int read = await probeStream.ReadAsync(id3Header.AsMemory(received), token).ConfigureAwait(false);
+                            if (read == 0) break;
+                            received += read;
+                        }
+                    }
+
+                    long audioStart = GetMp3AudioStart(id3Header);
+                    double fraction = Math.Clamp(skipSeconds / _durationSeconds, 0, 0.999999);
+                    long byteOffset = audioStart + (long)((fileLength - audioStart) * fraction);
+                    byteOffset = Math.Clamp(byteOffset, audioStart, Math.Max(audioStart, fileLength - 1));
+                    probeResponse.Dispose();
+
+                    using var rangeRequest = CreateStreamRequest(url, referrer);
+                    rangeRequest.Headers.Range = new RangeHeaderValue(byteOffset, null);
+                    response = await Http.SendAsync(rangeRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.PartialContent)
+                    {
+                        skipSeconds = 0;
+                        ReportStatus($"ASIO_YANDEX_RANGE_SEEK offset={byteOffset} size={fileLength} target={_seekStartSeconds:0.00}s");
+                    }
+                    else if (response.StatusCode == HttpStatusCode.OK)
+                    {
+                        // Some CDN mirrors ignore Range. Their 200 response is the full
+                        // file, so preserve the reliable decode-and-discard fallback.
+                        skipSeconds = _seekStartSeconds;
+                    }
+                    else
+                    {
+                        response.Dispose();
+                        response = null;
+                    }
+                }
+                else if (probeResponse.StatusCode == HttpStatusCode.OK)
+                {
+                    // Range unsupported: this response already contains the full file.
+                    response = probeResponse;
+                }
+                else
+                {
+                    probeResponse.Dispose();
+                }
+            }
+
+            if (response is null)
+            {
+                using var request = CreateStreamRequest(url, referrer);
+                response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            }
             _activeResponse = response;
             response.EnsureSuccessStatusCode();
             await using var network = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            using var stream = new ReadFullyStream(network, token);
+            Stream alignedNetwork = skipSeconds == 0 && _useRangeSeek
+                ? await AlignToMp3FrameAsync(network, token).ConfigureAwait(false)
+                : network;
+            using var stream = new ReadFullyStream(alignedNetwork, token);
 
             Mp3Frame? frame = Mp3Frame.LoadFromStream(stream);
             if (frame is null)
@@ -165,7 +233,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             ReportStatus($"ASIO_STREAM_CONNECTED codec=MP3 sourceRate={frame.SampleRate} sourceChannels={sourceChannels} sourceBitrate={frame.BitRate} pcmRate={decoder.OutputFormat.SampleRate} pcmBits={decoder.OutputFormat.BitsPerSample} driver={_driverName}");
 
             byte[] decoded = new byte[16384];
-            long framesToSkip = (long)(_seekStartSeconds * decoder.OutputFormat.SampleRate);
+            long framesToSkip = (long)(skipSeconds * decoder.OutputFormat.SampleRate);
             do
             {
                 token.ThrowIfCancellationRequested();
@@ -231,6 +299,49 @@ internal sealed class VkAsioAudioOutput : IDisposable
             }
             if (generation == Volatile.Read(ref _generation)) StopHost();
         }
+    }
+
+    private static HttpRequestMessage CreateStreamRequest(string url, string referrer)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Referrer = new Uri(referrer);
+        request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+        return request;
+    }
+
+    private static long GetMp3AudioStart(byte[] header)
+    {
+        if (header.Length < 10 || header[0] != (byte)'I' || header[1] != (byte)'D' || header[2] != (byte)'3')
+            return 0;
+        long tagSize = ((long)(header[6] & 0x7F) << 21) |
+                       ((long)(header[7] & 0x7F) << 14) |
+                       ((long)(header[8] & 0x7F) << 7) |
+                       (header[9] & 0x7F);
+        long total = 10 + tagSize;
+        if ((header[5] & 0x10) != 0) total += 10; // ID3v2.4 footer
+        return total;
+    }
+
+    private static async Task<Stream> AlignToMp3FrameAsync(Stream input, CancellationToken token)
+    {
+        byte[] probe = new byte[8192];
+        int length = 0;
+        while (length < probe.Length)
+        {
+            int read = await input.ReadAsync(probe.AsMemory(length), token).ConfigureAwait(false);
+            if (read == 0) break;
+            length += read;
+            for (int i = 0; i + 3 < length; i++)
+            {
+                if (probe[i] == 0xFF && (probe[i + 1] & 0xE0) == 0xE0 &&
+                    ((probe[i + 1] >> 3) & 0x03) != 0x01 &&
+                    ((probe[i + 1] >> 1) & 0x03) != 0x00 &&
+                    (probe[i + 2] & 0xF0) != 0xF0 &&
+                    (probe[i + 2] & 0x0C) != 0x0C)
+                    return new PrefixReadStream(probe.AsMemory(i, length - i).ToArray(), input);
+            }
+        }
+        throw new InvalidDataException("Не удалось найти границу MP3-кадра после HTTP Range-перемотки.");
     }
 
     private void ReportAudioLevels(byte[] pcm)
@@ -455,6 +566,37 @@ internal sealed class VkAsioAudioOutput : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         Stop();
         _resumeEvent.Dispose();
+    }
+
+    private sealed class PrefixReadStream : Stream
+    {
+        private readonly byte[] _prefix;
+        private readonly Stream _inner;
+        private int _offset;
+        public PrefixReadStream(byte[] prefix, Stream inner) { _prefix = prefix; _inner = inner; }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int copied = Math.Min(count, _prefix.Length - _offset);
+            if (copied > 0) { Buffer.BlockCopy(_prefix, _offset, buffer, offset, copied); _offset += copied; return copied; }
+            return _inner.Read(buffer, offset, count);
+        }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int copied = Math.Min(buffer.Length, _prefix.Length - _offset);
+            if (copied > 0) { _prefix.AsMemory(_offset, copied).CopyTo(buffer); _offset += copied; return copied; }
+            return await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) _inner.Dispose(); base.Dispose(disposing); }
+        public override ValueTask DisposeAsync() => _inner.DisposeAsync();
     }
 
     private sealed class ReadFullyStream : Stream
