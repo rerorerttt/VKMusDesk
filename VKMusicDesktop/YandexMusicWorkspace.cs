@@ -2468,7 +2468,25 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 .Select(part => part.Trim(' ', '\t', ':', ';', '•', '·'))
                 .Where(part => !IsAlbumImportNoise(part))
                 .ToArray();
-            IEnumerable<string> candidates = split.Length > 1 ? split.Append(line) : new[] { line };
+            var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (split.Length > 1)
+            {
+                foreach (string part in split) candidates.Add(part);
+                candidates.Add(line);
+            }
+            else
+            {
+                candidates.Add(line);
+                string[] words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                // Sliding word windows also recover album/artist phrases when a source
+                // has flattened several records into one long line without separators.
+                for (int start = 0; start < words.Length; start++)
+                {
+                    int maximumLength = Math.Min(8, words.Length - start);
+                    for (int length = 1; length <= maximumLength; length++)
+                        candidates.Add(string.Join(" ", words.Skip(start).Take(length)));
+                }
+            }
             foreach (string candidate in candidates)
             {
                 string phrase = candidate.Trim();
