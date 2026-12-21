@@ -376,11 +376,6 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
         var request = new HttpRequestMessage(method, ApiBase + endpoint + "?" + queryText);
         request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _token);
-        request.Headers.TryAddWithoutValidation("X-App-Id", AppId);
-        request.Headers.TryAddWithoutValidation("X-App-Version", AppVersion);
-        request.Headers.TryAddWithoutValidation("X-Device-Platform", "android");
-        request.Headers.TryAddWithoutValidation("X-Device-Model", "Nexus 6P");
-        request.Headers.TryAddWithoutValidation("X-Device-Os-Version", "9");
         return request;
     }
 
