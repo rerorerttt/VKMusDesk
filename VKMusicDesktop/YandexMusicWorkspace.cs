@@ -3773,7 +3773,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 button.Content = CreateCenteredActionGlyph(saved ? "×" : "+", 21, FontWeights.Light);
             else
                 button.Content = saved ? "×" : "+";
-            button.ToolTip = saved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты";
+            bool isAlbum = button.Tag is bool album && album;
+            button.ToolTip = saved
+                ? (isAlbum ? "Удалить из моих альбомов" : "Удалить из моей коллекции")
+                : (isAlbum ? "Добавить в мои альбомы" : "Добавить в мою коллекцию");
             button.IsEnabled = true;
             button.Foreground = Brush(button.IsMouseOver ? "#FFFFFF" : saved ? "#F5F5F5" : "#A1A1A1");
         }
@@ -3845,7 +3848,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 await _library.TogglePlaylistInMyMusicAsync(playlist, actual);
                 if (actual) _myPlaylistKeys.Remove(key);
                 else _myPlaylistKeys.Add(key);
-                SetStatus(actual ? "Плейлист удалён из моих плейлистов" : "Плейлист добавлен в мои плейлисты");
+                string entityName = playlist.IsAlbum ? "Альбом" : "Плейлист";
+                SetStatus(actual ? entityName + " удалён из моей коллекции" : entityName + " добавлен в мою коллекцию");
                 RefreshPlaylistSaveButtons(key);
             }
         }
@@ -4400,7 +4404,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        string headerCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
+        string headerCoverUrl = playlist.CoverUrl;
         var coverImage = CreateCoverImage(headerCoverUrl, 124, playlist.CoverUrl);
         var coverSurface = new Border
         {
@@ -4526,7 +4530,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private static async Task LoadCoverImageAsync(
         Image image, string[] candidates, long requestId, double size)
     {
-        int decodeWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
+        int decodeWidth = Math.Clamp((int)Math.Ceiling(size), 1, 8192);
         foreach (string candidate in candidates)
         {
             BitmapSource? bitmap = await GetCoverBitmapAsync(candidate, decodeWidth).ConfigureAwait(false);
@@ -4817,23 +4821,24 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Collapsed;
         _coverPreviewOverlay.Background = Brushes.Black;
-        if (!_embeddedProvider)
+
+        if (_coverPreviewHeaderPanel?.Children.Contains(_playerPanel) == true)
+            _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
+        else
         {
-            if (_coverPreviewHeaderPanel?.Children.Contains(_playerPanel) == true)
-                _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
-            else
-            {
-                _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
-                if (_coverPreviewPlayerOriginalIndex >= 0) _pageContent.Children.Remove(_playerPanel);
-            }
-            if (_coverPreviewLayout is not null)
-            {
-                Grid.SetRow(_playerPanel, 1);
-                _playerPanel.VerticalAlignment = VerticalAlignment.Top;
-                Panel.SetZIndex(_playerPanel, 20);
-                _coverPreviewLayout.Children.Add(_playerPanel);
-            }
+            _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
+            if (_coverPreviewPlayerOriginalIndex >= 0)
+                _pageContent.Children.Remove(_playerPanel);
         }
+
+        if (_coverPreviewLayout is not null)
+        {
+            Grid.SetRow(_playerPanel, 1);
+            _playerPanel.VerticalAlignment = VerticalAlignment.Top;
+            Panel.SetZIndex(_playerPanel, 20);
+            _coverPreviewLayout.Children.Add(_playerPanel);
+        }
+
         _coverPreviewImage.MaxWidth = double.PositiveInfinity;
         _coverPreviewImage.MaxHeight = double.PositiveInfinity;
         UpdateCoverPreviewHeaderHeight();
@@ -4854,30 +4859,26 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         if (_coverPreviewImage is null || _coverPreviewFrame is null) return;
         _coverPreviewFullScreen = false;
         _coverPreviewTimer?.Stop();
-        if (!_embeddedProvider)
+
+        if (_coverPreviewLayout is not null && _coverPreviewLayout.Children.Contains(_playerPanel))
+            _coverPreviewLayout.Children.Remove(_playerPanel);
+        if (_coverPreviewHeaderPanel is not null && !_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
+            _coverPreviewHeaderPanel.Children.Add(_playerPanel);
+        else if (!_pageContent.Children.Contains(_playerPanel) && _coverPreviewHeaderPanel is null)
         {
-            if (_coverPreviewLayout is not null && _coverPreviewLayout.Children.Contains(_playerPanel))
-                _coverPreviewLayout.Children.Remove(_playerPanel);
-            if (_coverPreviewHeaderPanel is not null && !_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
-                _coverPreviewHeaderPanel.Children.Add(_playerPanel);
-            else if (!_pageContent.Children.Contains(_playerPanel) && _coverPreviewHeaderPanel is null)
-            {
-                int insertIndex = _coverPreviewPlayerOriginalIndex >= 0
-                    ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
-                _pageContent.Children.Insert(insertIndex, _playerPanel);
-            }
+            int insertIndex = _coverPreviewPlayerOriginalIndex >= 0
+                ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
+            _pageContent.Children.Insert(insertIndex, _playerPanel);
         }
+
         if (_coverPreviewLayout is not null)
         {
             _coverPreviewLayout.Margin = new Thickness(24, 0, 24, 20);
             if (_coverPreviewHeaderRow is not null)
                 _coverPreviewHeaderRow.Height = GridLength.Auto;
         }
-        if (!_embeddedProvider)
-        {
-            Grid.SetRow(_playerPanel, 0);
-            _playerPanel.VerticalAlignment = VerticalAlignment.Stretch;
-        }
+        Grid.SetRow(_playerPanel, 0);
+        _playerPanel.VerticalAlignment = VerticalAlignment.Stretch;
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Visible;
         if (_coverPreviewOverlay is not null)
@@ -4912,10 +4913,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             string.IsNullOrWhiteSpace(playlist.CoverUrl)) return;
         _coverPreviewPreviousScrollOffset = _scrollViewer.VerticalOffset;
         _scrollViewer.ScrollToVerticalOffset(0);
-        // Preserve the exact original ordering when the normal preview closes.
-        _coverPreviewPlayerOriginalIndex = _embeddedProvider ? -1 : _pageContent.Children.IndexOf(_playerPanel);
-        // Keep the normal preview's player and VU panels above the opaque cover backdrop.
-        if (!_embeddedProvider && _coverPreviewHeaderPanel is not null)
+        _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
+
+        // In the normal preview the player stays visible above the cover backdrop.
+        if (_coverPreviewHeaderPanel is not null)
         {
             if (_coverPreviewVuMeterHost is not null && ReferenceEquals(_coverPreviewVuMeterHost.Parent, _pageContent))
             {
@@ -4923,12 +4924,15 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 _pageContent.Children.Remove(_coverPreviewVuMeterHost);
                 _coverPreviewHeaderPanel.Children.Add(_coverPreviewVuMeterHost);
             }
-            if (ReferenceEquals(_playerPanel.Parent, _pageContent)) _pageContent.Children.Remove(_playerPanel);
-            if (!_coverPreviewHeaderPanel.Children.Contains(_playerPanel)) _coverPreviewHeaderPanel.Children.Add(_playerPanel);
+            if (ReferenceEquals(_playerPanel.Parent, _pageContent))
+                _pageContent.Children.Remove(_playerPanel);
+            if (!_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
+                _coverPreviewHeaderPanel.Children.Add(_playerPanel);
         }
+
         string fullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
             ? playlist.CoverUrl : playlist.FullCoverUrl;
-        LoadCoverImage(_coverPreviewImage, fullCoverUrl, 1600, playlist.CoverUrl);
+        LoadCoverImage(_coverPreviewImage, fullCoverUrl, 8192, playlist.CoverUrl);
         ExitCoverFullScreen();
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
@@ -4942,21 +4946,25 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _coverPreviewOverlay.Visibility = Visibility.Collapsed;
         if (_coverPreviewHeaderPanel is not null)
         {
-            if (!_embeddedProvider && _coverPreviewHeaderPanel.Children.Contains(_playerPanel)) _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
-            if (_coverPreviewHeaderPanel.Children.Contains(_coverPreviewVuMeterHost)) _coverPreviewHeaderPanel.Children.Remove(_coverPreviewVuMeterHost);
+            if (_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
+                _coverPreviewHeaderPanel.Children.Remove(_playerPanel);
+            if (_coverPreviewVuMeterHost is not null &&
+                _coverPreviewHeaderPanel.Children.Contains(_coverPreviewVuMeterHost))
+                _coverPreviewHeaderPanel.Children.Remove(_coverPreviewVuMeterHost);
         }
-        // Restore the VU host first, then the audio panel. Their saved child
-        // indices are relative to the original collection where VU precedes player.
+
+        // Restore the VU host first, then the audio panel at their original indices.
         if (_coverPreviewVuMeterHost is not null && !_pageContent.Children.Contains(_coverPreviewVuMeterHost))
         {
             int index = _coverPreviewVuOriginalIndex >= 0
                 ? Math.Clamp(_coverPreviewVuOriginalIndex, 0, _pageContent.Children.Count) : 0;
             _pageContent.Children.Insert(index, _coverPreviewVuMeterHost);
         }
-        if (!_embeddedProvider && !_pageContent.Children.Contains(_playerPanel))
+        if (!_pageContent.Children.Contains(_playerPanel))
         {
             int index = _coverPreviewPlayerOriginalIndex >= 0
-                ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count) : 0;
+                ? Math.Clamp(_coverPreviewPlayerOriginalIndex, 0, _pageContent.Children.Count)
+                : _pageContent.Children.Count;
             _pageContent.Children.Insert(index, _playerPanel);
         }
         _coverPreviewImage.Source = null;
@@ -4991,15 +4999,19 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         _playlistWrapHost = wrap;
         _content.Children.Add(wrap);
-        VkMusicPlaylist[] snapshot = playlists
+
+        VkMusicPlaylist[] allItems = playlists.ToArray();
+        foreach (VkMusicPlaylist item in allItems)
+            if (item.IsSaved)
+                _myPlaylistKeys.Add(item.OwnerId + "_" + item.Id);
+
+        VkMusicPlaylist[] snapshot = allItems
             .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
         _playlistCatalogItems.AddRange(snapshot);
-        // Keep the complete catalog data, but create only enough WPF cards to
-        // fill the initial viewport. Further cards are realized as the user scrolls.
         RenderNextPlaylistBatch(50);
         _playlistRenderTask = Task.CompletedTask;
-        SetStatus(_playlistCatalogItems.Count + (albums ? " альбомов загружено" : " плейлистов загружено"));
+        SetStatus(_playlistCatalogItems.Count + (albums ? " элементов коллекции загружено" : " плейлистов загружено"));
         _ = Dispatcher.BeginInvoke(new Action(RequestMoreLibraryItems), DispatcherPriority.ContextIdle);
     }
 
@@ -5025,7 +5037,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         double cardWidth = compact ? 82 : Math.Max(184, coverSize + 16);
         var card = new StackPanel { Width = cardWidth, Margin = new Thickness(0, 0, compact ? 4 : 18, compact ? 3 : 24) };
         // Prefer VK's full-resolution artwork for playlist cards. CoverUrl is only a fallback because it may be a small thumbnail.
-        string cardCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl;
+        string cardCoverUrl = playlist.CoverUrl;
         var image = CreateCoverImage(cardCoverUrl, coverSize, playlist.CoverUrl, compact ? coverSize * 2 : 504);
         var cover = new Border
         {
@@ -5053,18 +5065,21 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         };
         openButton.Click += async (_, _) => await OpenPlaylistAsync(playlist);
         cardHost.Children.Add(openButton);
-        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
+        bool playlistSaved = IsPlaylistSaved(playlist.OwnerId + "_" + playlist.Id);
         var saveButton = new Button
         {
-            Visibility = playlist.IsAlbum ? Visibility.Collapsed : Visibility.Visible,
+            Visibility = Visibility.Visible,
             Content = playlistSaved ? "×" : "+", Width = 32, Height = 32,
+            Tag = playlist.IsAlbum,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 6, compact ? 4 : 22, 0), Padding = new Thickness(0),
             FontSize = 22, FontWeight = FontWeights.Light,
             Foreground = Brush("#F5F5F5"), Background = Brush("#202020"),
             BorderBrush = Brush("#555555"), BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand, Opacity = 0, IsHitTestVisible = false,
-            ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
+            ToolTip = playlistSaved
+                ? (playlist.IsAlbum ? "Удалить из моих альбомов" : "Удалить из моей коллекции")
+                : (playlist.IsAlbum ? "Добавить в мои альбомы" : "Добавить в мою коллекцию")
         };
         RegisterPlaylistSaveButton(playlist, saveButton);
         saveButton.Click += async (_, e) =>
