@@ -40,6 +40,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         !string.IsNullOrWhiteSpace(_token) &&
         !string.IsNullOrWhiteSpace(_appId) &&
         !string.IsNullOrWhiteSpace(_appSecret);
+    public bool IsSessionValidated => !string.IsNullOrWhiteSpace(_userId);
 
     public QobuzMusicLibraryService()
     {
@@ -95,6 +96,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
 
     public async Task<string> ConnectAsync(CancellationToken cancellationToken = default)
     {
+        _userId = "";
+        _displayName = "";
         EnsureToken();
         AppLog.WriteQobuz("{\"stage\":\"USER_LOGIN_BEGIN\",\"api_endpoint\":\"/api.json/0.2/user/login\",\"http_method\":\"POST\",\"extra\":\"partner\"}");
         using JsonDocument document = await SendPostFormAsync("user/login",
