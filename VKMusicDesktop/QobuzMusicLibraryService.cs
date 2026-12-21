@@ -331,7 +331,6 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
         var request = new HttpRequestMessage(method, ApiBase + endpoint + "?" + queryText);
         request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _token);
-        request.Headers.TryAddWithoutValidation("X-User-Auth-Token", _token);
         request.Headers.TryAddWithoutValidation("X-App-Id", AppId);
         request.Headers.TryAddWithoutValidation("X-App-Version", AppVersion);
         request.Headers.TryAddWithoutValidation("X-Device-Platform", "android");
@@ -572,10 +571,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         _sessionId = "";
         _sessionInfos = "";
         _sessionExpiresAt = default;
-        _http.DefaultRequestHeaders.Remove("Authorization");
-        _http.DefaultRequestHeaders.Remove("X-User-Auth-Token");
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + _token);
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-User-Auth-Token", _token);
+        // Per-request Authorization: Bearer is added by CreateRequest; never keep
+        // a second copy in HttpClient defaults when switching Qobuz accounts.
     }
 
     private void EnsureToken()
