@@ -2214,11 +2214,22 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 DateTimeOffset? addedAt = wrapperAddedAt ??
                     ParseYandexDate(FindDirect(current, "timestamp")) ??
                     ParseYandexDate(FindDirect(current, "created"));
+                string albumArtist = "";
+                if (current.TryGetProperty("artists", out JsonElement albumArtists) &&
+                    albumArtists.ValueKind == JsonValueKind.Array)
+                    albumArtist = string.Join(", ", albumArtists.EnumerateArray()
+                        .Select(artist => FindDirect(artist, "name"))
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Distinct(StringComparer.OrdinalIgnoreCase));
+                if (string.IsNullOrWhiteSpace(albumArtist) &&
+                    current.TryGetProperty("artist", out JsonElement singleArtist) &&
+                    singleArtist.ValueKind == JsonValueKind.Object)
+                    albumArtist = FindDirect(singleArtist, "name");
                 string identity = (albums ? "album:" : owner + ":") + id;
                 if (seen.Add(identity))
                     items.Add(new VkMusicPlaylist(id, owner, title, FindDirect(current, "description"),
                         cover, trackCount, IsAlbum: albums, FullCoverUrl: fullCover,
-                        IsOwned: wrapperOwned, AddedAt: addedAt));
+                        IsOwned: wrapperOwned, AddedAt: addedAt, Artist: albumArtist));
             }
             foreach (JsonProperty property in current.EnumerateObject())
                 if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
