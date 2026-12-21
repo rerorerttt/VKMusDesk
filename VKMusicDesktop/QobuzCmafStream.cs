@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace VKMusicDesktop;
 
@@ -293,7 +294,7 @@ internal sealed class QobuzCmafStream : Stream
 /// </summary>
 internal sealed class QobuzStreamServer : IDisposable
 {
-    private readonly HttpListener _listener = new();
+    private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
     private readonly QobuzStreamDescriptor _descriptor;
     private readonly Task _worker;
@@ -304,10 +305,10 @@ internal sealed class QobuzStreamServer : IDisposable
     private QobuzStreamServer(QobuzStreamDescriptor descriptor)
     {
         _descriptor = descriptor;
-        int port = ReserveLoopbackPort();
-        Url = "http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/qobuz.flac";
-        _listener.Prefixes.Add("http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/");
+        _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
+        int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        Url = "http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/qobuz.flac";
         _worker = Task.Run(ListenAsync);
     }
 
@@ -319,56 +320,60 @@ internal sealed class QobuzStreamServer : IDisposable
         return new QobuzStreamServer(descriptor);
     }
 
-    private static int ReserveLoopbackPort()
-    {
-        using var socket = new TcpListener(IPAddress.Loopback, 0);
-        socket.Start();
-        return ((IPEndPoint)socket.LocalEndpoint).Port;
-    }
-
     private async Task ListenAsync()
     {
-        while (!_stop.IsCancellationRequested && _listener.IsListening)
+        while (!_stop.IsCancellationRequested)
         {
-            HttpListenerContext context;
+            TcpClient client;
             try
             {
-                context = await _listener.GetContextAsync().WaitAsync(_stop.Token).ConfigureAwait(false);
+                client = await _listener.AcceptTcpClientAsync(_stop.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { break; }
-            catch (HttpListenerException) when (_stop.IsCancellationRequested) { break; }
+            catch (SocketException) when (_stop.IsCancellationRequested) { break; }
             catch (ObjectDisposedException) { break; }
 
-            _ = Task.Run(() => ServeAsync(context, _stop.Token));
+            _ = Task.Run(() => ServeAsync(client, _stop.Token));
         }
     }
 
-    private async Task ServeAsync(HttpListenerContext context, CancellationToken cancellationToken)
+    private async Task ServeAsync(TcpClient client, CancellationToken cancellationToken)
     {
-        try
+        using (client)
         {
-            context.Response.StatusCode = 200;
-            context.Response.ContentType = "audio/flac";
-            context.Response.SendChunked = true;
-            context.Response.KeepAlive = false;
-            context.Response.Headers["Cache-Control"] = "no-store";
-            if (string.Equals(context.Request.HttpMethod, "HEAD", StringComparison.OrdinalIgnoreCase))
-                return;
-            if (!string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                context.Response.StatusCode = 405;
-                return;
-            }
+                await using NetworkStream network = client.GetStream();
+                using var reader = new StreamReader(network, Encoding.ASCII, false, 1024, leaveOpen: true);
+                string? requestLine = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(requestLine)) return;
+                string[] requestParts = requestLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                string method = requestParts.Length > 0 ? requestParts[0] : "";
+                string path = requestParts.Length > 1 ? requestParts[1] : "";
+                while (true)
+                {
+                    string? header = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                    if (string.IsNullOrEmpty(header)) break;
+                }
 
-            await using var stream = new QobuzCmafStream(_descriptor, cancellationToken);
-            await stream.CopyToAsync(context.Response.OutputStream, 64 * 1024, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (HttpListenerException) { }
-        catch (IOException) { }
-        finally
-        {
-            try { context.Response.Close(); } catch { }
+                string status = path.StartsWith("/qobuz.flac", StringComparison.Ordinal) &&
+                    (method == "GET" || method == "HEAD")
+                    ? "200 OK" : method == "GET" || method == "HEAD" ? "404 Not Found" : "405 Method Not Allowed";
+                byte[] responseHeader = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 " + status + "\r\n" +
+                    "Content-Type: audio/flac\r\n" +
+                    "Connection: close\r\n" +
+                    "Cache-Control: no-store\r\n" +
+                    "Accept-Ranges: none\r\n\r\n");
+                await network.WriteAsync(responseHeader, cancellationToken).ConfigureAwait(false);
+                if (status != "200 OK" || method == "HEAD") return;
+
+                await using var stream = new QobuzCmafStream(_descriptor, cancellationToken);
+                await stream.CopyToAsync(network, 64 * 1024, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (IOException) { }
+            catch (SocketException) { }
         }
     }
 
@@ -378,7 +383,6 @@ internal sealed class QobuzStreamServer : IDisposable
         _disposed = true;
         _stop.Cancel();
         try { _listener.Stop(); } catch { }
-        try { _listener.Close(); } catch { }
         try { _worker.Wait(TimeSpan.FromSeconds(1)); } catch { }
         _stop.Dispose();
     }
