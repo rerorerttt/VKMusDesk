@@ -2626,8 +2626,24 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             if (string.IsNullOrWhiteSpace(clean[i]) || IsAlbumImportNoise(clean[i]) ||
                 IsAlbumImportYear(clean[i]) || IsAlbumImportMarker(lines[i])) continue;
 
-            if (clean[i].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2)
+            // Explicit list separators split records on the same physical line.
+            // Commas are intentionally not separators because they can be part
+            // of a multi-artist credit.
+            string[] segments = Regex.Split(clean[i], @"\s*[;|]\s*")
+                .Where(segment => !string.IsNullOrWhiteSpace(segment))
+                .ToArray();
+            if (segments.Length > 1)
+            {
+                foreach (string segment in segments)
+                {
+                    if (segment.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2)
+                        AddCombinedPhrase(segment);
+                }
+            }
+            else if (clean[i].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2)
+            {
                 AddCombinedPhrase(clean[i]);
+            }
 
             if (i + 1 < clean.Length &&
                 !string.IsNullOrWhiteSpace(lines[i]) &&
