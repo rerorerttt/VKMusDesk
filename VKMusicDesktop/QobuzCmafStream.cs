@@ -245,7 +245,6 @@ internal sealed class QobuzCmafStream : Stream
                 int sampleCount = checked((int)ReadUInt24(data, body + 9));
                 int tableStart = body + 12;
                 int sampleOffset = checked(position + rawOffset);
-                int boxEnd = checked(position + (int)boxSize);
                 if (sampleCount > 100000 || tableStart + (long)sampleCount * 16 > data.Length ||
                     sampleOffset < position || sampleOffset > data.Length)
                     throw new InvalidDataException("Qobuz qbz-1 sample table contains invalid offsets.");
