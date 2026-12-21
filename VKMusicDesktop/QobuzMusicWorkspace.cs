@@ -528,29 +528,34 @@ internal sealed class QobuzLoginDialog : Window
             core.AddWebResourceRequestedFilter(
                 "https://play.qobuz.com/api.json/0.2/*",
                 Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
-            core.WebResourceRequested += (_, args) =>
+            core.WebResourceResponseReceived += (_, args) =>
             {
                 if (UserAuthToken.Length > 0) return;
-                string token = "";
-                try { token = args.Request.Headers.GetHeader("X-User-Auth-Token"); } catch { }
-                if (string.IsNullOrWhiteSpace(token))
+                try
                 {
-                    try
-                    {
-                        string authorization = args.Request.Headers.GetHeader("Authorization");
-                        if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-                            token = authorization[7..].Trim();
-                    }
-                    catch { }
-                }
-                if (string.IsNullOrWhiteSpace(token)) return;
+                    // Read the committed request after WebView2 has added network-stack
+                    // headers. Qobuz identifies user sessions with X-User-Auth-Token;
+                    // a generic Authorization: Bearer value is not a Qobuz user token.
+                    var requestUri = new Uri(args.Request.Uri);
+                    if ((requestUri.Host != "www.qobuz.com" && requestUri.Host != "play.qobuz.com") ||
+                        !requestUri.AbsolutePath.StartsWith("/api.json/0.2/", StringComparison.OrdinalIgnoreCase) ||
+                        args.Response.StatusCode < 200 || args.Response.StatusCode >= 300)
+                        return;
 
-                UserAuthToken = token.Trim();
-                Dispatcher.BeginInvoke(new Action(() =>
+                    string token = args.Request.Headers.GetHeader("X-User-Auth-Token");
+                    if (string.IsNullOrWhiteSpace(token)) return;
+
+                    UserAuthToken = token.Trim();
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _status.Text = "Сессия Qobuz получена. Проверка аккаунта…";
+                        DialogResult = true;
+                    }));
+                }
+                catch
                 {
-                    _status.Text = "Авторизованная сессия Qobuz получена. Подключение…";
-                    DialogResult = true;
-                }));
+                    // Never write authentication headers or token values to diagnostics.
+                }
             };
             core.Navigate("https://play.qobuz.com/login");
         }
