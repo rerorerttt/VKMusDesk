@@ -1561,38 +1561,85 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         profileRequest.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", WebClientHeader);
         profileRequest.Headers.TryAddWithoutValidation("Accept", "application/json");
         var profileTimer = Stopwatch.StartNew();
-        using HttpResponseMessage profileResponse = await _http.SendAsync(
-            profileRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        string profileJson = await profileResponse.Content.ReadAsStringAsync(cancellationToken);
-        profileTimer.Stop();
-        DiagnosticApiResponse("GET", "/users/{login}", profileResponse, profileJson, profileTimer.ElapsedMilliseconds);
-        if (!profileResponse.IsSuccessStatusCode)
-            throw new InvalidOperationException(
-                $"Не удалось найти профиль Яндекс.Музыки «{login}»: HTTP {(int)profileResponse.StatusCode} — {ExtractError(profileJson)}");
+        Diagnostic("API_REQUEST", "/users/{login}", new
+        {
+            method = "GET",
+            client = WebClientHeader,
+            donor_authentication_used = false,
+            authorization_header_sent = false
+        });
+        HttpResponseMessage profileResponse;
+        string profileJson;
+        try
+        {
+            profileResponse = await _http.SendAsync(
+                profileRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            profileJson = await profileResponse.Content.ReadAsStringAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            profileTimer.Stop();
+            Diagnostic("API_TRANSPORT_FAILURE", "/users/{login}", new
+            {
+                exception_type = ex.GetType().FullName,
+                elapsed_ms = profileTimer.ElapsedMilliseconds
+            });
+            throw;
+        }
+        using (profileResponse)
+        {
+            profileTimer.Stop();
+            DiagnosticApiResponse("GET", "/users/{login}", profileResponse, profileJson, profileTimer.ElapsedMilliseconds);
+            if (!profileResponse.IsSuccessStatusCode)
+                throw new InvalidOperationException(
+                    $"Не удалось найти профиль Яндекс.Музыки «{login}»: HTTP {(int)profileResponse.StatusCode} — {ExtractError(profileJson)}");
+        }
 
         using JsonDocument profileDocument = JsonDocument.Parse(profileJson);
-        JsonElement profileResult = GetResult(profileDocument.RootElement);
-        // The profile endpoint documents uid as a direct field of result.
-        // Do not recursively search generic "id" fields: nested metadata can
-        // contain unrelated zero-valued IDs and produce /users/0 requests.
-        string donorUid = "";
-        if (profileResult.ValueKind == JsonValueKind.Object &&
-            profileResult.TryGetProperty("uid", out JsonElement uidValue) &&
-            uidValue.ValueKind is JsonValueKind.Number or JsonValueKind.String)
-            donorUid = uidValue.ToString().Trim();
+        JsonElement profileRoot = profileDocument.RootElement;
+        JsonElement profileResult = GetResult(profileRoot);
+        // Never log the donor UID itself. Record enough shape/type/validation data
+        // to distinguish an API contract change from a malformed profile value.
+        bool uidPresent = profileResult.ValueKind == JsonValueKind.Object &&
+            profileResult.TryGetProperty("uid", out JsonElement uidValue);
+        string donorUid = uidPresent && uidValue.ValueKind is JsonValueKind.Number or JsonValueKind.String
+            ? uidValue.ToString().Trim() : "";
+        bool uidNumeric = long.TryParse(donorUid, NumberStyles.None,
+            CultureInfo.InvariantCulture, out long donorUidNumber);
+        bool uidPositive = uidNumeric && donorUidNumber > 0;
+        Diagnostic("DONOR_PROFILE_UID_VALIDATION", "/users/{login}", new
+        {
+            root_kind = profileRoot.ValueKind.ToString(),
+            result_kind = profileResult.ValueKind.ToString(),
+            uid_present = uidPresent,
+            uid_kind = uidPresent ? uidValue.ValueKind.ToString() : "missing",
+            uid_value_length = donorUid.Length,
+            uid_is_numeric = uidNumeric,
+            uid_is_positive = uidPositive,
+            validation_failure = !uidPresent ? "uid_missing" :
+                donorUid.Length == 0 ? "uid_empty" :
+                !uidNumeric ? "uid_not_numeric" :
+                !uidPositive ? "uid_not_positive" : "none"
+        });
 
-        if (!long.TryParse(donorUid, NumberStyles.None, CultureInfo.InvariantCulture, out long donorUidNumber) ||
-            donorUidNumber <= 0)
+        if (!uidPositive)
             throw new InvalidOperationException(
                 "Яндекс не вернул корректный положительный UID профиля. Запрос коллекции не выполнялся.");
         donorUid = donorUidNumber.ToString(CultureInfo.InvariantCulture);
 
         // Collection requests are authorized exclusively with the current app user's
         // token via SendAsync. The donor does not log in and supplies no credentials.
+        Diagnostic("DONOR_ALBUMS_FETCH_STARTED", "/users/{uid}/likes/albums", new
+        {
+            donor_authentication_used = false,
+            request_authorization = "current_app_account",
+            rich = true
+        });
         using JsonDocument albumsDocument = await SendAsync(HttpMethod.Get,
             $"/users/{Uri.EscapeDataString(donorUid)}/likes/albums?rich=true",
             ct: cancellationToken);
-        VkMusicPlaylist[] albums = ParsePlaylists(GetResult(albumsDocument.RootElement), true)
+        VkMusicPlaylist[] parsedItems = ParsePlaylists(GetResult(albumsDocument.RootElement), true).ToArray();
+        VkMusicPlaylist[] albums = parsedItems
             .Where(album => album.IsAlbum && !string.IsNullOrWhiteSpace(album.Id))
             .GroupBy(album => album.Id, StringComparer.Ordinal)
             .Select(group => group.First())
@@ -1600,10 +1647,10 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 
         Diagnostic("DONOR_ALBUMS_DISCOVERED", "/users/{uid}/likes/albums", new
         {
-            donor_login = login,
-            donor_uid = donorUid,
-            album_count = albums.Length,
-            first_titles = albums.Take(2).Select(album => album.Title).ToArray(),
+            parsed_item_count = parsedItems.Length,
+            album_model_count = parsedItems.Count(album => album.IsAlbum),
+            rejected_non_album_count = parsedItems.Count(album => !album.IsAlbum),
+            unique_saved_album_count = albums.Length,
             donor_authentication_used = false,
             request_authorization = "current_app_account"
         });
