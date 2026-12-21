@@ -1640,7 +1640,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 audio_id = track.Id,
                 artist = track.Artist,
                 title = track.Title,
-                deduplication_key = VkMusicLibraryService.GetTrackDeduplicationKey(track)
+                deduplication_key = MusicTrackIdentity.GetDeduplicationKey(track)
             }).ToArray()
         });
 
@@ -1653,7 +1653,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTrackIdentities = new HashSet<string>(StringComparer.Ordinal);
             string seedIdentity = TrackIdentity(_similarSeedTrack);
-            seenSongs.Add(VkMusicLibraryService.GetTrackDeduplicationKey(_similarSeedTrack));
+            seenSongs.Add(MusicTrackIdentity.GetDeduplicationKey(_similarSeedTrack));
             seenTrackIdentities.Add(seedIdentity);
             int duplicateIdentityCount = 0, duplicateSongCount = 0, seedRepeatCount = 0;
 
@@ -1664,7 +1664,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 foreach (VkMusicTrack track in candidates)
                 {
                     string identity = TrackIdentity(track);
-                    string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
+                    string songKey = MusicTrackIdentity.GetDeduplicationKey(track);
                     string decision;
                     if (tracks.Count >= _library.SimilarPlaylistMaxTracks)
                     {
@@ -1743,7 +1743,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                         audio_id = track.Id,
                         artist = track.Artist,
                         title = track.Title,
-                        deduplication_key = VkMusicLibraryService.GetTrackDeduplicationKey(track)
+                        deduplication_key = MusicTrackIdentity.GetDeduplicationKey(track)
                     }).ToArray()
                 });
 
@@ -1806,7 +1806,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     audio_id = track.Id,
                     artist = track.Artist,
                     title = track.Title,
-                    deduplication_key = VkMusicLibraryService.GetTrackDeduplicationKey(track)
+                    deduplication_key = MusicTrackIdentity.GetDeduplicationKey(track)
                 }).ToArray()
             });
 
@@ -1895,7 +1895,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     if (_artistMixSeenTrackIds.Add(identity))
                         _artistMixQueue.Add(track);
                     if (!seenIds.Add(identity)) continue;
-                    string songKey = VkMusicLibraryService.GetTrackDeduplicationKey(track);
+                    string songKey = MusicTrackIdentity.GetDeduplicationKey(track);
                     if (seenSongs.Add(songKey) && tracks.Count < _library.SimilarPlaylistMaxTracks)
                         tracks.Add(track);
                 }
