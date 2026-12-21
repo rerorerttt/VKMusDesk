@@ -173,7 +173,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
-        if (document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
+        if (document.RootElement.ValueKind == JsonValueKind.Object &&
+            document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
         {
             string message = error.TryGetProperty("message", out var msg) ? msg.ToString() : error.ToString();
             document.Dispose();
@@ -217,7 +218,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
-        if (document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
+        if (document.RootElement.ValueKind == JsonValueKind.Object &&
+            document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
         {
             string message = error.TryGetProperty("message", out var msg) ? msg.ToString() : error.ToString();
             document.Dispose();
@@ -267,7 +269,8 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
-        if (document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
+        if (document.RootElement.ValueKind == JsonValueKind.Object &&
+            document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
         {
             string message = error.TryGetProperty("message", out var msg) ? msg.ToString() : error.ToString();
             document.Dispose();
