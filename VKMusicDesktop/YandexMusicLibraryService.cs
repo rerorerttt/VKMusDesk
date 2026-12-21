@@ -412,34 +412,6 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return "";
     }
 
-    private static void CollectTrackIds(JsonElement node, List<string> ids)
-    {
-        if (node.ValueKind == JsonValueKind.Object)
-        {
-            if (node.TryGetProperty("id", out var id) && id.ValueKind is JsonValueKind.String or JsonValueKind.Number &&
-                (node.TryGetProperty("albumId", out _) || node.TryGetProperty("trackId", out _)))
-                ids.Add(id.ToString());
-            foreach (JsonProperty p in node.EnumerateObject())
-            {
-                if (p.NameEquals("trackIds") && p.Value.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (JsonElement item in p.Value.EnumerateArray())
-                    {
-                        if (item.ValueKind is JsonValueKind.String or JsonValueKind.Number) ids.Add(item.ToString());
-                        else if (item.ValueKind == JsonValueKind.Object)
-                        {
-                            string trackId = FindDirect(item, "id", "trackId");
-                            if (!string.IsNullOrWhiteSpace(trackId)) ids.Add(trackId);
-                        }
-                    }
-                }
-                else CollectTrackIds(p.Value, ids);
-            }
-        }
-        else if (node.ValueKind == JsonValueKind.Array)
-            foreach (var item in node.EnumerateArray()) CollectTrackIds(item, ids);
-    }
-
     private static List<VkMusicTrack> ParseTracks(JsonElement node, bool preserveAlbumVariants = false)
     {
         var tracks = new List<VkMusicTrack>();
