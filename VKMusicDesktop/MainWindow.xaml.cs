@@ -4478,12 +4478,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_activeSection == 0 && _vkMusicWorkspace is not null &&
+        if (_activeSection == 0 && ActiveMusicWorkspace is { } musicWorkspace &&
             (PageViewport.IsMouseOver || VuMeterHost.IsMouseOver || GlobalScrollBar.IsMouseOver))
         {
             e.Handled = true;
             double delta = -(double)e.Delta / 120.0 * 96.0;
-            _vkMusicWorkspace.ScrollByWheel(delta);
+            musicWorkspace.ScrollByWheel(delta);
             return;
         }
 
