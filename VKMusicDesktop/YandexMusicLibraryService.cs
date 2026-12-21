@@ -163,11 +163,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         return ParseTracks(GetResult(doc.RootElement));
     }
 
-    public async Task<IReadOnlyList<VkMusicTrack>> StartWaveAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<VkMusicTrack>> StartWaveAsync(CancellationToken ct = default, string? seed = null)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(ct);
+        string waveSeed = string.IsNullOrWhiteSpace(seed) ? "user:onyourwave" : seed.Trim();
         using JsonDocument doc = await SendAsync(HttpMethod.Post, "/rotor/session/new",
-            new { seeds = new[] { "user:onyourwave" }, includeTracksInResponse = true }, ct);
+            new { seeds = new[] { waveSeed }, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, ct);
         JsonElement result = GetResult(doc.RootElement);
         _sessionId = FindString(result, "radioSessionId", "radio_session_id");
         _batchId = FindString(result, "batchId", "batch_id");
@@ -188,7 +189,10 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         string[] queued = queue.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
         using JsonDocument doc = await SendAsync(HttpMethod.Post, path,
             new { queue = queued }, ct);
-        var tracks = ParseTracks(GetResult(doc.RootElement));
+        JsonElement batchResult = GetResult(doc.RootElement);
+        string nextBatchId = FindString(batchResult, "batchId", "batch_id");
+        if (!string.IsNullOrWhiteSpace(nextBatchId)) _batchId = nextBatchId;
+        var tracks = ParseTracks(batchResult);
         foreach (var track in tracks)
         {
             string queueId = GetRotorQueueId(track);
@@ -210,13 +214,22 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             ev["from"] = _activeStationSeed;
         else
         {
-            ev["trackId"] = trackId;
+            string fullTrackId = trackId;
+            if (!trackId.Contains(':', StringComparison.Ordinal))
+            {
+                string contextualId = _waveQueueIds.FirstOrDefault(x =>
+                    x.StartsWith(trackId + ":", StringComparison.Ordinal)) ?? "";
+                if (!string.IsNullOrWhiteSpace(contextualId)) fullTrackId = contextualId;
+            }
+            ev["trackId"] = fullTrackId;
             if (string.Equals(type, "trackFinished", StringComparison.Ordinal) ||
                 string.Equals(type, "skip", StringComparison.Ordinal))
                 ev["totalPlayedSeconds"] = Math.Max(0, playedSeconds);
+            if (string.Equals(type, "trackFinished", StringComparison.Ordinal) && playedSeconds > 0)
+                ev["trackLengthSeconds"] = playedSeconds;
         }
 
-        var payload = new Dictionary<string, object?> { ["event"] = ev };
+        var payload = new Dictionary<string, object?> { ["event"] = ev, ["from"] = _activeStationSeed };
         // Yandex explicitly requires batchId to be omitted for radioStarted.
         if (!radioStarted && !string.IsNullOrWhiteSpace(_batchId))
             payload["batchId"] = _batchId;
@@ -361,20 +374,30 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         string title = FindDirect(node, "title");
         string durationText = FindDirect(node, "durationMs", "duration");
         bool hasTrackArtists = node.TryGetProperty("artists", out var trackArtists) && trackArtists.ValueKind == JsonValueKind.Array;
-        bool hasTrackDuration = node.TryGetProperty("durationMs", out _) || node.TryGetProperty("duration", out _);
-        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) && hasTrackArtists && hasTrackDuration)
+        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title))
         {
-            string artist = string.Join(", ", trackArtists.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0));
+            string artist = hasTrackArtists
+                ? string.Join(", ", trackArtists.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0))
+                : FindString(node, "artistName", "artist");
             double duration = double.TryParse(durationText, System.Globalization.NumberStyles.Any,
                 System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : 0;
             if (duration > 10000) duration /= 1000d;
-            string cover = FindString(node, "coverUri", "ogImage");
+            string cover = FindDirect(node, "coverUri", "ogImage");
+            if (string.IsNullOrWhiteSpace(cover) && node.TryGetProperty("cover", out JsonElement coverObject))
+            {
+                cover = FindDirect(coverObject, "uri");
+                if (string.IsNullOrWhiteSpace(cover) && coverObject.TryGetProperty("itemsUri", out JsonElement coverItems) &&
+                    coverItems.ValueKind == JsonValueKind.Array && coverItems.GetArrayLength() > 0)
+                    cover = coverItems[0].ToString();
+            }
             if (cover.StartsWith("//")) cover = "https://" + cover;
             cover = cover.Replace("%%", "400x400", StringComparison.Ordinal);
             string albumId = FindDirect(node, "albumId");
-            if (string.IsNullOrWhiteSpace(albumId) && node.TryGetProperty("albums", out var albumArray) && albumArray.ValueKind == JsonValueKind.Array && albumArray.GetArrayLength() > 0)
+            if (string.IsNullOrWhiteSpace(albumId) && node.TryGetProperty("albums", out var albumArray) &&
+                albumArray.ValueKind == JsonValueKind.Array && albumArray.GetArrayLength() > 0)
                 albumId = FindDirect(albumArray[0], "id");
-            if (seen.Add(id)) tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
+            if (seen.Add(id))
+                tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
         }
         foreach (JsonProperty p in node.EnumerateObject())
             if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen);
@@ -504,7 +527,12 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         IReadOnlyList<VkMusicTrack> page;
         if (offset <= 0 || string.IsNullOrWhiteSpace(_sessionId))
-            page = await StartWaveAsync(cancellationToken);
+        {
+            string seed = !string.IsNullOrWhiteSpace(sourceTrack.RadioSeed)
+                ? sourceTrack.RadioSeed
+                : "track:" + sourceTrack.Id;
+            page = await StartWaveAsync(cancellationToken, seed);
+        }
         else
             page = await GetNextWaveBatchAsync(_waveQueueIds, cancellationToken);
         // A rotor response is a complete ordered batch. Never truncate it to the
@@ -524,13 +552,10 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<(IReadOnlyList<VkMusicPlaylist> Items, int RawCount)> GetMyPlaylistsPageAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "")
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        using JsonDocument kindsDocument = await SendAsync(HttpMethod.Get, $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
-        var kinds = new List<string>();
-        CollectPlaylistKinds(GetResult(kindsDocument.RootElement), kinds);
-        if (kinds.Count == 0) return (Array.Empty<VkMusicPlaylist>(), 0);
-        string kindQuery = string.Join(",", kinds.Distinct(StringComparer.Ordinal));
         using JsonDocument playlistsDocument = await SendAsync(HttpMethod.Get,
-            $"/users/{Uri.EscapeDataString(_uid)}/playlists?kinds={Uri.EscapeDataString(kindQuery)}", ct: cancellationToken);
+            $"/users/{Uri.EscapeDataString(_uid)}/playlists/list", ct: cancellationToken);
+        // This endpoint already returns the user's complete Playlist models. Do not
+        // transform them into kinds and issue a second, incomplete /playlists request.
         var items = ParsePlaylists(GetResult(playlistsDocument.RootElement));
         return (items.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray(), items.Count);
     }
@@ -553,7 +578,11 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             tracks = ParseTracks(GetResult(doc.RootElement));
         }
         else tracks = await GetPlaylistTracksAsync(playlist.Id, playlist.OwnerId, cancellationToken);
-        return tracks.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200)).ToArray();
+        string radioSeed = playlist.IsAlbum
+            ? "album:" + playlist.Id
+            : "playlist:" + playlist.OwnerId + ":" + playlist.Id;
+        return tracks.Skip(Math.Max(0, offset)).Take(Math.Clamp(count, 1, 200))
+            .Select(track => track with { RadioSeed = radioSeed }).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchPlaylistsAsync(string query, int count = 1000, CancellationToken cancellationToken = default)
@@ -578,7 +607,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         var playlists = await SearchMyPlaylistsAsync(query, 2, cancellationToken);
         var albums = await SearchAlbumsAsync(query, count, cancellationToken);
-        return playlists.Concat(albums).GroupBy(p => p.Id, StringComparer.Ordinal).Select(g => g.First()).Take(count).ToArray();
+        return playlists.Concat(albums)
+            .GroupBy(p => (p.OwnerId, p.Id, p.IsAlbum))
+            .Select(g => g.First()).Take(count).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default) =>
@@ -607,7 +638,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         if (!string.Equals(_activeStationSeed, mix.MixId, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(_sessionId))
         {
             using JsonDocument session = await SendAsync(HttpMethod.Post, "/rotor/session/new",
-                new { seeds = new[] { mix.MixId }, includeTracksInResponse = true }, cancellationToken);
+                new { seeds = new[] { mix.MixId }, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, cancellationToken);
             JsonElement result = GetResult(session.RootElement);
             _sessionId = FindString(result, "radioSessionId", "radio_session_id");
             _batchId = FindString(result, "batchId", "batch_id");
@@ -694,7 +725,10 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
             string title = FindDirect(current, "title", "name");
             if (string.IsNullOrWhiteSpace(title)) title = FindDirect(station, "title", "name");
-            if (!string.IsNullOrWhiteSpace(stationId) && !string.IsNullOrWhiteSpace(title) && seen.Add(stationId))
+            // This catalog is specifically artist mixes. User wave, playlist, genre,
+            // mood and other rotor stations belong to their own entry points.
+            if (stationId.StartsWith("artist:", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(title) && seen.Add(stationId))
             {
                 string subtitle = FindDirect(current, "subtitle", "description");
                 string image = FindString(current, "coverUri", "ogImage", "imageUrl");
@@ -740,12 +774,28 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             string id = FindDirect(current, "kind", "id");
             string title = FindDirect(current, "title");
             if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(title) &&
-                (current.TryGetProperty("trackCount", out _) || current.TryGetProperty("tracksCount", out _) || current.TryGetProperty("kind", out _) || (albums && !current.TryGetProperty("durationMs", out _) && !current.TryGetProperty("duration", out _))))
+                (current.TryGetProperty("kind", out _) ||
+                 current.TryGetProperty("trackCount", out _) ||
+                 current.TryGetProperty("tracksCount", out _) ||
+                 (albums && !current.TryGetProperty("durationMs", out _) && !current.TryGetProperty("duration", out _))))
             {
-                string owner = FindString(current, "uid", "ownerId", "userId");
-                string cover = FindString(current, "coverUri", "ogImage").Replace("%%", "400x400", StringComparison.Ordinal);
+                string owner = FindDirect(current, "uid", "ownerId", "userId");
+                if (string.IsNullOrWhiteSpace(owner) && current.TryGetProperty("owner", out JsonElement ownerObject))
+                    owner = FindDirect(ownerObject, "uid", "id");
+                string cover = FindDirect(current, "coverUri", "ogImage");
+                if (string.IsNullOrWhiteSpace(cover) && current.TryGetProperty("cover", out JsonElement coverObject))
+                {
+                    cover = FindDirect(coverObject, "uri");
+                    if (string.IsNullOrWhiteSpace(cover) && coverObject.TryGetProperty("itemsUri", out JsonElement coverItems) &&
+                        coverItems.ValueKind == JsonValueKind.Array && coverItems.GetArrayLength() > 0)
+                        cover = coverItems[0].ToString();
+                }
+                cover = cover.Replace("%%", "400x400", StringComparison.Ordinal);
                 int.TryParse(FindDirect(current, "trackCount", "tracksCount"), out int trackCount);
-                if (seen.Add(id)) items.Add(new VkMusicPlaylist(id, owner, title, "", cover, trackCount, IsAlbum: albums));
+                string identity = (albums ? "album:" : owner + ":") + id;
+                if (seen.Add(identity))
+                    items.Add(new VkMusicPlaylist(id, owner, title, FindDirect(current, "description"),
+                        cover, trackCount, IsAlbum: albums));
             }
             foreach (JsonProperty property in current.EnumerateObject())
                 if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) Walk(property.Value);
