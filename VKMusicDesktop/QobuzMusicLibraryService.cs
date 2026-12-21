@@ -305,69 +305,158 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         if (!int.TryParse(track.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int trackId) || trackId <= 0)
             throw new InvalidOperationException("Qobuz вернул некорректный ID трека.");
 
-        await EnsurePlaybackSessionAsync(cancellationToken).ConfigureAwait(false);
-        string lastError = "Qobuz не вернул доступный аудиопоток.";
-        foreach (int formatId in new[] { 27, 7, 6, 5 })
+        AppLog.WriteQobuz(JsonSerializer.Serialize(new
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var signatureParameters = new Dictionary<string, string>(StringComparer.Ordinal)
+            stage = "PLAYBACK_RESOLVE_BEGIN",
+            track_id = trackId
+        }));
+
+        try
+        {
+            await EnsurePlaybackSessionAsync(cancellationToken).ConfigureAwait(false);
+            string lastError = "Qobuz не вернул доступный аудиопоток.";
+
+            // Qobuz lossless format IDs: 27 (Hi-Res up to 192 kHz), 7 (Hi-Res up to 96 kHz), 6 (CD FLAC).
+            // Do not silently downgrade playback to MP3.
+            foreach (int formatId in new[] { 27, 7, 6 })
             {
-                ["format_id"] = formatId.ToString(CultureInfo.InvariantCulture),
-                ["intent"] = "stream",
-                ["track_id"] = trackId.ToString(CultureInfo.InvariantCulture)
-            };
-            string signature = CreateSignature("fileurl", signatureParameters, timestamp);
-            using var request = CreateRequest(HttpMethod.Get, "file/url", new Dictionary<string, string>
-            {
-                ["track_id"] = trackId.ToString(CultureInfo.InvariantCulture),
-                ["format_id"] = formatId.ToString(CultureInfo.InvariantCulture),
-                ["intent"] = "stream",
-                ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
-                ["request_sig"] = signature
-            });
-            request.Headers.TryAddWithoutValidation("X-Session-Id", _sessionId);
-            using HttpResponseMessage response = await _http.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                lastError = "Qobuz file/url HTTP " + (int)response.StatusCode + ": " + SafeApiMessage(json);
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                var signatureParameters = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["format_id"] = formatId.ToString(CultureInfo.InvariantCulture),
+                    ["intent"] = "stream",
+                    ["track_id"] = trackId.ToString(CultureInfo.InvariantCulture)
+                };
+                string signature = CreateSignature("fileurl", signatureParameters, timestamp);
+                using var request = CreateRequest(HttpMethod.Get, "file/url", new Dictionary<string, string>
+                {
+                    ["track_id"] = trackId.ToString(CultureInfo.InvariantCulture),
+                    ["format_id"] = formatId.ToString(CultureInfo.InvariantCulture),
+                    ["intent"] = "stream",
+                    ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
+                    ["request_sig"] = signature
+                });
+                request.Headers.TryAddWithoutValidation("X-Session-Id", _sessionId);
+
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    using HttpResponseMessage response = await _http.SendAsync(
+                        request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    timer.Stop();
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        lastError = "Qobuz file/url format " + formatId.ToString(CultureInfo.InvariantCulture) +
+                            " HTTP " + (int)response.StatusCode + ": " + SafeApiMessage(json);
+                        AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                        {
+                            stage = "FILE_URL_REJECTED",
+                            format_id = formatId,
+                            http_status = (int)response.StatusCode,
+                            response_bytes = Encoding.UTF8.GetByteCount(json),
+                            elapsed_ms = timer.ElapsedMilliseconds,
+                            api_error_message = SafeApiMessage(json)
+                        }));
+                        continue;
+                    }
+
+                    using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz file/url");
+                    JsonElement root = document.RootElement;
+                    string directUrl = FindString(root, "url");
+                    string template = FindString(root, "url_template");
+                    int segments = FindInt(root, "n_segments");
+                    string encryptedKey = FindString(root, "key");
+
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "FILE_URL_RESPONSE",
+                        format_id = formatId,
+                        http_status = (int)response.StatusCode,
+                        response_bytes = Encoding.UTF8.GetByteCount(json),
+                        elapsed_ms = timer.ElapsedMilliseconds,
+                        direct_url_present = directUrl.Length > 0,
+                        url_template_present = template.Length > 0,
+                        segment_count = segments,
+                        track_key_present = encryptedKey.Length > 0,
+                        session_infos_present = _sessionInfos.Length > 0
+                    }));
+
+                    if (directUrl.Length == 0 && (template.Length == 0 || segments <= 0))
+                    {
+                        lastError = "Qobuz file/url вернул ответ без url и без сегментированного потока.";
+                        continue;
+                    }
+
+                    byte[]? key = null;
+                    if (encryptedKey.Length > 0)
+                    {
+                        if (string.IsNullOrWhiteSpace(_sessionInfos))
+                            throw new InvalidDataException("Qobuz не вернул session infos для расшифровки ключа трека.");
+                        key = DeriveTrackKey(_sessionInfos, encryptedKey);
+                    }
+
+                    int sampleRate = FindInt(root, "sampling_rate");
+                    int bitDepth = FindInt(root, "bits_depth");
+                    if (bitDepth <= 0) bitDepth = FindInt(root, "bit_depth");
+                    int channels = FindInt(root, "n_channels");
+                    if (channels <= 0) channels = FindInt(root, "channels");
+                    if (channels <= 0) channels = 2;
+                    double duration = FindDouble(root, "duration");
+                    string mimeType = FindString(root, "mime_type");
+                    string blob = FindString(root, "blob");
+
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "PLAYBACK_DESCRIPTOR_READY",
+                        track_id = trackId,
+                        format_id = formatId,
+                        sample_rate = sampleRate,
+                        bit_depth = bitDepth,
+                        channels,
+                        duration_seconds = duration,
+                        direct_url_present = directUrl.Length > 0,
+                        segmented = template.Length > 0,
+                        segment_count = segments,
+                        encrypted_track_key_present = key is not null
+                    }));
+
+                    return new QobuzStreamDescriptor(
+                        directUrl, template, segments, key, sampleRate, bitDepth, channels,
+                        duration, mimeType, formatId, blob);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    timer.Stop();
+                    lastError = ex.Message;
+                    AppLog.WriteQobuz(JsonSerializer.Serialize(new
+                    {
+                        stage = "FILE_URL_ATTEMPT_FAILED",
+                        format_id = formatId,
+                        exception_type = ex.GetType().FullName,
+                        error_message = ex.Message,
+                        elapsed_ms = timer.ElapsedMilliseconds
+                    }));
+                }
             }
 
-            using JsonDocument document = JsonDocument.Parse(json);
-            JsonElement root = document.RootElement;
-            string directUrl = FindString(root, "url");
-            string template = FindString(root, "url_template");
-            int segments = FindInt(root, "n_segments");
-            if (directUrl.Length == 0 && (template.Length == 0 || segments <= 0))
-            {
-                lastError = "Qobuz file/url вернул ответ без url и без сегментированного потока.";
-                continue;
-            }
-
-            byte[]? key = null;
-            string encryptedKey = FindString(root, "key");
-            if (encryptedKey.Length > 0)
-            {
-                if (string.IsNullOrWhiteSpace(_sessionInfos))
-                    throw new InvalidDataException("Qobuz не вернул session infos для расшифровки ключа трека.");
-                key = DeriveTrackKey(_sessionInfos, encryptedKey);
-            }
-
-            int sampleRate = FindInt(root, "sampling_rate");
-            int bitDepth = FindInt(root, "bit_depth");
-            int channels = FindInt(root, "channels");
-            if (channels <= 0) channels = 2;
-            double duration = FindDouble(root, "duration");
-            string mimeType = FindString(root, "mime_type");
-            string blob = FindString(root, "blob");
-            return new QobuzStreamDescriptor(
-                directUrl, template, segments, key, sampleRate, bitDepth, channels,
-                duration, mimeType, formatId, blob);
+            throw new InvalidOperationException(lastError);
         }
-        throw new InvalidOperationException(lastError);
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "PLAYBACK_RESOLVE_FAILED",
+                track_id = trackId,
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message
+            }));
+            throw;
+        }
     }
 
     private async Task EnsurePlaybackSessionAsync(CancellationToken cancellationToken)
@@ -375,28 +464,57 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         if (_sessionId.Length > 0 && _sessionExpiresAt > DateTimeOffset.UtcNow.AddSeconds(60))
             return;
 
-        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        string signature = CreateSignature("sessionstart",
-            new Dictionary<string, string>(StringComparer.Ordinal) { ["profile"] = "qbz-1" }, timestamp);
-        using var request = CreateRequest(HttpMethod.Post, "session/start", new Dictionary<string, string>
+        AppLog.WriteQobuz("{\"stage\":\"SESSION_START_BEGIN\",\"profile\":\"qbz-1\"}");
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
         {
-            ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
-            ["request_sig"] = signature
-        });
-        request.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["profile"] = "qbz-1" });
-        using HttpResponseMessage response = await _http.SendAsync(
-            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz playback session");
-        JsonElement root = document.RootElement;
-        _sessionId = FindString(root, "session_id");
-        if (_sessionId.Length == 0)
-            throw new InvalidDataException("Qobuz session/start не вернул session_id.");
-        long expires = FindLong(root, "expires_at");
-        _sessionExpiresAt = expires > 0
-            ? DateTimeOffset.FromUnixTimeSeconds(expires)
-            : DateTimeOffset.UtcNow.AddHours(1);
-        _sessionInfos = FindString(root, "infos");
+            long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            string signature = CreateSignature("sessionstart",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["profile"] = "qbz-1" }, timestamp);
+            using var request = CreateRequest(HttpMethod.Post, "session/start", new Dictionary<string, string>
+            {
+                ["request_ts"] = timestamp.ToString(CultureInfo.InvariantCulture),
+                ["request_sig"] = signature
+            });
+            request.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["profile"] = "qbz-1" });
+            using HttpResponseMessage response = await _http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            timer.Stop();
+            using JsonDocument document = ParseSuccessfulResponse(response, json, "Qobuz playback session");
+            JsonElement root = document.RootElement;
+            _sessionId = FindString(root, "session_id");
+            if (_sessionId.Length == 0)
+                throw new InvalidDataException("Qobuz session/start не вернул session_id.");
+            long expires = FindLong(root, "expires_at");
+            _sessionExpiresAt = expires > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(expires)
+                : DateTimeOffset.UtcNow.AddHours(1);
+            _sessionInfos = FindString(root, "infos");
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SESSION_START_SUCCESS",
+                http_status = (int)response.StatusCode,
+                response_bytes = Encoding.UTF8.GetByteCount(json),
+                elapsed_ms = timer.ElapsedMilliseconds,
+                session_id_present = _sessionId.Length > 0,
+                session_infos_present = _sessionInfos.Length > 0,
+                expires_at_utc = _sessionExpiresAt.UtcDateTime
+            }));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            timer.Stop();
+            AppLog.WriteQobuz(JsonSerializer.Serialize(new
+            {
+                stage = "SESSION_START_FAILED",
+                exception_type = ex.GetType().FullName,
+                error_message = ex.Message,
+                elapsed_ms = timer.ElapsedMilliseconds
+            }));
+            throw;
+        }
     }
 
     private async Task<JsonDocument> SendGetAsync(
@@ -553,24 +671,42 @@ internal sealed class QobuzMusicLibraryService : IDisposable
         string[] keyParts = keyField.Split('.', 3);
         if (infosParts.Length != 2 || keyParts.Length != 3 || keyParts[0] != "qbz-1")
             throw new InvalidDataException("Qobuz вернул неизвестный формат ключа qbz-1.");
+
         byte[] salt = DecodeBase64Url(infosParts[0]);
         byte[] info = DecodeBase64Url(infosParts[1]);
         byte[] ikm = Convert.FromHexString(_appSecret);
         byte[] kek = HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, 16, salt, info);
         byte[] ciphertext = DecodeBase64Url(keyParts[1]);
         byte[] iv = DecodeBase64Url(keyParts[2]);
-        if (ciphertext.Length < 16 || iv.Length < 16)
+        if (ciphertext.Length == 0 || ciphertext.Length % 16 != 0 || iv.Length != 16)
             throw new InvalidDataException("Qobuz вернул неполные данные для ключа трека.");
-        using Aes aes = Aes.Create();
-        aes.Key = kek;
-        aes.IV = iv[..16];
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.None;
-        using ICryptoTransform decryptor = aes.CreateDecryptor();
-        byte[] unwrapped = decryptor.TransformFinalBlock(ciphertext, 0, ciphertext.Length);
-        if (unwrapped.Length < 16)
-            throw new InvalidDataException("Qobuz вернул слишком короткий ключ трека.");
-        return unwrapped[..16];
+
+        try
+        {
+            using Aes aes = Aes.Create();
+            aes.Key = kek;
+            aes.IV = iv;
+            aes.Mode = CipherMode.CBC;
+            // Qobuz qbz-1 wraps the 16-byte track key with PKCS#7 padding.
+            aes.Padding = PaddingMode.PKCS7;
+            using ICryptoTransform decryptor = aes.CreateDecryptor();
+            byte[] unwrapped = decryptor.TransformFinalBlock(ciphertext, 0, ciphertext.Length);
+            if (unwrapped.Length != 16)
+            {
+                CryptographicOperations.ZeroMemory(unwrapped);
+                throw new InvalidDataException("Qobuz вернул некорректную длину расшифрованного ключа трека.");
+            }
+            return unwrapped;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(salt);
+            CryptographicOperations.ZeroMemory(info);
+            CryptographicOperations.ZeroMemory(ikm);
+            CryptographicOperations.ZeroMemory(kek);
+            CryptographicOperations.ZeroMemory(ciphertext);
+            CryptographicOperations.ZeroMemory(iv);
+        }
     }
 
     private static byte[] DecodeBase64Url(string value)
