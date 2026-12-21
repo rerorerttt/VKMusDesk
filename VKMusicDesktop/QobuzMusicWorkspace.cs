@@ -168,7 +168,6 @@ internal sealed class QobuzMusicWorkspace : UserControl, IMusicWorkspaceSurface,
         _albums.MouseDoubleClick += async (_, _) => await OpenAlbumAsync();
         _favoriteAlbums.MouseDoubleClick += async (_, _) => await OpenFavoriteAlbumAsync();
         _playlists.MouseDoubleClick += async (_, _) => await OpenPlaylistAsync();
-        _ = RestoreSessionAsync();
     }
 
     private static ListBox CreateList()
