@@ -216,10 +216,10 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(
-        int limit = 100, CancellationToken cancellationToken = default)
+        int offset = 0, int limit = 100, CancellationToken cancellationToken = default)
     {
         using JsonDocument doc = await SendJsonAsync(HttpMethod.Get,
-            "/playlist/getUserPlaylists?limit=" + Math.Clamp(limit, 1, 500) + "&filter=all",
+            "/playlist/getUserPlaylists?limit=" + Math.Clamp(limit, 1, 500) + "&offset=" + Math.Max(0, offset),
             authenticated: true, cancellationToken: cancellationToken);
         JsonElement items = FindItems(doc.RootElement, "playlists");
         return ParsePlaylists(items);
@@ -429,11 +429,8 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 artist = string.Join(", ", artists.EnumerateArray().Select(x => ReadString(x, "name")).Where(x => x.Length > 0));
             if (id.Length == 0 || title.Length == 0) continue;
             string cover = "";
-            if (item.TryGetProperty("album", out JsonElement album) && album.TryGetProperty("image", out JsonElement image))
-            {
-                string imageId = image.ValueKind == JsonValueKind.String ? image.GetString() ?? "" : "";
-                if (imageId.Length > 0) cover = "https://static.qobuz.com/images/covers/" + imageId + "/600.jpg";
-            }
+            if (item.TryGetProperty("album", out JsonElement album))
+                cover = ReadImageUrl(album);
             result.Add(new VkMusicTrack(id, _userId, title, artist,
                 ReadDouble(item, "duration", 0), cover));
         }
@@ -449,9 +446,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             string id = ReadString(item, "id"), title = ReadString(item, "title");
             if (id.Length == 0 || title.Length == 0) continue;
             string artist = item.TryGetProperty("artist", out JsonElement a) ? ReadString(a, "name") : "";
-            string cover = "";
-            if (item.TryGetProperty("image", out JsonElement image) && image.ValueKind == JsonValueKind.String)
-                cover = "https://static.qobuz.com/images/covers/" + image.GetString() + "/600.jpg";
+            string cover = ReadImageUrl(item);
             int count = item.TryGetProperty("tracks_count", out _) ? ReadInt(item, "tracks_count", 0) : 0;
             result.Add(new VkMusicPlaylist(id, _userId, title, "", cover, count, IsAlbum: true, Artist: artist));
         }
@@ -473,6 +468,21 @@ internal sealed class QobuzMusicLibraryService : IDisposable
                 ReadString(item, "description"), cover, ReadInt(item, "tracks_count", 0)));
         }
         return result;
+    }
+
+
+    private static string ReadImageUrl(JsonElement item)
+    {
+        if (!item.TryGetProperty("image", out JsonElement image)) return "";
+        if (image.ValueKind == JsonValueKind.String) return image.GetString() ?? "";
+        if (image.ValueKind != JsonValueKind.Object) return "";
+        foreach (string key in new[] { "large", "extralarge", "mega", "medium", "small", "thumbnail" })
+            if (image.TryGetProperty(key, out JsonElement value) &&
+                value.ValueKind == JsonValueKind.String &&
+                Uri.TryCreate(value.GetString(), UriKind.Absolute, out Uri? uri) &&
+                uri.Scheme == Uri.UriSchemeHttps)
+                return uri.ToString();
+        return "";
     }
 
     private static string ReadString(JsonElement element, params string[] names)
