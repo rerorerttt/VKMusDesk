@@ -22,7 +22,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     private readonly HttpClient _http;
     private readonly List<string> _signingSecrets = new();
     private readonly SemaphoreSlim _sessionGate = new(1, 1);
-    private readonly QobuzCmafStreamServer _cmafStreamServer = new();
+    private QobuzCmafStreamServer? _cmafStreamServer;
     private string _appId = "";
     private string _userToken = "";
     private string _userId = "";
@@ -62,6 +62,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
     public bool IsAuthenticated => !string.IsNullOrWhiteSpace(_userToken);
     public string UserId => _userId;
     public string AppId => _appId;
+    public string UserToken => _userToken;
 
     public void SetUserToken(string token)
     {
@@ -262,6 +263,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
             return track with { StreamUrl = stream.DirectUrl, StreamCodec = stream.MimeType };
         }
 
+        _cmafStreamServer ??= new QobuzCmafStreamServer();
         string localUrl = await _cmafStreamServer.RegisterAsync(stream, cancellationToken);
         return track with { StreamUrl = localUrl, StreamCodec = "flac" };
     }
@@ -541,7 +543,7 @@ internal sealed class QobuzMusicLibraryService : IDisposable
 
     public void Dispose()
     {
-        _cmafStreamServer.Dispose();
+        _cmafStreamServer?.Dispose();
         _sessionGate.Dispose();
         _http.Dispose();
     }
