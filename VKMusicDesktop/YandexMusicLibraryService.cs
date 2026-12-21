@@ -13,8 +13,8 @@ namespace VKMusicDesktop;
 internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposable
 {
     private const string ApiBase = "https://api.music.yandex.net";
-    private const string FileInfoSecret = "7tvSmFbyf5hJnIHhCimDDD";
-    private const string FileInfoCodecs = "flac,flac-mp4,mp3,aac,he-aac,aac-mp4";
+    private const string FileInfoSecret = "kzqU4XhfCaY6B6JTHODeq5";
+    private const string FileInfoCodecs = "flac,aac,he-aac,mp3,flac-mp4,aac-mp4,he-aac-mp4";
     private const string DesktopClientHeader = "YandexMusicDesktopAppWindows/5.13.2";
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
@@ -122,14 +122,14 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         string[] slice = ids.Distinct(StringComparer.Ordinal).Skip(start).Take(Math.Clamp(pageSize, 1, 200)).ToArray();
         if (slice.Length == 0) return Array.Empty<VkMusicTrack>();
         using JsonDocument tracks = await SendAsync(HttpMethod.Get,
-            "/tracks?trackIds=" + Uri.EscapeDataString(string.Join(",", slice)), ct: ct);
+            "/tracks?trackIds=" + Uri.EscapeDataString(string.Join(",", slice)) + "&removeDuplicates=false&withProgress=true", ct: ct);
         return ParseTracks(GetResult(tracks.RootElement));
     }
 
     public async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(string playlistId, string ownerId, CancellationToken ct = default)
     {
         using JsonDocument doc = await SendAsync(HttpMethod.Get,
-            $"/users/{Uri.EscapeDataString(ownerId)}/playlists/{Uri.EscapeDataString(playlistId)}?resumeStream=false&richTracks=true", ct: ct);
+            $"/playlist/{Uri.EscapeDataString(string.IsNullOrWhiteSpace(ownerId) ? playlistId : ownerId + ":" + playlistId)}?resumeStream=false&richTracks=false", ct: ct);
         return ParseTracks(GetResult(doc.RootElement));
     }
 
@@ -179,7 +179,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
     {
-        const string transport = "raw";
+        const string transport = "encraw";
         string lastError = "";
         foreach (string quality in new[] { "lossless", "nq", "lq" })
         {
@@ -191,7 +191,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             string query = $"ts={ts}&trackId={Uri.EscapeDataString(track.Id)}{albumParameter}&quality={quality}&codecs={Uri.EscapeDataString(FileInfoCodecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
             try
             {
-                using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct, clientHeader: WebClientHeader, webRequest: true);
+                using JsonDocument doc = await SendAsync(HttpMethod.Get, "/get-file-info?" + query, ct: ct, clientHeader: DesktopClientHeader, webRequest: false);
                 JsonElement result = GetResult(doc.RootElement);
                 string responseTrackId = FindString(result, "trackId");
                 if (!string.IsNullOrWhiteSpace(responseTrackId) &&
@@ -346,8 +346,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<string> AddTrackToMyMusicAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
-        await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/add",
-            new { trackIds = new[] { track.Id } }, cancellationToken);
+        await SendAsync(HttpMethod.Post,
+            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/add?trackId={Uri.EscapeDataString(track.Id)}",
+            new { }, cancellationToken);
         return track.Id;
     }
 
@@ -355,8 +356,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(cancellationToken);
         string id = savedCopyIdentity.Contains('_') ? savedCopyIdentity[(savedCopyIdentity.LastIndexOf('_') + 1)..] : savedCopyIdentity;
-        await SendAsync(HttpMethod.Post, $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/remove",
-            new { trackIds = new[] { id } }, cancellationToken);
+        await SendAsync(HttpMethod.Post,
+            $"/users/{Uri.EscapeDataString(_uid)}/likes/tracks/remove?trackId={Uri.EscapeDataString(id)}",
+            new { }, cancellationToken);
     }
 
     public async Task TogglePlaylistInMyMusicAsync(VkMusicPlaylist playlist, bool currentlySaved, CancellationToken cancellationToken = default)
