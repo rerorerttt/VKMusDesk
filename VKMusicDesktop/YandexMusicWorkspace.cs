@@ -731,7 +731,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var my = MakeNavButton("Моя музыка");
         my.Click += async (_, _) => await LoadMyMusicAsync();
         Grid.SetColumn(my, 0); grid.Children.Add(my);
-        var playlists = MakeNavButton(hasProviderAlbums ? "Моя коллекция" : "Плейлисты");
+        var playlists = MakeNavButton(hasProviderAlbums ? "Альбомы" : "Плейлисты");
         playlists.Click += async (_, _) =>
         {
             if (hasProviderAlbums) await LoadMyAlbumsAsync();
@@ -2517,7 +2517,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         await RunLoadAsync(async () =>
         {
             IReadOnlyList<VkMusicPlaylist> albums = await _library.GetMyAlbumsAsync(count: 1000);
-            ShowPlaylists(albums, true, "Альбомы и плейлисты моей коллекции");
+            ShowPlaylists(albums, true, "Альбомы");
         }, "Загрузка альбомов коллекции…");
     }
 

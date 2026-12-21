@@ -1372,8 +1372,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             items = ParsePlaylists(GetResult(collection.RootElement))
                 .Select(item => item with
                 {
-                    IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id),
-                    IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
+                    IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id)
                 }).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1390,8 +1389,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 items = ParsePlaylists(GetResult(owned.RootElement))
                     .Select(item => item with
                     {
-                        IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id),
-                        IsOwned = string.Equals(item.OwnerId, _uid, StringComparison.Ordinal)
+                        IsSaved = likedPlaylistKeys.Contains(item.OwnerId + "_" + item.Id)
                     }).ToList();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1440,13 +1438,12 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add(ex.Message); }
 
-        // The collection endpoint returns both playlists created by the user
-        // and playlists saved from other users. Keep both in the visible collection;
-        // IsSaved and IsOwned remain separate UI states.
+        // Playlists liked by the user and playlists created by the user belong
+        // to the same visible "Albums" collection in this workspace.
         try
         {
             var playlistPage = await GetMyPlaylistsPageAsync(0, 1000, cancellationToken);
-            items.AddRange(playlistPage.Items);
+            items.AddRange(playlistPage.Items.Where(playlist => playlist.IsSaved));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1477,12 +1474,11 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             .Select(group => group.OrderByDescending(item => item.IsSaved).First())
             .ToArray();
 
-        Diagnostic("ALBUM_COLLECTION_PARSED", "likes/albums + presaves + owned/saved playlists", new
+        Diagnostic("ALBUM_COLLECTION_PARSED", "likes/albums + presaves + playlists", new
         {
             raw_parsed_count = items.Count,
             unique_count = unique.Length,
             saved_count = unique.Count(item => item.IsSaved),
-            owned_playlist_count = unique.Count(item => !item.IsAlbum && item.IsOwned),
             albums = unique.Take(100).Select(item => new
             {
                 item.Id, item.OwnerId, item.Title, item.Artist, item.IsAlbum, item.IsSaved
