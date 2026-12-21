@@ -2942,6 +2942,8 @@ internal class VkMusicWorkspace : UserControl
         try
         {
             BeginSimilarWarmup(_artistMixQueue[index]);
+            if (_providerFeedback is not null)
+                await _providerFeedback(_artistMixQueue[index], "trackStarted");
             await _playTrack(_artistMixQueue[index]);
             RegisterPlaybackTrackIdentity(_artistMixQueue[index]);
             RecordPlaybackHistory(_artistMixQueue[index]);
@@ -2955,9 +2957,11 @@ internal class VkMusicWorkspace : UserControl
         }
     }
 
-    private async Task AdvanceArtistMixQueueAfterEndAsync()
+    private async Task AdvanceArtistMixQueueAfterEndAsync(bool skipped = false)
     {
         if (_loadingArtistMixTrack || !_isArtistMixMode) return;
+        if (_providerFeedback is not null && _artistMixQueueIndex >= 0 && _artistMixQueueIndex < _artistMixQueue.Count)
+            await _providerFeedback(_artistMixQueue[_artistMixQueueIndex], skipped ? "skip" : "trackFinished");
         _loadingArtistMixTrack = true;
         try
         {
@@ -4998,10 +5002,15 @@ internal class VkMusicWorkspace : UserControl
         {
             if (direction < 0)
             {
-                if (_artistMixQueueIndex > 0) await PlayArtistMixAtAsync(_artistMixQueueIndex - 1);
+                if (_artistMixQueueIndex > 0)
+                {
+                    if (_providerFeedback is not null && _artistMixQueueIndex < _artistMixQueue.Count)
+                        await _providerFeedback(_artistMixQueue[_artistMixQueueIndex], "skip");
+                    await PlayArtistMixAtAsync(_artistMixQueueIndex - 1);
+                }
                 return;
             }
-            await AdvanceArtistMixQueueAfterEndAsync();
+            await AdvanceArtistMixQueueAfterEndAsync(skipped: true);
             return;
         }
         if (_isSimilarMode && _similarQueue.Count > 0)
