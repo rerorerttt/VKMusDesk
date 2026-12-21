@@ -12,11 +12,11 @@ using System.Reflection;
 
 [assembly: System.Reflection.AssemblyCompanyAttribute("VKMusicDesktop")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
-[assembly: System.Reflection.AssemblyFileVersionAttribute("0.2.43.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.2.43+63252cba3f01c2242de748eb59cc2be4600ec36c")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("0.2.46.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.2.46+aeb86b969611d8766eaa56f31ee0e980a0623760")]
 [assembly: System.Reflection.AssemblyProductAttribute("VKMusicDesktop")]
 [assembly: System.Reflection.AssemblyTitleAttribute("VKMusicDesktop")]
-[assembly: System.Reflection.AssemblyVersionAttribute("0.2.43.0")]
+[assembly: System.Reflection.AssemblyVersionAttribute("0.2.46.0")]
 [assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows10.0.17763.0")]
 [assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows10.0.17763.0")]
 
