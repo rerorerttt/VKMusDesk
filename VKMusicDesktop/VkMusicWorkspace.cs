@@ -1915,7 +1915,7 @@ internal class VkMusicWorkspace : UserControl
             Math.Round(track.Duration).ToString(CultureInfo.InvariantCulture));
     }
 
-    private static string TrackIdentity(VkMusicTrack track) => TrackIdentity(track) +
+    private static string TrackIdentity(VkMusicTrack track) => track.OwnerId + "_" + track.Id +
         (string.Equals(track.OwnerId, "yandex", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(track.ContextId)
             ? "_" + track.ContextId : "");
 
@@ -2344,7 +2344,7 @@ internal class VkMusicWorkspace : UserControl
             const int firstPage = MyPlaylistPageSize;
             var firstResult = await _library.GetMyPlaylistsPageAsync(count: firstPage);
             IReadOnlyList<VkMusicPlaylist> playlists = firstResult.Items;
-            foreach (var playlist in playlists) _myPlaylistKeys.Add(TrackIdentity(playlist));
+            foreach (var playlist in playlists) _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             ShowPlaylists(playlists, false);
             _playlistPageOffset = Math.Max(firstResult.RawCount, playlists.Count);
             // VK can return fewer parsed records than requested. Keep paging while
@@ -3315,9 +3315,9 @@ internal class VkMusicWorkspace : UserControl
 
             _playlistPageOffset += consumed;
             foreach (var playlist in page)
-                _myPlaylistKeys.Add(TrackIdentity(playlist));
+                _myPlaylistKeys.Add(playlist.OwnerId + "_" + playlist.Id);
             var unseen = page
-                .Where(item => _loadedPlaylistKeys.Add(TrackIdentity(item)))
+                .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
                 .ToArray();
             // A short parsed page is not proof of the end. The next empty page confirms it.
             _hasMorePlaylistPages = true;
@@ -3626,7 +3626,7 @@ internal class VkMusicWorkspace : UserControl
 
     private void RegisterPlaylistSaveButton(VkMusicPlaylist playlist, Button button)
     {
-        string key = TrackIdentity(playlist);
+        string key = playlist.OwnerId + "_" + playlist.Id;
         if (!_playlistSaveButtons.TryGetValue(key, out List<Button>? buttons))
             _playlistSaveButtons[key] = buttons = new List<Button>();
         buttons.Add(button);
@@ -4314,7 +4314,7 @@ internal class VkMusicWorkspace : UserControl
             VerticalAlignment = VerticalAlignment.Center
         };
         titleLine.Children.Add(playlistTitle);
-        bool playlistSaved = _myPlaylistKeys.Contains(TrackIdentity(playlist));
+        bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
         var savePlaylistButton = new Button
         {
             Content = CreateCenteredActionGlyph(playlistSaved ? "×" : "+", 21, FontWeights.Light),
@@ -4330,7 +4330,7 @@ internal class VkMusicWorkspace : UserControl
         RegisterPlaylistSaveButton(playlist, savePlaylistButton);
         savePlaylistButton.MouseEnter += (_, _) => savePlaylistButton.Foreground = Brush("#FFFFFF");
         savePlaylistButton.MouseLeave += (_, _) =>
-            savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(TrackIdentity(playlist)) ? "#F5F5F5" : "#A1A1A1");
+            savePlaylistButton.Foreground = Brush(_myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id) ? "#F5F5F5" : "#A1A1A1");
         savePlaylistButton.Click += async (_, e) =>
         {
             e.Handled = true;
@@ -4858,7 +4858,7 @@ internal class VkMusicWorkspace : UserControl
         _playlistWrapHost = wrap;
         _content.Children.Add(wrap);
         VkMusicPlaylist[] snapshot = playlists
-            .Where(item => _loadedPlaylistKeys.Add(TrackIdentity(item)))
+            .Where(item => _loadedPlaylistKeys.Add(item.OwnerId + "_" + item.Id))
             .ToArray();
         _playlistCatalogItems.AddRange(snapshot);
         // Keep the complete catalog data, but create only enough WPF cards to
