@@ -205,17 +205,24 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             ["type"] = type,
             ["timestamp"] = DateTimeOffset.UtcNow.ToString("O")
         };
-        if (string.Equals(type, "radioStarted", StringComparison.Ordinal))
+        bool radioStarted = string.Equals(type, "radioStarted", StringComparison.Ordinal);
+        if (radioStarted)
             ev["from"] = _activeStationSeed;
         else
         {
             ev["trackId"] = trackId;
-            if (string.Equals(type, "trackFinished", StringComparison.Ordinal))
+            if (string.Equals(type, "trackFinished", StringComparison.Ordinal) ||
+                string.Equals(type, "skip", StringComparison.Ordinal))
                 ev["totalPlayedSeconds"] = Math.Max(0, playedSeconds);
         }
+
+        var payload = new Dictionary<string, object?> { ["event"] = ev };
+        // Yandex explicitly requires batchId to be omitted for radioStarted.
+        if (!radioStarted && !string.IsNullOrWhiteSpace(_batchId))
+            payload["batchId"] = _batchId;
         await SendAsync(HttpMethod.Post,
             "/rotor/session/" + Uri.EscapeDataString(_sessionId) + "/feedback",
-            new { @event = ev, batchId = _batchId }, ct);
+            payload, ct);
     }
 
     public async Task<VkMusicTrack> ResolveDirectStreamAsync(VkMusicTrack track, CancellationToken ct = default)
