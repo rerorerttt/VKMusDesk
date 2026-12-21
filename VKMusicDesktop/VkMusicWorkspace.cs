@@ -599,6 +599,9 @@ internal class VkMusicWorkspace : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal);
+        if (hasProviderAlbums)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var my = MakeNavButton("Моя музыка");
@@ -613,10 +616,18 @@ internal class VkMusicWorkspace : UserControl
         var history = MakeNavButton("История");
         history.Click += async (_, _) => await LoadHistoryAsync();
         Grid.SetColumn(history, 3); grid.Children.Add(history);
+        int backColumn = 4;
+        if (hasProviderAlbums)
+        {
+            var albums = MakeNavButton("Альбомы");
+            albums.Click += async (_, _) => await LoadMyAlbumsAsync();
+            Grid.SetColumn(albums, 4); grid.Children.Add(albums);
+            backColumn = 5;
+        }
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
-        Grid.SetColumn(back, 4); grid.Children.Add(back);
+        Grid.SetColumn(back, backColumn); grid.Children.Add(back);
 
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
@@ -2345,6 +2356,32 @@ internal class VkMusicWorkspace : UserControl
             if (_hasMorePlaylistPages)
                 _ = Dispatcher.BeginInvoke(new Action(() => _ = LoadNextPlaylistPageAsync()), DispatcherPriority.Background);
         }, "Загрузка плейлистов…");
+    }
+
+    private async Task LoadMyAlbumsAsync()
+    {
+        _artistMixSelectionGeneration++;
+        _isArtistMixMode = false;
+        _activeArtistMix = null;
+        _artistMixPrefetchTask = null;
+        UpdateSimilarSaveButton();
+        _catalogBackStack.Clear();
+        ResetPlaylistCatalog();
+        _isHistoryView = false;
+        _isMyMusicView = false;
+        _isMyPlaylistsView = false;
+        _isArtistMixCatalogView = false;
+        _newsFeedHost = null;
+        _newsFeedHasMorePages = false;
+        _hasMoreTrackPages = false;
+        _hasMorePlaylistPages = false;
+        _openedPlaylist = null;
+        _backButton.Visibility = Visibility.Collapsed;
+        await RunLoadAsync(async () =>
+        {
+            IReadOnlyList<VkMusicPlaylist> albums = await _library.GetMyAlbumsAsync(count: 500);
+            ShowPlaylists(albums, true, "Альбомы моей коллекции");
+        }, "Загрузка альбомов коллекции…");
     }
 
     private async Task PreloadArtistMixesAsync()
