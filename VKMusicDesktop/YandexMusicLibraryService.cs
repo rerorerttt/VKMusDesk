@@ -472,8 +472,15 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     {
         if (string.IsNullOrWhiteSpace(_uid)) await ConnectAsync(ct);
         string waveSeed = string.IsNullOrWhiteSpace(seed) ? "user:onyourwave" : seed.Trim();
+        string[] waveSeeds = waveSeed.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (waveSeeds.Length == 0) waveSeeds = new[] { "user:onyourwave" };
+        // A track-tuned My Wave combines the user's personalized seed with the selected track.
+        _sessionId = "";
+        _batchId = "";
+        _waveQueueIds.Clear();
         using JsonDocument doc = await SendAsync(HttpMethod.Post, "/rotor/session/new",
-            new { seeds = new[] { waveSeed }, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, ct, clientHeader: DesktopClientHeader);
+            new { seeds = waveSeeds, includeTracksInResponse = true, includeWaveModel = true, interactive = true }, ct, clientHeader: DesktopClientHeader);
         JsonElement result = GetResult(doc.RootElement);
         _sessionId = FindString(result, "radioSessionId", "radio_session_id");
         _batchId = FindString(result, "batchId", "batch_id");
@@ -488,7 +495,13 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         _waveQueueIds.AddRange(tracks.Select(GetRotorQueueId));
         _activeStationSeed = waveSeed;
         if (tracks.Count > 0 && !string.IsNullOrWhiteSpace(_sessionId))
-            await SendWaveFeedbackAsync("radioStarted", tracks[0].Id, 0, ct);
+        {
+            try { await SendWaveFeedbackAsync("radioStarted", tracks[0].Id, 0, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Diagnostic("MY_WAVE_RADIO_STARTED_FEEDBACK_FAILED", "/rotor/session/{id}/feedback", new { error = ex.Message });
+            }
+        }
         return tracks;
     }
 
@@ -1195,10 +1208,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
         IReadOnlyList<VkMusicTrack> page;
         if (offset <= 0 || string.IsNullOrWhiteSpace(_sessionId))
         {
-            string seed = !string.IsNullOrWhiteSpace(sourceTrack.RadioSeed)
-                ? sourceTrack.RadioSeed
-                : "track:" + sourceTrack.Id;
-            page = await StartWaveAsync(cancellationToken, seed);
+            string trackSeed = "track:" + sourceTrack.Id;
+            // This is the real Yandex My Wave tuned by a selected track, not a standalone track radio.
+            page = await StartWaveAsync(cancellationToken, "user:onyourwave|" + trackSeed);
         }
         else
             page = await GetNextWaveBatchAsync(_waveQueueIds, cancellationToken);
@@ -1210,7 +1222,7 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
     public async Task<VkMusicRecommendationPage> GetFilteredRecommendationsAsync(VkMusicTrack sourceTrack, int offset = 0, int count = 100, CancellationToken cancellationToken = default, string? diagnosticOperationId = null)
     {
         var tracks = await GetRecommendationsAsync(sourceTrack, offset, count, cancellationToken, diagnosticOperationId);
-        return new VkMusicRecommendationPage(tracks, tracks.Count, 0, "Yandex My Wave");
+        return new VkMusicRecommendationPage(tracks, tracks.Count, 0, "Моя волна по треку");
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetMyPlaylistsAsync(int offset = 0, int count = 200, CancellationToken cancellationToken = default, string filters = "") =>
