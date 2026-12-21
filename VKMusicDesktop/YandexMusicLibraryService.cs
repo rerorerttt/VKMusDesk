@@ -166,9 +166,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
             throw;
         }
-        using (response)
         timer.Stop();
         DiagnosticApiResponse("POST", path, response, json, timer.ElapsedMilliseconds);
+        response.Dispose();
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
@@ -210,9 +210,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
             throw;
         }
-        using (response)
         timer.Stop();
         DiagnosticApiResponse("POST", "/tracks", response, json, timer.ElapsedMilliseconds);
+        response.Dispose();
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
@@ -260,9 +260,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
             throw;
         }
-        using (response)
         timer.Stop();
         DiagnosticApiResponse(method.Method, path, response, json, timer.ElapsedMilliseconds);
+        response.Dispose();
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
@@ -696,9 +696,9 @@ internal sealed class YandexMusicLibraryService : IMusicLibraryService, IDisposa
             Diagnostic("API_TRANSPORT_FAILURE", path, new { exception = ex.ToString() });
             throw;
         }
-        using (response)
         timer.Stop();
         DiagnosticApiResponse("GET", path, response, json, timer.ElapsedMilliseconds);
+        response.Dispose();
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Яндекс API: HTTP {(int)response.StatusCode} — {ExtractError(json)}");
         JsonDocument document = JsonDocument.Parse(json);
