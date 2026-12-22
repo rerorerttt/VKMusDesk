@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Divider
 import androidx.compose.material3.DrawerValue
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -76,10 +79,6 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.yandex.authsdk.YandexAuthException
-import com.yandex.authsdk.YandexAuthLoginOptions
-import com.yandex.authsdk.YandexAuthOptions
-import com.yandex.authsdk.YandexAuthSdk
 
 private data class LocalTrack(val uri: Uri, val title: String)
 
@@ -89,7 +88,8 @@ class MainActivity : ComponentActivity() {
     private val localTracks = mutableStateListOf<LocalTrack>()
     private var pendingPlayIndex = -1
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
-    private lateinit var yandexSdk: YandexAuthSdk
+    private var yandexAuthOpen by mutableStateOf(false)
+    private var yandexAuthWebView: WebView? = null
     private lateinit var tokenStore: SecureTokenStore
     private var yandexToken by mutableStateOf<String?>(null)
     private var yandexApi: YandexMusicApi? = null
@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var vkWebView: WebView
     private lateinit var vkApi: VkMusicApi
     private var vkConnected by mutableStateOf(false)
+    private var vkAuthOpen by mutableStateOf(false)
     private var vkError by mutableStateOf("")
     private var vkLoading by mutableStateOf(false)
     private val vkTracks = mutableStateListOf<VkTrack>()
@@ -109,25 +110,10 @@ class MainActivity : ComponentActivity() {
     private val yandexTracks = mutableStateListOf<YandexTrack>()
     private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
-    private val yandexLoginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        try {
-            val authToken = yandexSdk.extractToken(result.resultCode, result.data)
-            val token = authToken?.value
-            if (token.isNullOrBlank()) {
-                yandexError = "Вход в Яндекс не завершён. Повторите авторизацию."
-            } else {
-                saveYandexToken(token)
-            }
-        } catch (_: YandexAuthException) {
-            yandexError = "Не удалось выполнить вход в Яндекс."
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = SecureTokenStore(this)
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
-        yandexSdk = YandexAuthSdk(this, YandexAuthOptions(this, false))
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
             settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
@@ -138,13 +124,13 @@ class MainActivity : ComponentActivity() {
             settings.mediaPlaybackRequiresUserGesture = false
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = WebViewClient()
-            loadUrl("https://vk.com/audio")
         }
         vkApi = VkMusicApi(vkWebView)
         lifecycleScope.launch {
             while (true) {
                 vkConnected = runCatching { vkApi.isReady() }.getOrDefault(false)
-                delay(1200)
+                if (vkConnected) vkAuthOpen = false
+                delay(700)
             }
         }
         yandexToken = tokenStore.read()
@@ -182,9 +168,10 @@ class MainActivity : ComponentActivity() {
                 yandexTracks = yandexTracks,
                 yandexError = yandexError,
                 yandexLoading = yandexLoading,
-                onYandexLogin = {
-                    yandexLoginLauncher.launch(yandexSdk.createLoginIntent(YandexAuthLoginOptions.Builder().build()))
-                },
+                onYandexLogin = { openYandexLogin() },
+                yandexAuthOpen = yandexAuthOpen,
+                yandexAuthWebView = yandexAuthWebView,
+                onCloseYandexAuth = { closeYandexAuth() },
                 onYandexLogout = {
                     tokenStore.clear()
                     yandexToken = null
@@ -209,6 +196,9 @@ class MainActivity : ComponentActivity() {
                 vkError = vkError,
                 vkLoading = vkLoading,
                 vkWebView = vkWebView,
+                vkAuthOpen = vkAuthOpen,
+                onVkLogin = { openVkLogin() },
+                onCloseVkAuth = { vkAuthOpen = false },
                 onVkSearch = { searchVk(it) },
                 onPlayVkTrack = { playVkTrack(it) },
                 vkPlaylists = vkPlaylists,
@@ -348,6 +338,72 @@ class MainActivity : ComponentActivity() {
             .setArtworkUri(track.coverUrl.takeIf { it.startsWith("https://") }?.let(Uri::parse))
             .build()
         return MediaItem.Builder().setUri(streamUrl).setMediaMetadata(metadata).build()
+    }
+
+    private fun openVkLogin() {
+        vkError = ""
+        vkWebView.stopLoading()
+        vkWebView.loadUrl("https://vk.com/audio")
+        vkAuthOpen = true
+    }
+
+    private fun openYandexLogin() {
+        yandexError = ""
+        val webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            settings.setSupportMultipleWindows(false)
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    return request?.url?.toString()?.let(::captureYandexAuthResult) ?: false
+                }
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    if (url != null && captureYandexAuthResult(url)) view?.stopLoading()
+                }
+            }
+        }
+        yandexAuthWebView = webView
+        yandexAuthOpen = true
+        val authorizeUrl = Uri.parse("https://oauth.yandex.ru/authorize").buildUpon()
+            .appendQueryParameter("response_type", "token")
+            .appendQueryParameter("client_id", "23cabbbdc6cd418abb4b39c32c41195d")
+            .appendQueryParameter("redirect_uri", "https://oauth.yandex.ru/verification_code")
+            .appendQueryParameter("force_confirm", "yes")
+            .build()
+        webView.loadUrl(authorizeUrl.toString())
+    }
+
+    private fun captureYandexAuthResult(url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (!uri.host.orEmpty().endsWith("yandex.ru") || !uri.path.orEmpty().contains("verification_code")) return false
+        val fragment = uri.fragment.orEmpty()
+        if (fragment.isBlank()) return false
+        val parameters = Uri.parse("https://local.invalid/?$fragment")
+        val token = parameters.getQueryParameter("access_token")
+        val error = parameters.getQueryParameter("error")
+        runOnUiThread {
+            if (!token.isNullOrBlank()) {
+                saveYandexToken(token)
+                yandexError = ""
+            } else {
+                yandexError = "Яндекс не выдал токен авторизации: " + error.orEmpty().ifBlank { "неизвестная ошибка" }
+            }
+            closeYandexAuth()
+        }
+        return true
+    }
+
+    private fun closeYandexAuth() {
+        yandexAuthOpen = false
+        yandexAuthWebView?.let { webView ->
+            webView.stopLoading()
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }
+        yandexAuthWebView = null
     }
 
     private fun saveYandexToken(token: String) {
@@ -517,6 +573,9 @@ private fun MusDeskApp(
     onPlayTrack: (Int) -> Unit,
     yandexTokenPresent: Boolean,
     yandexAccount: String,
+    yandexAuthOpen: Boolean,
+    yandexAuthWebView: WebView?,
+    onCloseYandexAuth: () -> Unit,
     yandexTracks: List<YandexTrack>,
     yandexError: String,
     yandexLoading: Boolean,
@@ -535,6 +594,9 @@ private fun MusDeskApp(
     vkError: String,
     vkLoading: Boolean,
     vkWebView: WebView,
+    vkAuthOpen: Boolean,
+    onVkLogin: () -> Unit,
+    onCloseVkAuth: () -> Unit,
     onVkSearch: (String) -> Unit,
     onPlayVkTrack: (VkTrack) -> Unit,
     vkPlaylists: List<VkPlaylist>,
@@ -610,6 +672,9 @@ private fun MusDeskApp(
                                 YandexMusicPanel(
                                     connected = yandexTokenPresent,
                                     account = yandexAccount,
+                                    authOpen = yandexAuthOpen,
+                                    authWebView = yandexAuthWebView,
+                                    onCloseAuth = onCloseYandexAuth,
                                     tracks = yandexTracks,
                                     error = yandexError,
                                     loading = yandexLoading,
@@ -631,6 +696,9 @@ private fun MusDeskApp(
                                     error = vkError,
                                     loading = vkLoading,
                                     webView = vkWebView,
+                                    authOpen = vkAuthOpen,
+                                    onOpenAuth = onVkLogin,
+                                    onCloseAuth = onCloseVkAuth,
                                     onSearch = onVkSearch,
                                     onPlay = onPlayVkTrack,
                                     playlists = vkPlaylists,
@@ -681,6 +749,9 @@ private fun VkMusicPanel(
     error: String,
     loading: Boolean,
     webView: WebView,
+    authOpen: Boolean,
+    onOpenAuth: () -> Unit,
+    onCloseAuth: () -> Unit,
     onSearch: (String) -> Unit,
     onPlay: (VkTrack) -> Unit,
     playlists: List<VkPlaylist>,
@@ -703,12 +774,22 @@ private fun VkMusicPanel(
         }
         if (!connected) {
             Button(
-                onClick = { webView.loadUrl("https://vk.com/audio") },
+                onClick = onOpenAuth,
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Открыть вход VK") }
         }
-        AndroidView(factory = { _ -> webView }, modifier = Modifier.fillMaxWidth().height(if (connected) 1.dp else 320.dp))
+        if (authOpen) Dialog(onDismissRequest = onCloseAuth) {
+            Surface(color = Color(0xFF17191E), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Вход в VK", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = onCloseAuth) { Text("✕") }
+                    }
+                    AndroidView(factory = { webView }, modifier = Modifier.fillMaxWidth().height(560.dp))
+                }
+            }
+        }
         if (connected) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Поиск", "Моя музыка", "Коллекция").forEach { tab ->
@@ -796,6 +877,9 @@ private fun VkMusicPanel(
 private fun YandexMusicPanel(
     connected: Boolean,
     account: String,
+    authOpen: Boolean,
+    authWebView: WebView?,
+    onCloseAuth: () -> Unit,
     tracks: List<YandexTrack>,
     error: String,
     loading: Boolean,
@@ -824,8 +908,19 @@ private fun YandexMusicPanel(
             else Button(onClick = onLogin) { Text("Войти") }
         }
         if (!connected) {
-            Text("Вход выполняется через официальный Yandex Auth SDK. Токен хранится в Android Keystore.",
+            Text("Откроется стандартная страница Яндекс ID. После подтверждения доступа приложение сохранит токен.",
                 color = Color(0xFF9DA4B2), fontSize = 12.sp)
+            if (authOpen && authWebView != null) Dialog(onDismissRequest = onCloseAuth) {
+                Surface(color = Color(0xFF17191E), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Вход в Яндекс", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            IconButton(onClick = onCloseAuth) { Text("✕") }
+                        }
+                        AndroidView(factory = { authWebView }, modifier = Modifier.fillMaxWidth().height(560.dp))
+                    }
+                }
+            }
             return
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
