@@ -3763,7 +3763,11 @@ public partial class MainWindow : Window
                 _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (qobuzMusic ? "https://play.qobuz.com/" : yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
-                media.AddOption(":network-caching=" + (qobuzMusic || yandexMusic ? "250" : "800"));
+                // Yandex's previous 250 ms network queue made the audible response
+                // noticeably trail live volume/seek control changes on the Windows output.
+                // Keep a smaller queue for responsive controls while retaining a small
+                // safety buffer for ordinary CDN jitter.
+                media.AddOption(":network-caching=" + (yandexMusic ? "100" : qobuzMusic ? "250" : "800"));
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
@@ -4120,8 +4124,25 @@ public partial class MainWindow : Window
     private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
     private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
 
-    private double GetVkPlayerPositionSeconds() =>
-        _vkPlayerPositionSeconds + (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
+    private double GetVkPlayerPositionSeconds()
+    {
+        // For Yandex on the Windows/system output, use LibVLC's decoded media clock
+        // instead of the UI stopwatch. The stopwatch starts when Play() returns,
+        // which can be ahead of audible playback while the network queue is filling.
+        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
+            _vkTestPlayerOutputMode != "asio" && _vkTestMediaPlayer is { } yandexPlayer)
+        {
+            try
+            {
+                long mediaTime = yandexPlayer.Time;
+                if (mediaTime >= 0) return mediaTime / 1000d;
+            }
+            catch { }
+        }
+
+        return _vkPlayerPositionSeconds +
+            (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
+    }
 
     private static string FormatVkPlayerTime(double seconds)
     {
@@ -4299,9 +4320,18 @@ public partial class MainWindow : Window
             _ = SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
         else if (_vkTestMediaPlayer is not null)
         {
-            long length = _vkTestMediaPlayer.Length;
-            if (length <= 0) length = (long)(duration * 1000);
-            if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
+            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
+            {
+                // The Yandex library duration is the authoritative timeline. Do not
+                // scale it against LibVLC.Length, which may be provisional for CDN streams.
+                _vkTestMediaPlayer.Time = Math.Max(0, (long)Math.Round(targetSeconds * 1000d));
+            }
+            else
+            {
+                long length = _vkTestMediaPlayer.Length;
+                if (length <= 0) length = (long)(duration * 1000);
+                if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
+            }
         }
         _vkPlayerPositionSeconds = targetSeconds;
         if (_vkTestPaused) _vkPlaybackClock.Reset(); else _vkPlaybackClock.Restart();
