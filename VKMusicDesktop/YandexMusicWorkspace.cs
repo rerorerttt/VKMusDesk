@@ -5606,6 +5606,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             ? playlist.CoverUrl : playlist.FullCoverUrl;
         LoadCoverImage(_coverPreviewImage, fullCoverUrl, 0, playlist.CoverUrl);
         ExitCoverFullScreen();
+        // The overlay owns all pointer input while a cover is open.
+        // Disable the underlying track list itself so no routed or captured
+        // click can activate a row beneath a transparent/empty preview area.
+        _scrollViewer.IsHitTestVisible = false;
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
     }
@@ -5616,6 +5620,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         ExitCoverFullScreen();
         _coverPreviewTimer?.Stop();
         _coverPreviewOverlay.Visibility = Visibility.Collapsed;
+        _scrollViewer.IsHitTestVisible = true;
         if (_coverPreviewHeaderPanel is not null)
         {
             if (_coverPreviewHeaderPanel.Children.Contains(_playerPanel))
