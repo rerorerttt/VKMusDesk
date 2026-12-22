@@ -4604,7 +4604,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? "yandex" : track.ContextOwnerId,
                     ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? playlist.Title : track.ContextTitle,
                     ContextAccessKey = string.IsNullOrWhiteSpace(track.ContextAccessKey) ? playlist.AccessKey : track.ContextAccessKey,
-                    ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.IsAlbum : track.ContextIsAlbum
+                    ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.IsAlbum : track.ContextIsAlbum,
+                    CoverUrl = string.IsNullOrWhiteSpace(track.ContextId)
+                        ? (string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl)
+                        : track.CoverUrl
                 })
                 .ToList();
             if (playlist.TrackCount <= 0 && tracks.Count > 0)
