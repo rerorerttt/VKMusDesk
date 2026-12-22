@@ -39,11 +39,9 @@ dotnet publish "%PROJECT%" ^
     -c Release ^
     -r win-x64 ^
     --self-contained true ^
-    -p:PublishSingleFile=false ^
-    -p:CopyLocalLockFileAssemblies=true ^
-    -p:IncludeNativeLibrariesForSelfExtract=false ^
-    -p:DebugType=None ^
-    -p:DebugSymbols=false ^
+    -p:PublishSingleFile=true ^
+    -p:IncludeNativeLibrariesForSelfExtract=true ^
+    -p:EnableCompressionInSingleFile=true ^
     -o "%OUTPUT%"
 
 if errorlevel 1 (
@@ -62,25 +60,6 @@ if not exist "%OUTPUT%\VKMusicDesktop.exe" (
     exit /b 1
 )
 
-if not exist "%OUTPUT%\libvlc\win-x64\libvlc.dll" (
-    echo ERROR: libvlc.dll is missing from the publish folder!
-    echo Check the VideoLAN.LibVLC.Windows NuGet package restore.
-    pause
-    exit /b 1
-)
-
-if not exist "%OUTPUT%\libvlc\win-x64\libvlccore.dll" (
-    echo ERROR: libvlccore.dll is missing from the publish folder!
-    pause
-    exit /b 1
-)
-
-if not exist "%OUTPUT%\libvlc\win-x64\plugins" (
-    echo ERROR: LibVLC plugins folder is missing from the publish folder!
-    pause
-    exit /b 1
-)
-
 echo.
 echo ==========================================
 echo          BUILD SUCCESSFUL!
@@ -89,7 +68,7 @@ echo.
 echo Stable version:
 echo %OUTPUT%
 echo.
-echo Copy the ENTIRE publish folder, including libvlc and plugins.
+echo Copy the ENTIRE publish folder.
 echo Do not copy only the EXE.
 echo.
 

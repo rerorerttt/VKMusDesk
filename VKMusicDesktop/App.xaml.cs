@@ -22,8 +22,9 @@ internal static class AppLog
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VKMusicDesktop", "performance-log-enabled.txt");
     private static int _enabled = LoadEnabled() ? 1 : 0;
-    // Keep the diagnostic log beside the checked-out project as requested.
-    public static readonly string LogPath = Path.Combine(@"E:\GitHub\VKMusDesk", "VKMusDesk.log");
+    public static readonly string LogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusicDesktop", "VKMusDesk.log");
 
     public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
 
@@ -128,9 +129,10 @@ internal static class AppLog
         }
     }
 
-    public static void Write(string source, string details, bool force = false)
+    public static void Write(string source, string details)
     {
-        if ((!force && !IsEnabled) || !IsAllowedSource(source)) return;
+        // Keep only the end-to-end diagnostics needed to investigate playlist saving.
+        if (!IsEnabled || !IsAllowedSource(source)) return;
         bool mutexAcquired = false;
         try
         {
@@ -140,7 +142,7 @@ internal static class AppLog
 
             lock (Sync)
             {
-                if ((!force && !IsEnabled) || !IsAllowedSource(source)) return;
+                if (!IsEnabled || !IsAllowedSource(source)) return;
                 string? directory = Path.GetDirectoryName(LogPath);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= MaxLogBytes)

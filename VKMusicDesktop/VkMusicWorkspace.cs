@@ -563,10 +563,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var grid = new Grid { Margin = new Thickness(18, 9, 18, 9) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal);
-        const int navigationButtonColumns = 4;
-        for (int column = 0; column < navigationButtonColumns; column++)
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var my = MakeNavButton("Моя музыка");
@@ -582,10 +583,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var history = MakeNavButton("История");
         history.Click += async (_, _) => await LoadHistoryAsync();
         Grid.SetColumn(history, 2); grid.Children.Add(history);
+        int backColumn = 3;
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
-        Grid.SetColumn(back, 3); grid.Children.Add(back);
+        Grid.SetColumn(back, backColumn); grid.Children.Add(back);
 
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
@@ -1916,13 +1918,9 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // so every registered button can refresh to "+" after audio.delete.
     }
 
-    private string SavedTrackLinksPath(long userId)
-    {
-        return System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VKMusDesk", "saved-track-links-" +
-            userId.ToString(CultureInfo.InvariantCulture) + ".json");
-    }
+    private string SavedTrackLinksPath(long userId) => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusDesk", "saved-track-links-" + userId.ToString(CultureInfo.InvariantCulture) + ".json");
 
     private async Task LoadSavedTrackLinksAsync()
     {
@@ -4291,7 +4289,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand,
-            Visibility = Visibility.Visible,
             ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
         };
         RegisterPlaylistSaveButton(playlist, savePlaylistButton);
@@ -4997,7 +4994,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private async Task PlayAtAsync(int index)
     {
         if (index < 0 || index >= _queue.Count) return;
-
         _queueIndex = index;
         _currentPlaybackTrack = _queue[index];
         try

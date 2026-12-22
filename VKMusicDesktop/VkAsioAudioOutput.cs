@@ -88,7 +88,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             Stop();
-            _queue = CreateQueue(string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal) ? 512 : 96);
+            _queue = CreateQueue(
+                string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal) ||
+                string.Equals(sourceName, "Qobuz", StringComparison.Ordinal) ? 512 : 96);
             _streamUrl = streamUrl;
             _streamReferrer = string.IsNullOrWhiteSpace(referrer) ? "https://vk.com/" : referrer;
             _streamSourceName = string.IsNullOrWhiteSpace(sourceName) ? "VK" : sourceName;
@@ -200,6 +202,11 @@ internal sealed class VkAsioAudioOutput : IDisposable
         if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
         {
             await DecodeYandexWithLibVlcAsync(url, referrer, token).ConfigureAwait(false);
+            return;
+        }
+        if (string.Equals(sourceName, "Qobuz", StringComparison.Ordinal))
+        {
+            await DecodeYandexWithLibVlcAsync(url, referrer, token, preserveFloat32: true).ConfigureAwait(false);
             return;
         }
 
@@ -365,12 +372,20 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
-    private async Task DecodeYandexWithLibVlcAsync(string url, string referrer, CancellationToken token)
+    private async Task DecodeYandexWithLibVlcAsync(
+        string url, string referrer, CancellationToken token, bool preserveFloat32 = false)
     {
-        const string sourceName = "Яндекс Музыка";
-        void Diagnostic(string stage, object details) => YandexAsioDiagnostics.Write(stage, details);
-        void DiagnosticException(string stage, Exception exception, object details) =>
-            YandexAsioDiagnostics.WriteException(stage, exception, details);
+        string sourceName = preserveFloat32 ? "Qobuz" : "Яндекс Музыка";
+        void Diagnostic(string stage, object details)
+        {
+            if (preserveFloat32) AppLog.Write("ASIO", "QOBUZ_" + stage);
+            else YandexAsioDiagnostics.Write(stage, details);
+        }
+        void DiagnosticException(string stage, Exception exception, object details)
+        {
+            if (preserveFloat32) AppLog.Write("ASIO", "QOBUZ_" + stage + " " + exception.GetType().Name + ": " + exception.Message);
+            else YandexAsioDiagnostics.WriteException(stage, exception, details);
+        }
 
         LibVLC? libVlc = null;
         Media? media = null;
@@ -391,12 +406,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
             player = new LibVLCSharp.Shared.MediaPlayer(libVlc);
             _decoderPlayer = player;
             LibVLCSharp.Shared.MediaPlayer.LibVLCAudioPlayCb playCallback =
-                (data, samples, count, pts) => ReceiveLibVlcAudio(samples, count, pts, token);
+                (data, samples, count, pts) => ReceiveLibVlcAudio(samples, count, pts, token, preserveFloat32);
             LibVLCSharp.Shared.MediaPlayer.LibVLCAudioFlushCb flushCallback =
                 (_, _) => { if (!token.IsCancellationRequested) QueueCommand(-3); };
             LibVLCSharp.Shared.MediaPlayer.LibVLCAudioSetupCb setupCallback =
                 (ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels) =>
-                    ConfigureLibVlcAudio(ref opaque, ref format, ref rate, ref channels, token, formatReady);
+                    ConfigureLibVlcAudio(ref opaque, ref format, ref rate, ref channels, token, formatReady, preserveFloat32);
             player.SetAudioCallbacks(playCallback, null, null, flushCallback, null);
             player.SetAudioFormatCallback(setupCallback, null);
             Diagnostic("LIBVLC_AUDIO_CALLBACKS_REGISTERED", new
@@ -404,7 +419,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 generation = Volatile.Read(ref _generation),
                 source_rate_policy = "preserve",
                 channel_policy = "stereo-downmix",
-                pcm_callback_format = "S16N"
+                pcm_callback_format = preserveFloat32 ? "FL32" : "S16N"
             });
             player.EndReached += (_, _) =>
             {
@@ -428,7 +443,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             Diagnostic("LIBVLC_PLAY_RETURNED_TRUE", new { generation = Volatile.Read(ref _generation) });
 
             var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
-            if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
+            if (!preserveFloat32 && string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
             {
                 // Publish the decoded source format from the managed decode task,
                 // never from LibVLC's native setup callback.
@@ -437,7 +452,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             Diagnostic("PCM_FORMAT_ACCEPTED", new
             {
                 generation = Volatile.Read(ref _generation),
-                decoder_format = "S16N",
+                decoder_format = preserveFloat32 ? "FL32" : "S16N",
                 pipe_format = "FL32",
                 source_rate = pcmFormat.SampleRate,
                 source_channels = pcmFormat.SourceChannels,
@@ -452,7 +467,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             });
             StartHost(pcmFormat.SampleRate, 2, Volatile.Read(ref _generation));
             ReportStatus("ASIO_DECODER_READY decoder=LibVLC source=" + sourceName +
-                " sourceFormat=S16N-stereo pipeFormat=FL32-stereo");
+                " sourceFormat=" + (preserveFloat32 ? "FL32" : "S16N") + "-stereo pipeFormat=FL32-stereo");
             await completion.Task.ConfigureAwait(false);
             if (!token.IsCancellationRequested)
                 ReportStatus("ASIO_STREAM_ENDED");
@@ -502,7 +517,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
         ref uint rate,
         ref uint channels,
         CancellationToken token,
-        TaskCompletionSource<(int SampleRate, uint SourceChannels)> formatReady)
+        TaskCompletionSource<(int SampleRate, uint SourceChannels)> formatReady,
+        bool preserveFloat32)
     {
         uint sourceChannels = channels;
         uint sourceRate = rate;
@@ -512,6 +528,14 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (rate < 8000 || rate > 768000)
                 throw new InvalidDataException("LibVLC вернул неподдерживаемую частоту PCM: " + rate + " Hz.");
 
+            // Yandex keeps the verified native S16N callback contract. Qobuz requests
+            // FL32 so Hi-Res FLAC is not truncated to 16-bit PCM before the ASIO pipe.
+            if (preserveFloat32)
+            {
+                if (format == IntPtr.Zero)
+                    throw new InvalidDataException("LibVLC did not provide a PCM format buffer for Qobuz.");
+                Marshal.Copy(new byte[] { (byte)'F', (byte)'L', (byte)'3', (byte)'2' }, 0, format, 4);
+            }
             channels = 2;
             formatReady.TrySetResult(((int)sourceRate, sourceChannels));
             return 0;
@@ -524,15 +548,16 @@ internal sealed class VkAsioAudioOutput : IDisposable
     }
 
     private void ReceiveLibVlcAudio(
-        IntPtr samples, uint count, long pts, CancellationToken token)
+        IntPtr samples, uint count, long pts, CancellationToken token, bool preserveFloat32)
     {
         long callbackStarted = Stopwatch.GetTimestamp();
         try
         {
             if (samples == IntPtr.Zero || count == 0 || token.IsCancellationRequested) return;
 
-            // LibVLC count is the stereo frame count; Yandex uses the verified S16N path.
-            int bytesPerSample = sizeof(short);
+            // LibVLC count is the stereo frame count. Qobuz uses native FL32;
+            // Yandex retains its previously verified S16N path.
+            int bytesPerSample = preserveFloat32 ? sizeof(float) : sizeof(short);
             long sourceByteCount = (long)count * 2 * bytesPerSample;
             if (sourceByteCount <= 0 || sourceByteCount > 4 * 1024 * 1024)
                 throw new InvalidDataException("LibVLC вернул некорректный размер PCM-блока: " + sourceByteCount);
@@ -545,7 +570,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             // Copy only in the native callback. Conversion, metering and pipe I/O
             // happen on the managed writer thread.
             if (!_queue.Writer.TryWrite(new Packet(sourcePcm, 0, 0,
-                    Volatile.Read(ref _generation), IsPcm16: true)))
+                    Volatile.Read(ref _generation), IsPcm16: !preserveFloat32)))
                 Interlocked.Increment(ref _dropped);
 
             Interlocked.Add(ref _frames, count);
@@ -557,12 +582,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
         catch (Exception ex)
         {
             LastError = ex.ToString();
-            YandexAsioDiagnostics.WriteException("PCM_CALLBACK_FAILED", ex, new
-            {
-                generation = Volatile.Read(ref _generation),
-                callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
-                last_pts = Interlocked.Read(ref _yandexLastPts)
-            });
+            if (preserveFloat32)
+                AppLog.Write("ASIO", "QOBUZ_PCM_CALLBACK_FAILED " + ex.GetType().Name + ": " + ex.Message);
+            else
+                YandexAsioDiagnostics.WriteException("PCM_CALLBACK_FAILED", ex, new
+                {
+                    generation = Volatile.Read(ref _generation),
+                    callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
+                    last_pts = Interlocked.Read(ref _yandexLastPts)
+                });
             ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
         }
         finally
@@ -678,7 +706,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
         if (_host is not null || _pipe is not null)
         {
             StopHost();
-            _queue = CreateQueue(isYandex ? 512 : 96);
+            _queue = CreateQueue(isYandex ||
+                string.Equals(_streamSourceName, "Qobuz", StringComparison.Ordinal) ? 512 : 96);
         }
         _bufferTargetBytes = Math.Max(rate * channels * sizeof(float) / 2, 8192);
         _pipeName = "VKMusDesk_ASIO_" + Guid.NewGuid().ToString("N");
@@ -782,7 +811,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
         SetVolume(_volume);
         LastError = "";
         ReportStatus($"ASIO_HOST_READY driver={_driverName} pid={hostPid} sourceRate={rate} deviceRate={deviceRate} channels={channels} resampling={deviceRate != rate}");
-        string decoderFormat = isYandex ? "LibVLC-S16N" : "NAudio-PCM16";
+        string decoderFormat = isYandex ? "LibVLC-S16N" :
+            string.Equals(_streamSourceName, "Qobuz", StringComparison.Ordinal) ? "LibVLC-FL32" : "NAudio-PCM16";
         ReportStatus($"ASIO_PCM_FORMAT decoder={decoderFormat} pipe=FL32 sourceRate={rate} deviceRate={deviceRate} channels={channels} resampling={deviceRate != rate}");
     }
 
@@ -799,8 +829,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private async Task WriterLoop(NamedPipeClientStream pipe, ChannelReader<Packet> packets, int generation)
     {
         bool isYandex = string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal);
-        bool isPcmProvider = isYandex;
+        bool isQobuz = string.Equals(_streamSourceName, "Qobuz", StringComparison.Ordinal);
+        bool isPcmProvider = isYandex || isQobuz;
         bool firstYandexPacketLogged = false;
+        bool firstQobuzPacketLogged = false;
         long nextYandexReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
         try
         {
@@ -866,6 +898,13 @@ internal sealed class VkAsioAudioOutput : IDisposable
                             ReportStatus("ASIO_PCM_FIRST_CALLBACK frames=" +
                                 Interlocked.Read(ref _frames) + " bytes=" + outputData.Length +
                                 " decoder=LibVLC S16N");
+                        }
+                        if (isQobuz && outputData is not null && !firstQobuzPacketLogged)
+                        {
+                            firstQobuzPacketLogged = true;
+                            ReportStatus("ASIO_PCM_FIRST_CALLBACK frames=" +
+                                Interlocked.Read(ref _frames) + " bytes=" + outputData.Length +
+                                " decoder=LibVLC FL32");
                         }
                         if (isYandex && Stopwatch.GetTimestamp() >= nextYandexReport)
                         {
@@ -976,7 +1015,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
     {
         bool isYandex = string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal);
         int queueDepth = _queue.Reader.CanCount ? _queue.Reader.Count : -1;
-        return $"ASIO_RUNTIME decoder={(isYandex ? "LibVLC" : "NAudio.ACM.MP3")} " +
+        bool isQobuz = string.Equals(_streamSourceName, "Qobuz", StringComparison.Ordinal);
+        return $"ASIO_RUNTIME decoder={(isYandex || isQobuz ? "LibVLC" : "NAudio.ACM.MP3")} " +
             $"hostRunning={(_host is { HasExited: false })} hostPid={(_host is { HasExited: false } ? _host.Id : 0)} " +
             $"pipeConnected={_pipe?.IsConnected ?? false} hostSampleRate={_hostSampleRate} deviceSampleRate={_hostDeviceSampleRate} queueDepth={queueDepth} " +
             $"writerTask={_writerTask?.Status.ToString() ?? "none"} decodeTask={_decodeTask?.Status.ToString() ?? "none"} " +

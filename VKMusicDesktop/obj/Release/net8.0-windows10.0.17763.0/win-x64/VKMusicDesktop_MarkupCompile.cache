@@ -1,18 +1,18 @@
 ﻿VKMusicDesktop
-
+0.2.60.0
 
 winexe
 C#
 .cs
-E:\Work\Programms\VKMusDesc\24\VKMusDesk\VKMusicDesktop\obj\Release\net8.0-windows10.0.17763.0\win-x64\
+E:\Work\Programms\VKMusDesc\45 Яндекс stable\VKMusicDesktop\obj\Release\net8.0-windows10.0.17763.0\win-x64\
 VKMusicDesktop
 none
 false
 TRACE;RELEASE;NET;NET8_0;NETCOREAPP
-E:\Work\Programms\VKMusDesc\24\VKMusDesk\VKMusicDesktop\App.xaml
+E:\Work\Programms\VKMusDesc\45 Яндекс stable\VKMusicDesktop\App.xaml
 11407045341
 1321-1962651321
-12-826338315
+22-570250570
 2201658412950
 MainWindow.xaml;
 
