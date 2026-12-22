@@ -4329,12 +4329,6 @@ public partial class MainWindow : Window
         _restoredPlaybackSnapshot = null;
 
         _vkCurrentStreamUrl = streamUrl;
-        if (_useYandexSystemSessionVolume)
-        {
-            _yandexSystemSessionVolumeActive = TrySetYandexSystemSessionVolume(_vkPlaybackVolume);
-            if (!_yandexSystemSessionVolumeActive && _vkTestMediaPlayer is not null)
-                _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
-        }
         ResetDownloadButton();
         _vkCurrentTrackId = _vkPendingTrackId;
         _vkCurrentTrackTitle = track.Title;
@@ -4710,6 +4704,9 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             VkTestLog("YANDEX_SESSION_VOLUME_FAILED " + ex.Message);
+            try { _yandexSystemVolumeDevice?.Dispose(); } catch { }
+            _yandexSystemVolumeDevice = null;
+            _lastYandexSystemSessionVolume = double.NaN;
             return false;
         }
     }
