@@ -726,7 +726,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     response_bitrate = FindDirect(info, "bitrate"),
                     https_url_received = true
                 });
-                return track with { StreamUrl = url, StreamCodec = codec };
+                return track with
+                {
+                    StreamUrl = url,
+                    StreamCodec = codec,
+                    StreamBitrate = int.TryParse(FindDirect(info, "bitrate"), NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out int sourceBitrate) ? sourceBitrate : 0
+                };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1029,11 +1035,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                         cover = FindDirect230(albumCover, "uri");
                 }
                 if (cover.StartsWith("//", StringComparison.Ordinal)) cover = "https:" + cover;
-                cover = cover.Replace("%%", "400x400", StringComparison.Ordinal);
+                cover = NormalizeYandexCover(cover);
+                string fullCover = NormalizeYandexCover(cover, "orig");
 
                 string identity = id + ":" + albumId;
                 if (seen.Add(identity))
-                    tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover, ContextId: albumId));
+                    tracks.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover,
+                        ContextId: albumId, FullCoverUrl: fullCover));
             }
 
             // Do not recurse into artists/albums after consuming a track object.
@@ -1836,7 +1844,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             if (seen.Add(id))
                 result.Add(new VkMusicTrack(id, "yandex", title, artist, duration, cover,
                     ContextId: albumId, ContextOwnerId: "yandex",
-                    ContextTitle: albumTitle, ContextIsAlbum: true));
+                    ContextTitle: albumTitle, ContextIsAlbum: true,
+                    FullCoverUrl: NormalizeYandexCover(cover, "orig")));
         }
         return result;
     }
@@ -1875,7 +1884,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         string artistQuery = "", Func<VkMusicPlaylist, bool>? stopWhenMatched = null)
     {
         int limit = Math.Clamp(count, 1, 1000);
-        int pageLimit = stopWhenMatched is null ? 1 : 50;
+        int pageLimit = stopWhenMatched is null && string.IsNullOrWhiteSpace(artistQuery) ? 1 : 50;
         var results = new List<VkMusicPlaylist>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         string previousPageSignature = "";
@@ -1908,8 +1917,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 
         return results.Where(album =>
                 string.IsNullOrWhiteSpace(artistQuery) ||
-                string.IsNullOrWhiteSpace(album.Artist) ||
-                MatchesAllSearchTerms(album.Artist, artistQuery))
+                (!string.IsNullOrWhiteSpace(album.Artist) && MatchesAllSearchTerms(album.Artist, artistQuery)))
             .Take(limit).ToArray();
     }
 
@@ -1957,7 +1965,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         // Yandex exposes an artist's releases, featured appearances and full
         // discography through separate resources. The legacy /albums route is
         // not the catalogue endpoint and can return an incomplete/empty set.
-        foreach (string endpoint in new[] { "direct-albums", "also-albums", "discography-albums" })
+        foreach (string endpoint in new[] { "direct-albums", "also-albums", "discography-albums", "safe-direct-albums" })
         {
             try
             {
@@ -1981,22 +1989,17 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             if (results.Count >= limit) break;
         }
 
-        if (results.Count > 0)
-        {
-            Diagnostic("ARTIST_ALBUMS_COMPLETE", "/artists/{id}/direct-albums", new
-            {
-                artist_id = artistId, artist_name = artistName, albums = results.Count,
-                endpoints = new[] { "direct-albums", "also-albums", "discography-albums" },
-                endpoint_errors = endpointErrors
-            });
-            return results;
-        }
-
         try
         {
+            // Merge paged album search into the artist endpoint results. The artist
+            // resources may omit alternate credits and compilation appearances.
             IReadOnlyList<VkMusicPlaylist> fallback = await SearchAlbumsAsync(
-                artistName, limit, cancellationToken, artistQuery: artistName);
-            if (fallback.Count > 0) return fallback;
+                artistName, Math.Max(1, limit - results.Count), cancellationToken, artistQuery: artistName);
+            foreach (VkMusicPlaylist album in fallback)
+            {
+                if (results.Count >= limit) break;
+                if (seen.Add(album.Id)) results.Add(album);
+            }
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception fallbackError)
@@ -2004,8 +2007,19 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             endpointErrors.Add("поиск по имени: " + fallbackError.Message);
         }
 
+        if (results.Count > 0)
+        {
+            Diagnostic("ARTIST_ALBUMS_COMPLETE", "/artists/{id}/direct-albums", new
+            {
+                artist_id = artistId, artist_name = artistName, albums = results.Count,
+                endpoints = new[] { "direct-albums", "also-albums", "discography-albums", "safe-direct-albums", "paged-album-search" },
+                endpoint_errors = endpointErrors
+            });
+            return results;
+        }
+
         throw new InvalidOperationException(
-            $"Не удалось загрузить альбомы исполнителя «{artistName}». " +
+            $"Не удалось загрузить альбомы исполнителя «{artistName}». "
             (endpointErrors.Count == 0 ? "Яндекс не вернул альбомы." : string.Join(" | ", endpointErrors)));
     }
 
@@ -2020,8 +2034,9 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 
         while (albums.Count < remaining && page < 100 && albums.Count < total)
         {
-            string path = $"/artists/{Uri.EscapeDataString(artistId)}/{endpoint}" +
-                $"?page={page}&page-size={pageSize}&sort-by=year";
+            string path = endpoint == "safe-direct-albums"
+                ? $"/artists/{Uri.EscapeDataString(artistId)}/{endpoint}?sort-by=year&sort-order=desc&limit={pageSize}"
+                : $"/artists/{Uri.EscapeDataString(artistId)}/{endpoint}?page={page}&page-size={pageSize}&sort-by=year";
             using JsonDocument doc = await SendAsync(HttpMethod.Get, path, ct: cancellationToken);
             JsonElement result = GetResult(doc.RootElement);
             IReadOnlyList<VkMusicPlaylist> pageItems = ParsePlaylists(result, true);
@@ -2043,6 +2058,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 break;
             }
 
+            if (endpoint == "safe-direct-albums") break;
             page++;
         }
 
