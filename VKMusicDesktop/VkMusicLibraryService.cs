@@ -1421,6 +1421,48 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
     {
         string audioId = track.OwnerId + "_" + track.Id +
             (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey);
+
+        // The VK web player refreshes the media URL through al_audio.php/reload_audio.
+        // audio.getById may return a stale CDN URL, so use the same in-page endpoint first.
+        if (requireFreshStream)
+        {
+            try
+            {
+                string reloadResponse = await CallReloadAudioAsync(
+                    track.OwnerId + "_" + track.Id, cancellationToken);
+                using JsonDocument? reloadDocument = ParseReloadAudioResponse(reloadResponse);
+                VkMusicTrack? reloaded = reloadDocument is null
+                    ? null
+                    : FindReloadAudioTrack(reloadDocument.RootElement, track);
+                if (!string.IsNullOrWhiteSpace(reloaded?.StreamUrl))
+                {
+                    string host = Uri.TryCreate(reloaded.StreamUrl, UriKind.Absolute, out Uri? reloadUri)
+                        ? reloadUri.Host : "";
+                    AppLog.Write("VK_TEST", JsonSerializer.Serialize(new
+                    {
+                        stage = "TRACK_STREAM_RELOADED",
+                        audio_id = track.OwnerId + "_" + track.Id,
+                        source = "al_audio.php/reload_audio",
+                        host
+                    }));
+                    return track with
+                    {
+                        StreamUrl = reloaded.StreamUrl,
+                        Title = string.IsNullOrWhiteSpace(reloaded.Title) ? track.Title : reloaded.Title,
+                        Artist = string.IsNullOrWhiteSpace(reloaded.Artist) ? track.Artist : reloaded.Artist,
+                        Duration = reloaded.Duration > 0 ? reloaded.Duration : track.Duration
+                    };
+                }
+
+                AppLog.Write("VK_TEST", "TRACK_STREAM_RELOAD_EMPTY id=" + track.OwnerId + "_" + track.Id);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                AppLog.Write("VK_TEST", "TRACK_STREAM_RELOAD_FAILED type=" +
+                    ex.GetType().Name + " message=" + ex.Message);
+            }
+        }
+
         using JsonDocument result = await CallApiAsync("audio.getById", new { audios = audioId }, cancellationToken);
         VkMusicTrack? resolved = FindResolvedTrack(result.RootElement, track.OwnerId, track.Id);
         string[] streamVariants = FindResolvedStreamVariantDiagnostics(
@@ -1485,6 +1527,144 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             throw new TimeoutException("VK не завершил загрузку авторизованной музыкальной сессии.");
         }
         finally { _apiReadyGate.Release(); }
+    }
+
+    private async Task<string> CallReloadAudioAsync(string audioId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await EnsureApiReadyAsync(cancellationToken);
+
+        string callId = Guid.NewGuid().ToString("N");
+        string callIdJson = JsonSerializer.Serialize(callId);
+        string audioIdJson = JsonSerializer.Serialize(audioId);
+        string startScript =
+            $"(() => {{ window.__vkmdReloadCalls ??= Object.create(null); " +
+            $"(async () => {{ try {{ const response = await fetch('/al_audio.php', {{ " +
+            $"method: 'POST', credentials: 'include', " +
+            $"headers: {{ 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', " +
+            $"'X-Requested-With': 'XMLHttpRequest' }}, " +
+            $"body: new URLSearchParams({{ act: 'reload_audio', al: '1', ids: {audioIdJson} }}).toString() " +
+            $"}}); const body = await response.text(); " +
+            $"window.__vkmdReloadCalls[{callIdJson}] = {{ done: true, status: response.status, body }}; " +
+            $"}} catch (error) {{ window.__vkmdReloadCalls[{callIdJson}] = " +
+            $"{{ done: true, error: String(error?.message || error) }}; }} }})(); return true; }})()";
+
+        string started = await _web.ExecuteScriptAsync(startScript);
+        if (!string.Equals(started, "true", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Не удалось запустить VK reload_audio.");
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (timer.Elapsed < TimeSpan.FromSeconds(15))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string stateRaw = await _web.ExecuteScriptAsync(
+                    $"(() => {{ const state = window.__vkmdReloadCalls?.[{callIdJson}]; " +
+                    "if (!state?.done) return null; " +
+                    "return { done: true, status: state.status ?? 0, body: state.body ?? '', error: state.error ?? null }; })()");
+                if (!string.IsNullOrWhiteSpace(stateRaw) && stateRaw != "null")
+                {
+                    using JsonDocument state = JsonDocument.Parse(stateRaw);
+                    JsonElement root = state.RootElement;
+                    if (root.TryGetProperty("error", out JsonElement error) &&
+                        error.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(error.GetString()))
+                        throw new InvalidOperationException("VK reload_audio: " + error.GetString());
+                    int status = root.TryGetProperty("status", out JsonElement statusValue)
+                        ? statusValue.GetInt32() : 0;
+                    string body = root.TryGetProperty("body", out JsonElement bodyValue)
+                        ? bodyValue.GetString() ?? "" : "";
+                    if (status is < 200 or >= 300)
+                        throw new HttpRequestException("VK reload_audio вернул HTTP " + status + ".");
+                    return body;
+                }
+
+                await Task.Delay(100, cancellationToken);
+            }
+
+            throw new TimeoutException("VK reload_audio не ответил за 15 секунд.");
+        }
+        finally
+        {
+            try { await _web.ExecuteScriptAsync($"delete window.__vkmdReloadCalls?.[{callIdJson}]"); }
+            catch { }
+        }
+    }
+
+    private static JsonDocument? ParseReloadAudioResponse(string response)
+    {
+        try
+        {
+            using JsonDocument root = JsonDocument.Parse(response);
+            if (root.RootElement.ValueKind == JsonValueKind.Object &&
+                root.RootElement.TryGetProperty("payload", out JsonElement payload) &&
+                payload.ValueKind == JsonValueKind.Array && payload.GetArrayLength() > 1 &&
+                payload[1].ValueKind == JsonValueKind.Array && payload[1].GetArrayLength() > 0)
+                return JsonDocument.Parse(payload[1][0].GetRawText());
+
+            if (root.RootElement.ValueKind == JsonValueKind.Array)
+                return JsonDocument.Parse(root.RootElement.GetRawText());
+        }
+        catch { }
+
+        foreach (string part in response.Split("<!>", StringSplitOptions.None))
+        {
+            int marker = part.IndexOf("<!json>", StringComparison.OrdinalIgnoreCase);
+            if (marker < 0) continue;
+            string json = part[(marker + "<!json>".Length)..].Trim();
+            try { return JsonDocument.Parse(json); }
+            catch { }
+        }
+
+        return null;
+    }
+
+    private static VkMusicTrack? FindReloadAudioTrack(JsonElement node, VkMusicTrack requested)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            JsonElement[] items = node.EnumerateArray().ToArray();
+            if (items.Length >= 6)
+            {
+                string first = items[0].ToString();
+                string second = items[1].ToString();
+                bool matches =
+                    (first == requested.Id && second == requested.OwnerId) ||
+                    (first == requested.OwnerId + "_" + requested.Id && second == requested.OwnerId) ||
+                    (first == requested.OwnerId && second == requested.Id);
+                string url = items[2].ValueKind == JsonValueKind.String ? items[2].GetString() ?? "" : "";
+                if (matches && IsStreamReference(url))
+                {
+                    double duration = double.TryParse(items[5].ToString(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out double parsedDuration) ? parsedDuration : requested.Duration;
+                    return requested with
+                    {
+                        StreamUrl = url,
+                        Title = items[3].ToString(),
+                        Artist = items[4].ToString(),
+                        Duration = duration
+                    };
+                }
+            }
+
+            foreach (JsonElement child in items)
+            {
+                VkMusicTrack? found = FindReloadAudioTrack(child, requested);
+                if (found is not null) return found;
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Object)
+        {
+            VkMusicTrack? found = FindResolvedTrack(node, requested.OwnerId, requested.Id);
+            if (found is not null) return found;
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                found = FindReloadAudioTrack(property.Value, requested);
+                if (found is not null) return found;
+            }
+        }
+
+        return null;
     }
 
     private async Task<JsonDocument> CallApiAsync(string method, object parameters,
