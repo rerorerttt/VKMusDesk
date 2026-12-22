@@ -2058,7 +2058,7 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             }
             foreach (JsonProperty property in node.EnumerateObject())
             {
-                VkMusicTrack? found = FindResolvedTrack(property.Value, ownerId, audioId);
+                VkMusicTrack? found = FindResolvedTrack(property.Value, ownerId, audioId, preferAdaptiveStream);
                 if (found is not null) return found;
             }
         }
