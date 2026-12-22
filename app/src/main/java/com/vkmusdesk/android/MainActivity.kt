@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
@@ -905,6 +906,21 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                 isPlaying = controller.isPlaying
                 volume = controller.volume
                 title = controller.mediaMetadata.title?.toString() ?: "Выберите трек"
+                val audioFormat = controller.currentTracks.groups
+                    .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+                    ?.getTrackFormat(0)
+                audioInfo = if (audioFormat == null) "" else {
+                    val codec = audioFormat.sampleMimeType?.substringAfter('/')?.uppercase().orEmpty()
+                    val rate = if (audioFormat.sampleRate > 0) "${audioFormat.sampleRate / 1000.0} kHz" else ""
+                    val channels = when (audioFormat.channelCount) {
+                        1 -> "mono"
+                        2 -> "stereo"
+                        in 3..8 -> "${audioFormat.channelCount} ch"
+                        else -> ""
+                    }
+                    val bitrate = if (audioFormat.bitrate > 0) "${audioFormat.bitrate / 1000} kbps" else ""
+                    listOf(codec, rate, channels, bitrate).filter { it.isNotBlank() }.joinToString(" · ")
+                }
             }
             delay(200)
         }
@@ -918,7 +934,8 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                 }
                 Column(Modifier.weight(1f).padding(start = 4.dp)) {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (controller == null) "Подключение плеера…" else "VKMusDesk", color = Color(0xFF9297A3), fontSize = 11.sp)
+                    Text(audioInfo.ifBlank { if (controller == null) "Подключение плеера…" else "VKMusDesk" },
+                        color = Color(0xFF9297A3), fontSize = 11.sp)
                 }
                 IconButton(onClick = { controller?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек") }
                 IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
