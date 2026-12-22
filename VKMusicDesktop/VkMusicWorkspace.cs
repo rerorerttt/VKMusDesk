@@ -4372,7 +4372,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private static async Task LoadCoverImageAsync(
         Image image, string[] candidates, long requestId, double size)
     {
-        int decodeWidth = Math.Clamp((int)Math.Ceiling(size), 1, 2048);
+        int decodeWidth = size <= 0 ? 0 : Math.Max(1, (int)Math.Ceiling(size));
         foreach (string candidate in candidates)
         {
             BitmapSource? bitmap = await GetCoverBitmapAsync(candidate, decodeWidth).ConfigureAwait(false);
@@ -4441,7 +4441,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 var decoded = new BitmapImage();
                 decoded.BeginInit();
                 decoded.CacheOption = BitmapCacheOption.OnLoad;
-                decoded.DecodePixelWidth = decodeWidth;
+                if (decodeWidth > 0) decoded.DecodePixelWidth = decodeWidth;
                 decoded.StreamSource = stream;
                 decoded.EndInit();
                 decoded.Freeze();
@@ -4774,7 +4774,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }
         string fullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
             ? playlist.CoverUrl : playlist.FullCoverUrl;
-        LoadCoverImage(_coverPreviewImage, fullCoverUrl, 1600, playlist.CoverUrl);
+        LoadCoverImage(_coverPreviewImage, fullCoverUrl, 0, playlist.CoverUrl);
         ExitCoverFullScreen();
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
