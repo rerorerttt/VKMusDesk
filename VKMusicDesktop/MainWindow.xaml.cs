@@ -3792,6 +3792,25 @@ public partial class MainWindow : Window
                 _vkTestAsioOutput = new VkAsioAudioOutput(
                     _audioOutputSettings.AsioDriver,
                     _dohSocksProxy?.Port);
+                _vkTestAsioOutput.SourceFormatDetected += (codec, bitRate, sampleRate, channels) =>
+                {
+                    double bitrateKbps = yandexSourceBitrate > 0
+                        ? yandexSourceBitrate
+                        : bitRate > 0 ? bitRate / 1000d : 0;
+                    string codecText = yandexMusic && !string.IsNullOrWhiteSpace(yandexSourceCodec)
+                        ? yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant()
+                        : codec;
+                    string bitrateText = bitrateKbps > 0
+                        ? "≈" + bitrateKbps.ToString("0", CultureInfo.CurrentCulture) + " кбит/с"
+                        : "битрейт не определён";
+                    string rateText = sampleRate > 0 ? FormatSampleRate(sampleRate) : "частота неизвестна";
+                    string channelText = FormatChannelCount(channels);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (_vkCurrentPlaybackGeneration == generation)
+                            VkTestFormatInfo.Text = $"{codecText} · {bitrateText} · {rateText} · {channelText}";
+                    }));
+                };
                 _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
                 {
                     string rateText = FormatSampleRate(sampleRate);
@@ -4000,10 +4019,10 @@ public partial class MainWindow : Window
             uint bitrate = sourceBitrateKbps > 0
                 ? (uint)sourceBitrateKbps * 1000u
                 : audio.Bitrate;
-            string channelText = channels switch { 1 => "Mono", 2 => "Stereo", 6 => "5.1", 8 => "7.1", _ => channels + " ch" };
-            string rateText = rate > 0 ? (rate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz" : "частота неизвестна";
-            string bitrateText = bitrate > 0 ? (bitrate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps" : "битрейт уточняется";
-            string details = $"{codec} · {rateText} · {channelText} · {bitrateText} · {parsed}";
+            string channelText = channels switch { 1 => "Моно", 2 => "Стерео", 6 => "5.1", 8 => "7.1", _ => channels + " каналов" };
+            string rateText = rate > 0 ? (rate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " кГц" : "частота неизвестна";
+            string bitrateText = bitrate > 0 ? (bitrate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " кбит/с" : "битрейт не определён";
+            string details = $"{codec} · {bitrateText} · {rateText} · {channelText}";
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_vkCurrentPlaybackGeneration == generation)
