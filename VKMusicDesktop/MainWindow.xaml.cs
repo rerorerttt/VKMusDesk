@@ -3945,6 +3945,24 @@ public partial class MainWindow : Window
             (_vkTestPlayerOutputMode == "asio" ? "ASIO" : "Windows audio"));
     }
 
+    private async void VkTestNowPlaying_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) ||
+            _yandexMusicWorkspace is null)
+            return;
+
+        e.Handled = true;
+        try
+        {
+            await _yandexMusicWorkspace.OpenCurrentTrackAlbumAsync();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось открыть альбом трека: " + ex.Message;
+            VkTestLog("YANDEX_PLAYER_ALBUM_NAVIGATION_FAILED " + ex);
+        }
+    }
+
     private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
