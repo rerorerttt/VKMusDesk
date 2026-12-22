@@ -67,10 +67,6 @@ public partial class MainWindow : Window
     private string _vkCurrentTrackArtist = "";
     private double _vkCurrentTrackDurationSeconds;
     private double _vkPlaybackVolume = 1.0;
-    private bool _useYandexSystemSessionVolume;
-    private bool _yandexSystemSessionVolumeActive;
-    private NAudio.CoreAudioApi.MMDevice? _yandexSystemVolumeDevice;
-    private double _lastYandexSystemSessionVolume = double.NaN;
     private bool _vkPlaybackStopped;
     private bool _vkCurrentStreamFailed;
     private readonly Stopwatch _vkPlaybackClock = new();
@@ -82,9 +78,6 @@ public partial class MainWindow : Window
     private string _youtubeResumeUrl = YouTubeUrl;
     private static readonly TimeSpan ModuleIdleTimeout = TimeSpan.FromMinutes(3);
     private double _vkPlayerPositionSeconds;
-    private bool _vkYandexClockAwaitingAdvance;
-    private long _vkYandexLastMediaTimeMs = -1;
-    private DateTime _vkYandexClockAwaitingSinceUtc;
     private bool _updatingVkPlayerUi;
     private bool _vkSeekUserInteracting;
     private PlaybackSeekController? _playbackSeekController;
@@ -264,8 +257,6 @@ public partial class MainWindow : Window
             ui_position_seconds = Math.Round(GetVkPlayerPositionSeconds(), 3),
             seek_slider_value = Math.Round(VkPlayerSeekSlider.Value, 4),
             volume_slider_value = Math.Round(VkPlayerVolumeSlider.Value, 4),
-            windows_session_volume = double.IsNaN(_lastYandexSystemSessionVolume)
-                ? -1 : Math.Round(_lastYandexSystemSessionVolume, 4),
             loopback_capture_available = _vuMeterCapture is not null,
             loopback_left_rms = _vuMeterCapture?.Left ?? 0,
             loopback_right_rms = _vuMeterCapture?.Right ?? 0
@@ -2498,7 +2489,6 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             SaveLastPlaybackSnapshot(force: true);
-            DisposeYandexSystemVolumeDevice();
             _yandexMusicWorkspace?.Dispose();
             _playbackSeekController?.Dispose();
         };
@@ -3907,17 +3897,7 @@ public partial class MainWindow : Window
         _vkTestMediaPlayer.Opening += (_, _) =>
             VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Playing += (_, _) =>
-        {
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
-            if (_useYandexSystemSessionVolume)
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    if (!_useYandexSystemSessionVolume) return;
-                    _yandexSystemSessionVolumeActive = TrySetYandexSystemSessionVolume(_vkPlaybackVolume);
-                    if (!_yandexSystemSessionVolumeActive && _vkTestMediaPlayer is not null)
-                        _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
-                }));
-        };
         _vkTestMediaPlayer.Buffering += (_, e) =>
             VkTestLog($"LIBVLC_EVENT Buffering cache={e.Cache.ToString("0.0", CultureInfo.InvariantCulture)} mode=standard");
         _vkTestMediaPlayer.VolumeChanged += (_, e) =>
@@ -4203,10 +4183,7 @@ public partial class MainWindow : Window
                 Core.Initialize();
                 _vkTestLibVlc ??= new LibVLC();
                 EnsureVkTestMediaPlayer();
-                _useYandexSystemSessionVolume = yandexMusic;
-                _yandexSystemSessionVolumeActive = false;
-                _vkTestMediaPlayer.Volume = _useYandexSystemSessionVolume
-                    ? 100 : (int)Math.Round(_vkPlaybackVolume * 100);
+                _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
                 // Match the last pre-latency-regression Yandex system-player configuration.
@@ -4432,16 +4409,7 @@ public partial class MainWindow : Window
         _vkPlaybackStopped = false;
         _vkTestPaused = false;
         _vkPlayerPositionSeconds = Math.Clamp(startPositionSeconds, 0, Math.Max(0, track.Duration));
-        if (_vkTestPlayerOutputMode == "asio")
-        {
-            _vkYandexClockAwaitingAdvance = false;
-            _vkYandexLastMediaTimeMs = -1;
-            _vkPlaybackClock.Restart();
-        }
-        else
-        {
-            BeginYandexSystemClockResync(_vkPlayerPositionSeconds);
-        }
+        _vkPlaybackClock.Restart();
         _vkPlayerTimer?.Start();
         VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
             ? track.Title : track.Artist + " — " + track.Title;
@@ -4620,76 +4588,9 @@ public partial class MainWindow : Window
     private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) =>
         _playbackSeekController?.Commit(VkPlayerSeekSlider.Value);
 
-    private void BeginYandexSystemClockResync(double targetSeconds)
-    {
-        _vkYandexClockAwaitingAdvance = true;
-        _vkYandexLastMediaTimeMs = (long)Math.Round(Math.Max(0, targetSeconds) * 1000d);
-        _vkYandexClockAwaitingSinceUtc = DateTime.UtcNow;
-        _vkPlaybackClock.Reset();
-    }
-
-    private double GetVkPlayerPositionSeconds()
-    {
-        // LibVLC exposes the Yandex FLAC/MP4 media clock in coarse 250 ms steps.
-        // Anchor a stopwatch to each genuine media-clock advance and interpolate
-        // between samples, while holding the requested position until the decoder
-        // actually reaches it after a seek or resume.
-        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) &&
-            _vkTestPlayerOutputMode != "asio" && _vkTestMediaPlayer is { } yandexPlayer)
-        {
-            try
-            {
-                long mediaTime = yandexPlayer.Time;
-                if (mediaTime >= 0)
-                {
-                    double reportedSeconds = mediaTime / 1000d;
-                    if (_vkTestPaused) return _vkPlayerPositionSeconds;
-
-                    if (_vkYandexClockAwaitingAdvance)
-                    {
-                        bool clockChanged = _vkYandexLastMediaTimeMs < 0 ||
-                            Math.Abs(mediaTime - _vkYandexLastMediaTimeMs) >= 5;
-                        if (clockChanged)
-                            _vkYandexLastMediaTimeMs = mediaTime;
-
-                        if (clockChanged && Math.Abs(reportedSeconds - _vkPlayerPositionSeconds) <= 0.75)
-                        {
-                            _vkYandexClockAwaitingAdvance = false;
-                            _vkPlayerPositionSeconds = reportedSeconds;
-                            _vkPlaybackClock.Restart();
-                        }
-                        else if (DateTime.UtcNow - _vkYandexClockAwaitingSinceUtc > TimeSpan.FromSeconds(5))
-                        {
-                            VkTestLog($"YANDEX_MEDIA_CLOCK_RESYNC_TIMEOUT expected={_vkPlayerPositionSeconds.ToString("0.000", CultureInfo.InvariantCulture)} actual={reportedSeconds.ToString("0.000", CultureInfo.InvariantCulture)}");
-                            _vkYandexClockAwaitingAdvance = false;
-                            _vkPlayerPositionSeconds = reportedSeconds;
-                            _vkPlaybackClock.Restart();
-                        }
-                        return _vkPlayerPositionSeconds;
-                    }
-
-                    if (mediaTime > _vkYandexLastMediaTimeMs)
-                    {
-                        _vkYandexLastMediaTimeMs = mediaTime;
-                        double predictedSeconds = _vkPlayerPositionSeconds +
-                            (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
-                        if (reportedSeconds > predictedSeconds + 0.25)
-                        {
-                            _vkPlayerPositionSeconds = reportedSeconds;
-                            _vkPlaybackClock.Restart();
-                            predictedSeconds = reportedSeconds;
-                        }
-                        return Math.Max(predictedSeconds, reportedSeconds);
-                    }
-                }
-            }
-            catch { }
-        }
-
-        return _vkPlayerPositionSeconds +
-            (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
-    }
+    private double GetVkPlayerPositionSeconds() =>
+        _vkPlayerPositionSeconds +
+        (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
 
     private static string FormatVkPlayerTime(double seconds)
     {
@@ -4784,19 +4685,11 @@ public partial class MainWindow : Window
         if (paused)
         {
             _vkPlayerPositionSeconds = GetVkPlayerPositionSeconds();
-            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
-                _vkTestPlayerOutputMode != "asio")
-                BeginYandexSystemClockResync(_vkPlayerPositionSeconds);
-            else
-                _vkPlaybackClock.Reset();
+            _vkPlaybackClock.Reset();
         }
         else
         {
-            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
-                _vkTestPlayerOutputMode != "asio")
-                BeginYandexSystemClockResync(_vkPlayerPositionSeconds);
-            else
-                _vkPlaybackClock.Restart();
+            _vkPlaybackClock.Restart();
             _vkPlayerTimer?.Start();
         }
         _vkTestPaused = paused;
@@ -4849,64 +4742,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool TrySetYandexSystemSessionVolume(double linearVolume)
-    {
-        try
-        {
-            if (_yandexSystemVolumeDevice is null)
-            {
-                using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
-                _yandexSystemVolumeDevice = enumerator.GetDefaultAudioEndpoint(
-                    NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Console);
-            }
-
-            // VLC may expose a dedicated audio session. Find the active session
-            // owned by this process instead of changing the process default session.
-            float sessionVolume = (float)Math.Pow(Math.Clamp(linearVolume, 0, 1), 3);
-            // AudioSessionManager owns this cached collection. Disposing it here
-            // would invalidate every subsequent slider update.
-            var sessions = _yandexSystemVolumeDevice.AudioSessionManager.Sessions;
-            int processId = Environment.ProcessId;
-            int matchedSessions = 0;
-            for (int i = 0; i < sessions.Count; i++)
-            {
-                using var session = sessions[i];
-                if (session.GetProcessID != (uint)processId) continue;
-                if (session.State != NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive)
-                    continue;
-
-                session.SimpleAudioVolume.Volume = sessionVolume;
-                _lastYandexSystemSessionVolume = session.SimpleAudioVolume.Volume;
-                matchedSessions++;
-                VkTestLog($"YANDEX_SESSION_VOLUME_SET pid={processId} slider={linearVolume.ToString("0.000", CultureInfo.InvariantCulture)} session={_lastYandexSystemSessionVolume.ToString("0.000", CultureInfo.InvariantCulture)}");
-            }
-
-            if (matchedSessions == 0)
-            {
-                VkTestLog($"YANDEX_SESSION_VOLUME_NOT_FOUND pid={processId}; LibVLC volume fallback will be used");
-                _lastYandexSystemSessionVolume = double.NaN;
-                return false;
-            }
-            return true;
-        }
-        catch (Exception ex)
-        {
-            VkTestLog("YANDEX_SESSION_VOLUME_FAILED " + ex.Message);
-            try { _yandexSystemVolumeDevice?.Dispose(); } catch { }
-            _yandexSystemVolumeDevice = null;
-            _lastYandexSystemSessionVolume = double.NaN;
-            return false;
-        }
-    }
-
-    private void DisposeYandexSystemVolumeDevice()
-    {
-        try { _yandexSystemVolumeDevice?.Dispose(); } catch { }
-        _yandexSystemVolumeDevice = null;
-        _yandexSystemSessionVolumeActive = false;
-        _lastYandexSystemSessionVolume = double.NaN;
-    }
-
     private void ApplyVkPlayerVolume(double volume)
     {
         double requestedVolume = Math.Clamp(volume, 0, 1);
@@ -4922,18 +4757,7 @@ public partial class MainWindow : Window
             _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
         else if (_vkTestMediaPlayer is not null)
         {
-            if (_useYandexSystemSessionVolume && _yandexSystemSessionVolumeActive)
-            {
-                if (!TrySetYandexSystemSessionVolume(_vkPlaybackVolume))
-                {
-                    _yandexSystemSessionVolumeActive = false;
-                    _vkTestMediaPlayer.Volume = percent;
-                }
-            }
-            else
-            {
-                _vkTestMediaPlayer.Volume = percent;
-            }
+            _vkTestMediaPlayer.Volume = percent;
         }
         EndAudioLatencyProbeCommand("volume", requestedVolume, commandStart);
     }
@@ -4951,25 +4775,13 @@ public partial class MainWindow : Window
             await SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
         else if (_vkTestMediaPlayer is not null)
         {
-            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
-            {
-                // The Yandex library duration is the authoritative timeline. Do not
-                // scale it against LibVLC.Length, which may be provisional for CDN streams.
-                _vkTestMediaPlayer.Time = Math.Max(0, (long)Math.Round(targetSeconds * 1000d));
-            }
-            else
-            {
-                long length = _vkTestMediaPlayer.Length;
-                if (length <= 0) length = (long)(duration * 1000);
-                if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
-            }
+            long length = _vkTestMediaPlayer.Length;
+            if (length <= 0) length = (long)(duration * 1000);
+            if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
         }
         EndAudioLatencyProbeCommand("seek", targetSeconds, commandStart);
         _vkPlayerPositionSeconds = targetSeconds;
-        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
-            _vkTestPlayerOutputMode != "asio")
-            BeginYandexSystemClockResync(targetSeconds);
-        else if (_vkTestPaused)
+        if (_vkTestPaused)
             _vkPlaybackClock.Reset();
         else
             _vkPlaybackClock.Restart();
@@ -4999,12 +4811,8 @@ public partial class MainWindow : Window
         double preservedPosition = preserveUiState ? GetVkPlayerPositionSeconds() : 0;
         _vkAutoAdvanceTriggered = true;
         _vkTestPaused = false;
-        _useYandexSystemSessionVolume = false;
-        _yandexSystemSessionVolumeActive = false;
         _vkPlaybackStopped = preserveUiState || !clearTrack;
         _vkPlaybackClock.Reset();
-        _vkYandexClockAwaitingAdvance = false;
-        _vkYandexLastMediaTimeMs = -1;
         _vkPlayerTimer?.Stop();
         _vkPlayerPositionSeconds = preserveUiState ? preservedPosition : 0;
         if (preserveUiState)
