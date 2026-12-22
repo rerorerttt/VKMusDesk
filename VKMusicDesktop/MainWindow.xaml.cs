@@ -3809,6 +3809,8 @@ public partial class MainWindow : Window
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Buffering += (_, e) =>
             VkTestLog($"LIBVLC_EVENT Buffering cache={e.Cache.ToString("0.0", CultureInfo.InvariantCulture)} mode=standard");
+        _vkTestMediaPlayer.VolumeChanged += (_, e) =>
+            VkTestLog($"LIBVLC_EVENT VolumeChanged volume={e.Volume.ToString("0.000", CultureInfo.InvariantCulture)} mode=standard");
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
         _vkTestMediaPlayer.EndReached += (_, _) =>
