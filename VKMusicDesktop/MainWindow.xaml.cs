@@ -4845,28 +4845,15 @@ public partial class MainWindow : Window
             if (length > 0)
             {
                 long targetMs = Math.Clamp((long)(length * ratio), 0, length);
-                bool isYandexSystem = _vkCurrentPlaybackIsYandex &&
-                    string.Equals(_vkTestPlayerOutputMode, "standard", StringComparison.OrdinalIgnoreCase);
-                bool resumeAfterSeek = isYandexSystem && !_vkTestPaused &&
-                    player.State == VLCState.Playing;
                 long seekStart = Stopwatch.GetTimestamp();
 
-                // Yandex's standard LibVLC output can keep rendering audio already queued
-                // for the old position while a live stream seek is being processed.
-                // Explicitly cork the output before changing Time, then resume only after
-                // LibVLC has accepted the new position. Keep VK and ASIO seek paths intact.
-                if (isYandexSystem && player.IsPlaying)
-                {
-                    player.SetPause(true);
-                    VkTestLog($"YANDEX_SEEK_OUTPUT_PAUSED targetMs={targetMs} state={player.State}");
-                }
-
+                // VK and Yandex use the same LibVLC player and the same direct seek
+                // operation in standard output. Do not pause Yandex here: pausing and
+                // immediately resuming is not a seek-buffer flush and only adds a
+                // provider-specific step that VK does not perform.
                 player.Time = targetMs;
 
-                if (resumeAfterSeek)
-                    player.SetPause(false);
-
-                VkTestLog($"YANDEX_SEEK_APPLIED targetMs={targetMs} resume={resumeAfterSeek} elapsedMs={(Stopwatch.GetTimestamp() - seekStart) * 1000d / Stopwatch.Frequency:0.###} state={player.State}");
+                VkTestLog($"PLAYER_SEEK_APPLIED provider={(_vkCurrentPlaybackIsYandex ? "Yandex" : "VK")} targetMs={targetMs} elapsedMs={(Stopwatch.GetTimestamp() - seekStart) * 1000d / Stopwatch.Frequency:0.###} state={player.State}");
             }
         }
         EndAudioLatencyProbeCommand(probeId, "seek", targetSeconds, commandStart);
