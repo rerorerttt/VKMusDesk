@@ -1412,7 +1412,8 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             normalizedValue.Contains(term, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
+    public async Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default,
+        bool requireFreshStream = false)
     {
         string audioId = track.OwnerId + "_" + track.Id +
             (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey);
@@ -1420,8 +1421,8 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
         VkMusicTrack? resolved = FindResolvedTrack(result.RootElement, track.OwnerId, track.Id);
         if (resolved is null || string.IsNullOrWhiteSpace(resolved.StreamUrl))
         {
-            if (!string.IsNullOrWhiteSpace(track.StreamUrl)) return track;
-            throw new InvalidOperationException("VK не вернул прямую ссылку на аудиопоток для выбранного трека.");
+            if (!requireFreshStream && !string.IsNullOrWhiteSpace(track.StreamUrl)) return track;
+            throw new InvalidOperationException("VK не вернул свежую прямую ссылку на аудиопоток для выбранного трека.");
         }
         return track with
         {
