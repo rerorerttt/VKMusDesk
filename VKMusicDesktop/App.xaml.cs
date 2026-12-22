@@ -54,7 +54,7 @@ internal static class AppLog
     private static bool IsAllowedSource(string source) =>
         source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or
             "YANDEX_DIAGNOSTICS" or "YANDEX_ASIO" or "PERFORMANCE" or
-            "QOBUZ_AUTH" or "APP_START" or "APP_PROCESS_EXIT" or "FATAL_APPDOMAIN_UNHANDLED_EXCEPTION" or
+            "APP_START" or "APP_PROCESS_EXIT" or "FATAL_APPDOMAIN_UNHANDLED_EXCEPTION" or
             "FATAL_DISPATCHER_UNHANDLED_EXCEPTION" or "UNOBSERVED_TASK_EXCEPTION" or
             "FATAL_MAIN_WINDOW_CREATION";
 
@@ -128,12 +128,8 @@ internal static class AppLog
         }
     }
 
-    public static void WriteQobuz(string details) => Write("QOBUZ_AUTH", details, force: true);
-
     public static void Write(string source, string details, bool force = false)
     {
-        // Qobuz authentication diagnostics are always recorded, independently of the
-        // optional performance logger switch. All values still pass through redaction.
         if ((!force && !IsEnabled) || !IsAllowedSource(source)) return;
         bool mutexAcquired = false;
         try
