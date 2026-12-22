@@ -86,6 +86,7 @@ public partial class MainWindow : Window
     private long _vkYandexLastMediaTimeMs = -1;
     private DateTime _vkYandexClockAwaitingSinceUtc;
     private bool _updatingVkPlayerUi;
+    private bool _vkSeekUserInteracting;
     private bool _vkDownloadInProgress;
     private DispatcherTimer? _downloadFeedbackTimer;
     private ToolTip? _vkSeekPreviewToolTip;
@@ -2879,7 +2880,9 @@ public partial class MainWindow : Window
             SetActiveSection(0);
             PerformanceLog.WriteHardwareInfo();
             LogActivity("APP_SESSION_STARTED");
-            UpdateVkPlayerUi();
+            RestorePlaybackDisplayAfterWorkspaceInitialization();
+            Dispatcher.BeginInvoke(new Action(RestorePlaybackDisplayAfterWorkspaceInitialization),
+                DispatcherPriority.Loaded);
             if (_restoredPlaybackSnapshot?.Track is null || string.IsNullOrWhiteSpace(VkTestOutputInfo.Text))
                 VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
                     ? "ASIO · ожидание запуска"
@@ -3400,6 +3403,43 @@ public partial class MainWindow : Window
             StatusText.Text = "Не удалось восстановить последний трек: " + ex.Message;
             VkTestLog("LAST_PLAYBACK_RESTORE_FAILED provider=" + snapshot.Provider + " " + ex);
         }
+    }
+
+    private void RestorePlaybackDisplayAfterWorkspaceInitialization()
+    {
+        if (_restoredPlaybackSnapshot?.Track is not { } track) return;
+
+        // Restore only the visible player state. Stream resolution and decoder
+        // startup remain deferred until the user presses Play.
+        _activePlaybackProvider = string.Equals(_restoredPlaybackSnapshot.Provider, "yandex", StringComparison.OrdinalIgnoreCase)
+            ? "yandex" : "vk";
+        _currentYandexTrack = _activePlaybackProvider == "yandex" ? track : null;
+        _currentVkTrack = _activePlaybackProvider == "vk" ? track : null;
+        _vkCurrentTrackTitle = track.Title;
+        _vkCurrentTrackArtist = track.Artist;
+        _vkCurrentTrackDurationSeconds = Math.Max(0, track.Duration);
+        _vkPlayerPositionSeconds = Math.Clamp(_restoredPlaybackSnapshot.PositionSeconds, 0,
+            Math.Max(0, _vkCurrentTrackDurationSeconds));
+        _vkPlaybackVolume = Math.Clamp(_restoredPlaybackSnapshot.Volume, 0, 1);
+        _vkCurrentStreamUrl = "";
+        _vkPlaybackStopped = true;
+        _vkTestPaused = false;
+        _vkPlaybackClock.Reset();
+        VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
+            ? track.Title : track.Artist + " — " + track.Title;
+        if (!string.IsNullOrWhiteSpace(_restoredPlaybackSnapshot.FormatInfo))
+            VkTestFormatInfo.Text = _restoredPlaybackSnapshot.FormatInfo;
+        if (!string.IsNullOrWhiteSpace(_restoredPlaybackSnapshot.OutputInfo))
+            VkTestOutputInfo.Text = _restoredPlaybackSnapshot.OutputInfo;
+        _updatingVkPlayerUi = true;
+        try
+        {
+            VkPlayerVolumeSlider.Value = _vkPlaybackVolume;
+            VkPlayerSeekSlider.Value = _vkCurrentTrackDurationSeconds > 0
+                ? Math.Clamp(_vkPlayerPositionSeconds / _vkCurrentTrackDurationSeconds, 0, 1) : 0;
+        }
+        finally { _updatingVkPlayerUi = false; }
+        UpdateVkPlayerUi();
     }
 
     private void LoadAudioOutputSettings()
@@ -4520,20 +4560,33 @@ public partial class MainWindow : Window
 
     private void VkPlayerSeek_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (sender is not Slider slider || e.OriginalSource is Thumb ||
-            string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) || _vkPlaybackStopped)
+        _vkSeekUserInteracting = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) && !_vkPlaybackStopped;
+        if (!_vkSeekUserInteracting || sender is not Slider slider || e.OriginalSource is Thumb)
             return;
         double width = slider.ActualWidth;
         if (width <= 0) return;
-        // A click directly on the seek track moves the thumb immediately;
-        // the normal mouse-up handler commits the seek for both click and drag.
+        // The value change is handled immediately for Yandex, while VK keeps its
+        // existing mouse-up commit behavior.
         slider.Value = Math.Clamp(e.GetPosition(slider).X / width, 0, 1);
     }
 
-    // Network-backed Yandex streams must be seeked once, when the user releases the thumb.
-    // Seeking on every Slider.ValueChanged event repeatedly restarts the HTTP/CDN read and
-    // leaves the decoder waiting for fresh data, which sounds like a delayed seek.
-    private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
+    private void VkPlayerSeek_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingVkPlayerUi || !_vkSeekUserInteracting ||
+            !string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
+            return;
+        ApplyVkPlayerSeek(e.NewValue);
+    }
+
+    private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        bool wasInteracting = _vkSeekUserInteracting;
+        _vkSeekUserInteracting = false;
+        if (!wasInteracting) return;
+        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
+            return; // Yandex already sought on click and on every drag value change.
+        ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
+    }
     private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
 
     private void BeginYandexSystemClockResync(double targetSeconds)
