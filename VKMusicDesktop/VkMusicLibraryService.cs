@@ -2256,18 +2256,10 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             if (TryString(node, "id", out string id) && id == audioId &&
                 TryString(node, "owner_id", out string owner) && owner == ownerId)
             {
-                // VK's web player exposes several stream variants in audio_streams.
-                // Prefer its explicit MP3 variant when present; the legacy top-level
-                // url can point at a CDN node that refuses connections while the
-                // alternate MP3 endpoint remains playable.
-                string topLevelUrl = FirstString(node, "url");
-                string mp3Url = FindAudioStreamUrl(node, "mp3");
-                string url = topLevelUrl;
-                if (!IsStreamReference(url) ||
-                    (Uri.TryCreate(url, UriKind.Absolute, out Uri? topUri) &&
-                     Uri.TryCreate(mp3Url, UriKind.Absolute, out Uri? mp3Uri) &&
-                     !string.Equals(topUri.Host, mp3Uri.Host, StringComparison.OrdinalIgnoreCase)))
-                    url = mp3Url;
+                // Preserve VK's canonical stream URL. Alternate entries in
+                // audio_streams may be intended for different delivery paths and
+                // are not interchangeable with the URL returned by audio.getById.
+                string url = FirstString(node, "url");
                 if (IsStreamReference(url))
                 {
                     var context = FindTrackContext(node);
