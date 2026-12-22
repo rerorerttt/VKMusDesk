@@ -3718,14 +3718,14 @@ public partial class MainWindow : Window
                 {
                     string rateText = FormatSampleRate(sampleRate);
                     string bitrateText = yandexSourceBitrate > 0
-                        ? yandexSourceBitrate.ToString(CultureInfo.InvariantCulture) + " кбит/с"
+                        ? "≈" + yandexSourceBitrate.ToString(CultureInfo.InvariantCulture) + " кбит/с"
                         : "битрейт не указан";
                     string channelText = FormatChannelCount(channels);
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (_vkCurrentPlaybackGeneration == generation)
                             VkTestFormatInfo.Text = yandexMusic
-                                ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant())} · {rateText} · {channelText} · {bitrateText}"
+                                ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant())} · {bitrateText} · {rateText} · {channelText}"
                                 : $"MP3 · ≈{(bitRate / 1000d).ToString("0", CultureInfo.CurrentCulture)} кбит/с · {rateText} · {channelText}";
                     }));
                 };
