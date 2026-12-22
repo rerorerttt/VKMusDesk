@@ -118,6 +118,144 @@ public partial class MainWindow : Window
     private DohSocks5Proxy? _dohSocksProxy;
     private void VkTestLog(string message) => AppLog.Write("VK_TEST", message);
 
+    private void BeginAudioLatencyProbe(string action, double requestedValue)
+    {
+        long now = Stopwatch.GetTimestamp();
+        long probeId = System.Threading.Interlocked.Increment(ref _audioLatencyProbeId);
+        _audioLatencyProbeAction = action;
+        _audioLatencyProbeCommandTimestamp = now;
+        _audioLatencyProbeLastSampleTimestamp = 0;
+        _audioLatencyProbeUntilTimestamp = now + Stopwatch.Frequency * 4;
+
+        long playerTime = -1;
+        long playerLength = -1;
+        int playerVolume = -1;
+        string playerState = "unavailable";
+        try
+        {
+            if (_vkTestMediaPlayer is { } player)
+            {
+                playerTime = player.Time;
+                playerLength = player.Length;
+                playerVolume = player.Volume;
+                playerState = player.State.ToString();
+            }
+        }
+        catch { }
+
+        AudioLatencyDiagnostics.Write("COMMAND_BEGIN", new
+        {
+            probe_id = probeId,
+            action,
+            requested_value = Math.Round(requestedValue, 4),
+            provider = _activePlaybackProvider,
+            output_mode = _vkTestPlayerOutputMode,
+            player_state = playerState,
+            player_time_ms = playerTime,
+            player_length_ms = playerLength,
+            player_volume = playerVolume,
+            source_codec = _currentYandexTrack?.StreamCodec ?? "",
+            source_bitrate_kbps = _currentYandexTrack?.StreamBitrate ?? 0,
+            loopback_capture_available = _vuMeterCapture is not null,
+            loopback_left_rms = _vuMeterCapture?.Left ?? 0,
+            loopback_right_rms = _vuMeterCapture?.Right ?? 0
+        });
+    }
+
+    private void EndAudioLatencyProbeCommand(string action, double requestedValue, long commandStart)
+    {
+        long elapsedTicks = Stopwatch.GetTimestamp() - commandStart;
+        long playerTime = -1;
+        long playerLength = -1;
+        int playerVolume = -1;
+        string playerState = "unavailable";
+        try
+        {
+            if (_vkTestMediaPlayer is { } player)
+            {
+                playerTime = player.Time;
+                playerLength = player.Length;
+                playerVolume = player.Volume;
+                playerState = player.State.ToString();
+            }
+        }
+        catch { }
+
+        AudioLatencyDiagnostics.Write("COMMAND_RETURN", new
+        {
+            probe_id = _audioLatencyProbeId,
+            action,
+            requested_value = Math.Round(requestedValue, 4),
+            call_duration_ms = Math.Round(elapsedTicks * 1000d / Stopwatch.Frequency, 3),
+            provider = _activePlaybackProvider,
+            output_mode = _vkTestPlayerOutputMode,
+            player_state = playerState,
+            player_time_ms = playerTime,
+            player_length_ms = playerLength,
+            player_volume = playerVolume,
+            loopback_capture_available = _vuMeterCapture is not null,
+            loopback_left_rms = _vuMeterCapture?.Left ?? 0,
+            loopback_right_rms = _vuMeterCapture?.Right ?? 0
+        });
+    }
+
+    private void SampleAudioLatencyProbe()
+    {
+        long now = Stopwatch.GetTimestamp();
+        long until = _audioLatencyProbeUntilTimestamp;
+        if (until == 0) return;
+        if (now > until)
+        {
+            AudioLatencyDiagnostics.Write("PROBE_END", new
+            {
+                probe_id = _audioLatencyProbeId,
+                action = _audioLatencyProbeAction,
+                provider = _activePlaybackProvider,
+                output_mode = _vkTestPlayerOutputMode
+            });
+            _audioLatencyProbeUntilTimestamp = 0;
+            return;
+        }
+
+        long previous = _audioLatencyProbeLastSampleTimestamp;
+        if (previous != 0 && now - previous < Stopwatch.Frequency / 10) return;
+        _audioLatencyProbeLastSampleTimestamp = now;
+
+        long playerTime = -1;
+        long playerLength = -1;
+        int playerVolume = -1;
+        string playerState = "unavailable";
+        try
+        {
+            if (_vkTestMediaPlayer is { } player)
+            {
+                playerTime = player.Time;
+                playerLength = player.Length;
+                playerVolume = player.Volume;
+                playerState = player.State.ToString();
+            }
+        }
+        catch { }
+
+        AudioLatencyDiagnostics.Write("PLAYBACK_SAMPLE", new
+        {
+            probe_id = _audioLatencyProbeId,
+            action = _audioLatencyProbeAction,
+            elapsed_since_command_ms = Math.Round((now - _audioLatencyProbeCommandTimestamp) * 1000d / Stopwatch.Frequency, 1),
+            ui_sample_gap_ms = previous == 0 ? 0 : Math.Round((now - previous) * 1000d / Stopwatch.Frequency, 1),
+            provider = _activePlaybackProvider,
+            output_mode = _vkTestPlayerOutputMode,
+            player_state = playerState,
+            player_time_ms = playerTime,
+            player_length_ms = playerLength,
+            player_volume = playerVolume,
+            ui_position_seconds = Math.Round(_vkPlayerPositionSeconds, 3),
+            loopback_capture_available = _vuMeterCapture is not null,
+            loopback_left_rms = _vuMeterCapture?.Left ?? 0,
+            loopback_right_rms = _vuMeterCapture?.Right ?? 0
+        });
+    }
+
     private DispatcherTimer? _performanceTimer;
     private long _lastPerformanceTickTimestamp;
     private int _performanceSampleInProgress;
@@ -667,6 +805,11 @@ public partial class MainWindow : Window
     private string _vkTestPlayerAsioDriver = "";
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
+    private long _audioLatencyProbeUntilTimestamp;
+    private long _audioLatencyProbeLastSampleTimestamp;
+    private long _audioLatencyProbeCommandTimestamp;
+    private long _audioLatencyProbeId;
+    private string _audioLatencyProbeAction = "";
     private readonly double[] _vuScrollPositions = new double[5];
     private double _settingsScrollOffset;
     private readonly List<InternetTab> _internetTabs = new();
@@ -4370,6 +4513,7 @@ public partial class MainWindow : Window
 
     private void UpdateVkPlayerUi()
     {
+        SampleAudioLatencyProbe();
         double duration = Math.Max(0, _vkCurrentTrackDurationSeconds);
         double position = GetVkPlayerPositionSeconds();
         bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentTrackId) ||
@@ -4512,7 +4656,10 @@ public partial class MainWindow : Window
 
     private void ApplyVkPlayerVolume(double volume)
     {
-        _vkPlaybackVolume = Math.Clamp(volume, 0, 1);
+        double requestedVolume = Math.Clamp(volume, 0, 1);
+        long commandStart = Stopwatch.GetTimestamp();
+        BeginAudioLatencyProbe("volume", requestedVolume);
+        _vkPlaybackVolume = requestedVolume;
         _updatingVkPlayerUi = true;
         VkPlayerVolumeSlider.Value = _vkPlaybackVolume;
         VkPlayerVolumeText.Text = ((int)Math.Round(_vkPlaybackVolume * 100)).ToString(CultureInfo.InvariantCulture) + "%";
@@ -4522,6 +4669,7 @@ public partial class MainWindow : Window
             _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
         else if (_vkTestMediaPlayer is not null)
             _vkTestMediaPlayer.Volume = percent;
+        EndAudioLatencyProbeCommand("volume", requestedVolume, commandStart);
     }
 
     private void ApplyVkPlayerSeek(double ratio)
@@ -4531,6 +4679,8 @@ public partial class MainWindow : Window
         double duration = _vkCurrentTrackDurationSeconds;
         if (duration <= 0) { StatusText.Text = "Сервис не сообщил длительность трека — перемотка недоступна."; return; }
         double targetSeconds = duration * ratio;
+        long commandStart = Stopwatch.GetTimestamp();
+        BeginAudioLatencyProbe("seek", targetSeconds);
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
             _ = SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
         else if (_vkTestMediaPlayer is not null)
@@ -4548,6 +4698,7 @@ public partial class MainWindow : Window
                 if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
             }
         }
+        EndAudioLatencyProbeCommand("seek", targetSeconds, commandStart);
         _vkPlayerPositionSeconds = targetSeconds;
         if (_vkTestPaused) _vkPlaybackClock.Reset(); else _vkPlaybackClock.Restart();
         UpdateVkPlayerUi();
