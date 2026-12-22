@@ -1473,8 +1473,7 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
         {
             stage = "TRACK_STREAM_RESOLVED",
             audio_id = track.OwnerId + "_" + track.Id,
-            selected_variant = streamVariants.Any(item => item.StartsWith("mp3@", StringComparison.Ordinal))
-                ? "audio_streams.mp3" : "url",
+            mp3_variant_available = streamVariants.Any(item => item.StartsWith("mp3@", StringComparison.Ordinal)),
             selected_host = selectedHost,
             available_variants = streamVariants
         }));
@@ -1600,7 +1599,9 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                 root.RootElement.TryGetProperty("payload", out JsonElement payload) &&
                 payload.ValueKind == JsonValueKind.Array && payload.GetArrayLength() > 1 &&
                 payload[1].ValueKind == JsonValueKind.Array && payload[1].GetArrayLength() > 0)
-                return JsonDocument.Parse(payload[1][0].GetRawText());
+                return payload[1][0].ValueKind == JsonValueKind.String
+                    ? JsonDocument.Parse(payload[1][0].GetString() ?? "[]")
+                    : JsonDocument.Parse(payload[1][0].GetRawText());
 
             if (root.RootElement.ValueKind == JsonValueKind.Array)
                 return JsonDocument.Parse(root.RootElement.GetRawText());
