@@ -2011,14 +2011,23 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
         else if (node.ValueKind == JsonValueKind.Object)
         {
             if (TryString(node, "id", out string id) && id == audioId &&
-                TryString(node, "owner_id", out string owner) && owner == ownerId &&
-                TryString(node, "url", out string url) && IsStreamReference(url))
+                TryString(node, "owner_id", out string owner) && owner == ownerId)
             {
-                var context = FindTrackContext(node);
-                return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
-                    TryNumber(node, "duration"), FindCoverUrl(node),
-                    FirstString(node, "access_key", "accessKey"), url,
-                    context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum);
+                // VK's web player exposes several stream variants in audio_streams.
+                // Prefer its explicit MP3 variant when present; the legacy top-level
+                // url can point at a CDN node that refuses connections while the
+                // alternate MP3 endpoint remains playable.
+                string url = FindAudioStreamUrl(node, "mp3");
+                if (!IsStreamReference(url))
+                    url = FirstString(node, "url");
+                if (IsStreamReference(url))
+                {
+                    var context = FindTrackContext(node);
+                    return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
+                        TryNumber(node, "duration"), FindCoverUrl(node),
+                        FirstString(node, "access_key", "accessKey"), url,
+                        context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum);
+                }
             }
             foreach (JsonProperty property in node.EnumerateObject())
             {
@@ -2027,6 +2036,25 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             }
         }
         return null;
+    }
+
+    private static string FindAudioStreamUrl(JsonElement track, string streamType)
+    {
+        if (!track.TryGetProperty("audio_streams", out JsonElement streams) ||
+            streams.ValueKind != JsonValueKind.Array)
+            return "";
+
+        foreach (JsonElement stream in streams.EnumerateArray())
+        {
+            if (stream.ValueKind != JsonValueKind.Object ||
+                !string.Equals(FirstString(stream, "type"), streamType, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string url = FirstString(stream, "url", "fallback_url");
+            if (IsStreamReference(url)) return url;
+        }
+
+        return "";
     }
 
     private static bool IsStreamReference(string value) =>
