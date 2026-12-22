@@ -2432,7 +2432,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _playbackSeekController = new PlaybackSeekController(Dispatcher, ApplyVkPlayerSeekAsync,
-            exception => PlaybackOwnerWorkspace?.SetStatus("Ошибка перемотки: " + exception.Message));
+            exception => PlaybackOwnerWorkspace?.SetStatus("Ошибка перемотки: " + exception.Message),
+            () => _vkCurrentPlaybackIsYandex);
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
             if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
@@ -3918,11 +3919,20 @@ public partial class MainWindow : Window
         _vkTestMediaPlayer.Opening += (_, _) =>
             VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Playing += (_, _) =>
+        {
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
+            if (_vkCurrentPlaybackIsYandex)
+                Dispatcher.BeginInvoke(new Action(() => EnforceYandexPlayerVolume(_vkTestMediaPlayer)));
+        };
         _vkTestMediaPlayer.Buffering += (_, e) =>
             VkTestLog($"LIBVLC_EVENT Buffering cache={e.Cache.ToString("0.0", CultureInfo.InvariantCulture)} mode=standard");
         _vkTestMediaPlayer.VolumeChanged += (_, e) =>
+        {
             VkTestLog($"LIBVLC_EVENT VolumeChanged volume={e.Volume.ToString("0.000", CultureInfo.InvariantCulture)} mode=standard");
+            if (_vkCurrentPlaybackIsYandex &&
+                Math.Abs(e.Volume - _vkPlaybackVolume) > 0.005)
+                Dispatcher.BeginInvoke(new Action(() => EnforceYandexPlayerVolume(_vkTestMediaPlayer)));
+        };
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
         _vkTestMediaPlayer.EndReached += (_, _) =>
@@ -4766,6 +4776,17 @@ public partial class MainWindow : Window
         }
     }
 
+    private void EnforceYandexPlayerVolume(LibVLCSharp.Shared.MediaPlayer? player)
+    {
+        if (!_vkCurrentPlaybackIsYandex || _vkTestPlayerOutputMode != "standard" ||
+            player is null || !ReferenceEquals(player, _vkTestMediaPlayer))
+            return;
+
+        int expected = (int)Math.Round(Math.Clamp(_vkPlaybackVolume, 0, 1) * 100);
+        if (player.Volume != expected)
+            player.Volume = expected;
+    }
+
     private void ApplyVkPlayerVolume(double volume)
     {
         double requestedVolume = Math.Clamp(volume, 0, 1);
@@ -4825,20 +4846,26 @@ public partial class MainWindow : Window
         {
             var player = _vkTestMediaPlayer;
             long length = player.Length;
-            if (length <= 0) length = (long)(duration * 1000);
-            if (length > 0)
+            long targetMs;
+            if (_vkCurrentPlaybackIsYandex)
             {
-                long targetMs = Math.Clamp((long)(length * ratio), 0, length);
-                long seekStart = Stopwatch.GetTimestamp();
-
-                // VK and Yandex use the same LibVLC player and the same direct seek
-                // operation in standard output. Do not pause Yandex here: pausing and
-                // immediately resuming is not a seek-buffer flush and only adds a
-                // provider-specific step that VK does not perform.
-                player.Time = targetMs;
-
-                VkTestLog($"PLAYER_SEEK_APPLIED provider={(_vkCurrentPlaybackIsYandex ? "Yandex" : "VK")} targetMs={targetMs} elapsedMs={(Stopwatch.GetTimestamp() - seekStart) * 1000d / Stopwatch.Frequency:0.###} state={player.State}");
+                // The shared slider is based on the Yandex catalog duration.
+                // Do not substitute LibVLC's independently reported stream length:
+                // that can differ from the duration used to calculate the slider.
+                targetMs = Math.Max(0, (long)(duration * ratio * 1000d));
             }
+            else
+            {
+                if (length <= 0) length = (long)(duration * 1000d);
+                targetMs = Math.Clamp((long)(length * ratio), 0, Math.Max(0, length));
+            }
+
+            long seekStart = Stopwatch.GetTimestamp();
+            // Send the requested absolute timestamp directly to the active input.
+            // Yandex requests bypass the UI seek throttle, so the latest slider
+            // position is applied on the same input event rather than on a timer.
+            player.Time = targetMs;
+            VkTestLog($"PLAYER_SEEK_APPLIED provider={(_vkCurrentPlaybackIsYandex ? "Yandex" : "VK")} targetMs={targetMs} elapsedMs={(Stopwatch.GetTimestamp() - seekStart) * 1000d / Stopwatch.Frequency:0.###} state={player.State}");
         }
         EndAudioLatencyProbeCommand(probeId, "seek", targetSeconds, commandStart);
         _vkPlayerPositionSeconds = targetSeconds;
