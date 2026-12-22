@@ -535,38 +535,18 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _nowPlaying.FontWeight = FontWeights.SemiBold;
         _nowPlaying.Foreground = Brush("#F5F5F5");
         _nowPlaying.TextTrimming = TextTrimming.CharacterEllipsis;
-        _nowPlaying.TextDecorations = TextDecorations.Underline;
-        _nowPlaying.Cursor = Cursors.Hand;
-        var nowPlayingButton = new Button
+        _nowPlaying.Cursor = Cursors.Arrow;
+        _nowPlaying.MouseLeftButtonUp += async (_, e) =>
         {
-            Content = _nowPlaying,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Cursor = Cursors.Hand,
-            Focusable = false,
-            ClickMode = ClickMode.Press,
-            ToolTip = "Открыть альбом или плейлист текущего трека"
-        };
-        nowPlayingButton.Click += async (_, e) =>
-        {
+            if (GetCurrentTrackContextPlaylist() is null) return;
             e.Handled = true;
-            try
-            {
-                if (!await OpenCurrentTrackAlbumAsync())
-                    SetStatus("Для текущего трека не удалось определить альбом или плейлист.");
-            }
-            catch (Exception ex)
-            {
-                SetStatus("Не удалось открыть альбом или плейлист: " + ex.Message);
-            }
+            try { await OpenCurrentTrackContextAsync(); }
+            catch (Exception ex) { SetStatus("Не удалось открыть альбом или плейлист: " + ex.Message); }
         };
         _artist.Text = "Музыка";
         _artist.FontSize = 11;
         _artist.Foreground = Brush("#A1A1A1");
-        labels.Children.Add(nowPlayingButton);
+        labels.Children.Add(_nowPlaying);
         labels.Children.Add(_artist);
         _formatInfo.Text = "MP3 · ожидание трека · выход не выбран";
         _formatInfo.FontSize = 9;
@@ -5393,6 +5373,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         overlay.Child = layout;
         // Intercept clicks at the workspace root so an uncovered or transparent
         // area can never pass the original click through to a track row.
+        // Intercept the press before changing overlay visibility or restoring
+        // the underlying ScrollViewer. Closing synchronously here would re-enable
+        // hit testing while the same routed mouse event is still travelling.
         root.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,
             new MouseButtonEventHandler((_, e) =>
             {
@@ -5409,14 +5392,16 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     IsWithinVisualTree(source, _coverPreviewCloseButton))
                     return;
 
+                // Consume the original press before any operation can restore
+                // hit testing on the track list underneath this overlay.
+                e.Handled = true;
+
                 if (_coverPreviewFullScreen)
                     ExitCoverFullScreen();
                 else if (IsWithinVisualTree(source, _coverPreviewFrame!))
                     EnterCoverFullScreen();
                 else
-                    CloseCoverPreview();
-
-                e.Handled = true;
+                    Dispatcher.BeginInvoke(new Action(CloseCoverPreview), DispatcherPriority.Input);
             }), true);
         overlay.KeyDown += (_, e) =>
         {
