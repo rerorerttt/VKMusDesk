@@ -2042,9 +2042,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         RefreshTrackSaveButton(track, _saveCurrentTrackButton);
     }
 
-    private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
+    private VkMusicPlaylist? GetCurrentTrackContextPlaylist() =>
+        CreateTrackContextPlaylist(GetPlayerSaveTrack());
+
+    private static VkMusicPlaylist? CreateTrackContextPlaylist(VkMusicTrack? track)
     {
-        VkMusicTrack? track = GetPlayerSaveTrack();
         if (track is null ||
             !long.TryParse(track.ContextId, out _) ||
             !long.TryParse(track.ContextOwnerId, out _))
@@ -2072,8 +2074,23 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     public async Task<bool> OpenCurrentTrackAlbumAsync()
     {
         // Use the active playback item, not the currently displayed catalog.
-        VkMusicPlaylist? context = GetCurrentTrackContextPlaylist();
-        if (context is null) return false;
+        VkMusicTrack? track = GetPlayerSaveTrack();
+        if (track is null) return false;
+
+        VkMusicPlaylist? context = CreateTrackContextPlaylist(track);
+        if (context is null)
+        {
+            // Search the authenticated VK track metadata only on demand. Some
+            // search/recommendation results omit album data even though audio.getById
+            // returns it; normal playback remains unaffected by this extra request.
+            VkMusicTrack enriched = await _library.ResolveTrackAsync(track);
+            context = CreateTrackContextPlaylist(enriched);
+            if (context is null) return false;
+            if (_currentPlaybackTrack is not null &&
+                string.Equals(TrackIdentity(_currentPlaybackTrack), TrackIdentity(track), StringComparison.Ordinal))
+                _currentPlaybackTrack = enriched;
+        }
+
         await OpenPlaylistAsync(context);
         return true;
     }
