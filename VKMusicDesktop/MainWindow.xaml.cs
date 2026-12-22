@@ -3965,7 +3965,7 @@ public partial class MainWindow : Window
             if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
             {
                 if (_yandexMusicWorkspace is not null)
-                    opened = await _yandexMusicWorkspace.OpenCurrentTrackAlbumAsync();
+                    opened = await _yandexMusicWorkspace.OpenCurrentTrackAlbumAsync(_currentYandexTrack);
             }
             else if (_vkMusicWorkspace is not null)
             {
