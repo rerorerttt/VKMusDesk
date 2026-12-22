@@ -32,9 +32,20 @@ public partial class MainWindow : Window
     private const string DefaultDnsProvider = "https://api.magicinfo.art/dns-query";
     private sealed class DnsSettings { public string Mode { get; set; } = "custom"; public string Provider { get; set; } = DefaultDnsProvider; }
     private sealed class AudioOutputSettings { public string Mode { get; set; } = "standard"; public string AsioDriver { get; set; } = ""; }
+    private sealed class PlaybackSnapshot
+    {
+        public string Provider { get; set; } = "vk";
+        public VkMusicTrack? Track { get; set; }
+        public double PositionSeconds { get; set; }
+    }
     private AudioOutputSettings _audioOutputSettings = new();
     private bool _loadingAudioOutputSettingsUi;
     private const string AudioOutputSettingsPath = "audio-output-settings.json";
+    private static string LastPlaybackStateFile => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VKMusicDesktop", "last-playback.json");
+    private PlaybackSnapshot? _restoredPlaybackSnapshot;
+    private DateTime _lastPlaybackStateSavedUtc;
     private const string VkMusicSettingsPath = "vk-music-settings.json";
     private sealed class VkMusicSettings { public int SimilarPlaylistTrackLimit { get; set; } = 600; }
     private VkMusicSettings _vkMusicSettings = new();
@@ -85,6 +96,7 @@ public partial class MainWindow : Window
     private VkMusicLibraryService? _vkMusicLibrary;
     private YandexMusicLibraryService? _yandexMusicLibrary;
     private VkMusicTrack? _currentYandexTrack;
+    private VkMusicTrack? _currentVkTrack;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
     private string _selectedMusicProvider = "vk";
@@ -2297,6 +2309,7 @@ public partial class MainWindow : Window
         _updatingVkPlayerUi = true;
         VkPlayerVolumeSlider.Value = _vkPlaybackVolume;
         _updatingVkPlayerUi = false;
+        LoadLastPlaybackSnapshot();
         UpdateVkPlayerUi();
         ContentHost.SizeChanged += (_, _) =>
         {
@@ -2317,8 +2330,10 @@ public partial class MainWindow : Window
             }
         };
         Loaded += MainWindow_Loaded;
+        Closing += (_, _) => SaveLastPlaybackSnapshot(force: true);
         Closed += (_, _) =>
         {
+            SaveLastPlaybackSnapshot(force: true);
             _yandexMusicWorkspace?.Dispose();
         };
     }
@@ -2704,6 +2719,7 @@ public partial class MainWindow : Window
             SetActiveSection(0);
             PerformanceLog.WriteHardwareInfo();
             LogActivity("APP_SESSION_STARTED");
+            UpdateVkPlayerUi();
             VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
                 ? "ASIO · ожидание запуска"
                 : "Windows · " + GetStandardAudioOutputName();
@@ -3091,6 +3107,130 @@ public partial class MainWindow : Window
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "VKMusicDesktop", AudioOutputSettingsPath);
 
+    private void LoadLastPlaybackSnapshot()
+    {
+        try
+        {
+            if (!File.Exists(LastPlaybackStateFile)) return;
+            PlaybackSnapshot? snapshot = JsonSerializer.Deserialize<PlaybackSnapshot>(
+                File.ReadAllText(LastPlaybackStateFile));
+            if (snapshot?.Track is not { } savedTrack ||
+                string.IsNullOrWhiteSpace(savedTrack.Id) ||
+                string.IsNullOrWhiteSpace(savedTrack.Title))
+                return;
+
+            string provider = string.Equals(snapshot.Provider, "yandex", StringComparison.OrdinalIgnoreCase)
+                ? "yandex" : "vk";
+            VkMusicTrack track = savedTrack with { StreamUrl = "" };
+            _restoredPlaybackSnapshot = new PlaybackSnapshot
+            {
+                Provider = provider, Track = track,
+                PositionSeconds = Math.Clamp(snapshot.PositionSeconds, 0, Math.Max(0, track.Duration))
+            };
+            _activePlaybackProvider = provider;
+            _currentYandexTrack = provider == "yandex" ? track : null;
+            _currentVkTrack = provider == "vk" ? track : null;
+            _vkCurrentTrackId = provider == "yandex"
+                ? "yandex_" + track.Id + (string.IsNullOrWhiteSpace(track.ContextId) ? "" : "_" + track.ContextId)
+                : track.OwnerId + "_" + track.Id;
+            _vkCurrentTrackTitle = track.Title;
+            _vkCurrentTrackArtist = track.Artist;
+            _vkCurrentTrackDurationSeconds = Math.Max(0, track.Duration);
+            _vkPlayerPositionSeconds = _restoredPlaybackSnapshot.PositionSeconds;
+            _vkCurrentStreamUrl = "";
+            _vkPlaybackStopped = true;
+            _vkTestPaused = false;
+            _vkPlaybackClock.Reset();
+            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
+                ? track.Title : track.Artist + " — " + track.Title;
+            VkTestLog("LAST_PLAYBACK_STATE_RESTORED provider=" + provider +
+                " track_id=" + track.Id + " position=" + _vkPlayerPositionSeconds.ToString("0.0", CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex)
+        {
+            VkTestLog("LAST_PLAYBACK_STATE_LOAD_FAILED " + ex.Message);
+        }
+    }
+
+    private void SaveLastPlaybackSnapshot(bool force = false)
+    {
+        if (string.IsNullOrWhiteSpace(_vkCurrentTrackId)) return;
+        DateTime now = DateTime.UtcNow;
+        if (!force && now - _lastPlaybackStateSavedUtc < TimeSpan.FromSeconds(5)) return;
+
+        try
+        {
+            VkMusicTrack? track = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
+                ? _currentYandexTrack : _currentVkTrack;
+            if (track is null)
+            {
+                string ownerId = "";
+                string id = _vkCurrentTrackId;
+                int separator = id.LastIndexOf('_');
+                if (separator > 0)
+                {
+                    ownerId = id[..separator];
+                    id = id[(separator + 1)..];
+                }
+                track = new VkMusicTrack(id, ownerId, _vkCurrentTrackTitle,
+                    _vkCurrentTrackArtist, _vkCurrentTrackDurationSeconds);
+            }
+
+            var snapshot = new PlaybackSnapshot
+            {
+                Provider = _activePlaybackProvider,
+                Track = track with { StreamUrl = "" },
+                PositionSeconds = Math.Clamp(GetVkPlayerPositionSeconds(), 0,
+                    Math.Max(0, _vkCurrentTrackDurationSeconds))
+            };
+            Directory.CreateDirectory(Path.GetDirectoryName(LastPlaybackStateFile)!);
+            File.WriteAllText(LastPlaybackStateFile, JsonSerializer.Serialize(snapshot));
+            _lastPlaybackStateSavedUtc = now;
+        }
+        catch (Exception ex)
+        {
+            VkTestLog("LAST_PLAYBACK_STATE_SAVE_FAILED " + ex.Message);
+        }
+    }
+
+    private async Task RestoreAndPlayLastTrackAsync()
+    {
+        PlaybackSnapshot? snapshot = _restoredPlaybackSnapshot;
+        if (snapshot?.Track is not { } savedTrack) return;
+        double resumePosition = Math.Clamp(snapshot.PositionSeconds, 0, Math.Max(0, savedTrack.Duration));
+        try
+        {
+            if (string.Equals(snapshot.Provider, "yandex", StringComparison.OrdinalIgnoreCase))
+            {
+                SelectMusicProvider("yandex");
+                if (_yandexMusicWorkspace is null || _yandexMusicLibrary is null)
+                    throw new InvalidOperationException("Яндекс ещё не инициализирован.");
+                await _yandexMusicWorkspace.EnsureAuthenticatedAsync();
+                VkMusicTrack resolved = await _yandexMusicLibrary.ResolveDirectStreamAsync(savedTrack with { StreamUrl = "" });
+                await PlayYandexTrackAsync(resolved);
+            }
+            else
+            {
+                SelectMusicProvider("vk");
+                VkMusicTrack resolved = await PrepareLibraryTrackStreamAsync(savedTrack with { StreamUrl = "" });
+                await PlayLibraryTrackAsync(resolved);
+            }
+
+            if (resumePosition > 0 && _vkCurrentTrackDurationSeconds > 0)
+            {
+                await Task.Delay(350);
+                ApplyVkPlayerSeek(resumePosition / _vkCurrentTrackDurationSeconds);
+            }
+            _restoredPlaybackSnapshot = null;
+            SaveLastPlaybackSnapshot(force: true);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось восстановить последний трек: " + ex.Message;
+            VkTestLog("LAST_PLAYBACK_RESTORE_FAILED provider=" + snapshot.Provider + " " + ex);
+        }
+    }
+
     private void LoadAudioOutputSettings()
     {
         try
@@ -3344,6 +3484,9 @@ public partial class MainWindow : Window
                 _vkCurrentTrackTitle = title;
                 _vkCurrentTrackArtist = artist;
                 _vkCurrentTrackDurationSeconds = durationSeconds;
+                _currentVkTrack = null;
+                _currentYandexTrack = null;
+                _restoredPlaybackSnapshot = null;
                 _vkPlaybackStopped = false;
                 _vkAutoAdvanceTriggered = false;
                 _vkPlayerPositionSeconds = 0;
@@ -3861,6 +4004,8 @@ public partial class MainWindow : Window
         if (generation != _vkPendingTrackGeneration) return;
         _activePlaybackProvider = "yandex";
         _currentYandexTrack = track;
+        _currentVkTrack = null;
+        _restoredPlaybackSnapshot = null;
 
         _vkCurrentStreamUrl = streamUrl;
         ResetDownloadButton();
@@ -3922,6 +4067,8 @@ public partial class MainWindow : Window
         if (generation != _vkPendingTrackGeneration) return;
         _activePlaybackProvider = "vk";
         _currentYandexTrack = null;
+        _currentVkTrack = resolved;
+        _restoredPlaybackSnapshot = null;
 
         _vkCurrentStreamUrl = streamUrl;
         ResetDownloadButton();
@@ -3984,7 +4131,12 @@ public partial class MainWindow : Window
 
     private void VkTestPlayPause_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl)) return;
+        if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+        {
+            if (_restoredPlaybackSnapshot?.Track is not null)
+                _ = RestoreAndPlayLastTrackAsync();
+            return;
+        }
         if (_vkPlaybackStopped) { _ = RestartStoppedVkTrackAsync(); return; }
         SetVkPlaybackPaused(!_vkTestPaused);
     }
@@ -4060,7 +4212,9 @@ public partial class MainWindow : Window
     {
         double duration = Math.Max(0, _vkCurrentTrackDurationSeconds);
         double position = GetVkPlayerPositionSeconds();
-        bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
+        bool hasTrack = !string.IsNullOrWhiteSpace(_vkCurrentTrackId) ||
+            !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
+        bool hasStream = !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl);
         if (duration > 0 && position >= duration && !_vkAutoAdvanceTriggered)
             AdvanceVkTrackAfterEnd(_vkCurrentPlaybackGeneration);
         _updatingVkPlayerUi = true;
@@ -4076,26 +4230,32 @@ public partial class MainWindow : Window
             VkTestPlayPauseButton.IsEnabled = hasTrack;
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
             VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
-            VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
+            VkTestDownloadButton.IsEnabled = hasStream && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
+        SaveLastPlaybackSnapshot();
         foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
         {
             if (workspace is null) continue;
             bool ownsPlayback = ReferenceEquals(workspace, _yandexMusicWorkspace)
                 ? string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
                 : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
-            workspace.SetPlaybackState(
-                ownsPlayback ? _vkCurrentTrackId : "",
-                ownsPlayback ? _vkCurrentTrackTitle : "",
-                ownsPlayback ? _vkCurrentTrackArtist : "",
-                !ownsPlayback || _vkPlaybackStopped || !hasTrack,
-                ownsPlayback && _vkTestPaused,
-                ownsPlayback ? position : 0,
-                ownsPlayback ? duration : 0,
-                _vkPlaybackVolume);
+            if (ownsPlayback)
+            {
+                workspace.SetPlaybackState(
+                    _vkCurrentTrackId, _vkCurrentTrackTitle, _vkCurrentTrackArtist,
+                    _vkPlaybackStopped || !hasTrack, _vkTestPaused,
+                    position, duration, _vkPlaybackVolume);
+            }
+            else
+            {
+                // Keep the shared audio panel populated when the visible service
+                // differs from the service that owns the active stream.
+                workspace.SetSharedPlaybackDisplay(_vkCurrentTrackTitle, _vkCurrentTrackArtist,
+                    _vkPlaybackStopped || !hasTrack, _vkTestPaused, position, duration, _vkPlaybackVolume);
+            }
             workspace.SetAudioInfo(VkTestFormatInfo.Text, VkTestOutputInfo.Text);
-            workspace.SetDownloadEnabled(ownsPlayback && hasTrack && !_vkDownloadInProgress);
+            workspace.SetDownloadEnabled(ownsPlayback && hasStream && !_vkDownloadInProgress);
         }
     }
 
@@ -4263,6 +4423,8 @@ public partial class MainWindow : Window
             _vkCurrentTrackArtist = "";
             _vkCurrentTrackDurationSeconds = 0;
             _currentYandexTrack = null;
+            _currentVkTrack = null;
+            _restoredPlaybackSnapshot = null;
             if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
             if (VkTestNowPlaying is not null) VkTestNowPlaying.Text = "Выберите трек";
         }
