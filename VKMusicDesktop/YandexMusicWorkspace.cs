@@ -1137,15 +1137,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 });
                 return;
             }
-            var strip = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (VkMusicPlaylist album in albums.Take(6))
-                AddPlaylistCard(strip, album, compact: true);
-            host.Children.Add(new ScrollViewer
-            {
-                Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-            });
-            SetStatus("Фильтр альбомов: " + artist.Name + ". Нажмите «Альбомы», чтобы открыть полный список.");
+            var albumGrid = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (VkMusicPlaylist album in albums)
+                AddPlaylistCard(albumGrid, album, compact: true);
+            host.Children.Add(albumGrid);
+            SetStatus("Загружено альбомов группы " + artist.Name + ": " + albums.Count + ".");
         }
         catch (Exception ex)
         {
@@ -2288,7 +2284,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             0,
             track.ContextAccessKey,
             track.ContextIsAlbum,
-            track.CoverUrl);
+            string.IsNullOrWhiteSpace(track.FullCoverUrl) ? track.CoverUrl : track.FullCoverUrl);
     }
 
     private async Task OpenCurrentTrackContextAsync()
@@ -4658,6 +4654,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 string resolvedAlbumCover = tracks
                     .Select(track => track.CoverUrl)
                     .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
+                string resolvedAlbumFullCover = tracks
+                    .Select(track => track.FullCoverUrl)
+                    .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
                 // The album endpoint is authoritative for album artwork.
                 // A playback track may carry a stale or unrelated thumbnail even
                 // when it has a valid album context, so prefer the cover resolved
@@ -4668,7 +4667,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     playlist = playlist with
                     {
                         CoverUrl = resolvedAlbumCover,
-                        FullCoverUrl = resolvedAlbumCover
+                        FullCoverUrl = string.IsNullOrWhiteSpace(resolvedAlbumFullCover)
+                            ? (string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? resolvedAlbumCover : playlist.FullCoverUrl)
+                            : resolvedAlbumFullCover
                     };
                     _openedPlaylist = playlist;
                 }
