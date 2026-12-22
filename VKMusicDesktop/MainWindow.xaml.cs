@@ -3945,7 +3945,7 @@ public partial class MainWindow : Window
             (_vkTestPlayerOutputMode == "asio" ? "ASIO" : "Windows audio"));
     }
 
-    private async void VkTestNowPlaying_MouseLeftButtonUp(object sender, RoutedEventArgs e)
+    private async void VkTestNowPlaying_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         try
