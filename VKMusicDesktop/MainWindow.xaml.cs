@@ -3807,7 +3807,7 @@ public partial class MainWindow : Window
                         if (_vkCurrentPlaybackGeneration == generation)
                             VkTestFormatInfo.Text = yandexMusic
                                 ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant())} · {bitrateText} · {rateText} · {channelText}"
-                                : $"MP3 · ≈{(bitRate / 1000d).ToString("0", CultureInfo.CurrentCulture)} кбит/с · {rateText} · {channelText}";
+                                : $"LibVLC · битрейт не указан · {rateText} · {channelText}";
                     }));
                 };
                 _vkTestPlayerOutputMode = "asio";
@@ -3842,7 +3842,7 @@ public partial class MainWindow : Window
                         {
                             StatusText.Text = yandexMusic
                                 ? $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, LibVLC декодирует исходный аудиоформат в PCM."
-                                : $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
+                                : $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, LibVLC декодирует аудио в PCM.";
                             if (_vkCurrentPlaybackGeneration == generation)
                                 VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
                         }
@@ -3880,9 +3880,9 @@ public partial class MainWindow : Window
                 };
 
                 string providerCode = yandexMusic ? "YANDEX" : "VK";
-                string decoderName = yandexMusic ? "LibVLC-S16N" : "NAudio.ACM.MP3";
+                string decoderName = "LibVLC-S16N";
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={providerCode} decoder={decoderName} output=isolated_ASIO_host");
-                VkTestFormatInfo.Text = yandexMusic ? "LibVLC · ожидание декодированного PCM" : "MP3 · ожидание данных потока";
+                VkTestFormatInfo.Text = "LibVLC · ожидание декодированного PCM";
                 _vkTestAsioOutput.Start(url,
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
                     sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
