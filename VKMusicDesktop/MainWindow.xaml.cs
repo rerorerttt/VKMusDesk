@@ -4205,7 +4205,7 @@ public partial class MainWindow : Window
                 Core.Initialize();
                 _vkTestLibVlc ??= new LibVLC();
                 EnsureVkTestMediaPlayer();
-                _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
+                _vkTestMediaPlayer.Volume = yandexMusic ? 100 : (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
                 // Restore the Yandex network cache used by the last known responsive
@@ -4224,6 +4224,8 @@ public partial class MainWindow : Window
                 if (!_vkTestMediaPlayer.Play(media))
                     throw new InvalidOperationException("LibVLC не смог запустить полученный аудиопоток.");
                 VkTestLog("LIBVLC_PLAY_RETURNED_TRUE mode=standard");
+                if (yandexMusic && !TrySetCurrentProcessAudioSessionVolume((float)_vkPlaybackVolume))
+                    VkTestLog("YANDEX_SESSION_VOLUME_INITIAL_UNAVAILABLE");
             });
         }
         finally { _standardPlayerGate.Release(); }
@@ -4787,7 +4789,10 @@ public partial class MainWindow : Window
                 // attenuated immediately rather than waiting for the VLC queue.
                 _vkTestMediaPlayer.Volume = 100;
                 if (!TrySetCurrentProcessAudioSessionVolume((float)_vkPlaybackVolume))
+                {
+                    _vkTestMediaPlayer.Volume = percent;
                     VkTestLog("YANDEX_SESSION_VOLUME_UNAVAILABLE fallback=libvlc-software-volume");
+                }
             }
             else _vkTestMediaPlayer.Volume = percent;
         }
