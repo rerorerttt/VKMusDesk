@@ -43,7 +43,7 @@ jobs:
         run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --no-restore
 
       - name: Smoke test VU meter assets and stereo rendering
-        run: dotnet run --project tools/VuMeterSmokeTest/VuMeterSmokeTest.csproj -c Release -- VKMusicDesktop/bin/Release/net8.0-windows10.0.17763.0/VKMusicDesktop.dll
+        run: dotnet run --project tools/VuMeterSmokeTest/VuMeterSmokeTest.csproj -c Release -- VKMusicDesktop/bin/Release/net8.0-windows10.0.17763.0/win-x64/VKMusicDesktop.dll
 
       - name: Publish self-contained folder
         run: dotnet publish VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --self-contained true --no-restore -p:UseAppHost=true -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -p:CopyLocalLockFileAssemblies=true -o publish
