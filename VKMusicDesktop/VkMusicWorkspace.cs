@@ -2072,7 +2072,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     public async Task OpenCurrentTrackAlbumAsync()
     {
         VkMusicPlaylist? context = GetCurrentTrackContextPlaylist();
-        if (context is null || !context.IsAlbum) return;
+        if (context is null) return;
         await OpenPlaylistAsync(context);
     }
 
