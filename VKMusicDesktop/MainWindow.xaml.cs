@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         public string Provider { get; set; } = "vk";
         public VkMusicTrack? Track { get; set; }
         public double PositionSeconds { get; set; }
+        public double Volume { get; set; } = 1.0;
     }
     private AudioOutputSettings _audioOutputSettings = new();
     private bool _loadingAudioOutputSettingsUi;
@@ -3259,7 +3260,14 @@ public partial class MainWindow : Window
             if (!File.Exists(LastPlaybackStateFile)) return;
             PlaybackSnapshot? snapshot = JsonSerializer.Deserialize<PlaybackSnapshot>(
                 File.ReadAllText(LastPlaybackStateFile));
-            if (snapshot?.Track is not { } savedTrack ||
+            if (snapshot is null) return;
+
+            _vkPlaybackVolume = Math.Clamp(snapshot.Volume, 0, 1);
+            _updatingVkPlayerUi = true;
+            try { VkPlayerVolumeSlider.Value = _vkPlaybackVolume; }
+            finally { _updatingVkPlayerUi = false; }
+
+            if (snapshot.Track is not { } savedTrack ||
                 string.IsNullOrWhiteSpace(savedTrack.Id) ||
                 string.IsNullOrWhiteSpace(savedTrack.Title))
                 return;
@@ -3299,7 +3307,6 @@ public partial class MainWindow : Window
 
     private void SaveLastPlaybackSnapshot(bool force = false)
     {
-        if (string.IsNullOrWhiteSpace(_vkCurrentTrackId)) return;
         DateTime now = DateTime.UtcNow;
         if (!force && now - _lastPlaybackStateSavedUtc < TimeSpan.FromSeconds(5)) return;
 
@@ -3323,10 +3330,12 @@ public partial class MainWindow : Window
 
             var snapshot = new PlaybackSnapshot
             {
-                Provider = _activePlaybackProvider,
-                Track = track with { StreamUrl = "" },
-                PositionSeconds = Math.Clamp(GetVkPlayerPositionSeconds(), 0,
-                    Math.Max(0, _vkCurrentTrackDurationSeconds))
+                Provider = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
+                    ? "yandex" : "vk",
+                Track = track is null ? null : track with { StreamUrl = "" },
+                PositionSeconds = track is null ? 0 : Math.Clamp(GetVkPlayerPositionSeconds(), 0,
+                    Math.Max(0, _vkCurrentTrackDurationSeconds)),
+                Volume = _vkPlaybackVolume
             };
             Directory.CreateDirectory(Path.GetDirectoryName(LastPlaybackStateFile)!);
             File.WriteAllText(LastPlaybackStateFile, JsonSerializer.Serialize(snapshot));
@@ -3352,19 +3361,13 @@ public partial class MainWindow : Window
                     throw new InvalidOperationException("Яндекс ещё не инициализирован.");
                 await _yandexMusicWorkspace.EnsureAuthenticatedAsync();
                 VkMusicTrack resolved = await _yandexMusicLibrary.ResolveDirectStreamAsync(savedTrack with { StreamUrl = "" });
-                await PlayYandexTrackAsync(resolved);
+                await PlayYandexTrackAsync(resolved, resumePosition);
             }
             else
             {
                 SelectMusicProvider("vk");
                 VkMusicTrack resolved = await PrepareLibraryTrackStreamAsync(savedTrack with { StreamUrl = "" });
-                await PlayLibraryTrackAsync(resolved);
-            }
-
-            if (resumePosition > 0 && _vkCurrentTrackDurationSeconds > 0)
-            {
-                await Task.Delay(350);
-                ApplyVkPlayerSeek(resumePosition / _vkCurrentTrackDurationSeconds);
+                await PlayLibraryTrackAsync(resolved, resumePosition);
             }
             _restoredPlaybackSnapshot = null;
             SaveLastPlaybackSnapshot(force: true);
@@ -3898,7 +3901,7 @@ public partial class MainWindow : Window
     private async Task StartVkTestPlaybackAsync(
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
         string? yandexSourceCodec = null, int yandexSourceBitrate = 0,
-        double sourceDurationSeconds = 0)
+        double sourceDurationSeconds = 0, double startPositionSeconds = 0)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -4037,6 +4040,7 @@ public partial class MainWindow : Window
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={providerCode} decoder={decoderName} output=isolated_ASIO_host");
                 VkTestFormatInfo.Text = "Определение исходного кодека и битрейта…";
                 _vkTestAsioOutput.Start(url,
+                    startSeconds: Math.Max(0, startPositionSeconds),
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
                     sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
                     useRangeSeek: false,
@@ -4096,6 +4100,8 @@ public partial class MainWindow : Window
                 // Keep low-delay and input-fast-seek disabled: only restore zero network
                 // caching for Yandex. VK and the independent ASIO PCM path remain unchanged.
                 media.AddOption(":network-caching=" + (yandexMusic ? "0" : "800"));
+                if (startPositionSeconds > 0)
+                    media.AddOption(":start-time=" + startPositionSeconds.ToString("0.###", CultureInfo.InvariantCulture));
                 if (yandexMusic)
                     VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=0 lowDelay=false inputFastSeek=false");
                 _vkTestMedia = media;
@@ -4241,12 +4247,13 @@ public partial class MainWindow : Window
     }
 
     private async Task<string> StartVkPlaybackWithRefreshAsync(
-        VkMusicTrack track, string initialUrl, long generation, double durationSeconds = 0)
+        VkMusicTrack track, string initialUrl, long generation, double durationSeconds = 0,
+        double startPositionSeconds = 0)
     {
         try
         {
             await StartVkTestPlaybackAsync(initialUrl, generation,
-                sourceDurationSeconds: track.Duration);
+                sourceDurationSeconds: track.Duration, startPositionSeconds: startPositionSeconds);
             return initialUrl;
         }
         catch (Exception firstFailure) when (
@@ -4276,12 +4283,12 @@ public partial class MainWindow : Window
                 " new_host=" + refreshedUri.Host +
                 " url_changed=" + (!string.Equals(initialUrl, refreshedUrl, StringComparison.Ordinal)));
             await StartVkTestPlaybackAsync(refreshedUrl, generation,
-                sourceDurationSeconds: track.Duration);
+                sourceDurationSeconds: track.Duration, startPositionSeconds: startPositionSeconds);
             return refreshedUrl;
         }
     }
 
-    private async Task PlayYandexTrackAsync(VkMusicTrack track)
+    private async Task PlayYandexTrackAsync(VkMusicTrack track, double startPositionSeconds = 0)
     {
         string streamUrl = track.StreamUrl ?? "";
         if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
@@ -4292,7 +4299,7 @@ public partial class MainWindow : Window
         _vkPendingTrackCompletion?.TrySetCanceled();
         await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true,
             yandexDurationSeconds: track.Duration, yandexSourceCodec: track.StreamCodec,
-            yandexSourceBitrate: track.StreamBitrate);
+            yandexSourceBitrate: track.StreamBitrate, startPositionSeconds: startPositionSeconds);
         if (generation != _vkPendingTrackGeneration) return;
         _activePlaybackProvider = "yandex";
         _currentYandexTrack = track;
@@ -4308,7 +4315,7 @@ public partial class MainWindow : Window
         _vkAutoAdvanceTriggered = false;
         _vkPlaybackStopped = false;
         _vkTestPaused = false;
-        _vkPlayerPositionSeconds = 0;
+        _vkPlayerPositionSeconds = Math.Clamp(startPositionSeconds, 0, Math.Max(0, track.Duration));
         _vkPlaybackClock.Restart();
         _vkPlayerTimer?.Start();
         VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
@@ -4319,7 +4326,9 @@ public partial class MainWindow : Window
         LogActivity("YANDEX_PLAYBACK_STARTED");
     }
 
-    private async Task PlayLibraryTrackAsync(VkMusicTrack track)
+    private Task PlayLibraryTrackAsync(VkMusicTrack track) => PlayLibraryTrackAsync(track, 0);
+
+    private async Task PlayLibraryTrackAsync(VkMusicTrack track, double startPositionSeconds)
     {
         if (_vkMusicLibrary is null || VkTestBrowser.CoreWebView2 is null)
             throw new InvalidOperationException("VK music session is not ready.");
@@ -4354,7 +4363,8 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
 
         _vkPendingTrackId = resolved.OwnerId + "_" + resolved.Id;
-        streamUrl = await StartVkPlaybackWithRefreshAsync(resolved, streamUrl, generation);
+        streamUrl = await StartVkPlaybackWithRefreshAsync(resolved, streamUrl, generation,
+            startPositionSeconds: startPositionSeconds);
         if (generation != _vkPendingTrackGeneration) return;
         resolved = resolved with { StreamUrl = streamUrl };
         _activePlaybackProvider = "vk";
@@ -4373,7 +4383,7 @@ public partial class MainWindow : Window
         _vkAutoAdvanceTriggered = false;
         _vkPlaybackStopped = false;
         _vkTestPaused = false;
-        _vkPlayerPositionSeconds = 0;
+        _vkPlayerPositionSeconds = Math.Clamp(startPositionSeconds, 0, Math.Max(0, resolved.Duration));
         _vkPlaybackClock.Restart();
         _vkPlayerTimer?.Start();
         VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(resolved.Artist)
@@ -4482,6 +4492,7 @@ public partial class MainWindow : Window
         // instead of the UI stopwatch. The stopwatch starts when Play() returns,
         // which can be ahead of audible playback while the network queue is filling.
         if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) &&
             _vkTestPlayerOutputMode != "asio" && _vkTestMediaPlayer is { } yandexPlayer)
         {
             try
