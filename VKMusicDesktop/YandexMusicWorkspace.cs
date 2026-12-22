@@ -4619,6 +4619,28 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                         : track.CoverUrl
                 })
                 .ToList();
+
+            // The track's album context can be complete even when the playback
+            // item did not carry artwork. Album track responses include the
+            // album's normalized cover URL; use it to populate the header.
+            if (playlist.IsAlbum)
+            {
+                string resolvedAlbumCover = tracks
+                    .Select(track => track.CoverUrl)
+                    .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
+                if (string.IsNullOrWhiteSpace(playlist.CoverUrl) &&
+                    !string.IsNullOrWhiteSpace(resolvedAlbumCover))
+                {
+                    playlist = playlist with
+                    {
+                        CoverUrl = resolvedAlbumCover,
+                        FullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
+                            ? resolvedAlbumCover : playlist.FullCoverUrl
+                    };
+                    _openedPlaylist = playlist;
+                }
+            }
+
             if (playlist.TrackCount <= 0 && tracks.Count > 0)
             {
                 playlist = playlist with { TrackCount = tracks.Count };
@@ -5623,6 +5645,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // The overlay owns all pointer input while a cover is open.
         // Disable the underlying track list itself so no routed or captured
         // click can activate a row beneath a transparent/empty preview area.
+        // Disable the complete underlying page, not just its ScrollViewer.
+        // This guarantees that a click used to dismiss the normal preview cannot
+        // activate any track row while the overlay is being closed.
+        _pageContent.IsHitTestVisible = false;
         _scrollViewer.IsHitTestVisible = false;
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
@@ -5634,6 +5660,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         ExitCoverFullScreen();
         _coverPreviewTimer?.Stop();
         _coverPreviewOverlay.Visibility = Visibility.Collapsed;
+        _pageContent.IsHitTestVisible = true;
         _scrollViewer.IsHitTestVisible = true;
         if (_coverPreviewHeaderPanel is not null)
         {
