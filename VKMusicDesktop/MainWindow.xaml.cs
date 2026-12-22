@@ -2566,7 +2566,6 @@ public partial class MainWindow : Window
                 string requestUri = args.Request.Uri;
                 if (requestUri.Contains("audio", StringComparison.OrdinalIgnoreCase))
                 {
-                    VkTestLog($"VK_AUDIO_RESPONSE status={args.Response.StatusCode} uri={requestUri}");
                     _ = CaptureVkAudioResponseAsync(args);
                 }
             };
