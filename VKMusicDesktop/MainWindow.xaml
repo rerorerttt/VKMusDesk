@@ -434,7 +434,8 @@
                                Foreground="#A1A1A1" FontSize="10" VerticalAlignment="Center"/>
                     <Slider x:Name="VkPlayerSeekSlider" Grid.Column="1" Minimum="0" Maximum="1" Value="0"
                             Height="22" Margin="8,0" VerticalAlignment="Center" Foreground="#C4C4C4"
-                            IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="VkPlayerSeek_MouseDown"
+                            IsMoveToPointEnabled="True" ValueChanged="VkPlayerSeek_ValueChanged"
+                            PreviewMouseLeftButtonDown="VkPlayerSeek_MouseDown"
                             PreviewMouseLeftButtonUp="VkPlayerSeek_MouseUp"
                             KeyUp="VkPlayerSeek_KeyUp" PreviewMouseMove="VkPlayerSeek_MouseMove"
                             MouseLeave="VkPlayerSeek_MouseLeave" ToolTip="Перемотка воспроизведения"/>
