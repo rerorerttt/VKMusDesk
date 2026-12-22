@@ -4662,7 +4662,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 // when it has a valid album context, so prefer the cover resolved
                 // from the album's own track response whenever one is available.
                 if (!string.IsNullOrWhiteSpace(resolvedAlbumCover) &&
-                    !string.Equals(playlist.CoverUrl, resolvedAlbumCover, StringComparison.Ordinal))
+                    (!string.Equals(playlist.CoverUrl, resolvedAlbumCover, StringComparison.Ordinal) ||
+                     (!string.IsNullOrWhiteSpace(resolvedAlbumFullCover) &&
+                      !string.Equals(playlist.FullCoverUrl, resolvedAlbumFullCover, StringComparison.Ordinal))))
                 {
                     playlist = playlist with
                     {
