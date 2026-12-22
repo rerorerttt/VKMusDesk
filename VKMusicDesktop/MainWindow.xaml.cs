@@ -4327,7 +4327,9 @@ public partial class MainWindow : Window
         {
             bool restartYandex = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase);
             await StartVkTestPlaybackAsync(url, generation, yandexMusic: restartYandex,
-                yandexDurationSeconds: restartYandex ? duration : 0);
+                yandexDurationSeconds: restartYandex ? duration : 0,
+                yandexSourceCodec: restartYandex ? _currentYandexTrack?.StreamCodec : null,
+                yandexSourceBitrate: restartYandex ? _currentYandexTrack?.StreamBitrate ?? 0 : 0);
             if (generation != _vkCurrentPlaybackGeneration) return;
             _vkCurrentStreamUrl = url;
             ResetDownloadButton();
