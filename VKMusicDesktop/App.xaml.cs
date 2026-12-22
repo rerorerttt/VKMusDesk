@@ -56,7 +56,7 @@ internal static class AppLog
             "YANDEX_DIAGNOSTICS" or "YANDEX_ASIO" or "VK_ASIO" or "VK_TEST" or "PERFORMANCE" or
             "APP_START" or "APP_PROCESS_EXIT" or "FATAL_APPDOMAIN_UNHANDLED_EXCEPTION" or
             "FATAL_DISPATCHER_UNHANDLED_EXCEPTION" or "UNOBSERVED_TASK_EXCEPTION" or
-            "FATAL_MAIN_WINDOW_CREATION";
+            "FATAL_MAIN_WINDOW_CREATION" or "AUDIO_LATENCY";
 
     // Redact private account/library/device data at the single file-writing boundary.
     // Structured diagnostic fields are kept only when they are not personal or secret.
@@ -178,6 +178,55 @@ internal static class AppLog
 }
 
 // Dedicated, privacy-filtered diagnostics for the Yandex -> LibVLC -> ASIO path.
+
+/// <summary>
+/// Non-blocking, privacy-filtered timing trace for comparing provider and output paths.
+/// All file I/O is performed by a background writer, never by the playback/UI callbacks.
+/// </summary>
+internal static class AudioLatencyDiagnostics
+{
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> Queue = new();
+    private static readonly System.Threading.AutoResetEvent Signal = new(false);
+
+    static AudioLatencyDiagnostics()
+    {
+        var writer = new System.Threading.Thread(Drain)
+        {
+            IsBackground = true,
+            Name = "AudioLatencyLogWriter"
+        };
+        writer.Start();
+    }
+
+    public static void Write(string eventName, object? details = null)
+    {
+        if (!AppLog.IsEnabled) return;
+        try
+        {
+            Queue.Enqueue(JsonSerializer.Serialize(new
+            {
+                event_name = eventName,
+                timestamp_utc = DateTimeOffset.UtcNow,
+                monotonic_ticks = Stopwatch.GetTimestamp(),
+                caller_thread_id = Environment.CurrentManagedThreadId,
+                details
+            }));
+            Signal.Set();
+        }
+        catch { }
+    }
+
+    private static void Drain()
+    {
+        while (true)
+        {
+            Signal.WaitOne(250);
+            while (Queue.TryDequeue(out string? entry))
+                AppLog.Write("AUDIO_LATENCY", entry);
+        }
+    }
+}
+
 internal static class YandexAsioDiagnostics
 {
     public static void Write(string eventName, object? details = null)
