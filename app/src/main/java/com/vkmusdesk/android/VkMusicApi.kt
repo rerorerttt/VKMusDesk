@@ -7,7 +7,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.net.HttpURLConnection
 import java.util.UUID
 import kotlin.coroutines.resume
 
@@ -156,8 +155,16 @@ class VkMusicApi(private val webView: WebView) {
                 val state = JSONObject(raw)
                 if (state.optInt("status") !in 200..299) return ""
                 val body = state.optString("body")
-                val payload = runCatching { JSONTokener(body).nextValue() }.getOrNull()
-                val tracks = parseTracks(payload)
+                val parsed = runCatching { JSONTokener(body).nextValue() }.getOrNull()
+                val payload = if (parsed is JSONObject) parsed.optJSONArray("payload") else null
+                val inner = payload?.optJSONArray(1)
+                val first = inner?.opt(0)
+                val unwrapped = when (first) {
+                    is String -> runCatching { JSONTokener(first).nextValue() }.getOrNull()
+                    null -> parsed
+                    else -> first
+                } ?: parsed
+                val tracks = parseTracks(unwrapped)
                 return tracks.firstOrNull {
                     it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
                 }?.streamUrl.orEmpty()
