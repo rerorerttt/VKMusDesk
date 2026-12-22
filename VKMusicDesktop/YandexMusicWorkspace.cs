@@ -4630,14 +4630,17 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 string resolvedAlbumCover = tracks
                     .Select(track => track.CoverUrl)
                     .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
-                if (string.IsNullOrWhiteSpace(playlist.CoverUrl) &&
-                    !string.IsNullOrWhiteSpace(resolvedAlbumCover))
+                // The album endpoint is authoritative for album artwork.
+                // A playback track may carry a stale or unrelated thumbnail even
+                // when it has a valid album context, so prefer the cover resolved
+                // from the album's own track response whenever one is available.
+                if (!string.IsNullOrWhiteSpace(resolvedAlbumCover) &&
+                    !string.Equals(playlist.CoverUrl, resolvedAlbumCover, StringComparison.Ordinal))
                 {
                     playlist = playlist with
                     {
                         CoverUrl = resolvedAlbumCover,
-                        FullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
-                            ? resolvedAlbumCover : playlist.FullCoverUrl
+                        FullCoverUrl = resolvedAlbumCover
                     };
                     _openedPlaylist = playlist;
                 }
