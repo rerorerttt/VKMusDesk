@@ -2047,9 +2047,9 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                 : new[] { "photo_100", "photo_50", "photo_135", "photo_200", "photo_256", "photo_270",
                           "photo_300", "photo_600", "photo_807", "photo_1280", "photo_1600",
                           "photo_1920", "photo_2560", "url", "cover_url" }
-            : new[] { "photo_600", "photo_807", "photo_1280", "photo_1200", "photo_1600", "photo_1920",
-                      "photo_2560", "photo_300", "photo_270", "photo_200", "photo_135",
-                      "photo_100", "photo_50", "url", "cover_url" };
+            : new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280", "photo_1200",
+                       "photo_807", "photo_600", "photo_300", "photo_270", "photo_200",
+                       "photo_135", "photo_100", "photo_50", "url", "cover_url" };
 
         foreach (string name in names)
         {
