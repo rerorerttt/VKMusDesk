@@ -4597,7 +4597,16 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _backButton.Visibility = Visibility.Visible;
         await RunLoadAsync(async () =>
         {
-            var tracks = (await _library.GetPlaylistTracksAsync(playlist)).ToList();
+            var tracks = (await _library.GetPlaylistTracksAsync(playlist))
+                .Select(track => track with
+                {
+                    ContextId = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.Id : track.ContextId,
+                    ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? "yandex" : track.ContextOwnerId,
+                    ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? playlist.Title : track.ContextTitle,
+                    ContextAccessKey = string.IsNullOrWhiteSpace(track.ContextAccessKey) ? playlist.AccessKey : track.ContextAccessKey,
+                    ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.IsAlbum : track.ContextIsAlbum
+                })
+                .ToList();
             if (playlist.TrackCount <= 0 && tracks.Count > 0)
             {
                 playlist = playlist with { TrackCount = tracks.Count };
