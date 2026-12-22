@@ -43,6 +43,7 @@ class YandexMusicApi(private val token: String) {
     }
 
     suspend fun getMyTracks(): List<YandexTrack> = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) connect()
         ensureUid()
         val likes = get("/users/${enc(uid)}/likes/tracks?if-modified-since=0")
         val references = collectTrackReferences(likes)
@@ -52,6 +53,7 @@ class YandexMusicApi(private val token: String) {
     }
 
     suspend fun getMyAlbumsAndPlaylists(): List<YandexCollectionItem> = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) connect()
         ensureUid()
         val items = LinkedHashMap<String, YandexCollectionItem>()
         runCatching { parseCollectionItems(get("/users/${enc(uid)}/likes/albums?rich=true"), true, saved = true) }

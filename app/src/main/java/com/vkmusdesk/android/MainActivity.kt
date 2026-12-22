@@ -184,6 +184,9 @@ class MainActivity : ComponentActivity() {
                     yandexApi = null
                     yandexAccount = ""
                     yandexTracks.clear()
+                    yandexCollection.clear()
+                    yandexOpenedCollection = null
+                    yandexQueueJob?.cancel()
                     yandexError = ""
                 },
                 onYandexSearch = { searchYandex(it) },
