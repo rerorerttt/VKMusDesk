@@ -4218,16 +4218,19 @@ public partial class MainWindow : Window
                 _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
-                // Restore the Yandex network cache used by the last known responsive
-                // system-player builds (250 ms). A zero-millisecond network cache was
-                // introduced in the latency-regression branch and is not used by VK.
-                // Keep the VK cache and the independent ASIO PCM path unchanged.
+                // Keep VK's established buffering unchanged. For Yandex use a small
+                // network cache and VLC's low-delay decode path. Do not enable
+                // input-fast-seek: VLC documents that it trades seek precision for speed.
                 media.AddOption(":network-caching=" + (yandexMusic ? "50" : "800"));
-                if (yandexMusic) media.AddOption(":input-fast-seek");
+                if (yandexMusic)
+                {
+                    media.AddOption(":low-delay");
+                    media.AddOption(":clock-jitter=0");
+                }
                 if (startPositionSeconds > 0)
                     media.AddOption(":start-time=" + startPositionSeconds.ToString("0.###", CultureInfo.InvariantCulture));
                 if (yandexMusic)
-                    VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=50 lowDelay=true inputFastSeek=true");
+                    VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=50 lowDelay=true fastSeek=false clockJitter=0");
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
