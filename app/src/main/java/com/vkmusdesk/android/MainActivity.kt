@@ -67,6 +67,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.lifecycle.lifecycleScope
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.yandex.authsdk.YandexAuthException
@@ -89,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var yandexAccount by mutableStateOf("")
     private var yandexError by mutableStateOf("")
     private var yandexLoading by mutableStateOf(false)
+    private var yandexQueueJob: Job? = null
     private val yandexTracks = mutableStateListOf<YandexTrack>()
     private val yandexLoginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         try {
@@ -214,24 +216,42 @@ class MainActivity : ComponentActivity() {
             yandexError = "Плеер или авторизация Яндекса ещё не готовы."
             return
         }
+        val selectedIndex = yandexTracks.indexOfFirst { it.id == track.id && it.albumId == track.albumId }
+        val queue = if (selectedIndex >= 0) yandexTracks.drop(selectedIndex) else listOf(track)
+        yandexQueueJob?.cancel()
         yandexLoading = true
         yandexError = ""
-        lifecycleScope.launch {
+        yandexQueueJob = lifecycleScope.launch {
             try {
                 val stream = api.resolve(track)
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setArtworkUri(track.coverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
-                    .build()
-                val item = MediaItem.Builder().setUri(stream.url).setMediaMetadata(metadata).build()
-                player.setMediaItem(item)
+                val firstItem = createYandexMediaItem(track, stream.url)
+                player.setMediaItem(firstItem)
                 player.prepare()
                 player.play()
+                yandexLoading = false
+
+                // Resolve the remaining search results in order while the first
+                // track is already playing. The MediaSession queue then supports
+                // next/previous without delaying the start of playback.
+                for (nextTrack in queue.drop(1).take(30)) {
+                    val nextStream = api.resolve(nextTrack)
+                    player.addMediaItem(createYandexMediaItem(nextTrack, nextStream.url))
+                }
             } catch (error: Exception) {
                 yandexError = error.message ?: "Не удалось запустить трек."
-            } finally { yandexLoading = false }
+            } finally {
+                yandexLoading = false
+            }
         }
+    }
+
+    private fun createYandexMediaItem(track: YandexTrack, streamUrl: String): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setArtworkUri(track.coverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+            .build()
+        return MediaItem.Builder().setUri(streamUrl).setMediaMetadata(metadata).build()
     }
 
     private fun persistLocalTracks() {
