@@ -527,12 +527,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 _ = ProbeYandexMediaFormatAsync(media, token, Volatile.Read(ref _generation));
 
             var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
-            if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
-            {
-                // Publish the decoded source format from the managed decode task,
-                // never from LibVLC's native setup callback.
-                try { FormatDetected?.Invoke(pcmFormat.SampleRate, 0, checked((int)pcmFormat.SourceChannels)); } catch { }
-            }
+            // Publish the decoded PCM format for both VK and Yandex.
+            // The UI uses this event to keep the audio panel's source details alive.
+            try { FormatDetected?.Invoke(pcmFormat.SampleRate, 0, checked((int)pcmFormat.SourceChannels)); } catch { }
             Diagnostic("PCM_FORMAT_ACCEPTED", new
             {
                 generation = Volatile.Read(ref _generation),
@@ -982,18 +979,21 @@ internal sealed class VkAsioAudioOutput : IDisposable
                         writer.Flush();
 
                         int bufferedBytes = reader.ReadInt32();
-                        if (isYandex && outputData is not null && !firstYandexPacketLogged)
+                        if (outputData is not null && !firstYandexPacketLogged)
                         {
                             firstYandexPacketLogged = true;
-                            YandexAsioDiagnostics.Write("FIRST_PCM_PACKET_SENT", new
-                            {
-                                generation,
-                                packet_bytes = outputData.Length,
-                                buffered_bytes = bufferedBytes,
-                                queue_depth = packets.CanCount ? packets.Count : -1,
-                                callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
-                                frames = Interlocked.Read(ref _frames)
-                            });
+                            if (isYandex)
+                                YandexAsioDiagnostics.Write("FIRST_PCM_PACKET_SENT", new
+                                {
+                                    generation,
+                                    packet_bytes = outputData.Length,
+                                    buffered_bytes = bufferedBytes,
+                                    queue_depth = packets.CanCount ? packets.Count : -1,
+                                    callbacks = Interlocked.CompareExchange(ref _callbacks, 0, 0),
+                                    frames = Interlocked.Read(ref _frames)
+                                });
+                            // MainWindow waits for this signal before completing ASIO startup
+                            // and exposing the active audio controls. It must fire for VK too.
                             ReportStatus("ASIO_PCM_FIRST_CALLBACK frames=" +
                                 Interlocked.Read(ref _frames) + " bytes=" + outputData.Length +
                                 " decoder=LibVLC S16N");
