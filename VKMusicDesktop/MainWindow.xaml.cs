@@ -3945,23 +3945,29 @@ public partial class MainWindow : Window
             (_vkTestPlayerOutputMode == "asio" ? "ASIO" : "Windows audio"));
     }
 
-    private async void VkTestNowPlaying_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private async void VkTestNowPlaying_MouseLeftButtonUp(object sender, RoutedEventArgs e)
     {
-        IMusicWorkspaceSurface? owner = PlaybackOwnerWorkspace;
-        if (owner?.HasCurrentTrack != true) return;
-
         e.Handled = true;
         try
         {
+            bool opened = false;
             if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
-                await _yandexMusicWorkspace!.OpenCurrentTrackAlbumAsync();
-            else if (string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase))
-                await _vkMusicWorkspace!.OpenCurrentTrackAlbumAsync();
+            {
+                if (_yandexMusicWorkspace is not null)
+                    opened = await _yandexMusicWorkspace.OpenCurrentTrackAlbumAsync();
+            }
+            else if (_vkMusicWorkspace is not null)
+            {
+                opened = await _vkMusicWorkspace.OpenCurrentTrackAlbumAsync();
+            }
+
+            if (!opened)
+                StatusText.Text = "Для текущего трека не удалось определить альбом или плейлист.";
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Не удалось открыть альбом трека: " + ex.Message;
-            VkTestLog("PLAYER_ALBUM_NAVIGATION_FAILED provider=" + _activePlaybackProvider + " " + ex);
+            StatusText.Text = "Не удалось открыть альбом или плейлист трека: " + ex.Message;
+            VkTestLog("PLAYER_CONTEXT_NAVIGATION_FAILED provider=" + _activePlaybackProvider + " " + ex);
         }
     }
 
