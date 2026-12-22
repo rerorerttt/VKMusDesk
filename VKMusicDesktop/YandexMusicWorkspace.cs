@@ -1137,15 +1137,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 });
                 return;
             }
-            var strip = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (VkMusicPlaylist album in albums.Take(6))
-                AddPlaylistCard(strip, album, compact: true);
-            host.Children.Add(new ScrollViewer
-            {
-                Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-            });
-            SetStatus("Фильтр альбомов: " + artist.Name + ". Нажмите «Альбомы», чтобы открыть полный список.");
+            var albumGrid = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (VkMusicPlaylist album in albums)
+                AddPlaylistCard(albumGrid, album, compact: true);
+            host.Children.Add(albumGrid);
+            SetStatus("Загружено альбомов группы " + artist.Name + ": " + albums.Count + ".");
         }
         catch (Exception ex)
         {
@@ -2284,11 +2280,12 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             ownerId,
             string.IsNullOrWhiteSpace(track.ContextTitle) ? track.Title : track.ContextTitle,
             "",
-            track.CoverUrl,
+            string.IsNullOrWhiteSpace(track.CoverUrl) ? track.FullCoverUrl : track.CoverUrl,
             0,
             track.ContextAccessKey,
             track.ContextIsAlbum,
-            track.CoverUrl);
+            GetOriginalYandexCoverUrl(
+                string.IsNullOrWhiteSpace(track.FullCoverUrl) ? track.CoverUrl : track.FullCoverUrl));
     }
 
     private async Task OpenCurrentTrackContextAsync()
@@ -4658,17 +4655,26 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 string resolvedAlbumCover = tracks
                     .Select(track => track.CoverUrl)
                     .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
+                string resolvedAlbumFullCover = tracks
+                    .Select(track => GetOriginalYandexCoverUrl(
+                        string.IsNullOrWhiteSpace(track.FullCoverUrl) ? track.CoverUrl : track.FullCoverUrl))
+                    .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url)) ?? "";
                 // The album endpoint is authoritative for album artwork.
                 // A playback track may carry a stale or unrelated thumbnail even
                 // when it has a valid album context, so prefer the cover resolved
                 // from the album's own track response whenever one is available.
                 if (!string.IsNullOrWhiteSpace(resolvedAlbumCover) &&
-                    !string.Equals(playlist.CoverUrl, resolvedAlbumCover, StringComparison.Ordinal))
+                    (!string.Equals(playlist.CoverUrl, resolvedAlbumCover, StringComparison.Ordinal) ||
+                     (!string.IsNullOrWhiteSpace(resolvedAlbumFullCover) &&
+                      !string.Equals(playlist.FullCoverUrl, resolvedAlbumFullCover, StringComparison.Ordinal))))
                 {
                     playlist = playlist with
                     {
                         CoverUrl = resolvedAlbumCover,
-                        FullCoverUrl = resolvedAlbumCover
+                        FullCoverUrl = !string.IsNullOrWhiteSpace(resolvedAlbumFullCover)
+                            ? resolvedAlbumFullCover
+                            : GetOriginalYandexCoverUrl(string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
+                                ? resolvedAlbumCover : playlist.FullCoverUrl)
                     };
                     _openedPlaylist = playlist;
                 }
@@ -5670,10 +5676,21 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         return true;
     }
 
+    private static string GetOriginalYandexCoverUrl(string url)
+    {
+        url = (url ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(url)) return "";
+        if (url.StartsWith("//", StringComparison.Ordinal))
+            url = "https:" + url;
+        url = url.Replace("%%", "orig", StringComparison.Ordinal);
+        return Regex.Replace(url, @"/\d{2,4}x\d{2,4}(?=/|[?#]|$)", "/orig",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
     private void ShowCoverPreview(VkMusicPlaylist playlist)
     {
         if (_coverPreviewOverlay is null || _coverPreviewImage is null ||
-            string.IsNullOrWhiteSpace(playlist.CoverUrl)) return;
+            (string.IsNullOrWhiteSpace(playlist.CoverUrl) && string.IsNullOrWhiteSpace(playlist.FullCoverUrl))) return;
         _coverPreviewPreviousScrollOffset = _scrollViewer.VerticalOffset;
         _scrollViewer.ScrollToVerticalOffset(0);
         _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
@@ -5693,8 +5710,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 _coverPreviewHeaderPanel.Children.Add(_playerPanel);
         }
 
-        string fullCoverUrl = string.IsNullOrWhiteSpace(playlist.FullCoverUrl)
-            ? playlist.CoverUrl : playlist.FullCoverUrl;
+        string fullCoverUrl = GetOriginalYandexCoverUrl(
+            string.IsNullOrWhiteSpace(playlist.FullCoverUrl) ? playlist.CoverUrl : playlist.FullCoverUrl);
         LoadCoverImage(_coverPreviewImage, fullCoverUrl, 0, playlist.CoverUrl);
         ExitCoverFullScreen();
         // The overlay owns all pointer input while a cover is open.

@@ -3672,7 +3672,7 @@ public partial class MainWindow : Window
 
     private async Task StartVkTestPlaybackAsync(
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
-        string? yandexSourceCodec = null)
+        string? yandexSourceCodec = null, int yandexSourceBitrate = 0)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -3717,14 +3717,19 @@ public partial class MainWindow : Window
                 _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
                 {
                     string rateText = FormatSampleRate(sampleRate);
-                    string bitrateText = "≈" + (bitRate / 1000d).ToString("0", CultureInfo.CurrentCulture) + " кбит/с";
+                    double yandexBitrateKbps = yandexSourceBitrate > 0
+                        ? yandexSourceBitrate
+                        : bitRate > 0 ? bitRate / 1000d : 0;
+                    string bitrateText = yandexBitrateKbps > 0
+                        ? "≈" + yandexBitrateKbps.ToString("0", CultureInfo.CurrentCulture) + " кбит/с"
+                        : "битрейт не указан";
                     string channelText = FormatChannelCount(channels);
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (_vkCurrentPlaybackGeneration == generation)
                             VkTestFormatInfo.Text = yandexMusic
-                                ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Trim().ToUpperInvariant())} (источник) · PCM 16 бит · {rateText} · {channelText}"
-                                : $"MP3 · {bitrateText} · {rateText} · {channelText}";
+                                ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant())} · {bitrateText} · {rateText} · {channelText}"
+                                : $"MP3 · ≈{(bitRate / 1000d).ToString("0", CultureInfo.CurrentCulture)} кбит/с · {rateText} · {channelText}";
                     }));
                 };
                 _vkTestPlayerOutputMode = "asio";
@@ -3867,7 +3872,8 @@ public partial class MainWindow : Window
         finally { _standardPlayerGate.Release(); }
 
         _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation,
-            yandexMusic ? "Яндекс" : "VK");
+            yandexMusic ? "Яндекс" : "VK", yandexMusic ? yandexSourceCodec : null,
+            yandexMusic ? yandexSourceBitrate : 0);
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
     }
@@ -3884,7 +3890,8 @@ public partial class MainWindow : Window
         catch { return "системное устройство по умолчанию"; }
     }
 
-    private async Task InspectVkTestMediaAsync(Media media, long generation, string providerName)
+    private async Task InspectVkTestMediaAsync(Media media, long generation, string providerName,
+        string? sourceCodec = null, int sourceBitrateKbps = 0)
     {
         try
         {
@@ -3900,10 +3907,15 @@ public partial class MainWindow : Window
             }
             var audio = audioTracks[0];
 
-            string codec = media.CodecDescription(TrackType.Audio, audio.Codec);
+            string codec = string.Equals(providerName, "Яндекс", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(sourceCodec)
+                    ? sourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant()
+                    : media.CodecDescription(TrackType.Audio, audio.Codec);
             uint rate = audio.Data.Audio.Rate;
             uint channels = audio.Data.Audio.Channels;
-            uint bitrate = audio.Bitrate;
+            uint bitrate = sourceBitrateKbps > 0
+                ? (uint)sourceBitrateKbps * 1000u
+                : audio.Bitrate;
             string channelText = channels switch { 1 => "Mono", 2 => "Stereo", 6 => "5.1", 8 => "7.1", _ => channels + " ch" };
             string rateText = rate > 0 ? (rate / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " kHz" : "частота неизвестна";
             string bitrateText = bitrate > 0 ? (bitrate / 1000d).ToString("0", CultureInfo.InvariantCulture) + " kbps" : "битрейт уточняется";
@@ -4000,7 +4012,8 @@ public partial class MainWindow : Window
         _vkPendingTrackId = "yandex_" + track.Id + (string.IsNullOrWhiteSpace(track.ContextId) ? "" : "_" + track.ContextId);
         _vkPendingTrackCompletion?.TrySetCanceled();
         await StartVkTestPlaybackAsync(streamUrl, generation, yandexMusic: true,
-            yandexDurationSeconds: track.Duration, yandexSourceCodec: track.StreamCodec);
+            yandexDurationSeconds: track.Duration, yandexSourceCodec: track.StreamCodec,
+            yandexSourceBitrate: track.StreamBitrate);
         if (generation != _vkPendingTrackGeneration) return;
         _activePlaybackProvider = "yandex";
         _currentYandexTrack = track;
@@ -4317,7 +4330,9 @@ public partial class MainWindow : Window
         {
             bool restartYandex = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase);
             await StartVkTestPlaybackAsync(url, generation, yandexMusic: restartYandex,
-                yandexDurationSeconds: restartYandex ? duration : 0);
+                yandexDurationSeconds: restartYandex ? duration : 0,
+                yandexSourceCodec: restartYandex ? _currentYandexTrack?.StreamCodec : null,
+                yandexSourceBitrate: restartYandex ? _currentYandexTrack?.StreamBitrate ?? 0 : 0);
             if (generation != _vkCurrentPlaybackGeneration) return;
             _vkCurrentStreamUrl = url;
             ResetDownloadButton();
