@@ -672,7 +672,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         seek = seekControl;
         // Explicit subtree capture prevents the parent ScrollViewer/WebView host
         // from stealing the mouse while the pointer is held outside the thumb.
-        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active);
+        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active,
+            () => _seek(seekControl.Value));
 
         var seekPreview = new ToolTip
         {
@@ -704,7 +705,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         seekControl.MouseLeave += (_, _) => seekPreview.IsOpen = false;
         seekControl.ValueChanged += (_, e) =>
         {
-            if (!_updatingSeek) _seek(e.NewValue);
+            // Do not enqueue a network seek for every mouse-move sample. Keep the
+            // thumb fully responsive and commit one exact seek when the drag ends.
+            if (!_updatingSeek && !_seekUserInteracting) _seek(e.NewValue);
         };
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 2);
@@ -6001,7 +6004,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         };
     }
 
-    private static void ConfigureSliderPointerDrag(Slider slider, Action<bool> interactionChanged)
+    private static void ConfigureSliderPointerDrag(
+        Slider slider, Action<bool> interactionChanged, Action? interactionCompleted = null)
     {
         slider.IsMoveToPointEnabled = false;
         slider.PreviewMouseLeftButtonDown += (_, e) =>
@@ -6030,6 +6034,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             e.Handled = true;
             Mouse.Capture(null);
             interactionChanged(false);
+            interactionCompleted?.Invoke();
         };
         slider.LostMouseCapture += (_, _) => interactionChanged(false);
     }
