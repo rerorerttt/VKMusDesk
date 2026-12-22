@@ -23,8 +23,7 @@ internal static class AppLog
         "VKMusicDesktop", "performance-log-enabled.txt");
     private static int _enabled = LoadEnabled() ? 1 : 0;
     public static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VKMusicDesktop", "VKMusDesk.log");
+        @"E:\GitHub\VKMusDesk", "VKMusDesk.log");
 
     public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
 
@@ -54,7 +53,7 @@ internal static class AppLog
 
     private static bool IsAllowedSource(string source) =>
         source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or
-            "YANDEX_DIAGNOSTICS" or "YANDEX_ASIO" or "PERFORMANCE" or
+            "YANDEX_DIAGNOSTICS" or "YANDEX_ASIO" or "VK_ASIO" or "PERFORMANCE" or
             "APP_START" or "APP_PROCESS_EXIT" or "FATAL_APPDOMAIN_UNHANDLED_EXCEPTION" or
             "FATAL_DISPATCHER_UNHANDLED_EXCEPTION" or "UNOBSERVED_TASK_EXCEPTION" or
             "FATAL_MAIN_WINDOW_CREATION";
