@@ -1428,7 +1428,12 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             StreamUrl = resolved.StreamUrl,
             Title = string.IsNullOrWhiteSpace(resolved.Title) ? track.Title : resolved.Title,
             Artist = string.IsNullOrWhiteSpace(resolved.Artist) ? track.Artist : resolved.Artist,
-            Duration = resolved.Duration > 0 ? resolved.Duration : track.Duration
+            Duration = resolved.Duration > 0 ? resolved.Duration : track.Duration,
+            ContextId = string.IsNullOrWhiteSpace(track.ContextId) ? resolved.ContextId : track.ContextId,
+            ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? resolved.ContextOwnerId : track.ContextOwnerId,
+            ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? resolved.ContextTitle : track.ContextTitle,
+            ContextAccessKey = string.IsNullOrWhiteSpace(track.ContextAccessKey) ? resolved.ContextAccessKey : track.ContextAccessKey,
+            ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? resolved.ContextIsAlbum : track.ContextIsAlbum
         };
     }
 
@@ -2002,8 +2007,13 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             if (TryString(node, "id", out string id) && id == audioId &&
                 TryString(node, "owner_id", out string owner) && owner == ownerId &&
                 TryString(node, "url", out string url) && IsStreamReference(url))
+            {
+                var context = FindTrackContext(node);
                 return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
-                    TryNumber(node, "duration"), StreamUrl: url);
+                    TryNumber(node, "duration"), FindCoverUrl(node),
+                    FirstString(node, "access_key", "accessKey"), url,
+                    context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum);
+            }
             foreach (JsonProperty property in node.EnumerateObject())
             {
                 VkMusicTrack? found = FindResolvedTrack(property.Value, ownerId, audioId);
