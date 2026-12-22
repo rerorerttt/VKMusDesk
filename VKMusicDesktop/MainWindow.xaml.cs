@@ -2433,7 +2433,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _playbackSeekController = new PlaybackSeekController(Dispatcher, ApplyVkPlayerSeekAsync,
             exception => PlaybackOwnerWorkspace?.SetStatus("Ошибка перемотки: " + exception.Message),
-            () => _vkCurrentPlaybackIsYandex);
+            () => _vkCurrentPlaybackIsYandex && _vkTestPlayerOutputMode != "asio");
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
             if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
