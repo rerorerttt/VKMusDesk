@@ -1,6 +1,7 @@
 package com.vkmusdesk.android
 
 import android.content.ComponentName
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -52,7 +53,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -121,7 +121,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = SecureTokenStore(this)
-        yandexSdk = YandexAuthSdk(this, YandexAuthOptions(this, true, 0))
+        setVolumeControlStream(AudioManager.STREAM_MUSIC)
+        yandexSdk = YandexAuthSdk(this, YandexAuthOptions(this, false))
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
             settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
@@ -146,7 +147,7 @@ class MainActivity : ComponentActivity() {
             yandexApi = YandexMusicApi(token)
             lifecycleScope.launch {
                 try { yandexAccount = yandexApi?.connect().orEmpty(); yandexError = "" }
-                catch (error: Exception) { yandexError = error.message ?: "Не удалось подключиться к Яндексу." }
+                catch (error: Exception) { yandexError = handleYandexFailure(error, "Не удалось подключиться к Яндексу.") }
             }
         }
         localTracks.addAll(preferences.getStringSet("local_tracks", emptySet()).orEmpty().mapNotNull { encoded ->
@@ -213,6 +214,11 @@ class MainActivity : ComponentActivity() {
                 onBackVkPlaylist = { vkOpenedPlaylist = null }
             )
         }
+    }
+
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        super.onPause()
     }
 
     override fun onStart() {
@@ -346,8 +352,23 @@ class MainActivity : ComponentActivity() {
         yandexError = ""
         lifecycleScope.launch {
             try { yandexAccount = yandexApi?.connect().orEmpty() }
-            catch (error: Exception) { yandexError = error.message ?: "Не удалось подключиться к Яндексу." }
+            catch (error: Exception) { yandexError = handleYandexFailure(error, "Не удалось подключиться к Яндексу.") }
         }
+    }
+
+    private fun handleYandexFailure(error: Exception, fallback: String): String {
+        if (error is YandexAuthenticationExpiredException) {
+            tokenStore.clear()
+            yandexToken = null
+            yandexApi = null
+            yandexAccount = ""
+            yandexTracks.clear()
+            yandexCollection.clear()
+            yandexOpenedCollection = null
+            yandexQueueJob?.cancel()
+            return "Сессия Яндекса истекла. Войдите в аккаунт повторно."
+        }
+        return error.message ?: fallback
     }
 
     private fun loadYandexMyTracks() {
@@ -363,7 +384,7 @@ class MainActivity : ComponentActivity() {
                 yandexTracks.addAll(tracks)
                 if (tracks.isEmpty()) yandexError = "В «Мне нравится» пока нет треков."
             } catch (error: Exception) {
-                yandexError = error.message ?: "Не удалось загрузить «Мне нравится»."
+                yandexError = handleYandexFailure(error, "Не удалось загрузить «Мне нравится».")
             } finally { yandexLoading = false }
         }
     }
@@ -381,7 +402,7 @@ class MainActivity : ComponentActivity() {
                 yandexCollection.addAll(items)
                 if (items.isEmpty()) yandexError = "Яндекс не вернул альбомы и плейлисты."
             } catch (error: Exception) {
-                yandexError = error.message ?: "Не удалось загрузить коллекцию Яндекса."
+                yandexError = handleYandexFailure(error, "Не удалось загрузить коллекцию Яндекса.")
             } finally { yandexLoading = false }
         }
     }
@@ -399,7 +420,7 @@ class MainActivity : ComponentActivity() {
                 yandexOpenedCollection = item
                 if (tracks.isEmpty()) yandexError = "В этом разделе нет доступных треков."
             } catch (error: Exception) {
-                yandexError = error.message ?: "Не удалось открыть коллекцию."
+                yandexError = handleYandexFailure(error, "Не удалось открыть коллекцию.")
             } finally { yandexLoading = false }
         }
     }
@@ -416,7 +437,7 @@ class MainActivity : ComponentActivity() {
                 yandexTracks.addAll(results)
                 if (results.isEmpty()) yandexError = "По этому запросу ничего не найдено."
             } catch (error: Exception) {
-                yandexError = error.message ?: "Ошибка поиска Яндекс Музыки."
+                yandexError = handleYandexFailure(error, "Ошибка поиска Яндекс Музыки.")
             } finally { yandexLoading = false }
         }
     }
@@ -450,7 +471,7 @@ class MainActivity : ComponentActivity() {
                     player.addMediaItem(createYandexMediaItem(nextTrack, nextStream.url))
                 }
             } catch (error: Exception) {
-                yandexError = error.message ?: "Не удалось запустить трек."
+                yandexError = handleYandexFailure(error, "Не удалось запустить трек.")
             } finally {
                 yandexLoading = false
             }
@@ -896,7 +917,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("Выберите трек") }
-    var volume by remember { mutableFloatStateOf(1f) }
+    var audioInfo by remember { mutableStateOf("") }
 
     LaunchedEffect(controller) {
         while (true) {
@@ -904,7 +925,6 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                 duration = controller.duration.coerceAtLeast(0L)
                 position = controller.currentPosition.coerceAtLeast(0L)
                 isPlaying = controller.isPlaying
-                volume = controller.volume
                 title = controller.mediaMetadata.title?.toString() ?: "Выберите трек"
                 val audioFormat = controller.currentTracks.groups
                     .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
@@ -949,14 +969,6 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                 valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
                 modifier = Modifier.fillMaxWidth().height(22.dp)
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Громкость", color = Color(0xFF9297A3), fontSize = 11.sp)
-                Slider(
-                    value = volume.coerceIn(0f, 1f),
-                    onValueChange = { volume = it; controller?.volume = it },
-                    modifier = Modifier.weight(1f).height(22.dp)
-                )
-            }
         }
     }
 }

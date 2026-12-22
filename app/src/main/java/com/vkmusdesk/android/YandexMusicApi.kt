@@ -57,12 +57,12 @@ class YandexMusicApi(private val token: String) {
         ensureUid()
         val items = LinkedHashMap<String, YandexCollectionItem>()
         runCatching { parseCollectionItems(get("/users/${enc(uid)}/likes/albums?rich=true"), true, saved = true) }
-            .getOrDefault(emptyList()).forEach { items["album:${it.id}"] = it }
+            .getOrElse { if (it is YandexAuthenticationExpiredException) throw it else emptyList() }.forEach { items["album:${it.id}"] = it }
         runCatching { parseCollectionItems(get("/users/${enc(uid)}/presaves?includeReleased=true&includeUpcoming=true"), true, saved = true) }
-            .getOrDefault(emptyList()).forEach { items.putIfAbsent("album:${it.id}", it) }
+            .getOrElse { if (it is YandexAuthenticationExpiredException) throw it else emptyList() }.forEach { items.putIfAbsent("album:${it.id}", it) }
         var playlists = runCatching {
             parseCollectionItems(get("/landing-blocks/collection/playlists-liked-and-playlists-created?count=500"), false)
-        }.getOrDefault(emptyList())
+        }.getOrElse { if (it is YandexAuthenticationExpiredException) throw it else emptyList() }
         if (playlists.isEmpty()) playlists = parseCollectionItems(get("/users/${enc(uid)}/playlists/list"), false)
         playlists.forEach { items.putIfAbsent("playlist:${it.ownerId}:${it.id}", it) }
         items.values.toList()
