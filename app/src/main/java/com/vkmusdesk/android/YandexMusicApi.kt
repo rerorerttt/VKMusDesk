@@ -11,16 +11,9 @@ import java.nio.charset.StandardCharsets
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-data class YandexTrack(
-    val id: String,
-    val albumId: String,
-    val title: String,
-    val artist: String,
-    val durationMs: Long,
-    val coverUrl: String
-)
-
+data class YandexTrack(val id: String, val albumId: String, val title: String, val artist: String, val durationMs: Long, val coverUrl: String)
 data class YandexStream(val url: String, val codec: String, val bitrateKbps: Int)
+data class YandexCollectionItem(val id: String, val ownerId: String, val title: String, val artist: String, val coverUrl: String, val trackCount: Int, val isAlbum: Boolean, val isSaved: Boolean, val isOwned: Boolean)
 
 class YandexMusicApi(private val token: String) {
     companion object {
@@ -30,31 +23,62 @@ class YandexMusicApi(private val token: String) {
         private const val FILE_SECRET = "kzqU4XhfCaY6B6JTHODeq5"
         private const val CODECS = "flac,flac-mp4,aac-mp4,he-aac-mp4,aac,he-aac,mp3"
     }
+    private var uid = ""
 
     suspend fun connect(): String = withContext(Dispatchers.IO) {
         val result = get("/account/about").optJSONObject("result") ?: JSONObject()
-        var uid = firstString(result, "uid", "userId", "id")
-        if (uid.isBlank()) {
+        var accountUid = firstString(result, "uid", "userId", "id")
+        if (accountUid.isBlank()) {
             val status = get("/account/status").optJSONObject("result") ?: JSONObject()
-            uid = firstString(status, "uid", "userId", "id")
+            accountUid = firstString(status, "uid", "userId", "id")
         }
-        check(uid.isNotBlank()) { "Яндекс не вернул ID аккаунта. Проверьте авторизацию." }
-        firstString(result, "displayName", "login", "name").ifBlank { "Аккаунт $uid" }
+        check(accountUid.isNotBlank()) { "Яндекс не вернул ID аккаунта. Проверьте авторизацию." }
+        uid = accountUid
+        firstString(result, "displayName", "login", "name").ifBlank { "Аккаунт $accountUid" }
     }
 
     suspend fun searchTracks(query: String): List<YandexTrack> = withContext(Dispatchers.IO) {
         require(query.isNotBlank()) { "Введите название трека или исполнителя." }
-        val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
-        val root = get("/search?text=$encoded&type=track&page=0")
-        val result = root.optJSONObject("result") ?: root
-        val tracksNode = result.optJSONObject("tracks")
-        val array = tracksNode?.optJSONArray("results") ?: JSONArray()
-        val found = LinkedHashMap<String, YandexTrack>()
-        for (i in 0 until array.length()) {
-            val track = array.optJSONObject(i) ?: continue
-            parseTrack(track)?.let { found.putIfAbsent(it.id + ":" + it.albumId, it) }
-        }
-        found.values.toList()
+        parseTrackModels(get("/search?text=${enc(query.trim())}&type=track&page=0"))
+    }
+
+    suspend fun getMyTracks(): List<YandexTrack> = withContext(Dispatchers.IO) {
+        ensureUid()
+        val likes = get("/users/${enc(uid)}/likes/tracks?if-modified-since=0")
+        val references = collectTrackReferences(likes)
+        if (references.isEmpty()) return@withContext emptyList()
+        val form = references.joinToString("&") { "track-ids=" + enc(it) } + "&with-positions=true"
+        parseTrackModels(postForm("/tracks", form), references)
+    }
+
+    suspend fun getMyAlbumsAndPlaylists(): List<YandexCollectionItem> = withContext(Dispatchers.IO) {
+        ensureUid()
+        val items = LinkedHashMap<String, YandexCollectionItem>()
+        runCatching { parseCollectionItems(get("/users/${enc(uid)}/likes/albums?rich=true"), true, saved = true) }
+            .getOrDefault(emptyList()).forEach { items["album:${it.id}"] = it }
+        runCatching { parseCollectionItems(get("/users/${enc(uid)}/presaves?includeReleased=true&includeUpcoming=true"), true, saved = true) }
+            .getOrDefault(emptyList()).forEach { items.putIfAbsent("album:${it.id}", it) }
+        var playlists = runCatching {
+            parseCollectionItems(get("/landing-blocks/collection/playlists-liked-and-playlists-created?count=500"), false)
+        }.getOrDefault(emptyList())
+        if (playlists.isEmpty()) playlists = parseCollectionItems(get("/users/${enc(uid)}/playlists/list"), false)
+        playlists.forEach { items.putIfAbsent("playlist:${it.ownerId}:${it.id}", it) }
+        items.values.toList()
+    }
+
+    suspend fun getCollectionTracks(item: YandexCollectionItem): List<YandexTrack> = withContext(Dispatchers.IO) {
+        val path = if (item.isAlbum)
+            "/albums/${enc(item.id)}/with-tracks?resumeStream=false&richTracks=true&withListeningFinished=false"
+        else if (item.ownerId.isNotBlank())
+            "/users/${enc(item.ownerId)}/playlists/${enc(item.id)}?resumeStream=false&richTracks=true"
+        else "/playlist/${enc(item.id)}?resumeStream=false&richTracks=false"
+        parseTrackModels(get(path), expectedAlbumId = if (item.isAlbum) item.id else "")
+    }
+
+    suspend fun searchCollections(query: String, albums: Boolean): List<YandexCollectionItem> = withContext(Dispatchers.IO) {
+        require(query.isNotBlank()) { "Введите название для поиска." }
+        val type = if (albums) "album" else "playlist"
+        parseCollectionItems(get("/search?text=${enc(query.trim())}&type=$type&page=0"), albums)
     }
 
     suspend fun resolve(track: YandexTrack): YandexStream = withContext(Dispatchers.IO) {
@@ -66,38 +90,31 @@ class YandexMusicApi(private val token: String) {
                 val signingText = timestamp.toString() + requestTrackId + quality + CODECS.replace(",", "") + "raw"
                 val mac = Mac.getInstance("HmacSHA256")
                 mac.init(SecretKeySpec(FILE_SECRET.toByteArray(StandardCharsets.UTF_8), "HmacSHA256"))
-                val signature = android.util.Base64.encodeToString(
-                    mac.doFinal(signingText.toByteArray(StandardCharsets.UTF_8)),
-                    android.util.Base64.NO_WRAP
-                ).trimEnd('=')
-                val query = "ts=$timestamp&trackId=" + enc(requestTrackId) +
-                    "&quality=$quality&codecs=" + enc(CODECS) +
-                    "&transports=raw&sign=" + enc(signature)
+                val signature = android.util.Base64.encodeToString(mac.doFinal(signingText.toByteArray(StandardCharsets.UTF_8)), android.util.Base64.NO_WRAP).trimEnd('=')
+                val query = "ts=$timestamp&trackId=" + enc(requestTrackId) + "&quality=$quality&codecs=" + enc(CODECS) + "&transports=raw&sign=" + enc(signature)
                 val root = get("/get-file-info?$query", FILE_CLIENT)
                 val result = root.optJSONObject("result") ?: root
                 val info = result.optJSONObject("downloadInfo") ?: result
                 val url = info.optString("url").ifBlank {
                     info.optJSONArray("urls")?.let { urls ->
-                        (0 until urls.length()).asSequence().map { urls.optString(it) }
-                            .firstOrNull { it.startsWith("https://") }.orEmpty()
+                        (0 until urls.length()).asSequence().map { urls.optString(it) }.firstOrNull { it.startsWith("https://") }.orEmpty()
                     }.orEmpty()
                 }
                 val codec = info.optString("codec").lowercase()
-                if (url.startsWith("https://") && codec.isNotBlank()) {
-                    val bitrate = info.optInt("bitrate", 0)
-                    return@withContext YandexStream(url, codec, bitrate)
-                }
+                if (url.startsWith("https://") && codec.isNotBlank()) return@withContext YandexStream(url, codec, info.optInt("bitrate", 0))
                 lastError = "Ответ Яндекса не содержит допустимый HTTPS-поток и кодек (качество $quality)."
-            } catch (error: Exception) {
-                lastError = error.message ?: error.javaClass.simpleName
-            }
+            } catch (error: Exception) { lastError = error.message ?: error.javaClass.simpleName }
         }
         error("Не удалось получить прямой поток Яндекс Музыки: $lastError")
     }
 
-    private fun get(path: String, client: String = CLIENT): JSONObject {
+    private fun ensureUid() { check(uid.isNotBlank()) { "Сначала подключите аккаунт Яндекса." } }
+    private fun get(path: String, client: String = CLIENT): JSONObject = request("GET", path, client, null, null)
+    private fun postForm(path: String, body: String, client: String = CLIENT): JSONObject = request("POST", path, client, body, "application/x-www-form-urlencoded; charset=UTF-8")
+
+    private fun request(method: String, path: String, client: String, body: String?, contentType: String?): JSONObject {
         val connection = (URL(API + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
+            requestMethod = method
             connectTimeout = 15000
             readTimeout = 25000
             setRequestProperty("Authorization", "OAuth $token")
@@ -105,49 +122,142 @@ class YandexMusicApi(private val token: String) {
             setRequestProperty("X-Yandex-Music-Frontend", "new")
             setRequestProperty("X-Yandex-Music-Without-Invocation-Info", "1")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "VKMusDesk-Android/0.2.68")
+            setRequestProperty("User-Agent", "VKMusDesk/0.2.41")
+            if (body != null) { doOutput = true; setRequestProperty("Content-Type", contentType ?: "application/json") }
         }
         try {
+            if (body != null) connection.outputStream.bufferedWriter(StandardCharsets.UTF_8).use { it.write(body) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            check(status in 200..299) {
-                "Яндекс API HTTP $status: " + json.optJSONObject("error")?.optString("message", body.take(240))
-            }
+            val responseText = stream.bufferedReader().use { it.readText() }
+            val json = JSONObject(responseText)
+            check(status in 200..299) { "Яндекс API HTTP $status: " + json.optJSONObject("error")?.optString("message", responseText.take(240)) }
             val apiError = json.optJSONObject("error")
-            check(apiError == null || apiError == JSONObject.NULL) {
-                "Яндекс API: " + apiError?.optString("message", "неизвестная ошибка")
-            }
+            check(apiError == null || apiError == JSONObject.NULL) { "Яндекс API: " + apiError?.optString("message", "неизвестная ошибка") }
             return json
-        } finally {
-            connection.disconnect()
-        }
+        } finally { connection.disconnect() }
     }
 
-    private fun parseTrack(track: JSONObject): YandexTrack? {
+    private fun collectTrackReferences(root: Any?): List<String> {
+        val ids = LinkedHashSet<String>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                is JSONObject -> {
+                    val nested = node.optJSONObject("track")
+                    val track = nested ?: node
+                    val id = firstString(track, "id", "trackId")
+                    var albumId = firstString(node, "albumId", "album_id").ifBlank { firstString(track, "albumId", "album_id") }
+                    if (albumId.isBlank()) albumId = track.optJSONArray("albums")?.optJSONObject(0)?.optString("id").orEmpty()
+                    if (id.toLongOrNull() != null && (nested != null || albumId.isNotBlank())) {
+                        ids.add(if (albumId.isBlank()) id else "$id:$albumId")
+                        return
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) walk(node.opt(keys.next()))
+                }
+            }
+        }
+        walk(unwrap(root))
+        return ids.toList()
+    }
+
+    private fun parseTrackModels(root: Any?, references: List<String> = emptyList(), expectedAlbumId: String = ""): List<YandexTrack> {
+        val requestedAlbumById = references.mapNotNull { ref ->
+            val parts = ref.split(":", limit = 2)
+            if (parts.size == 2) parts[0] to parts[1] else null
+        }.groupBy({ it.first }, { it.second })
+        val found = LinkedHashMap<String, YandexTrack>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                is JSONObject -> {
+                    val nested = node.optJSONObject("track")
+                    if (nested != null) { walk(nested); return }
+                    if (node.has("durationMs") && node.optJSONArray("artists") != null && node.has("title")) {
+                        val base = parseTrack(node)
+                        val albumIds = when {
+                            expectedAlbumId.isNotBlank() -> listOf(expectedAlbumId)
+                            requestedAlbumById[base.id]?.isNotEmpty() == true -> requestedAlbumById[base.id]!!
+                            base.albumId.isNotBlank() -> listOf(base.albumId)
+                            else -> listOf("")
+                        }
+                        albumIds.forEach { albumId ->
+                            val item = base.copy(albumId = albumId)
+                            found.putIfAbsent(item.id + ":" + item.albumId, item)
+                        }
+                        return
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) walk(node.opt(keys.next()))
+                }
+            }
+        }
+        walk(root)
+        if (references.isNotEmpty()) return references.mapNotNull { found[it] }
+        return found.values.toList()
+    }
+
+    private fun parseCollectionItems(root: Any?, albums: Boolean, saved: Boolean = false): List<YandexCollectionItem> {
+        val items = LinkedHashMap<String, YandexCollectionItem>()
+        fun walk(node: Any?, inheritedOwned: Boolean = false) {
+            when (node) {
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i), inheritedOwned)
+                is JSONObject -> {
+                    val owned = inheritedOwned || node.optString("type") == "created_playlist_tab"
+                    val wrappedAlbum = node.optJSONObject("album")
+                    if (wrappedAlbum != null) { walk(wrappedAlbum, owned); return }
+                    val wrappedPlaylist = node.optJSONObject("playlist")
+                    if (wrappedPlaylist != null) { walk(wrappedPlaylist, owned); return }
+                    val id = firstString(node, "kind", "id")
+                    val title = firstString(node, "title")
+                    if (id.isNotBlank() && title.isNotBlank() && !node.has("durationMs") &&
+                        (albums || node.has("kind") || node.has("trackCount") || node.has("tracksCount") || owned)) {
+                        val owner = firstString(node, "uid", "ownerId", "userId")
+                            .ifBlank { node.optJSONObject("owner")?.let { firstString(it, "uid", "id") }.orEmpty() }
+                            .ifBlank { if (owned) uid else "" }
+                        val artists = node.optJSONArray("artists") ?: JSONArray()
+                        val artist = (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }
+                            .filter { it.isNotBlank() }.distinct().joinToString(", ")
+                        val item = YandexCollectionItem(id, owner, title, artist, findCover(node),
+                            node.optInt("trackCount", node.optInt("tracksCount", 0)), albums, saved, owned)
+                        val key = if (albums) "album:$id" else "playlist:$owner:$id"
+                        items.putIfAbsent(key, item)
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) walk(node.opt(keys.next()), owned)
+                }
+            }
+        }
+        walk(unwrap(root))
+        return items.values.toList()
+    }
+
+    private fun parseTrack(track: JSONObject): YandexTrack {
         val id = firstString(track, "id")
         val title = firstString(track, "title")
-        if (id.isBlank() || title.isBlank()) return null
         val artists = track.optJSONArray("artists") ?: JSONArray()
         val artist = (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }
             .filter { it.isNotBlank() }.joinToString(", ")
-        val albums = track.optJSONArray("albums") ?: JSONArray()
-        val album = albums.optJSONObject(0)
+        val album = track.optJSONArray("albums")?.optJSONObject(0)
         val albumId = album?.optString("id").orEmpty()
         val duration = track.optLong("durationMs", 0L)
-        val rawCover = track.optString("coverUri").ifBlank { album?.optString("coverUri").orEmpty() }
-        val cover = rawCover.replace("%%", "400x400").let {
-            if (it.startsWith("//")) "https:$it" else it
-        }
+        val cover = findCover(track).ifBlank { album?.let { findCover(it) }.orEmpty() }
         return YandexTrack(id, albumId, title, artist, duration, cover)
     }
 
+    private fun findCover(node: JSONObject): String {
+        val cover = node.optJSONObject("cover")
+        val raw = firstString(node, "coverUri", "ogImage")
+            .ifBlank { firstString(cover ?: JSONObject(), "uri", "url", "itemsUri") }
+        return raw.replace("%%", "400x400").let { if (it.startsWith("//")) "https:$it" else it }
+    }
+
+    private fun unwrap(root: Any?): Any? = (root as? JSONObject)?.opt("result") ?: root
     private fun firstString(json: JSONObject, vararg keys: String): String =
         keys.firstNotNullOfOrNull { key ->
             val value = json.opt(key)
             if (value == null || value == JSONObject.NULL) null else value.toString().takeIf { it.isNotBlank() }
         }.orEmpty()
-
     private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 }
