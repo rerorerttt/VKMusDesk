@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private var vkError by mutableStateOf("")
     private var vkLoading by mutableStateOf(false)
     private val vkTracks = mutableStateListOf<VkTrack>()
+    private val vkPlaylists = mutableStateListOf<VkPlaylist>()
+    private var vkOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
     private var vkQueueJob: Job? = null
     private val yandexTracks = mutableStateListOf<YandexTrack>()
     private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
@@ -198,7 +200,13 @@ class MainActivity : ComponentActivity() {
                 vkLoading = vkLoading,
                 vkWebView = vkWebView,
                 onVkSearch = { searchVk(it) },
-                onPlayVkTrack = { playVkTrack(it) }
+                onPlayVkTrack = { playVkTrack(it) },
+                vkPlaylists = vkPlaylists,
+                vkOpenedPlaylist = vkOpenedPlaylist,
+                onLoadVkMyTracks = { loadVkMyTracks() },
+                onLoadVkPlaylists = { loadVkPlaylists() },
+                onOpenVkPlaylist = { openVkPlaylist(it) },
+                onBackVkPlaylist = { vkOpenedPlaylist = null }
             )
         }
     }
@@ -225,6 +233,56 @@ class MainActivity : ComponentActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         super.onStop()
+    }
+
+    private fun loadVkMyTracks() {
+        if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
+        vkLoading = true
+        vkError = ""
+        vkOpenedPlaylist = null
+        lifecycleScope.launch {
+            try {
+                val tracks = vkApi.getAllMyTracks()
+                vkTracks.clear()
+                vkTracks.addAll(tracks)
+                if (tracks.isEmpty()) vkError = "В вашей музыкальной библиотеке VK нет треков."
+            } catch (error: Exception) {
+                vkError = error.message ?: "Не удалось загрузить музыку VK."
+            } finally { vkLoading = false }
+        }
+    }
+
+    private fun loadVkPlaylists() {
+        if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
+        vkLoading = true
+        vkError = ""
+        vkOpenedPlaylist = null
+        lifecycleScope.launch {
+            try {
+                val playlists = vkApi.getMyPlaylists()
+                vkPlaylists.clear()
+                vkPlaylists.addAll(playlists)
+                if (playlists.isEmpty()) vkError = "VK не вернул альбомы и плейлисты."
+            } catch (error: Exception) {
+                vkError = error.message ?: "Не удалось загрузить альбомы и плейлисты VK."
+            } finally { vkLoading = false }
+        }
+    }
+
+    private fun openVkPlaylist(playlist: VkPlaylist) {
+        vkLoading = true
+        vkError = ""
+        lifecycleScope.launch {
+            try {
+                val tracks = vkApi.getPlaylistTracks(playlist)
+                vkTracks.clear()
+                vkTracks.addAll(tracks)
+                vkOpenedPlaylist = playlist
+                if (tracks.isEmpty()) vkError = "В этом плейлисте нет доступных треков."
+            } catch (error: Exception) {
+                vkError = error.message ?: "Не удалось открыть плейлист VK."
+            } finally { vkLoading = false }
+        }
     }
 
     private fun searchVk(query: String) {
@@ -448,7 +506,13 @@ private fun MusDeskApp(
     vkLoading: Boolean,
     vkWebView: WebView,
     onVkSearch: (String) -> Unit,
-    onPlayVkTrack: (VkTrack) -> Unit
+    onPlayVkTrack: (VkTrack) -> Unit,
+    vkPlaylists: List<VkPlaylist>,
+    vkOpenedPlaylist: VkPlaylist?,
+    onLoadVkMyTracks: () -> Unit,
+    onLoadVkPlaylists: () -> Unit,
+    onOpenVkPlaylist: (VkPlaylist) -> Unit,
+    onBackVkPlaylist: () -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -538,7 +602,13 @@ private fun MusDeskApp(
                                     loading = vkLoading,
                                     webView = vkWebView,
                                     onSearch = onVkSearch,
-                                    onPlay = onPlayVkTrack
+                                    onPlay = onPlayVkTrack,
+                                    playlists = vkPlaylists,
+                                    openedPlaylist = vkOpenedPlaylist,
+                                    onLoadMyTracks = onLoadVkMyTracks,
+                                    onLoadPlaylists = onLoadVkPlaylists,
+                                    onOpenPlaylist = onOpenVkPlaylist,
+                                    onBackPlaylist = onBackVkPlaylist
                                 )
                             }
                             Spacer(Modifier.height(12.dp))
@@ -582,9 +652,17 @@ private fun VkMusicPanel(
     loading: Boolean,
     webView: WebView,
     onSearch: (String) -> Unit,
-    onPlay: (VkTrack) -> Unit
+    onPlay: (VkTrack) -> Unit,
+    playlists: List<VkPlaylist>,
+    openedPlaylist: VkPlaylist?,
+    onLoadMyTracks: () -> Unit,
+    onLoadPlaylists: () -> Unit,
+    onOpenPlaylist: (VkPlaylist) -> Unit,
+    onBackPlaylist: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var section by remember { mutableStateOf("Поиск") }
+    var filter by remember { mutableStateOf("Плейлисты") }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -593,35 +671,84 @@ private fun VkMusicPanel(
                     color = Color(0xFF9DA4B2), fontSize = 12.sp)
             }
         }
-        AndroidView(
-            factory = { _ -> webView },
-            modifier = Modifier.fillMaxWidth().height(if (connected) 1.dp else 320.dp)
-        )
+        AndroidView(factory = { _ -> webView }, modifier = Modifier.fillMaxWidth().height(if (connected) 1.dp else 320.dp))
         if (connected) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    modifier = Modifier.weight(1f), singleLine = true,
-                    label = { Text("Трек или исполнитель") }
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Поиск", "Моя музыка", "Коллекция").forEach { tab ->
+                    Surface(
+                        color = if (section == tab) Color(0xFF303A54) else Color(0xFF1B1E24),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.clickable {
+                            section = tab
+                            if (tab == "Моя музыка") onLoadMyTracks()
+                            if (tab == "Коллекция") onLoadPlaylists()
+                        }
+                    ) { Text(tab, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White, fontSize = 12.sp) }
+                }
+            }
+            if (section == "Поиск") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = query, onValueChange = { query = it },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        label = { Text("Трек или исполнитель") }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+                }
+            } else if (section == "Коллекция") {
+                if (openedPlaylist != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBackPlaylist) { Icon(Icons.Default.Menu, contentDescription = "Назад") }
+                        Text(openedPlaylist.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Плейлисты", "Альбомы").forEach { tab ->
+                            Surface(
+                                color = if (filter == tab) Color(0xFF303A54) else Color(0xFF1B1E24),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.clickable { filter = tab }
+                            ) { Text(tab, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = Color.White, fontSize = 12.sp) }
+                        }
+                    }
+                }
             }
             if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
-            LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                itemsIndexed(tracks) { _, track ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
+            if (section == "Коллекция" && openedPlaylist == null) {
+                val visible = playlists.filter { it.isAlbum == (filter == "Альбомы") }
+                LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    itemsIndexed(visible) { _, playlist ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Альбом" else "Плейлист" },
+                                    color = Color(0xFF9297A3), fontSize = 12.sp)
+                            }
+                            Text(playlist.trackCount.toString(), color = Color(0xFF9297A3), fontSize = 11.sp)
                         }
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
+                        Divider(color = Color(0xFF292C33))
                     }
-                    Divider(color = Color(0xFF292C33))
+                }
+            } else {
+                LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    itemsIndexed(tracks) { _, track ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
+                            }
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
+                        }
+                        Divider(color = Color(0xFF292C33))
+                    }
                 }
             }
         }

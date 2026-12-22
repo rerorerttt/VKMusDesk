@@ -21,6 +21,17 @@ data class VkTrack(
     val streamUrl: String
 )
 
+data class VkPlaylist(
+    val id: String,
+    val ownerId: String,
+    val title: String,
+    val artist: String,
+    val coverUrl: String,
+    val trackCount: Int,
+    val accessKey: String,
+    val isAlbum: Boolean
+)
+
 class VkMusicApi(private val webView: WebView) {
     suspend fun isReady(): Boolean {
         val value = evaluate("Boolean(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)")
@@ -44,8 +55,41 @@ class VkMusicApi(private val webView: WebView) {
     }
 
     suspend fun getMyTracks(offset: Int = 0, count: Int = 200): List<VkTrack> {
+        val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
         val parameters = JSONObject()
-            .put("owner_id", userId())
+            .put("owner_id", ownerId)
+            .put("count", count.coerceIn(1, 200))
+            .put("offset", offset.coerceAtLeast(0))
+        return parseTracks(api("audio.get", parameters))
+    }
+
+    suspend fun getAllMyTracks(): List<VkTrack> {
+        val output = LinkedHashMap<String, VkTrack>()
+        for (page in 0 until 50) {
+            val batch = getMyTracks(page * 200, 200)
+            batch.forEach { output.putIfAbsent(it.ownerId + "_" + it.id, it) }
+            if (batch.size < 200) break
+        }
+        return output.values.toList()
+    }
+
+    suspend fun getMyPlaylists(offset: Int = 0, count: Int = 200, filters: String = ""): List<VkPlaylist> {
+        val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
+        val parameters = JSONObject()
+            .put("owner_id", ownerId)
+            .put("count", count.coerceIn(1, 100))
+            .put("offset", offset.coerceAtLeast(0))
+        if (filters in setOf("all", "owned", "followed", "albums")) parameters.put("filters", filters)
+        return parsePlaylists(api("audio.getPlaylists", parameters))
+    }
+
+    suspend fun getPlaylistTracks(playlist: VkPlaylist, offset: Int = 0, count: Int = 200): List<VkTrack> {
+        val ownerId = playlist.ownerId.toLongOrNull() ?: error("VK вернул некорректный ID владельца плейлиста.")
+        val playlistId = playlist.id.toLongOrNull() ?: error("VK вернул некорректный ID плейлиста.")
+        val parameters = JSONObject()
+            .put("owner_id", ownerId)
+            .put(if (playlist.isAlbum) "album_id" else "playlist_id", playlistId)
+            .put("access_key", playlist.accessKey)
             .put("count", count.coerceIn(1, 200))
             .put("offset", offset.coerceAtLeast(0))
         return parseTracks(api("audio.get", parameters))
@@ -187,6 +231,38 @@ class VkMusicApi(private val webView: WebView) {
     private fun decodeJsString(value: String): String = runCatching {
         JSONArray("[$value]").getString(0)
     }.getOrDefault(value.trim('"'))
+
+    private fun parsePlaylists(value: Any?): List<VkPlaylist> {
+        val output = LinkedHashMap<String, VkPlaylist>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                is JSONObject -> {
+                    val id = node.optString("id")
+                    val owner = node.optString("owner_id")
+                    val title = node.optString("title")
+                    if (id.toLongOrNull() != null && owner.toLongOrNull() != null && title.isNotBlank() &&
+                        (node.has("count") || node.has("access_key") || node.has("is_album") || node.has("type"))) {
+                        val type = node.optString("type").lowercase()
+                        val isAlbum = node.optBoolean("is_album") || type.contains("album") || node.has("album_id")
+                        val photo = node.optJSONObject("photo")
+                        val cover = node.optString("cover_url").ifBlank {
+                            photo?.optString("photo_300").orEmpty().ifBlank { photo?.optString("photo_135").orEmpty() }
+                        }
+                        val playlist = VkPlaylist(id, owner, title, node.optString("artist"), cover,
+                            node.optInt("count", node.optInt("track_count", 0)),
+                            node.optString("access_key"), isAlbum)
+                        output.putIfAbsent("$owner:$id", playlist)
+                        return
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) walk(node.opt(keys.next()))
+                }
+            }
+        }
+        walk(value)
+        return output.values.toList()
+    }
 
     private fun parseTracks(value: Any?): List<VkTrack> {
         val output = LinkedHashMap<String, VkTrack>()
