@@ -12,6 +12,7 @@ android {
         targetSdk = 35
         versionCode = 268
         versionName = "0.2.68-android"
+        manifestPlaceholders["YANDEX_CLIENT_ID"] = "23cabbbdc6cd418abb4b39c32c41195d"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -36,5 +37,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("com.google.guava:guava:33.7.2-android")
+    implementation("com.yandex.android:authsdk:2.5.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
