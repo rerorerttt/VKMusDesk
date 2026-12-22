@@ -2220,9 +2220,14 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         RefreshTrackSaveButton(track, _saveCurrentTrackButton);
     }
 
-    private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
+    private VkMusicPlaylist? GetCurrentTrackContextPlaylist(VkMusicTrack? preferredTrack = null)
     {
-        VkMusicTrack? track = GetPlayerSaveTrack();
+        // Prefer the exact item supplied by MainWindow for the active Yandex
+        // stream. If it has no album/playlist metadata, fall back to the
+        // workspace's selected playback item, which may retain richer context.
+        VkMusicTrack? track = preferredTrack;
+        if (track is null || string.IsNullOrWhiteSpace(track.ContextId))
+            track = GetPlayerSaveTrack() ?? track;
         if (track is null || string.IsNullOrWhiteSpace(track.ContextId))
             return null;
 
@@ -2261,10 +2266,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         await OpenPlaylistAsync(context);
     }
 
-    public async Task<bool> OpenCurrentTrackAlbumAsync()
+    public async Task<bool> OpenCurrentTrackAlbumAsync(VkMusicTrack? activePlaybackTrack = null)
     {
         // Use the active playback item, not the currently displayed catalog.
-        VkMusicPlaylist? context = GetCurrentTrackContextPlaylist();
+        VkMusicPlaylist? context = GetCurrentTrackContextPlaylist(activePlaybackTrack);
         if (context is null) return false;
         await OpenPlaylistAsync(context);
         return true;
