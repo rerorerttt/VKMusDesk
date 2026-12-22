@@ -3674,12 +3674,73 @@ public partial class MainWindow : Window
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
         {
             VkTestLog("LIBVLC_EVENT EncounteredError");
-            Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
+            long failedGeneration = _vkCurrentPlaybackGeneration;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                StatusText.Text = "Ошибка декодирования или получения аудиопотока";
+                if (string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase))
+                    _ = RetryVkStandardPlaybackWithFreshUrlAsync(failedGeneration);
+            }));
         };
         VkTestLog($"AUDIO_OUTPUT mode=STANDARD playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)}");
     }
 
     private long _vkCurrentPlaybackGeneration;
+    private long _vkStandardRefreshAttemptGeneration = -1;
+
+    private async Task RetryVkStandardPlaybackWithFreshUrlAsync(long generation)
+    {
+        // LibVLC reports network failures asynchronously, after Play() has returned.
+        // Wait until PlayLibraryTrackAsync has installed the selected track identity.
+        await Task.Delay(500);
+        if (generation != _vkCurrentPlaybackGeneration ||
+            generation != _vkPendingTrackGeneration ||
+            !string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase) ||
+            _vkMusicLibrary is null || _currentVkTrack is null ||
+            _vkAudioOutputSettings.Mode == "asio")
+            return;
+
+        if (_vkStandardRefreshAttemptGeneration == generation) return;
+        _vkStandardRefreshAttemptGeneration = generation;
+
+        VkMusicTrack failedTrack = _currentVkTrack;
+        try
+        {
+            VkTestLog("VK_STANDARD_REFRESH_URL_BEGIN id=" + failedTrack.OwnerId + "_" + failedTrack.Id);
+            VkMusicTrack refreshed = await _vkMusicLibrary.ResolveTrackAsync(
+                failedTrack with { StreamUrl = "" }, requireFreshStream: true);
+            string refreshedUrl = refreshed.StreamUrl ?? "";
+            if (refreshedUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+            {
+                long userId = await _vkMusicLibrary.GetUserIdAsync();
+                refreshedUrl = VkAudioUrlDecoder.Decode(refreshedUrl, userId);
+            }
+            if (!Uri.TryCreate(refreshedUrl, UriKind.Absolute, out Uri? refreshedUri) ||
+                (refreshedUri.Scheme != Uri.UriSchemeHttps && refreshedUri.Scheme != Uri.UriSchemeHttp))
+                throw new InvalidOperationException("VK не вернул допустимую обновлённую ссылку на аудиопоток.");
+
+            if (generation != _vkCurrentPlaybackGeneration ||
+                generation != _vkPendingTrackGeneration)
+                return;
+
+            VkTestLog("VK_STANDARD_REFRESH_URL_RECEIVED host=" + refreshedUri.Host +
+                " url_changed=" + (!string.Equals(failedTrack.StreamUrl, refreshedUrl, StringComparison.Ordinal)));
+            await StartVkTestPlaybackAsync(refreshedUrl, generation);
+            if (generation != _vkCurrentPlaybackGeneration ||
+                generation != _vkPendingTrackGeneration)
+                return;
+
+            _currentVkTrack = refreshed with { StreamUrl = refreshedUrl };
+            _vkCurrentStreamUrl = refreshedUrl;
+            StatusText.Text = "VK: поток обновлён, воспроизведение перезапущено.";
+        }
+        catch (Exception ex)
+        {
+            VkTestLog("VK_STANDARD_REFRESH_URL_FAILED " + ex);
+            if (generation == _vkCurrentPlaybackGeneration)
+                StatusText.Text = "VK: не удалось обновить аудиопоток — " + ex.Message;
+        }
+    }
 
     private async Task StartVkTestPlaybackAsync(
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
