@@ -516,6 +516,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
             media = new Media(libVlc, new Uri(url));
             media.AddOption(":http-referrer=" + referrer);
             media.AddOption(":network-caching=0");
+            if (_seekStartSeconds > 0)
+                media.AddOption(":start-time=" + _seekStartSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
             media.AddOption(":no-video");
             Diagnostic("LIBVLC_PLAY_BEGIN", new { generation = Volatile.Read(ref _generation) });
             if (!player.Play(media))
