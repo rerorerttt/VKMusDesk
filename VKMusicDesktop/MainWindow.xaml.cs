@@ -826,6 +826,7 @@ public partial class MainWindow : Window
     private LibVLC? _vkTestLibVlc;
     private LibVLCSharp.Shared.MediaPlayer? _vkTestMediaPlayer;
     private VkAsioAudioOutput? _vkTestAsioOutput;
+    private YandexWasapiAudioOutput? _vkTestWasapiOutput;
     private string _vkTestPlayerOutputMode = "";
     private string _vkTestPlayerAsioDriver = "";
     private Media? _vkTestMedia;
@@ -4187,6 +4188,76 @@ public partial class MainWindow : Window
             }
         }
 
+        if (yandexMusic)
+        {
+            await Task.Run(() => _vuMeterCapture?.Start());
+            string yandexOutputName = await Task.Run(GetStandardAudioOutputName);
+            await _standardPlayerGate.WaitAsync();
+            try
+            {
+                await Task.Run(() =>
+                {
+                    try { _vkTestMediaPlayer?.Dispose(); } catch { }
+                    _vkTestMediaPlayer = null;
+                });
+            }
+            finally { _standardPlayerGate.Release(); }
+
+            var wasapiOutput = new YandexWasapiAudioOutput();
+            _vkTestWasapiOutput = wasapiOutput;
+            _vkTestPlayerOutputMode = "wasapi-yandex";
+            _vkTestPlayerAsioDriver = "";
+            wasapiOutput.SetVolume((float)_vkPlaybackVolume);
+            wasapiOutput.AudioLevelsAvailable += (left, right) =>
+                _vuMeterCapture?.SetDirectLevels(left, right);
+            wasapiOutput.Ended += () => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_vkCurrentPlaybackGeneration == generation)
+                    AdvanceVkTrackAfterEnd(generation);
+            }));
+            wasapiOutput.Failed += message => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_vkCurrentPlaybackGeneration != generation) return;
+                VkTestLog("YANDEX_WASAPI_OUTPUT_FAILED " + message);
+                StatusText.Text = message;
+                VkTestOutputInfo.Text = "Windows · WASAPI · ошибка";
+            }));
+
+            try
+            {
+                VkTestLog("YANDEX_SYSTEM_OUTPUT_SELECTED mode=WASAPI_SHARED latencyRequestMs=30 outputBufferCapMs=100 decoder=LibVLC_PCM");
+                await wasapiOutput.StartAsync(url, Math.Max(0, startPositionSeconds),
+                    (float)_vkPlaybackVolume, "https://music.yandex.ru/");
+                if (generation != _vkPendingTrackGeneration)
+                {
+                    wasapiOutput.Stop();
+                    wasapiOutput.Dispose();
+                    if (ReferenceEquals(_vkTestWasapiOutput, wasapiOutput))
+                        _vkTestWasapiOutput = null;
+                    return;
+                }
+
+                _vkTestMedia = wasapiOutput.Media;
+                VkTestOutputInfo.Text = "Windows · WASAPI Shared · " + yandexOutputName;
+                StatusText.Text = "Яндекс: PCM поступает напрямую в системный WASAPI Shared.";
+                Media yandexMedia = wasapiOutput.Media ??
+                    throw new InvalidOperationException("WASAPI-проигрыватель не сохранил медиапоток.");
+                _ = InspectVkTestMediaAsync(yandexMedia, generation, "Яндекс",
+                    yandexSourceCodec, yandexSourceBitrate);
+                _vkTestPaused = false;
+                VkTestPlayPauseButton.Content = "Пауза";
+                return;
+            }
+            catch
+            {
+                if (ReferenceEquals(_vkTestWasapiOutput, wasapiOutput))
+                    _vkTestWasapiOutput = null;
+                try { wasapiOutput.Stop(); } catch { }
+                wasapiOutput.Dispose();
+                throw;
+            }
+        }
+
         await Task.Run(() => _vuMeterCapture?.Start());
         string outputName = await Task.Run(GetStandardAudioOutputName);
         VkTestOutputInfo.Text = "Windows · " + outputName;
@@ -4699,6 +4770,10 @@ public partial class MainWindow : Window
         {
             if (paused) _vkTestAsioOutput.Pause(); else _vkTestAsioOutput.Resume();
         }
+        else if (_vkTestPlayerOutputMode == "wasapi-yandex" && _vkTestWasapiOutput is not null)
+        {
+            if (paused) _vkTestWasapiOutput.Pause(); else _vkTestWasapiOutput.Resume();
+        }
         else if (_vkTestMediaPlayer is not null) _vkTestMediaPlayer.SetPause(paused);
         else return;
 
@@ -4775,6 +4850,8 @@ public partial class MainWindow : Window
         int percent = (int)Math.Round(_vkPlaybackVolume * 100);
         if (_vkTestPlayerOutputMode == "asio")
             _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
+        else if (_vkTestPlayerOutputMode == "wasapi-yandex")
+            _vkTestWasapiOutput?.SetVolume((float)_vkPlaybackVolume);
         else if (_vkTestMediaPlayer is not null)
         {
             _vkTestMediaPlayer.Volume = percent;
@@ -4793,6 +4870,8 @@ public partial class MainWindow : Window
         long probeId = BeginAudioLatencyProbe("seek", targetSeconds);
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
             await SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
+        else if (_vkTestPlayerOutputMode == "wasapi-yandex" && _vkTestWasapiOutput is not null)
+            _vkTestWasapiOutput.Seek(targetSeconds);
         else if (_vkTestMediaPlayer is not null)
         {
             long length = _vkTestMediaPlayer.Length;
@@ -4861,13 +4940,20 @@ public partial class MainWindow : Window
                 finally { try { asioToStop.Dispose(); } catch { } }
             });
         }
+        var wasapiToStop = _vkTestWasapiOutput;
+        _vkTestWasapiOutput = null;
         var playerToStop = _vkTestMediaPlayer;
-        var mediaToDispose = _vkTestMedia;
+        var mediaToDispose = wasapiToStop is null ? _vkTestMedia : null;
         _vkTestMedia = null;
         Task previousStop = _standardPlayerStopTask;
         _standardPlayerStopTask = Task.Run(async () =>
         {
             try { await previousStop.ConfigureAwait(false); } catch { }
+            if (wasapiToStop is not null)
+            {
+                try { wasapiToStop.Stop(); } catch (Exception ex) { VkTestLog("YANDEX_WASAPI_STOP_FAILED " + ex); }
+                try { wasapiToStop.Dispose(); } catch { }
+            }
             await _standardPlayerGate.WaitAsync().ConfigureAwait(false);
             try
             {
