@@ -2037,7 +2037,13 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             if (node.ValueKind == JsonValueKind.Array)
             {
                 foreach (JsonElement item in node.EnumerateArray())
+                {
+                    if (imageContext && item.ValueKind == JsonValueKind.Object)
+                        AddCandidate(FirstString(item, "url", "src"),
+                            (long)TryNumber(item, "width"),
+                            (long)TryNumber(item, "height"));
                     Collect(item, imageContext);
+                }
                 return;
             }
             if (node.ValueKind != JsonValueKind.Object) return;
@@ -2079,8 +2085,8 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                     continue;
                 }
 
-                if (value.ValueKind is JsonValueKind.Object or JsonValueKind.Array &&
-                    name is "photo" or "photos" or "image" or "images" or "thumb" or "cover" or "album")
+                if ((value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) &&
+                    (name is "photo" or "photos" or "image" or "images" or "thumb" or "cover" or "album"))
                     Collect(value, true);
             }
         }
