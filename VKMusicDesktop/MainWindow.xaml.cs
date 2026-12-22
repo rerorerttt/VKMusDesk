@@ -3678,8 +3678,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 StatusText.Text = "Ошибка декодирования или получения аудиопотока";
-                if (string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase))
-                    _ = RetryVkStandardPlaybackWithFreshUrlAsync(failedGeneration);
+                _ = RetryVkStandardPlaybackWithFreshUrlAsync(failedGeneration);
             }));
         };
         VkTestLog($"AUDIO_OUTPUT mode=STANDARD playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)}");
@@ -3695,14 +3694,20 @@ public partial class MainWindow : Window
         await Task.Delay(500);
         if (generation != _vkCurrentPlaybackGeneration ||
             generation != _vkPendingTrackGeneration ||
-            !string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase) ||
-            _vkMusicLibrary is null || _currentVkTrack is null)
+            _currentYandexTrack is not null || _vkMusicLibrary is null ||
+            string.IsNullOrWhiteSpace(_vkCurrentTrackId))
             return;
 
         if (_vkStandardRefreshAttemptGeneration == generation) return;
         _vkStandardRefreshAttemptGeneration = generation;
 
-        VkMusicTrack failedTrack = _currentVkTrack;
+        string[] identity = _vkCurrentTrackId.Split('_');
+        if (identity.Length < 2) return;
+        VkMusicTrack failedTrack = _currentVkTrack ?? new VkMusicTrack(
+            identity[1], identity[0], _vkCurrentTrackTitle, _vkCurrentTrackArtist,
+            _vkCurrentTrackDurationSeconds,
+            AccessKey: identity.Length > 2 ? identity[2] : "",
+            StreamUrl: _vkCurrentStreamUrl);
         try
         {
             VkTestLog("VK_STANDARD_REFRESH_URL_BEGIN id=" + failedTrack.OwnerId + "_" + failedTrack.Id);
