@@ -1766,11 +1766,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             album = nestedAlbum;
 
         string albumCover = FindDirect(album, "coverUri", "ogImage");
-        if (string.IsNullOrWhiteSpace(albumCover) &&
-            album.ValueKind == JsonValueKind.Object &&
-            album.TryGetProperty("cover", out JsonElement rootCover) &&
-            rootCover.ValueKind == JsonValueKind.Object)
-            albumCover = FindDirect(rootCover, "uri");
+        if (string.IsNullOrWhiteSpace(albumCover))
+            albumCover = FindYandexCoverUri(album);
         albumCover = NormalizeYandexCover(albumCover);
         string albumTitle = FindDirect(album, "title", "name");
 
@@ -1828,10 +1825,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 {
                     if (!string.Equals(FindDirect(trackAlbum, "id"), albumId, StringComparison.Ordinal)) continue;
                     cover = FindDirect(trackAlbum, "coverUri", "ogImage");
-                    if (string.IsNullOrWhiteSpace(cover) &&
-                        trackAlbum.TryGetProperty("cover", out JsonElement nestedCover) &&
-                        nestedCover.ValueKind == JsonValueKind.Object)
-                        cover = FindDirect(nestedCover, "uri");
+                    if (string.IsNullOrWhiteSpace(cover))
+                        cover = FindYandexCoverUri(trackAlbum);
                     break;
                 }
             }
@@ -2089,6 +2084,47 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                  (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             cover = "https://" + cover.TrimStart('/');
         return cover.Replace("%%", size, StringComparison.Ordinal);
+    }
+
+    // Yandex album responses are inconsistent: some expose coverUri directly,
+    // while others return cover.uri or cover.itemsUri. Resolve all supported
+    // representations before falling back to an empty artwork URL.
+    private static string FindYandexCoverUri(JsonElement node)
+    {
+        if (node.ValueKind != JsonValueKind.Object) return "";
+
+        string direct = FindDirect(node, "coverUri", "ogImage");
+        if (!string.IsNullOrWhiteSpace(direct)) return direct;
+
+        if (!node.TryGetProperty("cover", out JsonElement cover))
+            return "";
+        if (cover.ValueKind == JsonValueKind.String)
+            return cover.GetString() ?? "";
+        if (cover.ValueKind != JsonValueKind.Object)
+            return "";
+
+        string uri = FindDirect(cover, "uri", "url");
+        if (!string.IsNullOrWhiteSpace(uri)) return uri;
+
+        if (!cover.TryGetProperty("itemsUri", out JsonElement items))
+            return "";
+        if (items.ValueKind == JsonValueKind.String)
+            return items.GetString() ?? "";
+        if (items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in items.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(item.GetString()))
+                    return item.GetString()!;
+                if (item.ValueKind == JsonValueKind.Object)
+                {
+                    string itemUri = FindDirect(item, "uri", "url");
+                    if (!string.IsNullOrWhiteSpace(itemUri)) return itemUri;
+                }
+            }
+        }
+        return "";
     }
 
     private static List<VkMusicPlaylist> ParseAlbumsFromTracks(JsonElement node)
