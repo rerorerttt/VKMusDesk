@@ -3803,7 +3803,16 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _backButton.Visibility = Visibility.Visible;
         await RunLoadAsync(async () =>
         {
-            var tracks = (await _library.GetPlaylistTracksAsync(playlist)).ToList();
+            var tracks = (await _library.GetPlaylistTracksAsync(playlist))
+                .Select(track => track with
+                {
+                    ContextId = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.Id : track.ContextId,
+                    ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? playlist.OwnerId : track.ContextOwnerId,
+                    ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? playlist.Title : track.ContextTitle,
+                    ContextAccessKey = string.IsNullOrWhiteSpace(track.ContextAccessKey) ? playlist.AccessKey : track.ContextAccessKey,
+                    ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.IsAlbum : track.ContextIsAlbum
+                })
+                .ToList();
             if (playlist.TrackCount <= 0 && tracks.Count > 0)
             {
                 playlist = playlist with { TrackCount = tracks.Count };
@@ -4538,37 +4547,34 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         layout.Children.Add(close);
 
         overlay.Child = layout;
-        overlay.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            var source = e.OriginalSource as DependencyObject;
-
-            // The player and VU controls in the preview header must remain interactive.
-            if (IsWithinVisualTree(source, _playerPanel) ||
-                (_coverPreviewHeaderPanel is not null &&
-                 IsWithinVisualTree(source, _coverPreviewHeaderPanel)))
-                return;
-
-            // Every click outside the artwork is consumed by the overlay.
-            // This prevents the original click from reaching a track row underneath.
-            if (_coverPreviewFullScreen)
+        // Handle the click at the workspace root, not only on the overlay.
+        // This also blocks clicks that hit a track row if the overlay's hit-test
+        // surface is bypassed by a nested WPF control.
+        root.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler((_, e) =>
             {
-                ExitCoverFullScreen();
+                if (_coverPreviewOverlay?.Visibility != Visibility.Visible) return;
+                var source = e.OriginalSource as DependencyObject;
+
+                if (IsWithinVisualTree(source, _playerPanel) ||
+                    (_coverPreviewHeaderPanel is not null &&
+                     IsWithinVisualTree(source, _coverPreviewHeaderPanel)))
+                    return;
+
+                if (!_coverPreviewFullScreen &&
+                    _coverPreviewCloseButton is not null &&
+                    IsWithinVisualTree(source, _coverPreviewCloseButton))
+                    return;
+
+                if (_coverPreviewFullScreen)
+                    ExitCoverFullScreen();
+                else if (IsWithinVisualTree(source, _coverPreviewFrame!))
+                    EnterCoverFullScreen();
+                else
+                    CloseCoverPreview();
+
                 e.Handled = true;
-                return;
-            }
-
-            // Let the dedicated close button execute its Click handler.
-            if (_coverPreviewCloseButton is not null &&
-                IsWithinVisualTree(source, _coverPreviewCloseButton))
-                return;
-
-            if (IsWithinVisualTree(source, _coverPreviewFrame!))
-                EnterCoverFullScreen();
-            else
-                CloseCoverPreview();
-
-            e.Handled = true;
-        };
+            }), true);
         overlay.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
