@@ -4711,10 +4711,12 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     {
         if (!_coverPreviewFullScreen || _coverPreviewImage is null) return;
         UpdateCoverPreviewHeaderHeight();
-        // Keep one fixed frame margin for every album and use the actual
-        // available preview viewport, independent of source artwork ratio.
-        _coverPreviewImage.Width = Math.Max(1, _coverPreviewLayout.ActualWidth);
-        _coverPreviewImage.Height = Math.Max(1, _coverPreviewLayout.ActualHeight);
+
+        // Match the original 0.00227 fullscreen composition: keep 24 px
+        // horizontal inset and 88 px of breathing room above and below.
+        const double verticalBreathingRoom = 88;
+        _coverPreviewImage.Width = Math.Max(1, _rootGrid.ActualWidth - 48);
+        _coverPreviewImage.Height = Math.Max(1, _rootGrid.ActualHeight - verticalBreathingRoom * 2);
     }
 
     private void EnterCoverFullScreen()
@@ -4722,7 +4724,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         if (_coverPreviewImage is null || _coverPreviewFrame is null || _coverPreviewOverlay is null) return;
         _coverPreviewFullScreen = true;
         if (_coverPreviewLayout is not null)
-            _coverPreviewLayout.Margin = new Thickness(24);
+            _coverPreviewLayout.Margin = new Thickness(0);
         if (_coverPreviewCloseButton is not null)
             _coverPreviewCloseButton.Visibility = Visibility.Collapsed;
         _coverPreviewOverlay.Background = Brushes.Black;
