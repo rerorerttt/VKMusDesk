@@ -674,7 +674,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         seek = seekControl;
         // Explicit subtree capture prevents the parent ScrollViewer/WebView host
         // from stealing the mouse while the pointer is held outside the thumb.
-        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active);
+        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active,
+            () => _seek(seekControl.Value));
 
         var seekPreview = new ToolTip
         {
@@ -704,12 +705,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             seekPreview.VerticalOffset = -seekPreview.ActualHeight - 8;
         };
         seekControl.MouseLeave += (_, _) => seekPreview.IsOpen = false;
-        // Keep dragging purely visual. A Yandex HTTP stream must receive one seek
-        // after the pointer is released, not a new network seek for every thumb update.
-        seekControl.PreviewMouseLeftButtonUp += (_, _) =>
-        {
-            if (!_updatingSeek) _seek(seekControl.Value);
-        };
+        // Keep dragging purely visual. ConfigureSliderPointerDrag commits one seek
+        // through its interactionCompleted callback after releasing mouse capture.
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 2);
         Grid.SetColumn(seekControl, 1);
