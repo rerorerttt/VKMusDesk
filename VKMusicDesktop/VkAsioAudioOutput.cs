@@ -735,7 +735,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             return false;
         return uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase);
+               uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase) ||
+               uri.AbsolutePath.EndsWith(".aac", StringComparison.OrdinalIgnoreCase) ||
+               uri.AbsolutePath.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase) ||
+               uri.AbsolutePath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
     }
 
     private static HttpRequestMessage CreateStreamRequest(string url, string referrer)
