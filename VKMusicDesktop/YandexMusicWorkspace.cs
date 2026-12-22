@@ -704,10 +704,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             seekPreview.VerticalOffset = -seekPreview.ActualHeight - 8;
         };
         seekControl.MouseLeave += (_, _) => seekPreview.IsOpen = false;
-        seekControl.ValueChanged += (_, e) =>
+        // Keep dragging purely visual. A Yandex HTTP stream must receive one seek
+        // after the pointer is released, not a new network seek for every thumb update.
+        seekControl.PreviewMouseLeftButtonUp += (_, _) =>
         {
-            // Match VK: apply seeks immediately while the user moves the slider.
-            if (!_updatingSeek) _seek(e.NewValue);
+            if (!_updatingSeek) _seek(seekControl.Value);
         };
         seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
         Grid.SetRow(seekControl, 2);
