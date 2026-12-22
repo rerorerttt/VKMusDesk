@@ -3487,7 +3487,7 @@ public partial class MainWindow : Window
                     durationSeconds,
                     AccessKey: trackIdentity.Length > 2 ? trackIdentity[2] : "",
                     StreamUrl: streamUrl);
-                streamUrl = await StartVkPlaybackWithRefreshAsync(capturedTrack, streamUrl, generation);
+                streamUrl = await StartVkPlaybackWithRefreshAsync(capturedTrack, streamUrl, generation, durationSeconds);
                 if (generation != _vkPendingTrackGeneration) return;
                 _vkCurrentStreamUrl = streamUrl;
                 ResetDownloadButton();
@@ -3729,7 +3729,8 @@ public partial class MainWindow : Window
 
             VkTestLog("VK_STANDARD_REFRESH_URL_RECEIVED host=" + refreshedUri.Host +
                 " url_changed=" + (!string.Equals(failedTrack.StreamUrl, refreshedUrl, StringComparison.Ordinal)));
-            await StartVkTestPlaybackAsync(refreshedUrl, generation);
+            await StartVkTestPlaybackAsync(refreshedUrl, generation,
+                sourceDurationSeconds: _vkCurrentTrackDurationSeconds);
             if (generation != _vkCurrentPlaybackGeneration ||
                 generation != _vkPendingTrackGeneration)
                 return;
@@ -3748,7 +3749,8 @@ public partial class MainWindow : Window
 
     private async Task StartVkTestPlaybackAsync(
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
-        string? yandexSourceCodec = null, int yandexSourceBitrate = 0)
+        string? yandexSourceCodec = null, int yandexSourceBitrate = 0,
+        double sourceDurationSeconds = 0)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -3811,24 +3813,8 @@ public partial class MainWindow : Window
                             VkTestFormatInfo.Text = $"{codecText} · {bitrateText} · {rateText} · {channelText}";
                     }));
                 };
-                _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
-                {
-                    string rateText = FormatSampleRate(sampleRate);
-                    double yandexBitrateKbps = yandexSourceBitrate > 0
-                        ? yandexSourceBitrate
-                        : bitRate > 0 ? bitRate / 1000d : 0;
-                    string bitrateText = yandexBitrateKbps > 0
-                        ? "≈" + yandexBitrateKbps.ToString("0", CultureInfo.CurrentCulture) + " кбит/с"
-                        : "битрейт не указан";
-                    string channelText = FormatChannelCount(channels);
-                    Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (_vkCurrentPlaybackGeneration == generation)
-                            VkTestFormatInfo.Text = yandexMusic
-                                ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant())} · {bitrateText} · {rateText} · {channelText}"
-                                : $"LibVLC · битрейт не указан · {rateText} · {channelText}";
-                    }));
-                };
+                // FormatDetected describes decoded PCM only. It must not overwrite
+                // the encoded source codec/bitrate displayed by SourceFormatDetected.
                 _vkTestPlayerOutputMode = "asio";
                 _vkTestPlayerAsioDriver = _audioOutputSettings.AsioDriver;
                 _vkTestAsioOutput.SetVolume((float)_vkPlaybackVolume);
@@ -3901,12 +3887,12 @@ public partial class MainWindow : Window
                 string providerCode = yandexMusic ? "YANDEX" : "VK";
                 string decoderName = "LibVLC-S16N";
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={providerCode} decoder={decoderName} output=isolated_ASIO_host");
-                VkTestFormatInfo.Text = "LibVLC · ожидание декодированного PCM";
+                VkTestFormatInfo.Text = "Определение исходного кодека и битрейта…";
                 _vkTestAsioOutput.Start(url,
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
                     sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
                     useRangeSeek: false,
-                    durationSeconds: 0);
+                    durationSeconds: yandexMusic ? yandexDurationSeconds : sourceDurationSeconds);
                 if (yandexMusic)
                     YandexAsioDiagnostics.Write("UI_WAITING_FOR_FIRST_PCM", new { generation });
                 try
@@ -4106,11 +4092,12 @@ public partial class MainWindow : Window
     }
 
     private async Task<string> StartVkPlaybackWithRefreshAsync(
-        VkMusicTrack track, string initialUrl, long generation)
+        VkMusicTrack track, string initialUrl, long generation, double durationSeconds = 0)
     {
         try
         {
-            await StartVkTestPlaybackAsync(initialUrl, generation);
+            await StartVkTestPlaybackAsync(initialUrl, generation,
+                sourceDurationSeconds: track.Duration);
             return initialUrl;
         }
         catch (Exception firstFailure) when (
@@ -4139,7 +4126,8 @@ public partial class MainWindow : Window
             VkTestLog("VK_ASIO_REFRESH_URL_RECEIVED old_host=" + initialHost +
                 " new_host=" + refreshedUri.Host +
                 " url_changed=" + (!string.Equals(initialUrl, refreshedUrl, StringComparison.Ordinal)));
-            await StartVkTestPlaybackAsync(refreshedUrl, generation);
+            await StartVkTestPlaybackAsync(refreshedUrl, generation,
+                sourceDurationSeconds: track.Duration);
             return refreshedUrl;
         }
     }
@@ -4474,7 +4462,8 @@ public partial class MainWindow : Window
             await StartVkTestPlaybackAsync(url, generation, yandexMusic: restartYandex,
                 yandexDurationSeconds: restartYandex ? duration : 0,
                 yandexSourceCodec: restartYandex ? _currentYandexTrack?.StreamCodec : null,
-                yandexSourceBitrate: restartYandex ? _currentYandexTrack?.StreamBitrate ?? 0 : 0);
+                yandexSourceBitrate: restartYandex ? _currentYandexTrack?.StreamBitrate ?? 0 : 0,
+                sourceDurationSeconds: restartYandex ? 0 : duration);
             if (generation != _vkCurrentPlaybackGeneration) return;
             _vkCurrentStreamUrl = url;
             ResetDownloadButton();
