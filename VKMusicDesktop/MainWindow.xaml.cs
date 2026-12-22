@@ -4114,8 +4114,6 @@ public partial class MainWindow : Window
                 _useYandexSystemSessionVolume = yandexMusic;
                 _vkTestMediaPlayer.Volume = _useYandexSystemSessionVolume
                     ? 100 : (int)Math.Round(_vkPlaybackVolume * 100);
-                if (_useYandexSystemSessionVolume)
-                    TrySetYandexSystemSessionVolume(_vkPlaybackVolume);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
                 // Match the last pre-latency-regression Yandex system-player configuration.
@@ -4329,6 +4327,10 @@ public partial class MainWindow : Window
         _restoredPlaybackSnapshot = null;
 
         _vkCurrentStreamUrl = streamUrl;
+        if (_useYandexSystemSessionVolume &&
+            !TrySetYandexSystemSessionVolume(_vkPlaybackVolume) &&
+            _vkTestMediaPlayer is not null)
+            _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
         ResetDownloadButton();
         _vkCurrentTrackId = _vkPendingTrackId;
         _vkCurrentTrackTitle = track.Title;
