@@ -66,6 +66,7 @@ public partial class MainWindow : Window
     private double _vkCurrentTrackDurationSeconds;
     private double _vkPlaybackVolume = 1.0;
     private bool _useYandexSystemSessionVolume;
+    private bool _yandexSystemSessionVolumeActive;
     private NAudio.CoreAudioApi.MMDevice? _yandexSystemVolumeDevice;
     private double _lastYandexSystemSessionVolume = double.NaN;
     private bool _vkPlaybackStopped;
@@ -3822,9 +3823,9 @@ public partial class MainWindow : Window
             if (_useYandexSystemSessionVolume)
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (_useYandexSystemSessionVolume &&
-                        !TrySetYandexSystemSessionVolume(_vkPlaybackVolume) &&
-                        _vkTestMediaPlayer is not null)
+                    if (!_useYandexSystemSessionVolume) return;
+                    _yandexSystemSessionVolumeActive = TrySetYandexSystemSessionVolume(_vkPlaybackVolume);
+                    if (!_yandexSystemSessionVolumeActive && _vkTestMediaPlayer is not null)
                         _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 }));
         };
@@ -4112,6 +4113,7 @@ public partial class MainWindow : Window
                 _vkTestLibVlc ??= new LibVLC();
                 EnsureVkTestMediaPlayer();
                 _useYandexSystemSessionVolume = yandexMusic;
+                _yandexSystemSessionVolumeActive = false;
                 _vkTestMediaPlayer.Volume = _useYandexSystemSessionVolume
                     ? 100 : (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
@@ -4327,10 +4329,12 @@ public partial class MainWindow : Window
         _restoredPlaybackSnapshot = null;
 
         _vkCurrentStreamUrl = streamUrl;
-        if (_useYandexSystemSessionVolume &&
-            !TrySetYandexSystemSessionVolume(_vkPlaybackVolume) &&
-            _vkTestMediaPlayer is not null)
-            _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
+        if (_useYandexSystemSessionVolume)
+        {
+            _yandexSystemSessionVolumeActive = TrySetYandexSystemSessionVolume(_vkPlaybackVolume);
+            if (!_yandexSystemSessionVolumeActive && _vkTestMediaPlayer is not null)
+                _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
+        }
         ResetDownloadButton();
         _vkCurrentTrackId = _vkPendingTrackId;
         _vkCurrentTrackTitle = track.Title;
@@ -4714,6 +4718,7 @@ public partial class MainWindow : Window
     {
         try { _yandexSystemVolumeDevice?.Dispose(); } catch { }
         _yandexSystemVolumeDevice = null;
+        _yandexSystemSessionVolumeActive = false;
         _lastYandexSystemSessionVolume = double.NaN;
     }
 
@@ -4732,11 +4737,13 @@ public partial class MainWindow : Window
             _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
         else if (_vkTestMediaPlayer is not null)
         {
-            if (_useYandexSystemSessionVolume)
+            if (_useYandexSystemSessionVolume && _yandexSystemSessionVolumeActive)
             {
-                _vkTestMediaPlayer.Volume = 100;
                 if (!TrySetYandexSystemSessionVolume(_vkPlaybackVolume))
+                {
+                    _yandexSystemSessionVolumeActive = false;
                     _vkTestMediaPlayer.Volume = percent;
+                }
             }
             else
             {
@@ -4800,6 +4807,7 @@ public partial class MainWindow : Window
         _vkAutoAdvanceTriggered = true;
         _vkTestPaused = false;
         _useYandexSystemSessionVolume = false;
+        _yandexSystemSessionVolumeActive = false;
         _vkPlaybackStopped = !clearTrack;
         _vkPlaybackClock.Reset();
         _vkPlayerTimer?.Stop();
