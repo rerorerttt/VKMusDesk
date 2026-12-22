@@ -73,9 +73,15 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController by mutableStateOf<MediaController?>(null)
     private val localTracks = mutableStateListOf<LocalTrack>()
+    private var pendingPlayIndex = -1
+    private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        localTracks.addAll(preferences.getStringSet("local_tracks", emptySet()).orEmpty().mapNotNull { encoded ->
+            val parts = encoded.split("|", limit = 2)
+            if (parts.size != 2) null else runCatching { LocalTrack(Uri.parse(Uri.decode(parts[0])), Uri.decode(parts[1])) }.getOrNull()
+        })
         setContent {
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -85,6 +91,7 @@ class MainActivity : ComponentActivity() {
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
                         ?.takeIf { it.isNotBlank() } ?: "Аудиофайл"
                     localTracks.add(LocalTrack(uri, name))
+                    persistLocalTracks()
                     playLocalTrack(localTracks.lastIndex)
                 }
             }
@@ -103,7 +110,14 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, token).buildAsync()
         controllerFuture = future
         future.addListener({
-            try { mediaController = future.get() } catch (_: Exception) { }
+            try {
+                mediaController = future.get()
+                if (pendingPlayIndex >= 0) {
+                    val index = pendingPlayIndex
+                    pendingPlayIndex = -1
+                    playLocalTrack(index)
+                }
+            } catch (_: Exception) { }
         }, mainExecutor)
     }
 
@@ -114,8 +128,12 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun persistLocalTracks() {
+        preferences.edit().putStringSet("local_tracks", localTracks.map { Uri.encode(it.uri.toString()) + "|" + Uri.encode(it.title) }.toSet()).apply()
+    }
+
     private fun playLocalTrack(index: Int) {
-        val player = mediaController ?: return
+        val player = mediaController ?: run { pendingPlayIndex = index; return }
         if (index !in localTracks.indices) return
         val items = localTracks.map { track ->
             MediaItem.Builder().setUri(track.uri)
@@ -250,14 +268,15 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("Выберите трек") }
-    var dragging by remember { mutableStateOf(false) }
+    var volume by remember { mutableFloatStateOf(1f) }
 
     LaunchedEffect(controller) {
         while (true) {
             if (controller != null) {
                 duration = controller.duration.coerceAtLeast(0L)
-                if (!dragging) position = controller.currentPosition.coerceAtLeast(0L)
+                position = controller.currentPosition.coerceAtLeast(0L)
                 isPlaying = controller.isPlaying
+                volume = controller.volume
                 title = controller.mediaMetadata.title?.toString() ?: "Выберите трек"
             }
             delay(200)
@@ -282,11 +301,18 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
             }
             Slider(
                 value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
-                onValueChange = { dragging = true; position = it.toLong() },
-                onValueChangeFinished = { controller?.seekTo(position); dragging = false },
+                onValueChange = { position = it.toLong(); controller?.seekTo(position) },
                 valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
                 modifier = Modifier.fillMaxWidth().height(22.dp)
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Громкость", color = Color(0xFF9297A3), fontSize = 11.sp)
+                Slider(
+                    value = volume.coerceIn(0f, 1f),
+                    onValueChange = { volume = it; controller?.volume = it },
+                    modifier = Modifier.weight(1f).height(22.dp)
+                )
+            }
         }
     }
 }
