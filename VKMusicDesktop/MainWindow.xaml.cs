@@ -3722,7 +3722,9 @@ public partial class MainWindow : Window
                 }
                 finally { _standardPlayerGate.Release(); }
 
-                _vkTestAsioOutput = new VkAsioAudioOutput(_audioOutputSettings.AsioDriver);
+                _vkTestAsioOutput = new VkAsioAudioOutput(
+                    _audioOutputSettings.AsioDriver,
+                    _dohSocksProxy?.Port);
                 _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
                 {
                     string rateText = FormatSampleRate(sampleRate);
