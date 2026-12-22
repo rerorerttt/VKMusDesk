@@ -718,20 +718,32 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     continue;
                 }
 
+                int sourceBitrate = int.TryParse(FindDirect(info, "bitrate"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out int reportedBitrate) ? Math.Max(0, reportedBitrate) : 0;
+                long sourceSize = long.TryParse(FindDirect(info, "size"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out long reportedSize) ? Math.Max(0, reportedSize) : 0;
+                // Yandex reports bitrate in kbit/s, but FLAC file-info responses
+                // commonly set bitrate=0. When size is available, calculate the
+                // average source bitrate from the actual file size and duration.
+                if (sourceBitrate <= 0 && sourceSize > 0 && track.Duration > 0)
+                    sourceBitrate = (int)Math.Clamp(Math.Round(sourceSize * 8d / track.Duration / 1000d),
+                        1d, int.MaxValue);
+
                 Diagnostic("DIRECT_STREAM_RESOLVED", "/get-file-info", new
                 {
                     track_id = track.Id, album_context_id = track.ContextId, response_track_id = responseTrackId,
                     title = track.Title, artist = track.Artist, codec, quality,
                     response_quality = FindDirect(info, "quality"),
                     response_bitrate = FindDirect(info, "bitrate"),
+                    response_size = sourceSize,
+                    displayed_source_bitrate_kbps = sourceBitrate,
                     https_url_received = true
                 });
                 return track with
                 {
                     StreamUrl = url,
                     StreamCodec = codec,
-                    StreamBitrate = int.TryParse(FindDirect(info, "bitrate"), NumberStyles.Integer,
-                        CultureInfo.InvariantCulture, out int sourceBitrate) ? sourceBitrate : 0
+                    StreamBitrate = sourceBitrate
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
