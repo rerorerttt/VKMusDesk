@@ -65,6 +65,7 @@ public partial class MainWindow : Window
     private double _vkCurrentTrackDurationSeconds;
     private double _vkPlaybackVolume = 1.0;
     private bool _vkPlaybackStopped;
+    private bool _vkCurrentStreamFailed;
     private readonly Stopwatch _vkPlaybackClock = new();
     private DispatcherTimer? _vkPlayerTimer;
     private DispatcherTimer? _moduleIdleTimer;
@@ -3446,7 +3447,8 @@ public partial class MainWindow : Window
             _vkPendingTrackArtist = StripVkHtml(root.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() : null);
             var completion = _vkPendingTrackCompletion;
             if (completion is null) return;
-            if (ids == _vkCurrentTrackId && !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+            if (ids == _vkCurrentTrackId && !_vkCurrentStreamFailed &&
+                !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
             {
                 if (_vkPlaybackStopped) _ = RestartStoppedVkTrackAsync();
                 else if (_vkTestPaused) SetVkPlaybackPaused(false);
@@ -3757,11 +3759,17 @@ public partial class MainWindow : Window
                          message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal)))
                         YandexAsioDiagnostics.Write("OUTPUT_FAILURE_STATUS", new { generation, message });
                     if (message.StartsWith("ASIO_PCM_FIRST_CALLBACK", StringComparison.Ordinal))
+                    {
+                        _vkCurrentStreamFailed = false;
                         firstPcm.TrySetResult(true);
+                    }
                     else if (message.StartsWith("ASIO_STREAM_FAILED", StringComparison.Ordinal) ||
                              message.StartsWith("ASIO_PIPE_FAILED", StringComparison.Ordinal) ||
                              message.StartsWith("ASIO_HOST_EXITED", StringComparison.Ordinal))
+                    {
+                        if (!yandexMusic) _vkCurrentStreamFailed = true;
                         firstPcm.TrySetException(new InvalidOperationException(message));
+                    }
                     VkTestLog(message);
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
@@ -4096,7 +4104,8 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("VK music session is not ready.");
 
         string selectedTrackKey = track.OwnerId + "_" + track.Id;
-        if (selectedTrackKey == _vkCurrentTrackId && !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+        if (selectedTrackKey == _vkCurrentTrackId && !_vkCurrentStreamFailed &&
+            !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
         {
             if (_vkPlaybackStopped) _ = RestartStoppedVkTrackAsync();
             else if (_vkTestPaused) SetVkPlaybackPaused(false);
