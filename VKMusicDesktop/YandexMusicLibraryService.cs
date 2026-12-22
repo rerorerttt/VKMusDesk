@@ -26,7 +26,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
     private const string WebClientHeader = "YandexMusicWebNext/1.0.0";
     private readonly HttpClient _http;
     private string _token;
-    private readonly ConcurrentDictionary<string, (string Url, string Codec, DateTimeOffset ExpiresAt)> _resolvedStreamCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string Url, string Codec, int Bitrate, DateTimeOffset ExpiresAt)> _resolvedStreamCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<Task<VkMusicTrack>>> _streamResolutionTasks = new(StringComparer.Ordinal);
     private string _uid = "";
     private bool _likedTrackDiscoveryConnected;
@@ -590,7 +590,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             if (cached.ExpiresAt > DateTimeOffset.UtcNow &&
                 Uri.TryCreate(cached.Url, UriKind.Absolute, out Uri? cachedUri) &&
                 cachedUri.Scheme == Uri.UriSchemeHttps)
-                return track with { StreamUrl = cached.Url, StreamCodec = cached.Codec };
+                return track with { StreamUrl = cached.Url, StreamCodec = cached.Codec, StreamBitrate = cached.Bitrate };
             _resolvedStreamCache.TryRemove(cacheKey, out _);
         }
 
@@ -603,7 +603,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             VkMusicTrack resolved = await pending.Value;
             if (Uri.TryCreate(resolved.StreamUrl, UriKind.Absolute, out Uri? uri) &&
                 uri.Scheme == Uri.UriSchemeHttps && !string.IsNullOrWhiteSpace(resolved.StreamCodec))
-                _resolvedStreamCache[cacheKey] = (resolved.StreamUrl, resolved.StreamCodec, DateTimeOffset.UtcNow.AddMinutes(4));
+                _resolvedStreamCache[cacheKey] = (resolved.StreamUrl, resolved.StreamCodec, resolved.StreamBitrate, DateTimeOffset.UtcNow.AddMinutes(4));
             return resolved;
         }
         finally
@@ -1161,15 +1161,11 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     artist = string.Join(", ", artistValue.EnumerateArray().Select(a => FindDirect(a, "name")).Where(x => x.Length > 0));
             }
             if (string.IsNullOrWhiteSpace(artist)) artist = FindDirect(node, "artistName");
-            string cover = FindDirect(node, "coverUri", "ogImage");
-            if (string.IsNullOrWhiteSpace(cover) && node.TryGetProperty("cover", out JsonElement coverObject) && coverObject.ValueKind == JsonValueKind.Object)
-            {
-                cover = FindDirect(coverObject, "uri");
-                if (string.IsNullOrWhiteSpace(cover) && coverObject.TryGetProperty("itemsUri", out JsonElement coverItems) &&
-                    coverItems.ValueKind == JsonValueKind.Array && coverItems.GetArrayLength() > 0)
-                    cover = coverItems[0].ToString();
-            }
-            cover = NormalizeYandexCover(cover);
+            string coverSource = FindYandexCoverUri(node);
+            if (string.IsNullOrWhiteSpace(coverSource))
+                coverSource = FindDirect(node, "coverUri", "ogImage");
+            string cover = NormalizeYandexCover(coverSource);
+            string fullCover = NormalizeYandexCover(coverSource, "orig");
             string albumId = FindDirect(node, "albumId");
             string albumTitle = "";
             if (node.TryGetProperty("album", out JsonElement albumObject) && albumObject.ValueKind == JsonValueKind.Object)
@@ -1190,7 +1186,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     ContextId: albumId,
                     ContextOwnerId: string.IsNullOrWhiteSpace(albumId) ? "" : "yandex",
                     ContextTitle: albumTitle,
-                    ContextIsAlbum: true));
+                    ContextIsAlbum: true,
+                    FullCoverUrl: fullCover));
         }
         foreach (JsonProperty p in node.EnumerateObject())
             if (p.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) CollectTracks(p.Value, tracks, seen, preserveAlbumVariants, requirePlayableTracks);
@@ -2030,7 +2027,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         var seen = new HashSet<string>(StringComparer.Ordinal);
         int page = 0;
         int total = int.MaxValue;
-        const int pageSize = 100;
+        int pageSize = 20;
 
         while (albums.Count < remaining && page < 100 && albums.Count < total)
         {
@@ -2045,21 +2042,27 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             foreach (VkMusicPlaylist album in pageItems)
                 if (seen.Add(album.Id)) albums.Add(album);
 
+            if (endpoint == "safe-direct-albums") break;
+
             if (result.ValueKind == JsonValueKind.Object &&
                 result.TryGetProperty("pager", out JsonElement pager) &&
                 pager.ValueKind == JsonValueKind.Object)
             {
                 int.TryParse(FindDirect(pager, "total"), NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out total);
+                int.TryParse(FindDirect(pager, "page"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out int returnedPage);
+                int.TryParse(FindDirect(pager, "perPage", "per_page"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out int returnedPageSize);
                 if (total <= 0) total = albums.Count;
+                if (returnedPageSize > 0) pageSize = returnedPageSize;
+                page = returnedPage + 1;
             }
-            else if (pageItems.Count < pageSize)
+            else
             {
-                break;
+                if (pageItems.Count < pageSize) break;
+                page++;
             }
-
-            if (endpoint == "safe-direct-albums") break;
-            page++;
         }
 
         return albums.Take(Math.Max(0, remaining)).ToArray();
