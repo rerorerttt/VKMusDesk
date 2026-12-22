@@ -4779,7 +4779,9 @@ public partial class MainWindow : Window
             // VLC may expose a dedicated audio session. Find the active session
             // owned by this process instead of changing the process default session.
             float sessionVolume = (float)Math.Pow(Math.Clamp(linearVolume, 0, 1), 3);
-            using var sessions = _yandexSystemVolumeDevice.AudioSessionManager.Sessions;
+            // AudioSessionManager owns this cached collection. Disposing it here
+            // would invalidate every subsequent slider update.
+            var sessions = _yandexSystemVolumeDevice.AudioSessionManager.Sessions;
             int processId = Environment.ProcessId;
             int matchedSessions = 0;
             for (int i = 0; i < sessions.Count; i++)
