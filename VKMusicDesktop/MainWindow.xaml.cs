@@ -3952,7 +3952,8 @@ public partial class MainWindow : Window
                     // Reduce buffering in the demux/packetization/decoder chain for Yandex system output.
                     // Keep the default Windows audio output module; VK and ASIO paths are untouched.
                     media.AddOption(":low-delay");
-                    VkTestLog("YANDEX_SYSTEM_LOW_DELAY enabled networkCachingMs=0");
+                    media.AddOption(":input-fast-seek");
+                    VkTestLog("YANDEX_SYSTEM_LOW_DELAY enabled inputFastSeek=true networkCachingMs=0");
                 }
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
