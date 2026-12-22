@@ -437,6 +437,7 @@
                             IsMoveToPointEnabled="True"
                             PreviewMouseLeftButtonDown="VkPlayerSeek_MouseDown"
                             PreviewMouseLeftButtonUp="VkPlayerSeek_MouseUp"
+                            ValueChanged="VkPlayerSeek_ValueChanged"
                             KeyUp="VkPlayerSeek_KeyUp" PreviewMouseMove="VkPlayerSeek_MouseMove"
                             MouseLeave="VkPlayerSeek_MouseLeave" ToolTip="Перемотка воспроизведения"/>
                     <TextBlock x:Name="VkPlayerDurationText" Grid.Column="2" Text="0:00"
