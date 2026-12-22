@@ -4839,9 +4839,35 @@ public partial class MainWindow : Window
             await SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
         else if (_vkTestMediaPlayer is not null)
         {
-            long length = _vkTestMediaPlayer.Length;
+            var player = _vkTestMediaPlayer;
+            long length = player.Length;
             if (length <= 0) length = (long)(duration * 1000);
-            if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
+            if (length > 0)
+            {
+                long targetMs = Math.Clamp((long)(length * ratio), 0, length);
+                bool isYandexSystem = _vkCurrentPlaybackIsYandex &&
+                    string.Equals(_vkTestPlayerOutputMode, "standard", StringComparison.OrdinalIgnoreCase);
+                bool resumeAfterSeek = isYandexSystem && !_vkTestPaused &&
+                    player.State == VLCState.Playing;
+                long seekStart = Stopwatch.GetTimestamp();
+
+                // Yandex's standard LibVLC output can keep rendering audio already queued
+                // for the old position while a live stream seek is being processed.
+                // Explicitly cork the output before changing Time, then resume only after
+                // LibVLC has accepted the new position. Keep VK and ASIO seek paths intact.
+                if (isYandexSystem && player.IsPlaying)
+                {
+                    player.SetPause(true);
+                    VkTestLog($"YANDEX_SEEK_OUTPUT_PAUSED targetMs={targetMs} state={player.State}");
+                }
+
+                player.Time = targetMs;
+
+                if (resumeAfterSeek)
+                    player.SetPause(false);
+
+                VkTestLog($"YANDEX_SEEK_APPLIED targetMs={targetMs} resume={resumeAfterSeek} elapsedMs={(Stopwatch.GetTimestamp() - seekStart) * 1000d / Stopwatch.Frequency:0.###} state={player.State}");
+            }
         }
         EndAudioLatencyProbeCommand(probeId, "seek", targetSeconds, commandStart);
         _vkPlayerPositionSeconds = targetSeconds;
