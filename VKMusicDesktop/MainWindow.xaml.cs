@@ -3941,12 +3941,6 @@ public partial class MainWindow : Window
                 Core.Initialize();
                 _vkTestLibVlc ??= new LibVLC();
                 EnsureVkTestMediaPlayer();
-                // Yandex system playback uses VLC's WASAPI shared-mode output.
-                // WASAPI applies session-volume changes at the Windows audio engine
-                // and flushes its render queue on seek; VK keeps its existing output.
-                string requestedAudioOutput = yandexMusic ? "wasapi" : "mmdevice";
-                bool audioOutputSelected = _vkTestMediaPlayer!.SetAudioOutput(requestedAudioOutput);
-                VkTestLog($"AUDIO_OUTPUT_SELECT provider={(yandexMusic ? "YANDEX" : "VK")} module={requestedAudioOutput} success={audioOutputSelected}");
                 _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
