@@ -2280,7 +2280,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             ownerId,
             string.IsNullOrWhiteSpace(track.ContextTitle) ? track.Title : track.ContextTitle,
             "",
-            track.CoverUrl,
+            string.IsNullOrWhiteSpace(track.CoverUrl) ? track.FullCoverUrl : track.CoverUrl,
             0,
             track.ContextAccessKey,
             track.ContextIsAlbum,
@@ -5676,7 +5676,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private void ShowCoverPreview(VkMusicPlaylist playlist)
     {
         if (_coverPreviewOverlay is null || _coverPreviewImage is null ||
-            string.IsNullOrWhiteSpace(playlist.CoverUrl)) return;
+            (string.IsNullOrWhiteSpace(playlist.CoverUrl) && string.IsNullOrWhiteSpace(playlist.FullCoverUrl))) return;
         _coverPreviewPreviousScrollOffset = _scrollViewer.VerticalOffset;
         _scrollViewer.ScrollToVerticalOffset(0);
         _coverPreviewPlayerOriginalIndex = _pageContent.Children.IndexOf(_playerPanel);
