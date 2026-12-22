@@ -1423,6 +1423,19 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey);
         using JsonDocument result = await CallApiAsync("audio.getById", new { audios = audioId }, cancellationToken);
         VkMusicTrack? resolved = FindResolvedTrack(result.RootElement, track.OwnerId, track.Id);
+        string[] streamVariants = FindResolvedStreamVariantDiagnostics(
+            result.RootElement, track.OwnerId, track.Id);
+        string selectedHost = Uri.TryCreate(resolved?.StreamUrl, UriKind.Absolute, out Uri? selectedUri)
+            ? selectedUri.Host : "";
+        AppLog.Write("VK_TEST", JsonSerializer.Serialize(new
+        {
+            stage = "TRACK_STREAM_RESOLVED",
+            audio_id = track.OwnerId + "_" + track.Id,
+            selected_variant = streamVariants.Any(item => item.StartsWith("mp3@", StringComparison.Ordinal))
+                ? "audio_streams.mp3" : "url",
+            selected_host = selectedHost,
+            available_variants = streamVariants
+        }));
         if (resolved is null || string.IsNullOrWhiteSpace(resolved.StreamUrl))
         {
             if (!requireFreshStream && !string.IsNullOrWhiteSpace(track.StreamUrl)) return track;
@@ -1986,6 +1999,54 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
         foreach (JsonProperty property in node.EnumerateObject())
             if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
                 CollectPlaylists(property.Value, result, seen, albums);
+    }
+
+    private static string[] FindResolvedStreamVariantDiagnostics(
+        JsonElement node, string ownerId, string audioId)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in node.EnumerateArray())
+            {
+                string[] found = FindResolvedStreamVariantDiagnostics(child, ownerId, audioId);
+                if (found.Length > 0) return found;
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (TryString(node, "id", out string id) && id == audioId &&
+                TryString(node, "owner_id", out string owner) && owner == ownerId)
+            {
+                var variants = new List<string>();
+                void Add(string type, string value)
+                {
+                    if (Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) &&
+                        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+                        variants.Add(type + "@" + uri.Host);
+                }
+
+                Add("url", FirstString(node, "url"));
+                if (node.TryGetProperty("audio_streams", out JsonElement streams) &&
+                    streams.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement stream in streams.EnumerateArray())
+                    {
+                        if (stream.ValueKind != JsonValueKind.Object) continue;
+                        string type = FirstString(stream, "type");
+                        Add(type, FirstString(stream, "url", "fallback_url"));
+                    }
+                }
+                return variants.ToArray();
+            }
+
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                string[] found = FindResolvedStreamVariantDiagnostics(property.Value, ownerId, audioId);
+                if (found.Length > 0) return found;
+            }
+        }
+
+        return Array.Empty<string>();
     }
 
     private static VkMusicTrack? FindResolvedTrack(JsonElement node, string ownerId, string audioId)
