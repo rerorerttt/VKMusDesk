@@ -3944,9 +3944,9 @@ public partial class MainWindow : Window
                 _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
-                // Use the exact same LibVLC network pipeline for VK and Yandex.
-                // This keeps system-output control behavior consistent between providers.
-                media.AddOption(":network-caching=800");
+                // Yandex needs zero network caching for responsive system volume and seek controls.
+                // Keep VK's known-good buffering unchanged.
+                media.AddOption(":network-caching=" + (yandexMusic ? "0" : "800"));
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
