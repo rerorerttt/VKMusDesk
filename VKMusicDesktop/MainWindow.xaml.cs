@@ -4324,6 +4324,20 @@ public partial class MainWindow : Window
 
     private double GetVkPlayerPositionSeconds()
     {
+        // For Yandex on the Windows/system output, use LibVLC's decoded media clock
+        // instead of the UI stopwatch. The stopwatch starts when Play() returns,
+        // which can be ahead of audible playback while the network queue is filling.
+        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
+            _vkTestPlayerOutputMode != "asio" && _vkTestMediaPlayer is { } yandexPlayer)
+        {
+            try
+            {
+                long mediaTime = yandexPlayer.Time;
+                if (mediaTime >= 0) return mediaTime / 1000d;
+            }
+            catch { }
+        }
+
         return _vkPlayerPositionSeconds +
             (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
     }
@@ -4502,10 +4516,18 @@ public partial class MainWindow : Window
             _ = SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
         else if (_vkTestMediaPlayer is not null)
         {
-            // Use the same relative seek calculation for VK and Yandex.
-            long length = _vkTestMediaPlayer.Length;
-            if (length <= 0) length = (long)(duration * 1000);
-            if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
+            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
+            {
+                // The Yandex library duration is the authoritative timeline. Do not
+                // scale it against LibVLC.Length, which may be provisional for CDN streams.
+                _vkTestMediaPlayer.Time = Math.Max(0, (long)Math.Round(targetSeconds * 1000d));
+            }
+            else
+            {
+                long length = _vkTestMediaPlayer.Length;
+                if (length <= 0) length = (long)(duration * 1000);
+                if (length > 0) _vkTestMediaPlayer.Time = Math.Clamp((long)(length * ratio), 0, length);
+            }
         }
         _vkPlayerPositionSeconds = targetSeconds;
         if (_vkTestPaused) _vkPlaybackClock.Reset(); else _vkPlaybackClock.Restart();
