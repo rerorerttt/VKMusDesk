@@ -3,11 +3,15 @@ package com.vkmusdesk.android
 import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,6 +95,13 @@ class MainActivity : ComponentActivity() {
     private var yandexError by mutableStateOf("")
     private var yandexLoading by mutableStateOf(false)
     private var yandexQueueJob: Job? = null
+    private lateinit var vkWebView: WebView
+    private lateinit var vkApi: VkMusicApi
+    private var vkConnected by mutableStateOf(false)
+    private var vkError by mutableStateOf("")
+    private var vkLoading by mutableStateOf(false)
+    private val vkTracks = mutableStateListOf<VkTrack>()
+    private var vkQueueJob: Job? = null
     private val yandexTracks = mutableStateListOf<YandexTrack>()
     private val yandexLoginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         try {
@@ -105,6 +116,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         tokenStore = SecureTokenStore(this)
         yandexSdk = YandexAuthSdk(this, YandexAuthOptions(this, true, 0))
+        CookieManager.getInstance().setAcceptCookie(true)
+        vkWebView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            webViewClient = WebViewClient()
+            loadUrl("https://vk.com/audio")
+        }
+        vkApi = VkMusicApi(vkWebView)
+        lifecycleScope.launch {
+            while (true) {
+                vkConnected = runCatching { vkApi.isReady() }.getOrDefault(false)
+                delay(1200)
+            }
+        }
         yandexToken = tokenStore.read()
         yandexToken?.let { token ->
             yandexApi = YandexMusicApi(token)
@@ -152,7 +180,14 @@ class MainActivity : ComponentActivity() {
                     yandexError = ""
                 },
                 onYandexSearch = { searchYandex(it) },
-                onPlayYandexTrack = { playYandexTrack(it) }
+                onPlayYandexTrack = { playYandexTrack(it) },
+                vkConnected = vkConnected,
+                vkTracks = vkTracks,
+                vkError = vkError,
+                vkLoading = vkLoading,
+                vkWebView = vkWebView,
+                onVkSearch = { searchVk(it) },
+                onPlayVkTrack = { playVkTrack(it) }
             )
         }
     }
@@ -179,6 +214,56 @@ class MainActivity : ComponentActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         super.onStop()
+    }
+
+    private fun searchVk(query: String) {
+        if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
+        vkLoading = true
+        vkError = ""
+        lifecycleScope.launch {
+            try {
+                val results = vkApi.searchTracks(query)
+                vkTracks.clear()
+                vkTracks.addAll(results)
+                if (results.isEmpty()) vkError = "VK не вернул треки по этому запросу."
+            } catch (error: Exception) {
+                vkError = error.message ?: "Ошибка поиска VK Музыки."
+            } finally { vkLoading = false }
+        }
+    }
+
+    private fun playVkTrack(track: VkTrack) {
+        val player = mediaController
+        if (player == null) { vkError = "Аудиоплеер ещё не подключён."; return }
+        val selectedIndex = vkTracks.indexOfFirst { it.id == track.id && it.ownerId == track.ownerId }
+        val queue = if (selectedIndex >= 0) vkTracks.drop(selectedIndex) else listOf(track)
+        vkQueueJob?.cancel()
+        vkLoading = true
+        vkError = ""
+        vkQueueJob = lifecycleScope.launch {
+            try {
+                val stream = vkApi.resolve(track)
+                player.setMediaItem(createVkMediaItem(track, stream))
+                player.prepare()
+                player.play()
+                vkLoading = false
+                for (nextTrack in queue.drop(1).take(30)) {
+                    val nextStream = vkApi.resolve(nextTrack)
+                    player.addMediaItem(createVkMediaItem(nextTrack, nextStream))
+                }
+            } catch (error: Exception) {
+                vkError = error.message ?: "Не удалось запустить трек VK."
+            } finally { vkLoading = false }
+        }
+    }
+
+    private fun createVkMediaItem(track: VkTrack, streamUrl: String): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setArtworkUri(track.coverUrl.takeIf { it.startsWith("https://") }?.let(Uri::parse))
+            .build()
+        return MediaItem.Builder().setUri(streamUrl).setMediaMetadata(metadata).build()
     }
 
     private fun saveYandexToken(token: String) {
@@ -285,7 +370,14 @@ private fun MusDeskApp(
     onYandexLogin: () -> Unit,
     onYandexLogout: () -> Unit,
     onYandexSearch: (String) -> Unit,
-    onPlayYandexTrack: (YandexTrack) -> Unit
+    onPlayYandexTrack: (YandexTrack) -> Unit,
+    vkConnected: Boolean,
+    vkTracks: List<VkTrack>,
+    vkError: String,
+    vkLoading: Boolean,
+    vkWebView: WebView,
+    onVkSearch: (String) -> Unit,
+    onPlayVkTrack: (VkTrack) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -362,7 +454,15 @@ private fun MusDeskApp(
                                     onPlay = onPlayYandexTrack
                                 )
                             } else {
-                                ProviderNotice("VK Музыка", "Авторизация VK и перенос музыкального каталога ещё не подключены.")
+                                VkMusicPanel(
+                                    connected = vkConnected,
+                                    tracks = vkTracks,
+                                    error = vkError,
+                                    loading = vkLoading,
+                                    webView = vkWebView,
+                                    onSearch = onVkSearch,
+                                    onPlay = onPlayVkTrack
+                                )
                             }
                             Spacer(Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -391,6 +491,60 @@ private fun MusDeskApp(
                         }
                         else -> ProviderNotice(screen, "Этот раздел будет подключён после музыкальных интеграций VK и Яндекс.")
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VkMusicPanel(
+    connected: Boolean,
+    tracks: List<VkTrack>,
+    error: String,
+    loading: Boolean,
+    webView: WebView,
+    onSearch: (String) -> Unit,
+    onPlay: (VkTrack) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("VK Музыка", fontWeight = FontWeight.SemiBold)
+                Text(if (connected) "Аккаунт VK подключён" else "Войдите в VK ниже",
+                    color = Color(0xFF9DA4B2), fontSize = 12.sp)
+            }
+        }
+        AndroidView(
+            factory = { webView },
+            modifier = Modifier.fillMaxWidth().height(if (connected) 1.dp else 320.dp)
+        )
+        if (connected) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                    label = { Text("Трек или исполнитель") }
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+            }
+            if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
+            LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(tracks) { _, track ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
+                        }
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
+                    }
+                    Divider(color = Color(0xFF292C33))
                 }
             }
         }

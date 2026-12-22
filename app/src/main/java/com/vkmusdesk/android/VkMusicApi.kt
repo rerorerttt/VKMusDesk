@@ -1,0 +1,231 @@
+package com.vkmusdesk.android
+
+import android.os.SystemClock
+import android.webkit.WebView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.net.HttpURLConnection
+import java.util.UUID
+import kotlin.coroutines.resume
+
+data class VkTrack(
+    val id: String,
+    val ownerId: String,
+    val title: String,
+    val artist: String,
+    val durationSeconds: Double,
+    val coverUrl: String,
+    val accessKey: String,
+    val streamUrl: String
+)
+
+class VkMusicApi(private val webView: WebView) {
+    suspend fun isReady(): Boolean {
+        val value = evaluate("Boolean(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)")
+        return value == "true"
+    }
+
+    suspend fun userId(): String {
+        val raw = evaluate("String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)")
+        return decodeJsString(raw.orEmpty())
+    }
+
+    suspend fun searchTracks(query: String, ownOnly: Boolean = false): List<VkTrack> {
+        require(query.isNotBlank()) { "Введите название трека или исполнителя." }
+        val parameters = JSONObject()
+            .put("q", query.trim())
+            .put("search_own", if (ownOnly) 1 else 0)
+            .put("auto_complete", 1)
+            .put("count", 100)
+            .put("offset", 0)
+        return parseTracks(api("audio.search", parameters))
+    }
+
+    suspend fun getMyTracks(offset: Int = 0, count: Int = 200): List<VkTrack> {
+        val parameters = JSONObject()
+            .put("owner_id", userId())
+            .put("count", count.coerceIn(1, 200))
+            .put("offset", offset.coerceAtLeast(0))
+        return parseTracks(api("audio.get", parameters))
+    }
+
+    suspend fun resolve(track: VkTrack): String {
+        val reloaded = reloadAudio(track)
+        if (reloaded.isNotBlank()) return reloaded
+
+        val audioId = buildString {
+            append(track.ownerId).append('_').append(track.id)
+            if (track.accessKey.isNotBlank()) append('_').append(track.accessKey)
+        }
+        val result = api("audio.getById", JSONObject().put("audios", audioId))
+        val resolved = parseTracks(result).firstOrNull {
+            it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
+        }
+        return resolved?.streamUrl
+            ?: track.streamUrl.takeIf { it.startsWith("https://") }
+            ?: error("VK не вернул прямую ссылку на аудиопоток для «${track.artist} — ${track.title}».")
+    }
+
+    private suspend fun api(method: String, parameters: JSONObject): Any? {
+        check(isReady()) { "VK ещё не завершил загрузку авторизованной музыкальной сессии." }
+        val id = UUID.randomUUID().toString().replace("-", "")
+        val idJs = JSONObject.quote(id)
+        val methodJs = JSONObject.quote(method)
+        val argsJs = parameters.toString()
+        val start = """
+            (() => {
+              window.__vkmdAndroidCalls ??= Object.create(null);
+              (async () => {
+                try {
+                  const value = await window.vkApi.api($methodJs, $argsJs);
+                  window.__vkmdAndroidCalls[$idJs] = { done: true, value };
+                } catch (error) {
+                  window.__vkmdAndroidCalls[$idJs] = { done: true, error: String(error?.message || error) };
+                }
+              })();
+              return true;
+            })()
+        """.trimIndent()
+        check(evaluate(start) == "true") { "Не удалось запустить запрос VK $method." }
+        val poll = """
+            (() => {
+              const state = window.__vkmdAndroidCalls?.[$idJs];
+              if (!state?.done) return null;
+              delete window.__vkmdAndroidCalls[$idJs];
+              return state;
+            })()
+        """.trimIndent()
+        val deadline = SystemClock.elapsedRealtime() + 25000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val raw = evaluate(poll)
+            if (!raw.isNullOrBlank() && raw != "null") {
+                val state = JSONObject(raw)
+                val error = state.optString("error")
+                check(error.isBlank()) { "VK API $method: $error" }
+                return state.opt("value")
+            }
+            delay(100)
+        }
+        error("VK API $method не ответил за 25 секунд.")
+    }
+
+    private suspend fun reloadAudio(track: VkTrack): String {
+        val id = UUID.randomUUID().toString().replace("-", "")
+        val idJs = JSONObject.quote(id)
+        val audioIdJs = JSONObject.quote("${track.ownerId}_${track.id}")
+        val start = """
+            (() => {
+              window.__vkmdAndroidReload ??= Object.create(null);
+              (async () => {
+                try {
+                  const response = await fetch('/al_audio.php', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: {
+                      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                      'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: new URLSearchParams({ act: 'reload_audio', al: '1', ids: $audioIdJs }).toString()
+                  });
+                  window.__vkmdAndroidReload[$idJs] = {
+                    done: true, status: response.status, body: await response.text()
+                  };
+                } catch (error) {
+                  window.__vkmdAndroidReload[$idJs] = { done: true, error: String(error?.message || error) };
+                }
+              })();
+              return true;
+            })()
+        """.trimIndent()
+        if (evaluate(start) != "true") return ""
+        val poll = """
+            (() => {
+              const state = window.__vkmdAndroidReload?.[$idJs];
+              if (!state?.done) return null;
+              delete window.__vkmdAndroidReload[$idJs];
+              return state;
+            })()
+        """.trimIndent()
+        val deadline = SystemClock.elapsedRealtime() + 15000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val raw = evaluate(poll)
+            if (!raw.isNullOrBlank() && raw != "null") {
+                val state = JSONObject(raw)
+                if (state.optInt("status") !in 200..299) return ""
+                val body = state.optString("body")
+                val payload = runCatching { JSONTokener(body).nextValue() }.getOrNull()
+                val tracks = parseTracks(payload)
+                return tracks.firstOrNull {
+                    it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
+                }?.streamUrl.orEmpty()
+            }
+            delay(100)
+        }
+        return ""
+    }
+
+    private suspend fun evaluate(script: String): String? =
+        suspendCancellableCoroutine { continuation ->
+            webView.post {
+                if (!continuation.isActive) return@post
+                webView.evaluateJavascript(script) { result ->
+                    if (continuation.isActive) continuation.resume(result)
+                }
+            }
+        }
+
+    private fun decodeJsString(value: String): String = runCatching {
+        JSONArray("[$value]").getString(0)
+    }.getOrDefault(value.trim('"'))
+
+    private fun parseTracks(value: Any?): List<VkTrack> {
+        val output = LinkedHashMap<String, VkTrack>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONArray -> {
+                    if (node.length() >= 6) {
+                        val id = node.opt(0).toString()
+                        val owner = node.opt(1).toString()
+                        val url = node.optString(2)
+                        val title = node.opt(3).toString()
+                        val artist = node.opt(4).toString()
+                        if (id.toLongOrNull() != null && owner.toLongOrNull() != null &&
+                            title.isNotBlank() && artist.isNotBlank()) {
+                            val track = VkTrack(id, owner, title, artist, node.optDouble(5, 0.0),
+                                "", "", url)
+                            output.putIfAbsent("$owner:$id", track)
+                            return
+                        }
+                    }
+                    for (i in 0 until node.length()) walk(node.opt(i))
+                }
+                is JSONObject -> {
+                    val id = node.optString("id")
+                    val owner = node.optString("owner_id")
+                    val title = node.optString("title")
+                    val artist = node.optString("artist")
+                    if (id.toLongOrNull() != null && owner.toLongOrNull() != null &&
+                        title.isNotBlank() && artist.isNotBlank() &&
+                        (node.has("duration") || node.has("url"))) {
+                        val album = node.optJSONObject("album")
+                        val cover = album?.optString("thumb")?.ifBlank { album.optString("cover_url") }
+                            ?: node.optString("cover_url")
+                        val track = VkTrack(
+                            id, owner, title, artist, node.optDouble("duration", 0.0),
+                            cover, node.optString("access_key"), node.optString("url")
+                        )
+                        output.putIfAbsent("$owner:$id", track)
+                        return
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) walk(node.opt(keys.next()))
+                }
+            }
+        }
+        walk(value)
+        return output.values.toList()
+    }
+}
