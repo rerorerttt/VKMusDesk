@@ -87,6 +87,7 @@ public partial class MainWindow : Window
     private DateTime _vkYandexClockAwaitingSinceUtc;
     private bool _updatingVkPlayerUi;
     private bool _vkSeekUserInteracting;
+    private PlaybackSeekController? _playbackSeekController;
     private bool _vkDownloadInProgress;
     private DispatcherTimer? _downloadFeedbackTimer;
     private ToolTip? _vkSeekPreviewToolTip;
@@ -2418,6 +2419,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _playbackSeekController = new PlaybackSeekController(Dispatcher, ApplyVkPlayerSeekAsync,
+            exception => PlaybackOwnerWorkspace?.SetStatus("Ошибка перемотки: " + exception.Message));
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
             if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
@@ -2497,6 +2500,7 @@ public partial class MainWindow : Window
             SaveLastPlaybackSnapshot(force: true);
             DisposeYandexSystemVolumeDevice();
             _yandexMusicWorkspace?.Dispose();
+            _playbackSeekController?.Dispose();
         };
     }
 
@@ -2820,12 +2824,13 @@ public partial class MainWindow : Window
                 () => VkTestDownload_Click(this, new RoutedEventArgs()),
                 DownloadLibraryTrackAsync,
                 DownloadLibraryPlaylistAsync,
-                ApplyVkPlayerSeek,
+                _playbackSeekController!.Request,
                 ApplyVkPlayerVolume,
                 ShowTrackSpectrogramAsync,
                 (track, offset, count, operationId) => _vkMusicLibrary.GetRecommendationsAsync(track, offset, count, diagnosticOperationId: operationId),
                 message => StatusText.Text = message,
-                PrepareLibraryTrackStreamAsync);
+                PrepareLibraryTrackStreamAsync,
+                commitSeek: _playbackSeekController!.Commit);
             var yandexLibrary = new YandexMusicLibraryService("");
             yandexLibrary.SimilarPlaylistMaxTracks = _vkMusicSettings.SimilarPlaylistTrackLimit;
             _yandexMusicLibrary = yandexLibrary;
@@ -2842,10 +2847,11 @@ public partial class MainWindow : Window
                 () => VkTestDownload_Click(this, new RoutedEventArgs()),
                 track => DownloadYandexTrackAsync(yandexLibrary, track),
                 (playlist, visibleTracks) => DownloadYandexPlaylistAsync(yandexLibrary, playlist, visibleTracks),
-                ApplyVkPlayerSeek,
+                _playbackSeekController!.Request,
                 ApplyVkPlayerVolume,
                 ShowTrackSpectrogramAsync,
-                message => StatusText.Text = message);
+                message => StatusText.Text = message,
+                commitSeek: _playbackSeekController!.Commit);
             _yandexMusicWorkspace.Visibility = Visibility.Collapsed;
             _yandexMusicWorkspace.HorizontalAlignment = HorizontalAlignment.Stretch;
             _yandexMusicWorkspace.VerticalAlignment = VerticalAlignment.Stretch;
@@ -3301,6 +3307,7 @@ public partial class MainWindow : Window
             {
                 Provider = provider, Track = track,
                 PositionSeconds = Math.Clamp(snapshot.PositionSeconds, 0, Math.Max(0, track.Duration)),
+                Volume = _vkPlaybackVolume,
                 FormatInfo = snapshot.FormatInfo ?? "",
                 OutputInfo = snapshot.OutputInfo ?? ""
             };
@@ -3351,6 +3358,9 @@ public partial class MainWindow : Window
                 track = new VkMusicTrack(id, ownerId, _vkCurrentTrackTitle,
                     _vkCurrentTrackArtist, _vkCurrentTrackDurationSeconds);
             }
+            // Never replace a valid last-track snapshot with a transient empty UI state.
+            if (track is null || string.IsNullOrWhiteSpace(track.Id) || string.IsNullOrWhiteSpace(track.Title))
+                return;
 
             var snapshot = new PlaybackSnapshot
             {
@@ -4565,17 +4575,13 @@ public partial class MainWindow : Window
             return;
         double width = slider.ActualWidth;
         if (width <= 0) return;
-        // The value change is handled immediately for Yandex, while VK keeps its
-        // existing mouse-up commit behavior.
         slider.Value = Math.Clamp(e.GetPosition(slider).X / width, 0, 1);
     }
 
     private void VkPlayerSeek_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_updatingVkPlayerUi || !_vkSeekUserInteracting ||
-            !string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
-            return;
-        ApplyVkPlayerSeek(e.NewValue);
+        if (_updatingVkPlayerUi || !_vkSeekUserInteracting) return;
+        _playbackSeekController?.Request(e.NewValue);
     }
 
     private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e)
@@ -4583,11 +4589,11 @@ public partial class MainWindow : Window
         bool wasInteracting = _vkSeekUserInteracting;
         _vkSeekUserInteracting = false;
         if (!wasInteracting) return;
-        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
-            return; // Yandex already sought on click and on every drag value change.
-        ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
+        _playbackSeekController?.Commit(VkPlayerSeekSlider.Value);
     }
-    private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
+
+    private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) =>
+        _playbackSeekController?.Commit(VkPlayerSeekSlider.Value);
 
     private void BeginYandexSystemClockResync(double targetSeconds)
     {
@@ -4907,7 +4913,7 @@ public partial class MainWindow : Window
         EndAudioLatencyProbeCommand("volume", requestedVolume, commandStart);
     }
 
-    private void ApplyVkPlayerSeek(double ratio)
+    private async Task ApplyVkPlayerSeekAsync(double ratio)
     {
         if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) || _vkPlaybackStopped) return;
         ratio = Math.Clamp(ratio, 0, 1);
@@ -4917,7 +4923,7 @@ public partial class MainWindow : Window
         long commandStart = Stopwatch.GetTimestamp();
         BeginAudioLatencyProbe("seek", targetSeconds);
         if (_vkTestPlayerOutputMode == "asio" && _vkTestAsioOutput is not null)
-            _ = SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
+            await SeekAsioAsync(_vkTestAsioOutput, targetSeconds);
         else if (_vkTestMediaPlayer is not null)
         {
             if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
@@ -4963,6 +4969,7 @@ public partial class MainWindow : Window
 
     private void StopVkTestPlayback(bool clearTrack = true, bool preserveUiState = false)
     {
+        _playbackSeekController?.CancelPending();
         // A user stop or a track replacement must not be mistaken for natural end.
         double preservedPosition = preserveUiState ? GetVkPlayerPositionSeconds() : 0;
         _vkAutoAdvanceTriggered = true;

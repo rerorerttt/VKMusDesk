@@ -54,6 +54,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private readonly Func<VkMusicTrack, Task> _downloadTrack;
     private readonly Func<VkMusicPlaylist, IReadOnlyList<VkMusicTrack>, Task> _downloadPlaylist;
     private readonly Action<double> _seek;
+    private readonly Action<double>? _commitSeek;
     private readonly Action<double> _volume;
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
         private WrapPanel? _artistMixCardsHost;
@@ -254,7 +255,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         Action<double> seek,
         Action<double> volume,
         Func<VkMusicTrack, Task>? showSpectrogram = null,
-        Action<string>? statusChanged = null)
+        Action<string>? statusChanged = null,
+        Action<double>? commitSeek = null)
     {
         _service = service;
         _library = service;
@@ -269,6 +271,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _downloadTrack = downloadTrack;
         _downloadPlaylist = downloadPlaylist;
         _seek = seek;
+        _commitSeek = commitSeek;
         _volume = volume;
         _showSpectrogram = showSpectrogram;
         _getSimilarTracks = (track, offset, count, operationId) => service.GetRecommendationsAsync(
@@ -674,9 +677,10 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         seek = seekControl;
         // Explicit subtree capture prevents the parent ScrollViewer/WebView host
         // from stealing the mouse while the pointer is held outside the thumb.
-        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active);
-        // Match VK: seek on every actual slider value change, including the initial
-        // track click and every movement while the pointer is held.
+        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active,
+            () => (_commitSeek ?? _seek)(seekControl.Value));
+        // All providers feed the same throttled controller; it coalesces drag updates
+        // and sends the exact final value when pointer capture is released.
         seekControl.ValueChanged += (_, e) =>
         {
             if (!_updatingSeek) _seek(e.NewValue);
@@ -710,7 +714,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
             seekPreview.VerticalOffset = -seekPreview.ActualHeight - 8;
         };
         seekControl.MouseLeave += (_, _) => seekPreview.IsOpen = false;
-        seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
+        seekControl.KeyUp += (_, _) => (_commitSeek ?? _seek)(seekControl.Value);
         Grid.SetRow(seekControl, 2);
         Grid.SetColumn(seekControl, 1);
         Grid.SetColumnSpan(seekControl, 3);
@@ -4749,8 +4753,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _trackRenderTask = initialCount < snapshot.Length
             ? AppendTrackRowsAsync(rows, snapshot, initialCount, generation)
             : Task.CompletedTask;
-        SetPlaybackState(_currentTrackId, _nowPlaying.Text, _artist.Text,
-            _currentTrackStopped, _currentTrackPaused, 0, 0, _volumeSlider.Value);
+        // Catalog rendering must not overwrite the shared current-track display or timeline.
         SetStatus(_visibleQueue.Count + " треков");
         if (string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) && _prepareTrackStream is not null)
             _ = PrefetchInitialYandexStreamsAsync(snapshot.Take(2).ToArray());

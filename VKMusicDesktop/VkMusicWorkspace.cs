@@ -35,6 +35,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private readonly Func<VkMusicTrack, Task> _downloadTrack;
     private readonly Func<VkMusicPlaylist, IReadOnlyList<VkMusicTrack>, Task> _downloadPlaylist;
     private readonly Action<double> _seek;
+    private readonly Action<double>? _commitSeek;
     private readonly Action<double> _volume;
     private readonly StackPanel _content = new() { Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)) };
         private WrapPanel? _artistMixCardsHost;
@@ -235,7 +236,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         bool autoLoadOnLoaded = true,
         string providerName = "VK",
         Func<VkMusicTrack, string, Task>? providerFeedback = null,
-        bool embeddedProvider = false)
+        bool embeddedProvider = false,
+        Action<double>? commitSeek = null)
     {
         _library = library;
         _providerName = providerName;
@@ -248,6 +250,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _downloadTrack = downloadTrack;
         _downloadPlaylist = downloadPlaylist;
         _seek = seek;
+        _commitSeek = commitSeek;
         _volume = volume;
         _showSpectrogram = showSpectrogram;
         _getSimilarTracks = getSimilarTracks;
@@ -509,7 +512,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         seek = seekControl;
         // Explicit subtree capture prevents the parent ScrollViewer/WebView host
         // from stealing the mouse while the pointer is held outside the thumb.
-        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active);
+        ConfigureSliderPointerDrag(seekControl, active => _seekUserInteracting = active,
+            () => (_commitSeek ?? _seek)(seekControl.Value));
 
         var seekPreview = new ToolTip
         {
@@ -543,7 +547,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         {
             if (!_updatingSeek) _seek(e.NewValue);
         };
-        seekControl.KeyUp += (_, _) => _seek(seekControl.Value);
+        seekControl.KeyUp += (_, _) => (_commitSeek ?? _seek)(seekControl.Value);
         Grid.SetRow(seekControl, 2);
         Grid.SetColumn(seekControl, 1);
         Grid.SetColumnSpan(seekControl, 3);
@@ -3933,8 +3937,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _trackRenderTask = initialCount < snapshot.Length
             ? AppendTrackRowsAsync(rows, snapshot, initialCount, generation)
             : Task.CompletedTask;
-        SetPlaybackState(_currentTrackId, _nowPlaying.Text, _artist.Text,
-            _currentTrackStopped, _currentTrackPaused, 0, 0, _volumeSlider.Value);
+        // Catalog rendering must not overwrite the shared current-track display or timeline.
         SetStatus(_visibleQueue.Count + " треков");
     }
 
@@ -5292,7 +5295,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         };
     }
 
-    private static void ConfigureSliderPointerDrag(Slider slider, Action<bool> interactionChanged)
+    private static void ConfigureSliderPointerDrag(
+        Slider slider, Action<bool> interactionChanged, Action? interactionCompleted = null)
     {
         slider.IsMoveToPointEnabled = false;
         slider.PreviewMouseLeftButtonDown += (_, e) =>
@@ -5321,6 +5325,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             e.Handled = true;
             Mouse.Capture(null);
             interactionChanged(false);
+            interactionCompleted?.Invoke();
         };
         slider.LostMouseCapture += (_, _) => interactionChanged(false);
     }
