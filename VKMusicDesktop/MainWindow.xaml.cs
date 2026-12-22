@@ -4039,19 +4039,15 @@ public partial class MainWindow : Window
             VkTestPlayPauseButton.IsEnabled = hasTrack;
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
             VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped &&
-            !string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase);
             VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress &&
-                !string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase);
         }
         finally { _updatingVkPlayerUi = false; }
-        foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace, _qobuzMusicWorkspace })
+        foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
         {
             if (workspace is null) continue;
             bool ownsPlayback = ReferenceEquals(workspace, _yandexMusicWorkspace)
                 ? string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-                : ReferenceEquals(workspace, _qobuzMusicWorkspace)
-                    ? string.Equals(_activePlaybackProvider, "qobuz", StringComparison.OrdinalIgnoreCase)
-                    : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
+                : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
             workspace.SetPlaybackState(
                 ownsPlayback ? _vkCurrentTrackId : "",
                 ownsPlayback ? _vkCurrentTrackTitle : "",
