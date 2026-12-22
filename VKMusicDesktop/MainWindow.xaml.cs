@@ -3314,7 +3314,7 @@ public partial class MainWindow : Window
         {
             VkMusicTrack? track = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
                 ? _currentYandexTrack : _currentVkTrack;
-            if (track is null)
+            if (track is null && !string.IsNullOrWhiteSpace(_vkCurrentTrackId))
             {
                 string ownerId = "";
                 string id = _vkCurrentTrackId;
