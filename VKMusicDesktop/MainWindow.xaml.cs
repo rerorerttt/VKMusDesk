@@ -3476,7 +3476,16 @@ public partial class MainWindow : Window
                 string title = string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle;
                 string artist = string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist;
                 VkTestLog("STREAM_URL_CAPTURED host=" + streamUri.Host);
-                await StartVkTestPlaybackAsync(streamUrl, generation);
+                string[] trackIdentity = ids.Split('_');
+                var capturedTrack = new VkMusicTrack(
+                    trackIdentity.Length > 1 ? trackIdentity[1] : ids,
+                    trackIdentity[0],
+                    string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle,
+                    string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist,
+                    durationSeconds,
+                    AccessKey: trackIdentity.Length > 2 ? trackIdentity[2] : "",
+                    StreamUrl: streamUrl);
+                streamUrl = await StartVkPlaybackWithRefreshAsync(capturedTrack, streamUrl, generation);
                 if (generation != _vkPendingTrackGeneration) return;
                 _vkCurrentStreamUrl = streamUrl;
                 ResetDownloadButton();
@@ -4002,6 +4011,45 @@ public partial class MainWindow : Window
         return resolved;
     }
 
+    private async Task<string> StartVkPlaybackWithRefreshAsync(
+        VkMusicTrack track, string initialUrl, long generation)
+    {
+        try
+        {
+            await StartVkTestPlaybackAsync(initialUrl, generation);
+            return initialUrl;
+        }
+        catch (Exception firstFailure) when (
+            _audioOutputSettings.Mode == "asio" &&
+            _vkMusicLibrary is not null &&
+            (firstFailure.ToString().Contains("10061", StringComparison.OrdinalIgnoreCase) ||
+             firstFailure.ToString().Contains("ConnectionRefused", StringComparison.OrdinalIgnoreCase) ||
+             firstFailure.ToString().Contains("SocketException", StringComparison.OrdinalIgnoreCase) ||
+             firstFailure.ToString().Contains("HttpRequestException", StringComparison.OrdinalIgnoreCase)))
+        {
+            VkTestLog("VK_ASIO_REFRESH_URL_BEGIN id=" + track.OwnerId + "_" + track.Id);
+            VkMusicTrack refreshed = await _vkMusicLibrary.ResolveTrackAsync(
+                track with { StreamUrl = "" }, requireFreshStream: true);
+            string refreshedUrl = refreshed.StreamUrl ?? "";
+            if (refreshedUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+            {
+                long userId = await _vkMusicLibrary.GetUserIdAsync();
+                refreshedUrl = VkAudioUrlDecoder.Decode(refreshedUrl, userId);
+            }
+            if (!Uri.TryCreate(refreshedUrl, UriKind.Absolute, out Uri? refreshedUri) ||
+                (refreshedUri.Scheme != Uri.UriSchemeHttps && refreshedUri.Scheme != Uri.UriSchemeHttp))
+                throw new InvalidOperationException("VK не вернул допустимую обновлённую ссылку на аудиопоток.", firstFailure);
+
+            string initialHost = Uri.TryCreate(initialUrl, UriKind.Absolute, out Uri? initialUri)
+                ? initialUri.Host : "";
+            VkTestLog("VK_ASIO_REFRESH_URL_RECEIVED old_host=" + initialHost +
+                " new_host=" + refreshedUri.Host +
+                " url_changed=" + (!string.Equals(initialUrl, refreshedUrl, StringComparison.Ordinal)));
+            await StartVkTestPlaybackAsync(refreshedUrl, generation);
+            return refreshedUrl;
+        }
+    }
+
     private async Task PlayYandexTrackAsync(VkMusicTrack track)
     {
         string streamUrl = track.StreamUrl ?? "";
@@ -4057,27 +4105,26 @@ public partial class MainWindow : Window
         _vkPendingTrackId = selectedTrackKey;
         _vkPendingTrackCompletion?.TrySetCanceled();
 
-        // Playlist/search/recommendation responses often already contain a
-        // playable URL. Use it directly instead of serializing an extra
-        // audio.getById request for every ordinary track.
-        VkMusicTrack resolved = track;
-        string streamUrl = track.StreamUrl ?? "";
-        bool hasDirectStream = Uri.TryCreate(streamUrl, UriKind.Absolute, out var directUri) &&
-            (directUri.Scheme == Uri.UriSchemeHttps || directUri.Scheme == Uri.UriSchemeHttp) &&
-            !streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
-        if (!hasDirectStream)
+        // URLs embedded in catalog, playlist and search responses can point to
+        // a dead VK CDN node. Resolve a fresh signed URL for every new playback.
+        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(
+            track with { StreamUrl = "" }, requireFreshStream: true);
+        if (generation != _vkPendingTrackGeneration) return;
+        string streamUrl = resolved.StreamUrl ?? "";
+        if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
         {
-            resolved = await PrepareLibraryTrackStreamAsync(track);
-            if (generation != _vkPendingTrackGeneration) return;
-            streamUrl = resolved.StreamUrl;
+            long userId = await _vkMusicLibrary.GetUserIdAsync();
+            streamUrl = VkAudioUrlDecoder.Decode(streamUrl, userId);
+            resolved = resolved with { StreamUrl = streamUrl };
         }
         if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out var streamUri) ||
             (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
             throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
 
         _vkPendingTrackId = resolved.OwnerId + "_" + resolved.Id;
-        await StartVkTestPlaybackAsync(streamUrl, generation);
+        streamUrl = await StartVkPlaybackWithRefreshAsync(resolved, streamUrl, generation);
         if (generation != _vkPendingTrackGeneration) return;
+        resolved = resolved with { StreamUrl = streamUrl };
         _activePlaybackProvider = "vk";
         _currentYandexTrack = null;
         _currentVkTrack = resolved;
