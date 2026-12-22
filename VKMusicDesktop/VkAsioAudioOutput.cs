@@ -6,6 +6,8 @@ using System.IO.Pipes;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text.Json;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using NAudio.Wave;
@@ -352,6 +354,25 @@ internal sealed class VkAsioAudioOutput : IDisposable
         catch (Exception ex)
         {
             LastError = ex.ToString();
+            try
+            {
+                string remoteHost = Uri.TryCreate(url, UriKind.Absolute, out Uri? streamUri)
+                    ? streamUri.Host : "";
+                SocketException? socketException = ex as SocketException ?? ex.GetBaseException() as SocketException;
+                HttpRequestException? httpException = ex as HttpRequestException ?? ex.GetBaseException() as HttpRequestException;
+                AppLog.Write("VK_ASIO", JsonSerializer.Serialize(new
+                {
+                    stage = "STREAM_FAILED",
+                    remote_host = remoteHost,
+                    exception_type = ex.GetType().FullName,
+                    hresult = ex.HResult,
+                    http_status = httpException?.StatusCode is { } status ? (int)status : (int?)null,
+                    socket_error = socketException?.SocketErrorCode.ToString(),
+                    native_error = socketException?.NativeErrorCode,
+                    exception = ex.ToString()
+                }));
+            }
+            catch { }
             ReportStatus("ASIO_STREAM_FAILED error=" + LastError);
         }
         finally
