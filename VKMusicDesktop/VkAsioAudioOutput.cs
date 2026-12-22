@@ -420,7 +420,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 (ref IntPtr opaque, ref IntPtr format, ref uint rate, ref uint channels) =>
                     ConfigureLibVlcAudio(ref opaque, ref format, ref rate, ref channels, token, formatReady);
             player.SetAudioCallbacks(playCallback, null, null, flushCallback, null);
-            player.SetAudioFormatCallback(setupCallback, null);
+            player.SetAudioFormatCallback(setupCallback, null!);
             Diagnostic("LIBVLC_AUDIO_CALLBACKS_REGISTERED", new
             {
                 generation = Volatile.Read(ref _generation),
@@ -528,8 +528,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             await media.Parse(MediaParseOptions.ParseNetwork, 8000).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
-            if (audio is null) return;
+            var audioTracks = media.Tracks.Where(track => track.TrackType == TrackType.Audio).ToArray();
+            if (audioTracks.Length == 0) return;
+            var audio = audioTracks[0];
 
             int bitrate = audio.Bitrate > int.MaxValue ? int.MaxValue : (int)audio.Bitrate;
             int sampleRate = audio.Data.Audio.Rate > int.MaxValue ? int.MaxValue : (int)audio.Data.Audio.Rate;
