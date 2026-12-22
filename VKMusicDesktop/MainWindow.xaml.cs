@@ -3941,7 +3941,13 @@ public partial class MainWindow : Window
                 Core.Initialize();
                 _vkTestLibVlc ??= new LibVLC();
                 EnsureVkTestMediaPlayer();
-                _vkTestMediaPlayer!.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
+                // Yandex system playback uses VLC's WASAPI shared-mode output.
+                // WASAPI applies session-volume changes at the Windows audio engine
+                // and flushes its render queue on seek; VK keeps its existing output.
+                string requestedAudioOutput = yandexMusic ? "wasapi" : "mmdevice";
+                bool audioOutputSelected = _vkTestMediaPlayer!.SetAudioOutput(requestedAudioOutput);
+                VkTestLog($"AUDIO_OUTPUT_SELECT provider={(yandexMusic ? "YANDEX" : "VK")} module={requestedAudioOutput} success={audioOutputSelected}");
+                _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
                 // Yandex needs zero network caching for responsive system volume and seek controls.
@@ -4317,6 +4323,18 @@ public partial class MainWindow : Window
         // A click directly on the seek track moves the thumb immediately;
         // the normal mouse-up handler commits the seek for both click and drag.
         slider.Value = Math.Clamp(e.GetPosition(slider).X / width, 0, 1);
+    }
+
+    private void VkPlayerSeek_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingVkPlayerUi || !VkPlayerSeekSlider.IsMouseCaptureWithin ||
+            !string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) ||
+            _vkTestPlayerOutputMode == "asio")
+            return;
+
+        // Apply the target during the drag, not only on mouse-up, so the audible
+        // Yandex timeline follows the user's hand in system-output mode.
+        ApplyVkPlayerSeek(e.NewValue);
     }
 
     private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
