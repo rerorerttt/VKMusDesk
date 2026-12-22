@@ -535,18 +535,37 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _nowPlaying.FontWeight = FontWeights.SemiBold;
         _nowPlaying.Foreground = Brush("#F5F5F5");
         _nowPlaying.TextTrimming = TextTrimming.CharacterEllipsis;
-        _nowPlaying.Cursor = Cursors.Arrow;
-        _nowPlaying.MouseLeftButtonUp += async (_, e) =>
+        _nowPlaying.Cursor = Cursors.Hand;
+        var nowPlayingButton = new Button
         {
-            if (GetCurrentTrackContextPlaylist() is null) return;
+            Content = _nowPlaying,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand,
+            Focusable = false,
+            ClickMode = ClickMode.Press,
+            ToolTip = "Открыть альбом или плейлист текущего трека"
+        };
+        nowPlayingButton.Click += async (_, e) =>
+        {
             e.Handled = true;
-            try { await OpenCurrentTrackContextAsync(); }
-            catch (Exception ex) { SetStatus("Не удалось открыть альбом или плейлист: " + ex.Message); }
+            try
+            {
+                if (!await OpenCurrentTrackAlbumAsync())
+                    SetStatus("Для текущего трека не удалось определить альбом или плейлист.");
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Не удалось открыть альбом или плейлист: " + ex.Message);
+            }
         };
         _artist.Text = "Музыка";
         _artist.FontSize = 11;
         _artist.Foreground = Brush("#A1A1A1");
-        labels.Children.Add(_nowPlaying);
+        labels.Children.Add(nowPlayingButton);
         labels.Children.Add(_artist);
         _formatInfo.Text = "MP3 · ожидание трека · выход не выбран";
         _formatInfo.FontSize = 9;
