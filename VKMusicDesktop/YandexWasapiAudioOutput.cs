@@ -96,6 +96,7 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
             var buffer = _buffer ?? throw new InvalidOperationException("LibVLC не подготовил PCM-буфер.");
             var output = new WasapiOut(AudioClientShareMode.Shared, true, 30);
             output.Init(buffer);
+            output.Volume = _volume;
             _output = output;
             output.Play();
             await _firstPcm!.Task.WaitAsync(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
@@ -150,7 +151,7 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
             byte[] pcm = new byte[(int)byteCount];
             Marshal.Copy(samples, pcm, 0, pcm.Length);
 
-            float volume = _volume;
+            float meterVolume = _volume;
             double leftEnergy = 0, rightEnergy = 0;
             int frames = pcm.Length / 4;
             for (int frame = 0; frame < frames; frame++)
@@ -158,13 +159,7 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
                 int offset = frame * 4;
                 short left = (short)(pcm[offset] | (pcm[offset + 1] << 8));
                 short right = (short)(pcm[offset + 2] | (pcm[offset + 3] << 8));
-                left = (short)Math.Clamp((int)Math.Round(left * volume), short.MinValue, short.MaxValue);
-                right = (short)Math.Clamp((int)Math.Round(right * volume), short.MinValue, short.MaxValue);
-                pcm[offset] = (byte)(left & 0xFF);
-                pcm[offset + 1] = (byte)((left >> 8) & 0xFF);
-                pcm[offset + 2] = (byte)(right & 0xFF);
-                pcm[offset + 3] = (byte)((right >> 8) & 0xFF);
-                double l = left / 32768d, r = right / 32768d;
+                double l = left / 32768d * meterVolume, r = right / 32768d * meterVolume;
                 leftEnergy += l * l;
                 rightEnergy += r * r;
             }
@@ -207,12 +202,18 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
         lock (_sync) _buffer?.Clear();
     }
 
-    public void SetVolume(float volume) => _volume = Math.Clamp(volume, 0f, 1f);
+    public void SetVolume(float volume)
+    {
+        _volume = Math.Clamp(volume, 0f, 1f);
+        try { if (_output is not null) _output.Volume = _volume; } catch { }
+    }
 
     public void Seek(double seconds)
     {
         MediaPlayer? player = _player;
         if (player is null) return;
+        bool wasPaused = _paused;
+        try { _output?.Stop(); } catch { }
         ClearQueuedAudio();
         try { player.Time = Math.Max(0, (long)(seconds * 1000d)); }
         catch (Exception ex)
@@ -220,16 +221,21 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
             LastError = ex.ToString();
             Failed?.Invoke("Не удалось перемотать Яндекс: " + ex.Message);
         }
+        if (!wasPaused) { try { _output?.Play(); } catch { } }
     }
+
+    private bool _paused;
 
     public void Pause()
     {
+        _paused = true;
         try { _player?.SetPause(true); } catch { }
         try { _output?.Pause(); } catch { }
     }
 
     public void Resume()
     {
+        _paused = false;
         try { _output?.Play(); } catch { }
         try { _player?.SetPause(false); } catch { }
     }
