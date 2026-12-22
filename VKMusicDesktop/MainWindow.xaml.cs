@@ -38,6 +38,8 @@ public partial class MainWindow : Window
         public VkMusicTrack? Track { get; set; }
         public double PositionSeconds { get; set; }
         public double Volume { get; set; } = 1.0;
+        public string FormatInfo { get; set; } = "";
+        public string OutputInfo { get; set; } = "";
     }
     private AudioOutputSettings _audioOutputSettings = new();
     private bool _loadingAudioOutputSettingsUi;
@@ -2878,9 +2880,10 @@ public partial class MainWindow : Window
             PerformanceLog.WriteHardwareInfo();
             LogActivity("APP_SESSION_STARTED");
             UpdateVkPlayerUi();
-            VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
-                ? "ASIO · ожидание запуска"
-                : "Windows · " + GetStandardAudioOutputName();
+            if (_restoredPlaybackSnapshot?.Track is null || string.IsNullOrWhiteSpace(VkTestOutputInfo.Text))
+                VkTestOutputInfo.Text = _audioOutputSettings.Mode == "asio"
+                    ? "ASIO · ожидание запуска"
+                    : "Windows · " + GetStandardAudioOutputName();
             // Messages are initialized on first visit, avoiding a second VK renderer at startup.
             // YouTube is initialized only when first opened. This avoids loading its heavy home feed
             // and video recommendations during application startup when the tab is not in use.
@@ -3275,6 +3278,10 @@ public partial class MainWindow : Window
             if (snapshot is null) return;
 
             _vkPlaybackVolume = Math.Clamp(snapshot.Volume, 0, 1);
+            if (!string.IsNullOrWhiteSpace(snapshot.FormatInfo))
+                VkTestFormatInfo.Text = snapshot.FormatInfo;
+            if (!string.IsNullOrWhiteSpace(snapshot.OutputInfo))
+                VkTestOutputInfo.Text = snapshot.OutputInfo;
             _updatingVkPlayerUi = true;
             try { VkPlayerVolumeSlider.Value = _vkPlaybackVolume; }
             finally { _updatingVkPlayerUi = false; }
@@ -3290,7 +3297,9 @@ public partial class MainWindow : Window
             _restoredPlaybackSnapshot = new PlaybackSnapshot
             {
                 Provider = provider, Track = track,
-                PositionSeconds = Math.Clamp(snapshot.PositionSeconds, 0, Math.Max(0, track.Duration))
+                PositionSeconds = Math.Clamp(snapshot.PositionSeconds, 0, Math.Max(0, track.Duration)),
+                FormatInfo = snapshot.FormatInfo ?? "",
+                OutputInfo = snapshot.OutputInfo ?? ""
             };
             _activePlaybackProvider = provider;
             _currentYandexTrack = provider == "yandex" ? track : null;
@@ -3347,7 +3356,9 @@ public partial class MainWindow : Window
                 Track = track is null ? null : track with { StreamUrl = "" },
                 PositionSeconds = track is null ? 0 : Math.Clamp(GetVkPlayerPositionSeconds(), 0,
                     Math.Max(0, _vkCurrentTrackDurationSeconds)),
-                Volume = _vkPlaybackVolume
+                Volume = _vkPlaybackVolume,
+                FormatInfo = VkTestFormatInfo.Text ?? "",
+                OutputInfo = VkTestOutputInfo.Text ?? ""
             };
             Directory.CreateDirectory(Path.GetDirectoryName(LastPlaybackStateFile)!);
             File.WriteAllText(LastPlaybackStateFile, JsonSerializer.Serialize(snapshot));
@@ -3927,7 +3938,7 @@ public partial class MainWindow : Window
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
-        StopVkTestPlayback();
+        StopVkTestPlayback(clearTrack: false, preserveUiState: true);
         await Task.WhenAll(_asioStopTask, _standardPlayerStopTask);
         if (generation != _vkPendingTrackGeneration)
         {
@@ -4060,7 +4071,6 @@ public partial class MainWindow : Window
                 string providerCode = yandexMusic ? "YANDEX" : "VK";
                 string decoderName = "LibVLC-S16N";
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={providerCode} decoder={decoderName} output=isolated_ASIO_host");
-                VkTestFormatInfo.Text = "Определение исходного кодека и битрейта…";
                 _vkTestAsioOutput.Start(url,
                     startSeconds: Math.Max(0, startPositionSeconds),
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
@@ -4760,15 +4770,31 @@ public partial class MainWindow : Window
                     NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Console);
             }
 
-            // VLC 3.0's Windows MMDevice backend applies the slider's cubic taper
-            // to ISimpleAudioVolume on a background thread. Set that same per-process
-            // Windows audio session directly so queued decoded PCM does not delay
-            // the Yandex system-mode volume change.
+            // VLC may expose a dedicated audio session. Find the active session
+            // owned by this process instead of changing the process default session.
             float sessionVolume = (float)Math.Pow(Math.Clamp(linearVolume, 0, 1), 3);
-            var simpleVolume = _yandexSystemVolumeDevice.AudioSessionManager.SimpleAudioVolume;
-            simpleVolume.Volume = sessionVolume;
-            _lastYandexSystemSessionVolume = simpleVolume.Volume;
-            VkTestLog($"YANDEX_SESSION_VOLUME_SET slider={linearVolume.ToString("0.000", CultureInfo.InvariantCulture)} session={_lastYandexSystemSessionVolume.ToString("0.000", CultureInfo.InvariantCulture)}");
+            using var sessions = _yandexSystemVolumeDevice.AudioSessionManager.Sessions;
+            int processId = Environment.ProcessId;
+            int matchedSessions = 0;
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                using var session = sessions[i];
+                if (session.GetProcessID != (uint)processId) continue;
+                if (session.State != NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive)
+                    continue;
+
+                session.SimpleAudioVolume.Volume = sessionVolume;
+                _lastYandexSystemSessionVolume = session.SimpleAudioVolume.Volume;
+                matchedSessions++;
+                VkTestLog($"YANDEX_SESSION_VOLUME_SET pid={processId} slider={linearVolume.ToString("0.000", CultureInfo.InvariantCulture)} session={_lastYandexSystemSessionVolume.ToString("0.000", CultureInfo.InvariantCulture)}");
+            }
+
+            if (matchedSessions == 0)
+            {
+                VkTestLog($"YANDEX_SESSION_VOLUME_NOT_FOUND pid={processId}; LibVLC volume fallback will be used");
+                _lastYandexSystemSessionVolume = double.NaN;
+                return false;
+            }
             return true;
         }
         catch (Exception ex)
@@ -4874,19 +4900,22 @@ public partial class MainWindow : Window
         StatusText.Text = "Воспроизведение остановлено";
     }
 
-    private void StopVkTestPlayback(bool clearTrack = true)
+    private void StopVkTestPlayback(bool clearTrack = true, bool preserveUiState = false)
     {
         // A user stop or a track replacement must not be mistaken for natural end.
+        double preservedPosition = preserveUiState ? GetVkPlayerPositionSeconds() : 0;
         _vkAutoAdvanceTriggered = true;
         _vkTestPaused = false;
         _useYandexSystemSessionVolume = false;
         _yandexSystemSessionVolumeActive = false;
-        _vkPlaybackStopped = !clearTrack;
+        _vkPlaybackStopped = preserveUiState || !clearTrack;
         _vkPlaybackClock.Reset();
         _vkYandexClockAwaitingAdvance = false;
         _vkYandexLastMediaTimeMs = -1;
         _vkPlayerTimer?.Stop();
-        _vkPlayerPositionSeconds = 0;
+        _vkPlayerPositionSeconds = preserveUiState ? preservedPosition : 0;
+        if (preserveUiState)
+            _vkCurrentStreamUrl = "";
         if (clearTrack)
         {
             _vkCurrentStreamUrl = "";
