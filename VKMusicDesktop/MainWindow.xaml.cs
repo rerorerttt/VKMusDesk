@@ -3807,6 +3807,8 @@ public partial class MainWindow : Window
             VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Playing += (_, _) =>
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
+        _vkTestMediaPlayer.Buffering += (_, e) =>
+            VkTestLog($"LIBVLC_EVENT Buffering cache={e.Cache.ToString("0.0", CultureInfo.InvariantCulture)} mode=standard");
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
         _vkTestMediaPlayer.EndReached += (_, _) =>
@@ -4092,10 +4094,6 @@ public partial class MainWindow : Window
                 // Keep low-delay and input-fast-seek disabled: only restore zero network
                 // caching for Yandex. VK and the independent ASIO PCM path remain unchanged.
                 media.AddOption(":network-caching=" + (yandexMusic ? "0" : "800"));
-                // Yandex delivers a network audio stream; VLC clock-jitter compensation can add avoidable delay
-                // before clock updates are reflected. Keep this isolated from VK and the ASIO PCM pipeline.
-                if (yandexMusic)
-                    media.AddOption(":clock-jitter=0");
                 if (yandexMusic)
                     VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=0 lowDelay=false inputFastSeek=false");
                 _vkTestMedia = media;
@@ -4470,18 +4468,9 @@ public partial class MainWindow : Window
         slider.Value = Math.Clamp(e.GetPosition(slider).X / width, 0, 1);
     }
 
-    private void VkPlayerSeek_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_updatingVkPlayerUi || !VkPlayerSeekSlider.IsMouseCaptureWithin ||
-            !string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) ||
-            _vkTestPlayerOutputMode == "asio")
-            return;
-
-        // Apply the target during the drag, not only on mouse-up, so the audible
-        // Yandex timeline follows the user's hand in system-output mode.
-        ApplyVkPlayerSeek(e.NewValue);
-    }
-
+    // Network-backed Yandex streams must be seeked once, when the user releases the thumb.
+    // Seeking on every Slider.ValueChanged event repeatedly restarts the HTTP/CDN read and
+    // leaves the decoder waiting for fresh data, which sounds like a delayed seek.
     private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
     private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
 
