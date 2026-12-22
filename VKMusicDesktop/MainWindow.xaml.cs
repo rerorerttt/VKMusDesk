@@ -3717,8 +3717,11 @@ public partial class MainWindow : Window
                 _vkTestAsioOutput.FormatDetected += (sampleRate, bitRate, channels) =>
                 {
                     string rateText = FormatSampleRate(sampleRate);
-                    string bitrateText = yandexSourceBitrate > 0
-                        ? "≈" + yandexSourceBitrate.ToString(CultureInfo.InvariantCulture) + " кбит/с"
+                    double yandexBitrateKbps = yandexSourceBitrate > 0
+                        ? yandexSourceBitrate
+                        : bitRate > 0 ? bitRate / 1000d : 0;
+                    string bitrateText = yandexBitrateKbps > 0
+                        ? "≈" + yandexBitrateKbps.ToString("0", CultureInfo.CurrentCulture) + " кбит/с"
                         : "битрейт не указан";
                     string channelText = FormatChannelCount(channels);
                     Dispatcher.BeginInvoke(new Action(() =>
