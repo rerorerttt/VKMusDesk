@@ -2235,8 +2235,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         string ownerId;
         if (isYandex)
         {
-            if (!string.Equals(track.ContextOwnerId, "yandex", StringComparison.Ordinal))
+            if (!string.IsNullOrWhiteSpace(track.ContextOwnerId) &&
+                !string.Equals(track.ContextOwnerId, "yandex", StringComparison.Ordinal))
                 return null;
+            // Yandex playlist/album context IDs are service-scoped; older
+            // playlist responses may omit the owner field entirely.
             ownerId = "yandex";
         }
         else
