@@ -1429,6 +1429,7 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             Title = string.IsNullOrWhiteSpace(resolved.Title) ? track.Title : resolved.Title,
             Artist = string.IsNullOrWhiteSpace(resolved.Artist) ? track.Artist : resolved.Artist,
             Duration = resolved.Duration > 0 ? resolved.Duration : track.Duration,
+            CoverUrl = string.IsNullOrWhiteSpace(resolved.CoverUrl) ? track.CoverUrl : resolved.CoverUrl,
             ContextId = string.IsNullOrWhiteSpace(track.ContextId) ? resolved.ContextId : track.ContextId,
             ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? resolved.ContextOwnerId : track.ContextOwnerId,
             ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? resolved.ContextTitle : track.ContextTitle,
