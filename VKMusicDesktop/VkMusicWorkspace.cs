@@ -4542,8 +4542,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         {
             var source = e.OriginalSource as DependencyObject;
 
-            // Player controls must remain interactive in both preview modes.
-            if (IsWithinVisualTree(source, _playerPanel)) return;
+            // The player and VU controls in the preview header must remain interactive.
+            if (IsWithinVisualTree(source, _playerPanel) ||
+                (_coverPreviewHeaderPanel is not null &&
+                 IsWithinVisualTree(source, _coverPreviewHeaderPanel)))
+                return;
 
             // Every click outside the artwork is consumed by the overlay.
             // This prevents the original click from reaching a track row underneath.
