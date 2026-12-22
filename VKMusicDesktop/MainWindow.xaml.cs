@@ -3358,9 +3358,34 @@ public partial class MainWindow : Window
                 track = new VkMusicTrack(id, ownerId, _vkCurrentTrackTitle,
                     _vkCurrentTrackArtist, _vkCurrentTrackDurationSeconds);
             }
-            // Never replace a valid last-track snapshot with a transient empty UI state.
+            // Keep volume persistence independent from the current track, but never
+            // replace a valid last-track snapshot with a transient empty UI state.
             if (track is null || string.IsNullOrWhiteSpace(track.Id) || string.IsNullOrWhiteSpace(track.Title))
+            {
+                PlaybackSnapshot? previous = null;
+                try
+                {
+                    if (File.Exists(LastPlaybackStateFile))
+                        previous = JsonSerializer.Deserialize<PlaybackSnapshot>(File.ReadAllText(LastPlaybackStateFile));
+                }
+                catch { }
+
+                bool hasPreviousTrack = previous?.Track is { } previousTrack &&
+                    !string.IsNullOrWhiteSpace(previousTrack.Id) &&
+                    !string.IsNullOrWhiteSpace(previousTrack.Title);
+                var volumeSnapshot = hasPreviousTrack ? previous! : new PlaybackSnapshot
+                {
+                    Provider = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
+                        ? "yandex" : "vk",
+                    FormatInfo = VkTestFormatInfo.Text ?? "",
+                    OutputInfo = VkTestOutputInfo.Text ?? ""
+                };
+                volumeSnapshot.Volume = _vkPlaybackVolume;
+                Directory.CreateDirectory(Path.GetDirectoryName(LastPlaybackStateFile)!);
+                File.WriteAllText(LastPlaybackStateFile, JsonSerializer.Serialize(volumeSnapshot));
+                _lastPlaybackStateSavedUtc = now;
                 return;
+            }
 
             var snapshot = new PlaybackSnapshot
             {
