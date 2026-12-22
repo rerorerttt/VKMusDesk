@@ -3994,7 +3994,10 @@ public partial class MainWindow : Window
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (_vkCurrentPlaybackGeneration == generation)
+                        {
                             VkTestFormatInfo.Text = $"{codecText} · {bitrateText} · {rateText} · {channelText}";
+                            SaveLastPlaybackSnapshot(force: true);
+                        }
                     }));
                 };
                 // FormatDetected describes decoded PCM only. It must not overwrite
@@ -4202,7 +4205,10 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_vkCurrentPlaybackGeneration == generation)
+                {
                     VkTestFormatInfo.Text = details;
+                    SaveLastPlaybackSnapshot(force: true);
+                }
             }));
             WriteDiagnostic(providerName + " stream format: " + details);
             VkTestLog(providerName.ToUpperInvariant() + "_STREAM_FORMAT " + details);
