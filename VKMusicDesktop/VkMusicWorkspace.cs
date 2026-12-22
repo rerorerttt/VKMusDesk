@@ -4570,6 +4570,9 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // Handle the click at the workspace root, not only on the overlay.
         // This also blocks clicks that hit a track row if the overlay's hit-test
         // surface is bypassed by a nested WPF control.
+        // Intercept the press before changing overlay visibility or restoring
+        // the underlying ScrollViewer. Closing synchronously here would re-enable
+        // hit testing while the same routed mouse event is still travelling.
         root.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,
             new MouseButtonEventHandler((_, e) =>
             {
@@ -4586,14 +4589,16 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     IsWithinVisualTree(source, _coverPreviewCloseButton))
                     return;
 
+                // Consume the original press before any operation can restore
+                // hit testing on the track list underneath this overlay.
+                e.Handled = true;
+
                 if (_coverPreviewFullScreen)
                     ExitCoverFullScreen();
                 else if (IsWithinVisualTree(source, _coverPreviewFrame!))
                     EnterCoverFullScreen();
                 else
-                    CloseCoverPreview();
-
-                e.Handled = true;
+                    Dispatcher.BeginInvoke(new Action(CloseCoverPreview), DispatcherPriority.Input);
             }), true);
         overlay.KeyDown += (_, e) =>
         {
