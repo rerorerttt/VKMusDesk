@@ -2257,8 +2257,13 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private async Task OpenCurrentTrackContextAsync()
     {
         VkMusicPlaylist? context = GetCurrentTrackContextPlaylist();
-        if (context is null) return;
+        if (context is null || !context.IsAlbum) return;
         await OpenPlaylistAsync(context);
+    }
+
+    public async Task OpenCurrentTrackAlbumAsync()
+    {
+        await OpenCurrentTrackContextAsync();
     }
 
     public async Task<bool> ToggleCurrentTrackSavedAsync()
