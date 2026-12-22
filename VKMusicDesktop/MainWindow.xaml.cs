@@ -250,7 +250,9 @@ public partial class MainWindow : Window
             player_time_ms = playerTime,
             player_length_ms = playerLength,
             player_volume = playerVolume,
-            ui_position_seconds = Math.Round(_vkPlayerPositionSeconds, 3),
+            ui_position_seconds = Math.Round(GetVkPlayerPositionSeconds(), 3),
+            seek_slider_value = Math.Round(VkPlayerSeekSlider.Value, 4),
+            volume_slider_value = Math.Round(VkPlayerVolumeSlider.Value, 4),
             loopback_capture_available = _vuMeterCapture is not null,
             loopback_left_rms = _vuMeterCapture?.Left ?? 0,
             loopback_right_rms = _vuMeterCapture?.Right ?? 0
