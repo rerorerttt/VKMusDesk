@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace VKMusicDesktop;
 
@@ -2200,7 +2201,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             // Some API payloads already contain a resized URL instead of the
             // usual %% template. Upgrade that path segment as well, otherwise
             // the large preview silently downloads the 400x400 thumbnail.
-            cover = Regex.Replace(cover, @"/\\d{2,4}x\\d{2,4}(?=/|[?#]|$)",
+            cover = Regex.Replace(cover, @"/\d{2,4}x\d{2,4}(?=/|[?#]|$)",
                 "/orig", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
         return cover;
