@@ -21,14 +21,8 @@ namespace VKMusicDesktop;
 /// </summary>
 internal sealed class VkAsioAudioOutput : IDisposable
 {
-    private static readonly HttpClient Http = new(new HttpClientHandler
-    {
-        AutomaticDecompression = DecompressionMethods.None
-    })
-    {
-        Timeout = Timeout.InfiniteTimeSpan
-    };
-
+    private readonly HttpClient _http;
+    private readonly int? _socks5ProxyPort;
     private readonly string _driverName;
     private readonly ConcurrentQueue<Packet> _priorityCommands = new();
     private Channel<Packet> _queue = CreateQueue();
@@ -81,7 +75,85 @@ internal sealed class VkAsioAudioOutput : IDisposable
             FullMode = BoundedChannelFullMode.Wait
         });
 
-    public VkAsioAudioOutput(string driverName) => _driverName = driverName;
+    public VkAsioAudioOutput(string driverName, int? socks5ProxyPort = null)
+    {
+        _driverName = driverName;
+        _socks5ProxyPort = socks5ProxyPort is > 0 ? socks5ProxyPort : null;
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.None,
+            ConnectTimeout = TimeSpan.FromSeconds(20),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        };
+        if (_socks5ProxyPort is int proxyPort)
+            handler.ConnectCallback = (context, token) =>
+                ConnectThroughSocks5Async(context, token, proxyPort);
+        _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    private static async ValueTask<Stream> ConnectThroughSocks5Async(
+        SocketsHttpConnectionContext context, CancellationToken cancellationToken, int proxyPort)
+    {
+        var client = new TcpClient();
+        try
+        {
+            await client.ConnectAsync(IPAddress.Loopback, proxyPort, cancellationToken).ConfigureAwait(false);
+            NetworkStream stream = client.GetStream();
+
+            await stream.WriteAsync(new byte[] { 5, 1, 0 }, cancellationToken).ConfigureAwait(false);
+            byte[] methodReply = new byte[2];
+            await stream.ReadExactlyAsync(methodReply.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (methodReply[0] != 5 || methodReply[1] != 0)
+                throw new IOException("Локальный SOCKS5-прокси не принял метод без авторизации.");
+
+            string host = new System.Globalization.IdnMapping().GetAscii(context.DnsEndPoint.Host.TrimEnd('.'));
+            byte[] hostBytes = System.Text.Encoding.ASCII.GetBytes(host);
+            if (hostBytes.Length is 0 or > 255)
+                throw new IOException("Недопустимое имя хоста для SOCKS5-подключения.");
+
+            int port = context.DnsEndPoint.Port;
+            byte[] request = new byte[7 + hostBytes.Length];
+            request[0] = 5;
+            request[1] = 1;
+            request[2] = 0;
+            request[3] = 3;
+            request[4] = (byte)hostBytes.Length;
+            Buffer.BlockCopy(hostBytes, 0, request, 5, hostBytes.Length);
+            request[^2] = (byte)(port >> 8);
+            request[^1] = (byte)port;
+            await stream.WriteAsync(request, cancellationToken).ConfigureAwait(false);
+
+            byte[] reply = new byte[4];
+            await stream.ReadExactlyAsync(reply.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (reply[0] != 5 || reply[1] != 0)
+                throw new IOException("SOCKS5 не смог подключиться к " + host + ":" + port +
+                    " (код ответа " + reply[1] + ").");
+
+            int addressLength = reply[3] switch
+            {
+                1 => 4,
+                4 => 16,
+                3 => await ReadSocks5DomainLengthAsync(stream, cancellationToken).ConfigureAwait(false),
+                _ => throw new IOException("SOCKS5 вернул неизвестный тип адреса.")
+            };
+            byte[] boundAddressAndPort = new byte[addressLength + 2];
+            await stream.ReadExactlyAsync(boundAddressAndPort.AsMemory(), cancellationToken).ConfigureAwait(false);
+            return stream;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task<int> ReadSocks5DomainLengthAsync(
+        Stream stream, CancellationToken cancellationToken)
+    {
+        byte[] length = new byte[1];
+        await stream.ReadExactlyAsync(length.AsMemory(), cancellationToken).ConfigureAwait(false);
+        return length[0];
+    }
 
     public void Start(string streamUrl, double startSeconds = 0,
         string referrer = "https://vk.com/", string sourceName = "VK",
@@ -216,7 +288,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             {
                 using var probeRequest = CreateStreamRequest(url, referrer);
                 probeRequest.Headers.Range = new RangeHeaderValue(0, 9);
-                var probeResponse = await Http.SendAsync(probeRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                var probeResponse = await _http.SendAsync(probeRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                 if (probeResponse.StatusCode == HttpStatusCode.PartialContent &&
                     probeResponse.Content.Headers.ContentRange?.Length is long fileLength && fileLength > 0)
                 {
@@ -240,7 +312,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
                     using var rangeRequest = CreateStreamRequest(url, referrer);
                     rangeRequest.Headers.Range = new RangeHeaderValue(byteOffset, null);
-                    response = await Http.SendAsync(rangeRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                    response = await _http.SendAsync(rangeRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                     if (response.StatusCode == HttpStatusCode.PartialContent)
                     {
                         rangePositioned = true;
@@ -273,7 +345,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (response is null)
             {
                 using var request = CreateStreamRequest(url, referrer);
-                response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             }
             _activeResponse = response;
             response.EnsureSuccessStatusCode();
@@ -1081,6 +1153,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             YandexAsioDiagnostics.Write("OUTPUT_DISPOSE", new { generation = Volatile.Read(ref _generation) });
         Stop();
         _resumeEvent.Dispose();
+        _http.Dispose();
     }
 
     private sealed class PrefixReadStream : Stream
