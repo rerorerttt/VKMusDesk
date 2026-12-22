@@ -3949,6 +3949,8 @@ public partial class MainWindow : Window
                 // Keep a smaller queue for responsive controls while retaining a small
                 // safety buffer for ordinary CDN jitter.
                 media.AddOption(":network-caching=" + (yandexMusic ? "0" : "800"));
+                if (yandexMusic)
+                    media.AddOption(":low-delay");
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
