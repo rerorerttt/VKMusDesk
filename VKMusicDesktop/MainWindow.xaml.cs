@@ -3947,19 +3947,21 @@ public partial class MainWindow : Window
 
     private async void VkTestNowPlaying_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (!string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) ||
-            _yandexMusicWorkspace is null)
-            return;
+        IMusicWorkspaceSurface? owner = PlaybackOwnerWorkspace;
+        if (owner?.HasCurrentTrack != true) return;
 
         e.Handled = true;
         try
         {
-            await _yandexMusicWorkspace.OpenCurrentTrackAlbumAsync();
+            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
+                await _yandexMusicWorkspace!.OpenCurrentTrackAlbumAsync();
+            else if (string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase))
+                await _vkMusicWorkspace!.OpenCurrentTrackAlbumAsync();
         }
         catch (Exception ex)
         {
             StatusText.Text = "Не удалось открыть альбом трека: " + ex.Message;
-            VkTestLog("YANDEX_PLAYER_ALBUM_NAVIGATION_FAILED " + ex);
+            VkTestLog("PLAYER_ALBUM_NAVIGATION_FAILED provider=" + _activePlaybackProvider + " " + ex);
         }
     }
 
