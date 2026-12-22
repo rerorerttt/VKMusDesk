@@ -2443,7 +2443,9 @@ public partial class MainWindow : Window
             _performanceTimer.Start();
         }
         VkTestDownloadButton.IsEnabled = false;
-        _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
+        // Keep playback controls synchronized promptly with the rendered UI.
+        // Background priority was starved for hundreds of milliseconds in Yandex system mode.
+        _vkPlayerTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(50) };
         _vkPlayerTimer.Tick += (_, _) => UpdateVkPlayerUi();
         _moduleIdleTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -4086,16 +4088,12 @@ public partial class MainWindow : Window
                 _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
-                // Yandex needs zero network caching for responsive system volume and seek controls.
-                // Keep VK's known-good buffering unchanged.
-                media.AddOption(":network-caching=" + (yandexMusic ? "0" : "800"));
+                // Use the previously stable Yandex buffering value; zero-cache/low-delay
+                // caused unstable playback timing on the Windows system output path.
+                // VK keeps its existing cache and ASIO continues to use its independent PCM path.
+                media.AddOption(":network-caching=" + (yandexMusic ? "250" : "800"));
                 if (yandexMusic)
-                {
-                    // Reduce buffering in the demux/packetization/decoder chain for Yandex system output.
-                    // Keep the default Windows audio output module; VK and ASIO paths are untouched.
-                    media.AddOption(":low-delay");
-                    VkTestLog("YANDEX_SYSTEM_LOW_DELAY enabled inputFastSeek=false networkCachingMs=0");
-                }
+                    VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=250 lowDelay=false inputFastSeek=false");
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
