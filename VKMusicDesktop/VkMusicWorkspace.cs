@@ -1136,6 +1136,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 _playbackTrackSourceIdentities[nextTrackId] = selectedIdentity;
         }
 
+        _nowPlaying.IsHitTestVisible = true;
         _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
         _artist.Text = string.IsNullOrWhiteSpace(artist) ? "Музыка" : artist;
         UpdateCurrentTrackSaveButton();
@@ -1161,6 +1162,33 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             if (!_seekUserInteracting && !_seekSlider.IsMouseCaptureWithin)
                 _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
             if (!_volumeUserInteracting && !_volumeSlider.IsMouseCaptureWithin)
+                _volumeSlider.Value = Math.Clamp(volume, 0, 1);
+            _positionLabel.Text = FormatTime(position);
+            _durationLabel.Text = FormatTime(duration);
+        }
+        finally { _updatingSeek = false; }
+    }
+
+    public void SetSharedPlaybackDisplay(string title, string artist, bool stopped, bool paused,
+        double position, double duration, double volume)
+    {
+        // This workspace does not own the active stream, but its persistent player
+        // panel must still reflect the one global playback session.
+        _nowPlaying.IsHitTestVisible = false;
+        _nowPlaying.Cursor = Cursors.Arrow;
+        _nowPlaying.ToolTip = null;
+        _nowPlaying.Text = string.IsNullOrWhiteSpace(title) ? "Выберите трек" : title;
+        _artist.Text = string.IsNullOrWhiteSpace(artist) ? "Музыка" : artist;
+        _saveCurrentTrackButton.IsEnabled = false;
+        _downloadButton.IsEnabled = false;
+        _playPauseButton.Content = stopped || paused ? CreatePlayGlyph() : CreatePauseGlyph();
+
+        _updatingSeek = true;
+        try
+        {
+            if (!_seekSlider.IsMouseCaptureWithin)
+                _seekSlider.Value = duration > 0 ? Math.Clamp(position / duration, 0, 1) : 0;
+            if (!_volumeSlider.IsMouseCaptureWithin)
                 _volumeSlider.Value = Math.Clamp(volume, 0, 1);
             _positionLabel.Text = FormatTime(position);
             _durationLabel.Text = FormatTime(duration);
