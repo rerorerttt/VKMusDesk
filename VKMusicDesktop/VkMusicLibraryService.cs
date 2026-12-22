@@ -1443,6 +1443,36 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
         };
     }
 
+    public async Task<VkMusicTrack> ResolvePlaybackTrackAsync(
+        VkMusicTrack track, CancellationToken cancellationToken = default, bool requireFreshStream = true)
+    {
+        string audioId = track.OwnerId + "_" + track.Id +
+            (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey);
+        using JsonDocument result = await CallApiAsync("audio.getById",
+            new { audios = audioId }, cancellationToken);
+        VkMusicTrack? resolved = FindResolvedTrack(
+            result.RootElement, track.OwnerId, track.Id, preferAdaptiveStream: true);
+        if (resolved is null || string.IsNullOrWhiteSpace(resolved.StreamUrl))
+        {
+            if (!requireFreshStream && !string.IsNullOrWhiteSpace(track.StreamUrl)) return track;
+            throw new InvalidOperationException("VK не вернул доступный адаптивный аудиопоток для выбранного трека.");
+        }
+
+        return track with
+        {
+            StreamUrl = resolved.StreamUrl,
+            Title = string.IsNullOrWhiteSpace(resolved.Title) ? track.Title : resolved.Title,
+            Artist = string.IsNullOrWhiteSpace(resolved.Artist) ? track.Artist : resolved.Artist,
+            Duration = resolved.Duration > 0 ? resolved.Duration : track.Duration,
+            CoverUrl = string.IsNullOrWhiteSpace(resolved.CoverUrl) ? track.CoverUrl : resolved.CoverUrl,
+            ContextId = string.IsNullOrWhiteSpace(track.ContextId) ? resolved.ContextId : track.ContextId,
+            ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? resolved.ContextOwnerId : track.ContextOwnerId,
+            ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? resolved.ContextTitle : track.ContextTitle,
+            ContextAccessKey = string.IsNullOrWhiteSpace(track.ContextAccessKey) ? resolved.ContextAccessKey : track.ContextAccessKey,
+            ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? resolved.ContextIsAlbum : track.ContextIsAlbum
+        };
+    }
+
     private async Task EnsureUserAsync()
     {
         if (_userId <= 0) await GetUserIdAsync();
@@ -1988,7 +2018,8 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                 CollectPlaylists(property.Value, result, seen, albums);
     }
 
-    private static VkMusicTrack? FindResolvedTrack(JsonElement node, string ownerId, string audioId)
+    private static VkMusicTrack? FindResolvedTrack(
+        JsonElement node, string ownerId, string audioId, bool preferAdaptiveStream = false)
     {
         if (node.ValueKind == JsonValueKind.Array)
         {
@@ -2004,26 +2035,56 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                     items.Length > 4 ? items[4].ToString() : "", 0, StreamUrl: url);
             foreach (JsonElement child in items)
             {
-                VkMusicTrack? found = FindResolvedTrack(child, ownerId, audioId);
+                VkMusicTrack? found = FindResolvedTrack(child, ownerId, audioId, preferAdaptiveStream);
                 if (found is not null) return found;
             }
         }
         else if (node.ValueKind == JsonValueKind.Object)
         {
             if (TryString(node, "id", out string id) && id == audioId &&
-                TryString(node, "owner_id", out string owner) && owner == ownerId &&
-                TryString(node, "url", out string url) && IsStreamReference(url))
+                TryString(node, "owner_id", out string owner) && owner == ownerId)
             {
-                var context = FindTrackContext(node);
-                return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
-                    TryNumber(node, "duration"), FindCoverUrl(node),
-                    FirstString(node, "access_key", "accessKey"), url,
-                    context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum);
+                string url = FirstString(node, "url");
+                if (preferAdaptiveStream && node.TryGetProperty("audio_streams", out JsonElement streams))
+                    url = FindPreferredPlaybackStreamUrl(streams) ?? url;
+                if (IsStreamReference(url))
+                {
+                    var context = FindTrackContext(node);
+                    return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
+                        TryNumber(node, "duration"), FindCoverUrl(node),
+                        FirstString(node, "access_key", "accessKey"), url,
+                        context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum);
+                }
             }
             foreach (JsonProperty property in node.EnumerateObject())
             {
                 VkMusicTrack? found = FindResolvedTrack(property.Value, ownerId, audioId);
                 if (found is not null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static string? FindPreferredPlaybackStreamUrl(JsonElement streams)
+    {
+        if (streams.ValueKind != JsonValueKind.Array) return null;
+        string[] preferredTypes = { "hls_ts", "hls_range", "dash", "aac", "aac_low", "mp3" };
+        foreach (string preferredType in preferredTypes)
+        {
+            foreach (JsonElement stream in streams.EnumerateArray())
+            {
+                if (stream.ValueKind != JsonValueKind.Object ||
+                    !string.Equals(FirstString(stream, "type"), preferredType, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                foreach (string field in new[] { "url", "fallback_url" })
+                {
+                    string candidate = FirstString(stream, field);
+                    if (Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) &&
+                        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) &&
+                        !candidate.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+                        return candidate;
+                }
             }
         }
         return null;
