@@ -11,6 +11,7 @@ internal sealed class PlaybackSeekController : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly Func<double, Task> _seek;
     private readonly Action<Exception>? _onError;
+    private readonly Func<bool> _bypassThrottle;
     private readonly DispatcherTimer _timer;
     private double _pendingRatio;
     private bool _hasPending;
@@ -19,11 +20,12 @@ internal sealed class PlaybackSeekController : IDisposable
     private bool _disposed;
     private long _lastDispatchTimestamp;
 
-    public PlaybackSeekController(Dispatcher dispatcher, Func<double, Task> seek, Action<Exception>? onError = null)
+    public PlaybackSeekController(Dispatcher dispatcher, Func<double, Task> seek, Action<Exception>? onError = null, Func<bool>? bypassThrottle = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _seek = seek ?? throw new ArgumentNullException(nameof(seek));
         _onError = onError;
+        _bypassThrottle = bypassThrottle ?? (() => false);
         _timer = new DispatcherTimer(DispatcherPriority.Input, dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(30)
@@ -37,6 +39,12 @@ internal sealed class PlaybackSeekController : IDisposable
         if (_disposed) return;
         _pendingRatio = Clamp(ratio);
         _hasPending = true;
+        if (_bypassThrottle())
+        {
+            _timer.Stop();
+            if (!_dispatching) DispatchPending();
+            return;
+        }
         if (_dispatching) return;
         if (CanDispatchNow()) DispatchPending();
         else ScheduleNextDispatch();
@@ -110,7 +118,7 @@ internal sealed class PlaybackSeekController : IDisposable
                 // If a drag generated more values while the backend was busy, wait
                 // for the throttle interval and send only the newest one. A release
                 // commit bypasses the throttle so the final position is never lost.
-                if (_hasPending && !_commitPending)
+                if (_hasPending && !_commitPending && !_bypassThrottle())
                 {
                     ScheduleNextDispatch();
                     break;
@@ -129,7 +137,7 @@ internal sealed class PlaybackSeekController : IDisposable
             _dispatching = false;
             if (_hasPending)
             {
-                if (_commitPending) DispatchPending();
+                if (_commitPending || _bypassThrottle()) DispatchPending();
                 else ScheduleNextDispatch();
             }
         }
