@@ -598,16 +598,42 @@ internal sealed class VkAsioAudioOutput : IDisposable
         {
             await media.Parse(MediaParseOptions.ParseNetwork, 8000).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
-            // MediaTrack is a value type in this LibVLCSharp version; an absent
-            // audio track is represented by the default value, not null.
-            if (audio.TrackType != TrackType.Audio) return;
 
-            int bitrate = audio.Bitrate > int.MaxValue ? int.MaxValue : (int)audio.Bitrate;
-            int sampleRate = audio.Data.Audio.Rate > int.MaxValue ? int.MaxValue : (int)audio.Data.Audio.Rate;
-            int channels = checked((int)audio.Data.Audio.Channels);
-            string codec = media.CodecDescription(TrackType.Audio, audio.Codec);
-            if (string.IsNullOrWhiteSpace(codec)) codec = "Неизвестный кодек";
+            var streamInfo = await ProbeStreamSizeAsync(_streamUrl, _streamReferrer, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
+            int sampleRate = 0;
+            int channels = 0;
+            string codec = "";
+            int bitrate = 0;
+
+            if (audio.TrackType == TrackType.Audio)
+            {
+                bitrate = audio.Bitrate > int.MaxValue ? int.MaxValue : (int)audio.Bitrate;
+                sampleRate = audio.Data.Audio.Rate > int.MaxValue ? int.MaxValue : (int)audio.Data.Audio.Rate;
+                channels = checked((int)audio.Data.Audio.Channels);
+                codec = media.CodecDescription(TrackType.Audio, audio.Codec);
+            }
+
+            // LibVLC frequently reports bitrate=0 for progressive HTTP streams.
+            // Use the server's actual full-object length and track duration to
+            // calculate average encoded bitrate; never substitute the PCM output rate.
+            double durationSeconds = _durationSeconds > 0
+                ? _durationSeconds
+                : media.Duration > 0 ? media.Duration / 1000d : 0;
+            if (bitrate <= 0 && streamInfo.Length > 0 && durationSeconds > 0)
+                bitrate = (int)Math.Clamp(Math.Round(streamInfo.Length * 8d / durationSeconds),
+                    1d, int.MaxValue);
+
+            if (string.IsNullOrWhiteSpace(codec))
+                codec = DescribeAudioContentType(streamInfo.ContentType);
+            if (string.IsNullOrWhiteSpace(codec)) codec = "Формат не определён";
+            if (bitrate <= 0 && streamInfo.Length > 0 && durationSeconds <= 0)
+                YandexAsioDiagnostics.Write("SOURCE_BITRATE_NEEDS_DURATION", new
+                {
+                    generation, source = sourceName, stream_length = streamInfo.Length,
+                    media_duration_ms = media.Duration, supplied_duration_seconds = _durationSeconds
+                });
 
             SourceFormatDetected?.Invoke(codec, bitrate, sampleRate, channels);
             YandexAsioDiagnostics.Write("SOURCE_FORMAT_PROBED", new
@@ -617,7 +643,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 codec,
                 bitrate_kbps = bitrate / 1000d,
                 sample_rate = sampleRate,
-                channels
+                channels,
+                stream_length = streamInfo.Length,
+                content_type = streamInfo.ContentType,
+                duration_seconds = durationSeconds,
+                bitrate_source = audio.TrackType == TrackType.Audio && audio.Bitrate > 0
+                    ? "libvlc_track" : streamInfo.Length > 0 ? "content_length_average" : "unavailable"
             });
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -626,6 +657,71 @@ internal sealed class VkAsioAudioOutput : IDisposable
             YandexAsioDiagnostics.WriteException("SOURCE_FORMAT_PROBE_FAILED", ex, new { generation, source = sourceName });
         }
     }
+
+    private async Task<(long Length, string ContentType)> ProbeStreamSizeAsync(
+        string url, string referrer, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        string contentType = "";
+        try
+        {
+            using var head = new HttpRequestMessage(HttpMethod.Head, url);
+            head.Headers.Referrer = Uri.TryCreate(referrer, UriKind.Absolute, out var referer)
+                ? referer : new Uri("https://vk.com/");
+            head.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+            using var response = await _http.SendAsync(head, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            contentType = response.Content.Headers.ContentType?.MediaType ?? "";
+            long length = response.Content.Headers.ContentLength ?? 0;
+            if (length > 0) return (length, contentType);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            YandexAsioDiagnostics.Write("SOURCE_LENGTH_HEAD_FAILED", new
+            {
+                source = _streamSourceName, error = ex.GetType().Name
+            });
+        }
+
+        try
+        {
+            using var range = new HttpRequestMessage(HttpMethod.Get, url);
+            range.Headers.Referrer = Uri.TryCreate(referrer, UriKind.Absolute, out var referer)
+                ? referer : new Uri("https://vk.com/");
+            range.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+            range.Headers.Range = new RangeHeaderValue(0, 0);
+            using var response = await _http.SendAsync(range, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            contentType = response.Content.Headers.ContentType?.MediaType ?? contentType;
+            long length = response.Content.Headers.ContentRange?.Length ?? 0;
+            if (length <= 0 && response.StatusCode == HttpStatusCode.OK)
+                length = response.Content.Headers.ContentLength ?? 0;
+            return (Math.Max(0, length), contentType);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            YandexAsioDiagnostics.Write("SOURCE_LENGTH_RANGE_FAILED", new
+            {
+                source = _streamSourceName, error = ex.GetType().Name
+            });
+        }
+        return (0, contentType);
+    }
+
+    private static string DescribeAudioContentType(string? contentType) =>
+        contentType?.ToLowerInvariant() switch
+        {
+            "audio/mpeg" => "MP3",
+            "audio/aac" => "AAC",
+            "audio/flac" => "FLAC",
+            "audio/ogg" or "application/ogg" => "Ogg Audio",
+            "audio/mp4" => "MPEG-4 Audio",
+            "audio/wav" or "audio/x-wav" => "WAV",
+            _ => ""
+        };
 
     private int ConfigureLibVlcAudio(
         ref IntPtr opaque,
