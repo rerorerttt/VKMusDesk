@@ -3950,6 +3950,17 @@ public partial class MainWindow : Window
         e.Handled = true;
         try
         {
+            if (string.IsNullOrWhiteSpace(_vkCurrentStreamUrl))
+            {
+                StatusText.Text = "Сейчас нет воспроизводимого трека.";
+                return;
+            }
+
+            // The title always navigates inside the service that owns playback,
+            // even when the user has switched the visible provider tab.
+            SetActiveSection(0);
+            SelectMusicProvider(_activePlaybackProvider);
+
             bool opened = false;
             if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
             {
