@@ -4070,55 +4070,91 @@ public partial class MainWindow : Window
     private async Task<string> StartVkPlaybackWithRefreshAsync(
         VkMusicTrack track, string initialUrl, long generation)
     {
-        string playbackUrl = initialUrl;
+        var candidates = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void AddCandidate(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url) ||
+                !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                return;
+            if (seen.Add(url)) candidates.Add(url);
+        }
+
         if (_vkMusicLibrary is not null)
         {
             try
             {
-                VkMusicTrack playbackTrack = await _vkMusicLibrary.ResolvePlaybackTrackAsync(
+                IReadOnlyList<VkMusicTrack> variants = await _vkMusicLibrary.ResolvePlaybackTracksAsync(
                     track with { StreamUrl = "" }, requireFreshStream: true);
-                if (Uri.TryCreate(playbackTrack.StreamUrl, UriKind.Absolute, out Uri? playbackUri) &&
-                    (playbackUri.Scheme == Uri.UriSchemeHttps || playbackUri.Scheme == Uri.UriSchemeHttp))
-                {
-                    playbackUrl = playbackTrack.StreamUrl;
-                    VkTestLog("VK_PLAYBACK_STREAM_SELECTED kind=" +
-                        (IsAdaptiveVkStreamUrl(playbackUrl) ? "adaptive" : "direct") +
-                        " host=" + playbackUri.Host);
-                }
+                foreach (VkMusicTrack variant in variants)
+                    AddCandidate(variant.StreamUrl);
+                VkTestLog("VK_PLAYBACK_VARIANTS_RESOLVED count=" + variants.Count +
+                    " first_kind=" + (candidates.Count > 0 && IsAdaptiveVkStreamUrl(candidates[0]) ? "adaptive" : "direct"));
             }
             catch (Exception ex)
             {
-                VkTestLog("VK_PLAYBACK_ADAPTIVE_RESOLVE_FAILED type=" + ex.GetType().Name +
+                VkTestLog("VK_PLAYBACK_VARIANTS_RESOLVE_FAILED type=" + ex.GetType().Name +
                     " message=" + ex.Message);
             }
-        }
 
-        try
-        {
-            await StartVkTestPlaybackAsync(playbackUrl, generation);
-            return playbackUrl;
-        }
-        catch (Exception firstFailure) when (
-            _vkMusicLibrary is not null &&
-            !string.Equals(playbackUrl, initialUrl, StringComparison.Ordinal))
-        {
-            VkTestLog("VK_PLAYBACK_ADAPTIVE_FAILED retry=direct type=" + firstFailure.GetType().Name);
-            VkMusicTrack refreshed = await _vkMusicLibrary.ResolveTrackAsync(
-                track with { StreamUrl = "" }, requireFreshStream: true);
-            string refreshedUrl = refreshed.StreamUrl ?? "";
-            if (refreshedUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+            if (candidates.Count == 0)
             {
-                long userId = await _vkMusicLibrary.GetUserIdAsync();
-                refreshedUrl = VkAudioUrlDecoder.Decode(refreshedUrl, userId);
+                try
+                {
+                    VkMusicTrack direct = await _vkMusicLibrary.ResolveTrackAsync(
+                        track with { StreamUrl = "" }, requireFreshStream: true);
+                    string directUrl = direct.StreamUrl ?? "";
+                    if (directUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+                    {
+                        long userId = await _vkMusicLibrary.GetUserIdAsync();
+                        directUrl = VkAudioUrlDecoder.Decode(directUrl, userId);
+                    }
+                    AddCandidate(directUrl);
+                }
+                catch (Exception ex)
+                {
+                    VkTestLog("VK_PLAYBACK_DIRECT_RESOLVE_FAILED type=" + ex.GetType().Name);
+                }
             }
-            if (!Uri.TryCreate(refreshedUrl, UriKind.Absolute, out Uri? refreshedUri) ||
-                (refreshedUri.Scheme != Uri.UriSchemeHttps && refreshedUri.Scheme != Uri.UriSchemeHttp))
-                throw new InvalidOperationException("VK не вернул допустимую резервную ссылку на аудиопоток.", firstFailure);
-
-            VkTestLog("VK_PLAYBACK_DIRECT_RETRY host=" + refreshedUri.Host);
-            await StartVkTestPlaybackAsync(refreshedUrl, generation);
-            return refreshedUrl;
         }
+
+        AddCandidate(initialUrl);
+        if (candidates.Count == 0)
+            throw new InvalidOperationException("VK не вернул ни одного допустимого варианта аудиопотока.");
+
+        Exception? lastFailure = null;
+        for (int index = 0; index < candidates.Count; index++)
+        {
+            if (generation != _vkPendingTrackGeneration)
+                throw new OperationCanceledException("Выбор трека изменился во время запуска VK.");
+            string candidate = candidates[index];
+            Uri candidateUri = new(candidate);
+            try
+            {
+                VkTestLog("VK_PLAYBACK_ATTEMPT index=" + (index + 1) +
+                    " of=" + candidates.Count +
+                    " kind=" + (IsAdaptiveVkStreamUrl(candidate) ? "libvlc" : "mp3") +
+                    " host=" + candidateUri.Host);
+                await StartVkTestPlaybackAsync(candidate, generation);
+                VkTestLog("VK_PLAYBACK_STARTED index=" + (index + 1) + " host=" + candidateUri.Host);
+                return candidate;
+            }
+            catch (OperationCanceledException) when (generation != _vkPendingTrackGeneration)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastFailure = ex;
+                VkTestLog("VK_PLAYBACK_VARIANT_FAILED index=" + (index + 1) +
+                    " host=" + candidateUri.Host + " type=" + ex.GetType().Name);
+            }
+        }
+
+        throw new InvalidOperationException(
+            "VK не удалось запустить ни один из полученных вариантов аудиопотока.",
+            lastFailure);
     }
 
     private async Task PlayYandexTrackAsync(VkMusicTrack track)
