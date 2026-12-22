@@ -80,6 +80,9 @@ public partial class MainWindow : Window
     private string _youtubeResumeUrl = YouTubeUrl;
     private static readonly TimeSpan ModuleIdleTimeout = TimeSpan.FromMinutes(3);
     private double _vkPlayerPositionSeconds;
+    private bool _vkYandexClockAwaitingAdvance;
+    private long _vkYandexLastMediaTimeMs = -1;
+    private DateTime _vkYandexClockAwaitingSinceUtc;
     private bool _updatingVkPlayerUi;
     private bool _vkDownloadInProgress;
     private DispatcherTimer? _downloadFeedbackTimer;
@@ -4338,7 +4341,16 @@ public partial class MainWindow : Window
         _vkPlaybackStopped = false;
         _vkTestPaused = false;
         _vkPlayerPositionSeconds = Math.Clamp(startPositionSeconds, 0, Math.Max(0, track.Duration));
-        _vkPlaybackClock.Restart();
+        if (_vkTestPlayerOutputMode == "asio")
+        {
+            _vkYandexClockAwaitingAdvance = false;
+            _vkYandexLastMediaTimeMs = -1;
+            _vkPlaybackClock.Restart();
+        }
+        else
+        {
+            BeginYandexSystemClockResync(_vkPlayerPositionSeconds);
+        }
         _vkPlayerTimer?.Start();
         VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
             ? track.Title : track.Artist + " — " + track.Title;
@@ -4508,11 +4520,20 @@ public partial class MainWindow : Window
     private void VkPlayerSeek_MouseUp(object sender, MouseButtonEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
     private void VkPlayerSeek_KeyUp(object sender, KeyEventArgs e) => ApplyVkPlayerSeek(VkPlayerSeekSlider.Value);
 
+    private void BeginYandexSystemClockResync(double targetSeconds)
+    {
+        _vkYandexClockAwaitingAdvance = true;
+        _vkYandexLastMediaTimeMs = (long)Math.Round(Math.Max(0, targetSeconds) * 1000d);
+        _vkYandexClockAwaitingSinceUtc = DateTime.UtcNow;
+        _vkPlaybackClock.Reset();
+    }
+
     private double GetVkPlayerPositionSeconds()
     {
-        // For Yandex on the Windows/system output, use LibVLC's decoded media clock
-        // instead of the UI stopwatch. The stopwatch starts when Play() returns,
-        // which can be ahead of audible playback while the network queue is filling.
+        // LibVLC exposes the Yandex FLAC/MP4 media clock in coarse 250 ms steps.
+        // Anchor a stopwatch to each genuine media-clock advance and interpolate
+        // between samples, while holding the requested position until the decoder
+        // actually reaches it after a seek or resume.
         if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(_vkCurrentStreamUrl) &&
             _vkTestPlayerOutputMode != "asio" && _vkTestMediaPlayer is { } yandexPlayer)
@@ -4520,7 +4541,49 @@ public partial class MainWindow : Window
             try
             {
                 long mediaTime = yandexPlayer.Time;
-                if (mediaTime >= 0) return mediaTime / 1000d;
+                if (mediaTime >= 0)
+                {
+                    double reportedSeconds = mediaTime / 1000d;
+                    if (_vkTestPaused) return _vkPlayerPositionSeconds;
+
+                    if (_vkYandexClockAwaitingAdvance)
+                    {
+                        bool clockChanged = _vkYandexLastMediaTimeMs < 0 ||
+                            Math.Abs(mediaTime - _vkYandexLastMediaTimeMs) >= 5;
+                        if (clockChanged)
+                        {
+                            _vkYandexLastMediaTimeMs = mediaTime;
+                            if (Math.Abs(reportedSeconds - _vkPlayerPositionSeconds) <= 0.75)
+                            {
+                                _vkYandexClockAwaitingAdvance = false;
+                                _vkPlayerPositionSeconds = reportedSeconds;
+                                _vkPlaybackClock.Restart();
+                            }
+                            else if (DateTime.UtcNow - _vkYandexClockAwaitingSinceUtc > TimeSpan.FromSeconds(5))
+                            {
+                                VkTestLog($"YANDEX_MEDIA_CLOCK_RESYNC_TIMEOUT expected={_vkPlayerPositionSeconds.ToString("0.000", CultureInfo.InvariantCulture)} actual={reportedSeconds.ToString("0.000", CultureInfo.InvariantCulture)}");
+                                _vkYandexClockAwaitingAdvance = false;
+                                _vkPlayerPositionSeconds = reportedSeconds;
+                                _vkPlaybackClock.Restart();
+                            }
+                        }
+                        return _vkPlayerPositionSeconds;
+                    }
+
+                    if (mediaTime > _vkYandexLastMediaTimeMs)
+                    {
+                        _vkYandexLastMediaTimeMs = mediaTime;
+                        double predictedSeconds = _vkPlayerPositionSeconds +
+                            (_vkPlaybackClock.IsRunning ? _vkPlaybackClock.Elapsed.TotalSeconds : 0);
+                        if (reportedSeconds > predictedSeconds + 0.25)
+                        {
+                            _vkPlayerPositionSeconds = reportedSeconds;
+                            _vkPlaybackClock.Restart();
+                            predictedSeconds = reportedSeconds;
+                        }
+                        return Math.Max(predictedSeconds, reportedSeconds);
+                    }
+                }
             }
             catch { }
         }
@@ -4622,11 +4685,19 @@ public partial class MainWindow : Window
         if (paused)
         {
             _vkPlayerPositionSeconds = GetVkPlayerPositionSeconds();
-            _vkPlaybackClock.Reset();
+            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
+                _vkTestPlayerOutputMode != "asio")
+                BeginYandexSystemClockResync(_vkPlayerPositionSeconds);
+            else
+                _vkPlaybackClock.Reset();
         }
         else
         {
-            _vkPlaybackClock.Restart();
+            if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
+                _vkTestPlayerOutputMode != "asio")
+                BeginYandexSystemClockResync(_vkPlayerPositionSeconds);
+            else
+                _vkPlaybackClock.Restart();
             _vkPlayerTimer?.Start();
         }
         _vkTestPaused = paused;
@@ -4778,7 +4849,13 @@ public partial class MainWindow : Window
         }
         EndAudioLatencyProbeCommand("seek", targetSeconds, commandStart);
         _vkPlayerPositionSeconds = targetSeconds;
-        if (_vkTestPaused) _vkPlaybackClock.Reset(); else _vkPlaybackClock.Restart();
+        if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase) &&
+            _vkTestPlayerOutputMode != "asio")
+            BeginYandexSystemClockResync(targetSeconds);
+        else if (_vkTestPaused)
+            _vkPlaybackClock.Reset();
+        else
+            _vkPlaybackClock.Restart();
         UpdateVkPlayerUi();
     }
 
@@ -4807,6 +4884,8 @@ public partial class MainWindow : Window
         _yandexSystemSessionVolumeActive = false;
         _vkPlaybackStopped = !clearTrack;
         _vkPlaybackClock.Reset();
+        _vkYandexClockAwaitingAdvance = false;
+        _vkYandexLastMediaTimeMs = -1;
         _vkPlayerTimer?.Stop();
         _vkPlayerPositionSeconds = 0;
         if (clearTrack)
