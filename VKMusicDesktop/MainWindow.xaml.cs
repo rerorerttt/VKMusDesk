@@ -3696,8 +3696,7 @@ public partial class MainWindow : Window
         if (generation != _vkCurrentPlaybackGeneration ||
             generation != _vkPendingTrackGeneration ||
             !string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase) ||
-            _vkMusicLibrary is null || _currentVkTrack is null ||
-            _vkAudioOutputSettings.Mode == "asio")
+            _vkMusicLibrary is null || _currentVkTrack is null)
             return;
 
         if (_vkStandardRefreshAttemptGeneration == generation) return;
