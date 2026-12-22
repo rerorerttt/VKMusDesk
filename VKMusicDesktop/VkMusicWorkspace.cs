@@ -2069,6 +2069,13 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         await OpenPlaylistAsync(context);
     }
 
+    public async Task OpenCurrentTrackAlbumAsync()
+    {
+        VkMusicPlaylist? context = GetCurrentTrackContextPlaylist();
+        if (context is null || !context.IsAlbum) return;
+        await OpenPlaylistAsync(context);
+    }
+
     public async Task<bool> ToggleCurrentTrackSavedAsync()
     {
         VkMusicTrack? track = GetPlayerSaveTrack();
