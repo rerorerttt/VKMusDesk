@@ -517,7 +517,7 @@ private fun VkMusicPanel(
             }
         }
         AndroidView(
-            factory = { webView },
+            factory = { _ -> webView },
             modifier = Modifier.fillMaxWidth().height(if (connected) 1.dp else 320.dp)
         )
         if (connected) {
