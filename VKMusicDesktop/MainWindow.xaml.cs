@@ -65,6 +65,9 @@ public partial class MainWindow : Window
     private string _vkCurrentTrackArtist = "";
     private double _vkCurrentTrackDurationSeconds;
     private double _vkPlaybackVolume = 1.0;
+    private bool _useYandexSystemSessionVolume;
+    private NAudio.CoreAudioApi.MMDevice? _yandexSystemVolumeDevice;
+    private double _lastYandexSystemSessionVolume = double.NaN;
     private bool _vkPlaybackStopped;
     private bool _vkCurrentStreamFailed;
     private readonly Stopwatch _vkPlaybackClock = new();
@@ -253,6 +256,8 @@ public partial class MainWindow : Window
             ui_position_seconds = Math.Round(GetVkPlayerPositionSeconds(), 3),
             seek_slider_value = Math.Round(VkPlayerSeekSlider.Value, 4),
             volume_slider_value = Math.Round(VkPlayerVolumeSlider.Value, 4),
+            windows_session_volume = double.IsNaN(_lastYandexSystemSessionVolume)
+                ? -1 : Math.Round(_lastYandexSystemSessionVolume, 4),
             loopback_capture_available = _vuMeterCapture is not null,
             loopback_left_rms = _vuMeterCapture?.Left ?? 0,
             loopback_right_rms = _vuMeterCapture?.Right ?? 0
@@ -2483,6 +2488,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             SaveLastPlaybackSnapshot(force: true);
+            DisposeYandexSystemVolumeDevice();
             _yandexMusicWorkspace?.Dispose();
         };
     }
@@ -3811,7 +3817,17 @@ public partial class MainWindow : Window
         _vkTestMediaPlayer.Opening += (_, _) =>
             VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Playing += (_, _) =>
+        {
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
+            if (_useYandexSystemSessionVolume)
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_useYandexSystemSessionVolume &&
+                        !TrySetYandexSystemSessionVolume(_vkPlaybackVolume) &&
+                        _vkTestMediaPlayer is not null)
+                        _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
+                }));
+        };
         _vkTestMediaPlayer.Buffering += (_, e) =>
             VkTestLog($"LIBVLC_EVENT Buffering cache={e.Cache.ToString("0.0", CultureInfo.InvariantCulture)} mode=standard");
         _vkTestMediaPlayer.VolumeChanged += (_, e) =>
@@ -4095,7 +4111,11 @@ public partial class MainWindow : Window
                 Core.Initialize();
                 _vkTestLibVlc ??= new LibVLC();
                 EnsureVkTestMediaPlayer();
-                _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
+                _useYandexSystemSessionVolume = yandexMusic;
+                _vkTestMediaPlayer.Volume = _useYandexSystemSessionVolume
+                    ? 100 : (int)Math.Round(_vkPlaybackVolume * 100);
+                if (_useYandexSystemSessionVolume)
+                    TrySetYandexSystemSessionVolume(_vkPlaybackVolume);
                 media = new Media(_vkTestLibVlc, new Uri(url));
                 media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
                 // Match the last pre-latency-regression Yandex system-player configuration.
@@ -4659,6 +4679,42 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool TrySetYandexSystemSessionVolume(double linearVolume)
+    {
+        try
+        {
+            if (_yandexSystemVolumeDevice is null)
+            {
+                using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+                _yandexSystemVolumeDevice = enumerator.GetDefaultAudioEndpoint(
+                    NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Console);
+            }
+
+            // VLC 3.0's Windows MMDevice backend applies the slider's cubic taper
+            // to ISimpleAudioVolume on a background thread. Set that same per-process
+            // Windows audio session directly so queued decoded PCM does not delay
+            // the Yandex system-mode volume change.
+            float sessionVolume = (float)Math.Pow(Math.Clamp(linearVolume, 0, 1), 3);
+            var simpleVolume = _yandexSystemVolumeDevice.AudioSessionManager.SimpleAudioVolume;
+            simpleVolume.Volume = sessionVolume;
+            _lastYandexSystemSessionVolume = simpleVolume.Volume;
+            VkTestLog($"YANDEX_SESSION_VOLUME_SET slider={linearVolume.ToString("0.000", CultureInfo.InvariantCulture)} session={_lastYandexSystemSessionVolume.ToString("0.000", CultureInfo.InvariantCulture)}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            VkTestLog("YANDEX_SESSION_VOLUME_FAILED " + ex.Message);
+            return false;
+        }
+    }
+
+    private void DisposeYandexSystemVolumeDevice()
+    {
+        try { _yandexSystemVolumeDevice?.Dispose(); } catch { }
+        _yandexSystemVolumeDevice = null;
+        _lastYandexSystemSessionVolume = double.NaN;
+    }
+
     private void ApplyVkPlayerVolume(double volume)
     {
         double requestedVolume = Math.Clamp(volume, 0, 1);
@@ -4673,7 +4729,18 @@ public partial class MainWindow : Window
         if (_vkTestPlayerOutputMode == "asio")
             _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
         else if (_vkTestMediaPlayer is not null)
-            _vkTestMediaPlayer.Volume = percent;
+        {
+            if (_useYandexSystemSessionVolume)
+            {
+                _vkTestMediaPlayer.Volume = 100;
+                if (!TrySetYandexSystemSessionVolume(_vkPlaybackVolume))
+                    _vkTestMediaPlayer.Volume = percent;
+            }
+            else
+            {
+                _vkTestMediaPlayer.Volume = percent;
+            }
+        }
         EndAudioLatencyProbeCommand("volume", requestedVolume, commandStart);
     }
 
@@ -4730,6 +4797,7 @@ public partial class MainWindow : Window
         // A user stop or a track replacement must not be mistaken for natural end.
         _vkAutoAdvanceTriggered = true;
         _vkTestPaused = false;
+        _useYandexSystemSessionVolume = false;
         _vkPlaybackStopped = !clearTrack;
         _vkPlaybackClock.Reset();
         _vkPlayerTimer?.Stop();
