@@ -218,7 +218,7 @@ class VkMusicApi(private val webView: WebView) {
                         title.isNotBlank() && artist.isNotBlank() &&
                         (node.has("duration") || node.has("url"))) {
                         val album = node.optJSONObject("album")
-                        val cover = album?.optString("thumb")?.ifBlank { album.optString("cover_url") }
+                        val cover = album?.optString("thumb")?.ifBlank { album?.optString("cover_url").orEmpty() }
                             ?: node.optString("cover_url")
                         val track = VkTrack(
                             id, owner, title, artist, node.optDouble("duration", 0.0),

@@ -119,6 +119,8 @@ class MainActivity : ComponentActivity() {
         yandexSdk = YandexAuthSdk(this, YandexAuthOptions(this, true, 0))
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
+            settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+            settings.useWideViewPort = true
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
