@@ -4542,24 +4542,29 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         {
             var source = e.OriginalSource as DependencyObject;
 
-            // The player controls keep their own mouse input. Every other
-            // click in fullscreen has exactly one outcome: leave fullscreen.
+            // Player controls must remain interactive in both preview modes.
+            if (IsWithinVisualTree(source, _playerPanel)) return;
+
+            // Every click outside the artwork is consumed by the overlay.
+            // This prevents the original click from reaching a track row underneath.
             if (_coverPreviewFullScreen)
             {
-                if (IsWithinVisualTree(source, _playerPanel)) return;
-
                 ExitCoverFullScreen();
                 e.Handled = true;
                 return;
             }
 
-            // In the normal preview, only clicking the artwork enters fullscreen.
-            // The dimmed background and close button retain their existing behavior.
+            // Let the dedicated close button execute its Click handler.
+            if (_coverPreviewCloseButton is not null &&
+                IsWithinVisualTree(source, _coverPreviewCloseButton))
+                return;
+
             if (IsWithinVisualTree(source, _coverPreviewFrame!))
-            {
                 EnterCoverFullScreen();
-                e.Handled = true;
-            }
+            else
+                CloseCoverPreview();
+
+            e.Handled = true;
         };
         overlay.KeyDown += (_, e) =>
         {
