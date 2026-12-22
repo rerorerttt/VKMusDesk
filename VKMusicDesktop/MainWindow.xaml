@@ -375,10 +375,11 @@
                     <Button Background="Transparent" BorderThickness="0" Padding="0"
                             HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
                             Cursor="Hand" Focusable="False"
-                            ToolTip="Открыть альбом или плейлист текущего трека в VK или Яндекс Музыке"
-                            Click="VkTestNowPlaying_MouseLeftButtonUp">
+                            ToolTip="Открыть альбом или плейлист текущего трека в VK или Яндекс Музыке">
                         <TextBlock x:Name="VkTestNowPlaying" Text="Выберите трек в VK" FontSize="14"
-                                   FontWeight="SemiBold" Foreground="#F5F5F5" TextTrimming="CharacterEllipsis"/>
+                                   FontWeight="SemiBold" Foreground="#F5F5F5" TextTrimming="CharacterEllipsis"
+                                   Cursor="Hand"
+                                   PreviewMouseLeftButtonUp="VkTestNowPlaying_MouseLeftButtonUp"/>
                     </Button>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
                         <TextBlock x:Name="VkTestFormatInfo" Text="MP3 · ожидание трека" FontSize="10"
