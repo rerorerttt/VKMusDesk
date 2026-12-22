@@ -775,7 +775,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         byte[] source, int offset, int bytes, int sourceChannels, float volume)
     {
         if (sourceChannels is not (1 or 2))
-            throw new NotSupportedException("Only mono and stereo VK MP3 streams are supported.");
+            throw new NotSupportedException("Only mono and stereo PCM streams are supported.");
 
         int samples = bytes / sizeof(short);
         int frames = samples / sourceChannels;
@@ -930,7 +930,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     private async Task WriterLoop(NamedPipeClientStream pipe, ChannelReader<Packet> packets, int generation)
     {
         bool isYandex = string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal);
-        bool isPcmProvider = isYandex;
+        bool isPcmProvider = true; // Both VK and Yandex now enter this writer as LibVLC S16N PCM.
         bool firstYandexPacketLogged = false;
         long nextYandexReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
         try
@@ -973,7 +973,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
                     if (packet.Data is null || packet.Generation == Volatile.Read(ref _generation))
                     {
                         byte[]? outputData = packet.Data;
-                        if (isYandex && packet.IsPcm16 && outputData is not null)
+                        if (packet.IsPcm16 && outputData is not null)
                             outputData = ConvertPcm16ToStereoFloat(outputData, 0, outputData.Length, 2, 1f);
                         if (isPcmProvider && outputData is not null)
                             ReportAudioLevels(outputData);
