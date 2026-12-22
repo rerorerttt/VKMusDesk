@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
+class YandexAuthenticationExpiredException : IllegalStateException("Сессия Яндекс Музыки истекла. Войдите в аккаунт повторно.")
+
 data class YandexTrack(val id: String, val albumId: String, val title: String, val artist: String, val durationMs: Long, val coverUrl: String)
 data class YandexStream(val url: String, val codec: String, val bitrateKbps: Int)
 data class YandexCollectionItem(val id: String, val ownerId: String, val title: String, val artist: String, val coverUrl: String, val trackCount: Int, val isAlbum: Boolean, val isSaved: Boolean, val isOwned: Boolean)
@@ -132,6 +134,7 @@ class YandexMusicApi(private val token: String) {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream.bufferedReader().use { it.readText() }
+            if (status == HttpURLConnection.HTTP_UNAUTHORIZED) throw YandexAuthenticationExpiredException()
             val json = JSONObject(responseText)
             check(status in 200..299) { "Яндекс API HTTP $status: " + json.optJSONObject("error")?.optString("message", responseText.take(240)) }
             val apiError = json.optJSONObject("error")
