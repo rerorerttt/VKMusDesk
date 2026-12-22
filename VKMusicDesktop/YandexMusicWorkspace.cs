@@ -72,6 +72,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private RowDefinition? _coverPreviewHeaderRow;
     private DispatcherTimer? _coverPreviewTimer;
     private bool _coverPreviewFullScreen;
+    private bool _coverPreviewPointerDown;
+    private bool _coverPreviewPointerDownOnFrame;
     private double _coverPreviewPreviousScrollOffset;
     private readonly TextBlock _nowPlaying = new();
     private readonly TextBlock _artist = new();
@@ -5339,13 +5341,6 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         layout.Children.Add(_coverPreviewTopHitArea);
 
         _coverPreviewDim = new Border { Background = Brush("#E6000000") };
-        _coverPreviewDim.MouseDown += (_, e) =>
-        {
-            if (!ReferenceEquals(e.OriginalSource, _coverPreviewDim)) return;
-            if (_coverPreviewFullScreen) ExitCoverFullScreen();
-            else CloseCoverPreview();
-            e.Handled = true;
-        };
         Grid.SetRow(_coverPreviewDim, 1);
         layout.Children.Add(_coverPreviewDim);
 
@@ -5398,12 +5393,17 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // Intercept the press before changing overlay visibility or restoring
         // the underlying ScrollViewer. Closing synchronously here would re-enable
         // hit testing while the same routed mouse event is still travelling.
+        // Treat the cover interaction as one complete mouse click. Never close
+        // on mouse-down: the matching mouse-up could otherwise reach a track row
+        // after the overlay has disappeared and start playback.
         root.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,
             new MouseButtonEventHandler((_, e) =>
             {
                 if (_coverPreviewOverlay?.Visibility != Visibility.Visible) return;
                 var source = e.OriginalSource as DependencyObject;
 
+                // Keep the audio controls, VU/header area and the explicit close
+                // button interactive. Every other press belongs to the cover layer.
                 if (IsWithinVisualTree(source, _playerPanel) ||
                     (_coverPreviewHeaderPanel is not null &&
                      IsWithinVisualTree(source, _coverPreviewHeaderPanel)))
@@ -5414,16 +5414,38 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     IsWithinVisualTree(source, _coverPreviewCloseButton))
                     return;
 
-                // Consume the original press before any operation can restore
-                // hit testing on the track list underneath this overlay.
                 e.Handled = true;
+                _coverPreviewPointerDown = true;
+                _coverPreviewPointerDownOnFrame = !_coverPreviewFullScreen &&
+                    _coverPreviewFrame is not null &&
+                    IsWithinVisualTree(source, _coverPreviewFrame);
+            }), true);
 
-                if (_coverPreviewFullScreen)
+        root.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,
+            new MouseButtonEventHandler((_, e) =>
+            {
+                if (_coverPreviewOverlay?.Visibility != Visibility.Visible ||
+                    !_coverPreviewPointerDown)
+                    return;
+
+                var source = e.OriginalSource as DependencyObject;
+                bool wasFullScreen = _coverPreviewFullScreen;
+                bool completedOnFrame = _coverPreviewPointerDownOnFrame &&
+                    _coverPreviewFrame is not null &&
+                    IsWithinVisualTree(source, _coverPreviewFrame);
+
+                // Consume mouse-up before closing/restoring the underlying page.
+                // The track row therefore never receives either half of this click.
+                e.Handled = true;
+                _coverPreviewPointerDown = false;
+                _coverPreviewPointerDownOnFrame = false;
+
+                if (wasFullScreen)
                     ExitCoverFullScreen();
-                else if (IsWithinVisualTree(source, _coverPreviewFrame!))
+                else if (completedOnFrame)
                     EnterCoverFullScreen();
                 else
-                    Dispatcher.BeginInvoke(new Action(CloseCoverPreview), DispatcherPriority.Input);
+                    CloseCoverPreview();
             }), true);
         overlay.KeyDown += (_, e) =>
         {
@@ -5650,6 +5672,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // activate any track row while the overlay is being closed.
         _pageContent.IsHitTestVisible = false;
         _scrollViewer.IsHitTestVisible = false;
+        _coverPreviewPointerDown = false;
+        _coverPreviewPointerDownOnFrame = false;
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
     }
@@ -5659,6 +5683,8 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         if (_coverPreviewOverlay is null || _coverPreviewImage is null) return;
         ExitCoverFullScreen();
         _coverPreviewTimer?.Stop();
+        _coverPreviewPointerDown = false;
+        _coverPreviewPointerDownOnFrame = false;
         _coverPreviewOverlay.Visibility = Visibility.Collapsed;
         _pageContent.IsHitTestVisible = true;
         _scrollViewer.IsHitTestVisible = true;
