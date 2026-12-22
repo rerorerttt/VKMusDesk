@@ -5359,29 +5359,33 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         layout.Children.Add(close);
 
         overlay.Child = layout;
-        overlay.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            var source = e.OriginalSource as DependencyObject;
-
-            // The player controls keep their own mouse input. Every other
-            // click in fullscreen has exactly one outcome: leave fullscreen.
-            if (_coverPreviewFullScreen)
+        // Intercept clicks at the workspace root so an uncovered or transparent
+        // area can never pass the original click through to a track row.
+        root.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler((_, e) =>
             {
-                if (IsWithinVisualTree(source, _playerPanel)) return;
+                if (_coverPreviewOverlay?.Visibility != Visibility.Visible) return;
+                var source = e.OriginalSource as DependencyObject;
 
-                ExitCoverFullScreen();
-                e.Handled = true;
-                return;
-            }
+                if (IsWithinVisualTree(source, _playerPanel) ||
+                    (_coverPreviewHeaderPanel is not null &&
+                     IsWithinVisualTree(source, _coverPreviewHeaderPanel)))
+                    return;
 
-            // In the normal preview, only clicking the artwork enters fullscreen.
-            // The dimmed background and close button retain their existing behavior.
-            if (IsWithinVisualTree(source, _coverPreviewFrame!))
-            {
-                EnterCoverFullScreen();
+                if (!_coverPreviewFullScreen &&
+                    _coverPreviewCloseButton is not null &&
+                    IsWithinVisualTree(source, _coverPreviewCloseButton))
+                    return;
+
+                if (_coverPreviewFullScreen)
+                    ExitCoverFullScreen();
+                else if (IsWithinVisualTree(source, _coverPreviewFrame!))
+                    EnterCoverFullScreen();
+                else
+                    CloseCoverPreview();
+
                 e.Handled = true;
-            }
-        };
+            }), true);
         overlay.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
