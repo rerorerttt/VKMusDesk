@@ -599,7 +599,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
             await media.Parse(MediaParseOptions.ParseNetwork, 8000).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
-            if (audio is null) return;
+            // MediaTrack is a value type in this LibVLCSharp version; an absent
+            // audio track is represented by the default value, not null.
+            if (audio.TrackType != TrackType.Audio) return;
 
             int bitrate = audio.Bitrate > int.MaxValue ? int.MaxValue : (int)audio.Bitrate;
             int sampleRate = audio.Data.Audio.Rate > int.MaxValue ? int.MaxValue : (int)audio.Data.Audio.Rate;
@@ -608,7 +610,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
             if (string.IsNullOrWhiteSpace(codec)) codec = "Неизвестный кодек";
 
             SourceFormatDetected?.Invoke(codec, bitrate, sampleRate, channels);
-            Diagnostic("SOURCE_FORMAT_PROBED", new
+            YandexAsioDiagnostics.Write("SOURCE_FORMAT_PROBED", new
             {
                 generation,
                 source = sourceName,
@@ -621,7 +623,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            DiagnosticException("SOURCE_FORMAT_PROBE_FAILED", ex, new { generation, source = sourceName });
+            YandexAsioDiagnostics.WriteException("SOURCE_FORMAT_PROBE_FAILED", ex, new { generation, source = sourceName });
         }
     }
 
