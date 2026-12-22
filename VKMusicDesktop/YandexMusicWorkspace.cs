@@ -2235,12 +2235,11 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         string ownerId;
         if (isYandex)
         {
-            if (!string.IsNullOrWhiteSpace(track.ContextOwnerId) &&
-                !string.Equals(track.ContextOwnerId, "yandex", StringComparison.Ordinal))
-                return null;
-            // Yandex playlist/album context IDs are service-scoped; older
-            // playlist responses may omit the owner field entirely.
-            ownerId = "yandex";
+            // Album parser uses the marker "yandex"; playlists need their real
+            // owner UID for /users/{uid}/playlists/{kind}. An empty UID is valid
+            // for the current-user /playlist/{kind} endpoint.
+            ownerId = string.Equals(track.ContextOwnerId, "yandex", StringComparison.Ordinal)
+                ? "" : track.ContextOwnerId;
         }
         else
         {
@@ -4609,7 +4608,9 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 .Select(track => track with
                 {
                     ContextId = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.Id : track.ContextId,
-                    ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? "yandex" : track.ContextOwnerId,
+                    // Keep the real Yandex playlist owner UID. The literal
+                    // "yandex" is only an album metadata marker, not a playlist UID.
+                    ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? playlist.OwnerId : track.ContextOwnerId,
                     ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? playlist.Title : track.ContextTitle,
                     ContextAccessKey = string.IsNullOrWhiteSpace(track.ContextAccessKey) ? playlist.AccessKey : track.ContextAccessKey,
                     ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? playlist.IsAlbum : track.ContextIsAlbum,
