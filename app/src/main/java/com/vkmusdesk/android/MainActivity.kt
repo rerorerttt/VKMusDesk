@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
     private val vkTracks = mutableStateListOf<VkTrack>()
     private var vkQueueJob: Job? = null
     private val yandexTracks = mutableStateListOf<YandexTrack>()
+    private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
+    private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
     private val yandexLoginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         try {
             val authToken = yandexSdk.extractToken(result.resultCode, result.data)
@@ -184,6 +186,12 @@ class MainActivity : ComponentActivity() {
                 },
                 onYandexSearch = { searchYandex(it) },
                 onPlayYandexTrack = { playYandexTrack(it) },
+                yandexCollection = yandexCollection,
+                yandexOpenedCollection = yandexOpenedCollection,
+                onLoadYandexMyTracks = { loadYandexMyTracks() },
+                onLoadYandexCollection = { loadYandexCollection() },
+                onOpenYandexCollection = { openYandexCollection(it) },
+                onBackYandexCollection = { yandexOpenedCollection = null },
                 vkConnected = vkConnected,
                 vkTracks = vkTracks,
                 vkError = vkError,
@@ -280,6 +288,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun loadYandexMyTracks() {
+        val api = yandexApi
+        if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
+        yandexLoading = true
+        yandexError = ""
+        yandexOpenedCollection = null
+        lifecycleScope.launch {
+            try {
+                val tracks = api.getMyTracks()
+                yandexTracks.clear()
+                yandexTracks.addAll(tracks)
+                if (tracks.isEmpty()) yandexError = "В «Мне нравится» пока нет треков."
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Не удалось загрузить «Мне нравится»."
+            } finally { yandexLoading = false }
+        }
+    }
+
+    private fun loadYandexCollection() {
+        val api = yandexApi
+        if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
+        yandexLoading = true
+        yandexError = ""
+        yandexOpenedCollection = null
+        lifecycleScope.launch {
+            try {
+                val items = api.getMyAlbumsAndPlaylists()
+                yandexCollection.clear()
+                yandexCollection.addAll(items)
+                if (items.isEmpty()) yandexError = "Яндекс не вернул альбомы и плейлисты."
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Не удалось загрузить коллекцию Яндекса."
+            } finally { yandexLoading = false }
+        }
+    }
+
+    private fun openYandexCollection(item: YandexCollectionItem) {
+        val api = yandexApi
+        if (api == null) return
+        yandexLoading = true
+        yandexError = ""
+        lifecycleScope.launch {
+            try {
+                val tracks = api.getCollectionTracks(item)
+                yandexTracks.clear()
+                yandexTracks.addAll(tracks)
+                yandexOpenedCollection = item
+                if (tracks.isEmpty()) yandexError = "В этом разделе нет доступных треков."
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Не удалось открыть коллекцию."
+            } finally { yandexLoading = false }
+        }
+    }
+
     private fun searchYandex(query: String) {
         val api = yandexApi
         if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
@@ -370,6 +432,12 @@ private fun MusDeskApp(
     yandexTracks: List<YandexTrack>,
     yandexError: String,
     yandexLoading: Boolean,
+    yandexCollection: List<YandexCollectionItem>,
+    yandexOpenedCollection: YandexCollectionItem?,
+    onLoadYandexMyTracks: () -> Unit,
+    onLoadYandexCollection: () -> Unit,
+    onOpenYandexCollection: (YandexCollectionItem) -> Unit,
+    onBackYandexCollection: () -> Unit,
     onYandexLogin: () -> Unit,
     onYandexLogout: () -> Unit,
     onYandexSearch: (String) -> Unit,
@@ -451,6 +519,12 @@ private fun MusDeskApp(
                                     tracks = yandexTracks,
                                     error = yandexError,
                                     loading = yandexLoading,
+                                    collection = yandexCollection,
+                                    openedCollection = yandexOpenedCollection,
+                                    onLoadMyTracks = onLoadYandexMyTracks,
+                                    onLoadCollection = onLoadYandexCollection,
+                                    onOpenCollection = onOpenYandexCollection,
+                                    onBackCollection = onBackYandexCollection,
                                     onLogin = onYandexLogin,
                                     onLogout = onYandexLogout,
                                     onSearch = onYandexSearch,
@@ -561,12 +635,20 @@ private fun YandexMusicPanel(
     tracks: List<YandexTrack>,
     error: String,
     loading: Boolean,
+    collection: List<YandexCollectionItem>,
+    openedCollection: YandexCollectionItem?,
+    onLoadMyTracks: () -> Unit,
+    onLoadCollection: () -> Unit,
+    onOpenCollection: (YandexCollectionItem) -> Unit,
+    onBackCollection: () -> Unit,
     onLogin: () -> Unit,
     onLogout: () -> Unit,
     onSearch: (String) -> Unit,
     onPlay: (YandexTrack) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var section by remember { mutableStateOf("Поиск") }
+    var collectionFilter by remember { mutableStateOf("Альбомы") }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -577,7 +659,25 @@ private fun YandexMusicPanel(
             if (connected) Button(onClick = onLogout) { Text("Выйти") }
             else Button(onClick = onLogin) { Text("Войти") }
         }
-        if (connected) {
+        if (!connected) {
+            Text("Вход выполняется через официальный Yandex Auth SDK. Токен хранится в Android Keystore.",
+                color = Color(0xFF9DA4B2), fontSize = 12.sp)
+            return
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Поиск", "Мне нравится", "Коллекция").forEach { tab ->
+                Surface(
+                    color = if (section == tab) Color(0xFF303A54) else Color(0xFF1B1E24),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.clickable {
+                        section = tab
+                        if (tab == "Мне нравится") onLoadMyTracks()
+                        if (tab == "Коллекция") onLoadCollection()
+                    }
+                ) { Text(tab, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White, fontSize = 12.sp) }
+            }
+        }
+        if (section == "Поиск") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.OutlinedTextField(
                     value = query, onValueChange = { query = it },
@@ -587,8 +687,48 @@ private fun YandexMusicPanel(
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
             }
-            if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
-            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
+        } else if (section == "Коллекция") {
+            if (openedCollection != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBackCollection) { Icon(Icons.Default.Menu, contentDescription = "Назад") }
+                    Column(Modifier.weight(1f)) {
+                        Text(openedCollection.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(openedCollection.artist, color = Color(0xFF9297A3), fontSize = 11.sp)
+                    }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Альбомы", "Плейлисты").forEach { filter ->
+                        Surface(
+                            color = if (collectionFilter == filter) Color(0xFF303A54) else Color(0xFF1B1E24),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.clickable { collectionFilter = filter }
+                        ) { Text(filter, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = Color.White, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+        if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
+        if (section == "Коллекция" && openedCollection == null) {
+            val visibleItems = collection.filter { it.isAlbum == (collectionFilter == "Альбомы") }
+            LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(visibleItems) { _, item ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpenCollection(item) }.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.artist.ifBlank { if (item.isAlbum) "Альбом" else "Плейлист" },
+                                color = Color(0xFF9297A3), fontSize = 12.sp)
+                        }
+                        Text(item.trackCount.toString(), color = Color(0xFF9297A3), fontSize = 11.sp)
+                    }
+                    Divider(color = Color(0xFF292C33))
+                }
+            }
+        } else {
             LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(tracks) { _, track ->
                     Row(
@@ -604,9 +744,6 @@ private fun YandexMusicPanel(
                     Divider(color = Color(0xFF292C33))
                 }
             }
-        } else {
-            Text("Вход выполняется через официальный Yandex Auth SDK. Токен хранится в Android Keystore.",
-                color = Color(0xFF9DA4B2), fontSize = 12.sp)
         }
     }
 }
