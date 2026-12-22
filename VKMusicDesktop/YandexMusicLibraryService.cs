@@ -1905,26 +1905,40 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 break;
         }
 
-        return results;
+        return results.Where(album =>
+                string.IsNullOrWhiteSpace(artistQuery) ||
+                string.IsNullOrWhiteSpace(album.Artist) ||
+                MatchesAllSearchTerms(album.Artist, artistQuery))
+            .Take(limit).ToArray();
+    }
+
+    private static bool MatchesAllSearchTerms(string text, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return true;
+        string normalizedText = (text ?? "").Normalize(NormalizationForm.FormKC);
+        string[] terms = query.Normalize(NormalizationForm.FormKC)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return terms.Length > 0 && terms.All(term =>
+            normalizedText.Contains(term, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default, string filters = "")
     {
-        var items = await GetMyPlaylistsAsync(0, 200, cancellationToken, filters);
-        return string.IsNullOrWhiteSpace(query) ? items : items.Where(p => p.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        // Search the combined personal collection, not the global album catalogue.
+        var items = await GetMyAlbumsAsync(0, 1000, cancellationToken);
+        return string.IsNullOrWhiteSpace(query)
+            ? items
+            : items.Where(item => MatchesAllSearchTerms(item.Title + " " + item.Artist, query)).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsPreviewAsync(string query, int count = 6, CancellationToken cancellationToken = default)
     {
-        var playlists = await SearchMyPlaylistsAsync(query, 2, cancellationToken);
-        var albums = await SearchAlbumsAsync(query, count, cancellationToken);
-        return playlists.Concat(albums)
-            .GroupBy(p => (p.OwnerId, p.Id, p.IsAlbum))
-            .Select(g => g.First()).Take(count).ToArray();
+        var items = await SearchMyPlaylistsAsync(query, cancellationToken: cancellationToken);
+        return items.Take(Math.Clamp(count, 1, 200)).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> SearchMyPlaylistsAndAlbumsAsync(string query, int maximumPages = 50, CancellationToken cancellationToken = default) =>
-        await SearchMyPlaylistsAndAlbumsPreviewAsync(query, 200, cancellationToken);
+        await SearchMyPlaylistsAsync(query, maximumPages, cancellationToken);
 
     public async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(string query, int count = 12, CancellationToken cancellationToken = default)
     {
@@ -1934,8 +1948,41 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 
     public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(string artistId, string artistName, string context = "", int count = 500, CancellationToken cancellationToken = default)
     {
-        using JsonDocument doc = await SendAsync(HttpMethod.Get, $"/artists/{Uri.EscapeDataString(artistId)}/albums", ct: cancellationToken);
-        return ParsePlaylists(GetResult(doc.RootElement), true).Take(Math.Clamp(count, 1, 500)).ToArray();
+        int limit = Math.Clamp(count, 1, 500);
+        string directError = "";
+        try
+        {
+            using JsonDocument doc = await SendAsync(HttpMethod.Get,
+                $"/artists/{Uri.EscapeDataString(artistId)}/albums", ct: cancellationToken);
+            IReadOnlyList<VkMusicPlaylist> direct = ParsePlaylists(GetResult(doc.RootElement), true);
+            if (direct.Count > 0) return direct.Take(limit).ToArray();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            directError = ex.Message;
+            Diagnostic("ARTIST_ALBUMS_ENDPOINT_FAILED", "/artists/{id}/albums", new
+            {
+                artist_id = artistId, artist_name = artistName, error = directError
+            });
+        }
+
+        try
+        {
+            IReadOnlyList<VkMusicPlaylist> fallback = await SearchAlbumsAsync(
+                artistName, limit, cancellationToken, artistQuery: artistName);
+            if (fallback.Count > 0 || string.IsNullOrWhiteSpace(directError)) return fallback;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception fallbackError)
+        {
+            throw new InvalidOperationException(
+                $"Не удалось загрузить альбомы исполнителя «{artistName}». Прямой запрос: {directError}. Поиск по имени: {fallbackError.Message}",
+                fallbackError);
+        }
+
+        throw new InvalidOperationException(
+            $"Яндекс не вернул альбомы исполнителя «{artistName}». Ответ каталога: {directError}");
     }
 
     public async Task<IReadOnlyList<VkMusicArtistMix>> GetArtistMixesAsync(CancellationToken cancellationToken = default)
