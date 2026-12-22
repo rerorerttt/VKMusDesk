@@ -1946,43 +1946,106 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         return ParseArtists(GetResult(doc.RootElement)).Take(Math.Clamp(count, 1, 100)).ToArray();
     }
 
-    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(string artistId, string artistName, string context = "", int count = 500, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(string artistId, string artistName, string context = "", int count = 2000, CancellationToken cancellationToken = default)
     {
-        int limit = Math.Clamp(count, 1, 500);
-        string directError = "";
-        try
+        int limit = Math.Clamp(count, 1, 2000);
+        var results = new List<VkMusicPlaylist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var endpointErrors = new List<string>();
+
+        // Yandex exposes an artist's releases, featured appearances and full
+        // discography through separate resources. The legacy /albums route is
+        // not the catalogue endpoint and can return an incomplete/empty set.
+        foreach (string endpoint in new[] { "direct-albums", "also-albums", "discography-albums" })
         {
-            using JsonDocument doc = await SendAsync(HttpMethod.Get,
-                $"/artists/{Uri.EscapeDataString(artistId)}/albums", ct: cancellationToken);
-            IReadOnlyList<VkMusicPlaylist> direct = ParsePlaylists(GetResult(doc.RootElement), true);
-            if (direct.Count > 0) return direct.Take(limit).ToArray();
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            directError = ex.Message;
-            Diagnostic("ARTIST_ALBUMS_ENDPOINT_FAILED", "/artists/{id}/albums", new
+            try
             {
-                artist_id = artistId, artist_name = artistName, error = directError
+                IReadOnlyList<VkMusicPlaylist> pageItems = await GetArtistAlbumPagesAsync(
+                    artistId, endpoint, limit - results.Count, cancellationToken);
+                foreach (VkMusicPlaylist album in pageItems)
+                {
+                    if (results.Count >= limit) break;
+                    if (seen.Add(album.Id)) results.Add(album);
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                endpointErrors.Add(endpoint + ": " + ex.Message);
+                Diagnostic("ARTIST_ALBUMS_ENDPOINT_FAILED", "/artists/{id}/" + endpoint, new
+                {
+                    artist_id = artistId, artist_name = artistName, error = ex.Message
+                });
+            }
+            if (results.Count >= limit) break;
+        }
+
+        if (results.Count > 0)
+        {
+            Diagnostic("ARTIST_ALBUMS_COMPLETE", "/artists/{id}/direct-albums", new
+            {
+                artist_id = artistId, artist_name = artistName, albums = results.Count,
+                endpoints = new[] { "direct-albums", "also-albums", "discography-albums" },
+                endpoint_errors = endpointErrors
             });
+            return results;
         }
 
         try
         {
             IReadOnlyList<VkMusicPlaylist> fallback = await SearchAlbumsAsync(
                 artistName, limit, cancellationToken, artistQuery: artistName);
-            if (fallback.Count > 0 || string.IsNullOrWhiteSpace(directError)) return fallback;
+            if (fallback.Count > 0) return fallback;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception fallbackError)
         {
-            throw new InvalidOperationException(
-                $"Не удалось загрузить альбомы исполнителя «{artistName}». Прямой запрос: {directError}. Поиск по имени: {fallbackError.Message}",
-                fallbackError);
+            endpointErrors.Add("поиск по имени: " + fallbackError.Message);
         }
 
         throw new InvalidOperationException(
-            $"Яндекс не вернул альбомы исполнителя «{artistName}». Ответ каталога: {directError}");
+            $"Не удалось загрузить альбомы исполнителя «{artistName}». " +
+            (endpointErrors.Count == 0 ? "Яндекс не вернул альбомы." : string.Join(" | ", endpointErrors)));
+    }
+
+    private async Task<IReadOnlyList<VkMusicPlaylist>> GetArtistAlbumPagesAsync(
+        string artistId, string endpoint, int remaining, CancellationToken cancellationToken)
+    {
+        var albums = new List<VkMusicPlaylist>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int page = 0;
+        int total = int.MaxValue;
+        const int pageSize = 100;
+
+        while (albums.Count < remaining && page < 100 && albums.Count < total)
+        {
+            string path = $"/artists/{Uri.EscapeDataString(artistId)}/{endpoint}" +
+                $"?page={page}&page-size={pageSize}&sort-by=year";
+            using JsonDocument doc = await SendAsync(HttpMethod.Get, path, ct: cancellationToken);
+            JsonElement result = GetResult(doc.RootElement);
+            IReadOnlyList<VkMusicPlaylist> pageItems = ParsePlaylists(result, true);
+            if (pageItems.Count == 0) break;
+
+            foreach (VkMusicPlaylist album in pageItems)
+                if (seen.Add(album.Id)) albums.Add(album);
+
+            if (result.ValueKind == JsonValueKind.Object &&
+                result.TryGetProperty("pager", out JsonElement pager) &&
+                pager.ValueKind == JsonValueKind.Object)
+            {
+                int.TryParse(FindDirect(pager, "total"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out total);
+                if (total <= 0) total = albums.Count;
+            }
+            else if (pageItems.Count < pageSize)
+            {
+                break;
+            }
+
+            page++;
+        }
+
+        return albums.Take(Math.Max(0, remaining)).ToArray();
     }
 
     public async Task<IReadOnlyList<VkMusicArtistMix>> GetArtistMixesAsync(CancellationToken cancellationToken = default)
@@ -2130,7 +2193,17 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         else if (!Uri.TryCreate(cover, UriKind.Absolute, out Uri? uri) ||
                  (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             cover = "https://" + cover.TrimStart('/');
-        return cover.Replace("%%", size, StringComparison.Ordinal);
+
+        cover = cover.Replace("%%", size, StringComparison.Ordinal);
+        if (string.Equals(size, "orig", StringComparison.OrdinalIgnoreCase))
+        {
+            // Some API payloads already contain a resized URL instead of the
+            // usual %% template. Upgrade that path segment as well, otherwise
+            // the large preview silently downloads the 400x400 thumbnail.
+            cover = Regex.Replace(cover, @"/\\d{2,4}x\\d{2,4}(?=/|[?#]|$)",
+                "/orig", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+        return cover;
     }
 
     // Yandex album responses are inconsistent: some expose coverUri directly,
@@ -2204,11 +2277,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     string title = FindDirect(album, "title");
                     if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || !seen.Add(id))
                         continue;
-                    string cover = FindDirect(album, "coverUri", "ogImage");
-                    if (string.IsNullOrWhiteSpace(cover) &&
-                        album.TryGetProperty("cover", out JsonElement coverObject) &&
-                        coverObject.ValueKind == JsonValueKind.Object)
-                        cover = FindDirect(coverObject, "uri");
+                    string cover = FindYandexCoverUri(album);
                     string fullCover = NormalizeYandexCover(cover, "orig");
                     cover = NormalizeYandexCover(cover);
                     string artist = "";
@@ -2304,14 +2373,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 string owner = FindDirect(current, "uid", "ownerId", "userId");
                 if (string.IsNullOrWhiteSpace(owner) && current.TryGetProperty("owner", out JsonElement ownerObject))
                     owner = FindDirect(ownerObject, "uid", "id");
-                string cover = FindDirect(current, "coverUri", "ogImage");
-                if (string.IsNullOrWhiteSpace(cover) && current.TryGetProperty("cover", out JsonElement coverObject) && coverObject.ValueKind == JsonValueKind.Object)
-                {
-                    cover = FindDirect(coverObject, "uri");
-                    if (string.IsNullOrWhiteSpace(cover) && coverObject.TryGetProperty("itemsUri", out JsonElement coverItems) &&
-                        coverItems.ValueKind == JsonValueKind.Array && coverItems.GetArrayLength() > 0)
-                        cover = coverItems[0].ToString();
-                }
+                string cover = FindYandexCoverUri(current);
                 string fullCover = NormalizeYandexCover(cover, "orig");
                 cover = NormalizeYandexCover(cover);
                 int.TryParse(FindDirect(current, "trackCount", "tracksCount", "track_count", "tracks_count"),
