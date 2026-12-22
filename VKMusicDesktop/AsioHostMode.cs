@@ -32,7 +32,7 @@ internal static class AsioHostMode
             using var writer = new BinaryWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true);
             int rate = reader.ReadInt32();
             int channels = reader.ReadInt32();
-            if (rate < 8000 || rate > 384000 || channels != 2)
+            if (rate < 8000 || rate > 768000 || channels != 2)
                 throw new InvalidDataException($"Unsupported PCM format: {rate} Hz, {channels} channels.");
             var format = WaveFormat.CreateIeeeFloatWaveFormat(rate, channels);
             var buffer = new BufferedWaveProvider(format)
