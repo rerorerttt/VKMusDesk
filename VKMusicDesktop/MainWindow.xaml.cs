@@ -915,6 +915,7 @@ public partial class MainWindow : Window
     const generation = ++selectionGeneration;
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
       ids: info.ids, generation, title: info.title, artist: info.artist, duration: info.duration || 0,
+      accessKey: info.accessKey || '',
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
       ownerId: info.ownerId
     }));
@@ -3446,6 +3447,8 @@ public partial class MainWindow : Window
             using var document = JsonDocument.Parse(payload);
             var root = document.RootElement;
             string ids = root.GetProperty("ids").GetString() ?? "";
+            string accessKey = root.TryGetProperty("accessKey", out var accessKeyElement)
+                ? accessKeyElement.GetString() ?? "" : "";
             if (string.IsNullOrWhiteSpace(ids))
                 throw new InvalidOperationException("VK не передал ID выбранного трека.");
 
@@ -3498,7 +3501,7 @@ public partial class MainWindow : Window
                     string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle,
                     string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist,
                     durationSeconds,
-                    AccessKey: trackIdentity.Length > 2 ? trackIdentity[2] : "",
+                    AccessKey: accessKey,
                     StreamUrl: streamUrl);
                 streamUrl = await StartVkPlaybackWithRefreshAsync(capturedTrack, streamUrl, generation);
                 if (generation != _vkPendingTrackGeneration) return;
