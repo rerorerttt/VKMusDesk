@@ -535,6 +535,7 @@ internal sealed class YandexMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _nowPlaying.FontWeight = FontWeights.SemiBold;
         _nowPlaying.Foreground = Brush("#F5F5F5");
         _nowPlaying.TextTrimming = TextTrimming.CharacterEllipsis;
+        _nowPlaying.TextDecorations = TextDecorations.Underline;
         _nowPlaying.Cursor = Cursors.Hand;
         var nowPlayingButton = new Button
         {
