@@ -3947,10 +3947,6 @@ public partial class MainWindow : Window
                 // Yandex needs zero network caching for responsive system volume and seek controls.
                 // Keep VK's known-good buffering unchanged.
                 media.AddOption(":network-caching=" + (yandexMusic ? "0" : "800"));
-                // Reduce LibVLC demuxer/decoder buffering for Yandex AAC/MP4 streams.
-                // This is system-output only; VK and the separate ASIO callback path stay unchanged.
-                if (yandexMusic)
-                    media.AddOption(":low-delay");
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
