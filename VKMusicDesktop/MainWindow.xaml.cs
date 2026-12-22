@@ -3887,9 +3887,13 @@ public partial class MainWindow : Window
         VkTestOutputInfo.Text = "Windows · " + outputName;
 
         Media? media = null;
-        var standardPlaybackStarted = new TaskCompletionSource<bool>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        _standardPlaybackStartCompletion = standardPlaybackStarted;
+        TaskCompletionSource<bool>? standardPlaybackStarted = null;
+        if (!yandexMusic)
+        {
+            standardPlaybackStarted = new TaskCompletionSource<bool>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            _standardPlaybackStartCompletion = standardPlaybackStarted;
+        }
         await _standardPlayerGate.WaitAsync();
         try
         {
@@ -3919,14 +3923,17 @@ public partial class MainWindow : Window
         }
         finally { _standardPlayerGate.Release(); }
 
-        try
+        if (standardPlaybackStarted is not null)
         {
-            await standardPlaybackStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        }
-        finally
-        {
-            if (ReferenceEquals(_standardPlaybackStartCompletion, standardPlaybackStarted))
-                _standardPlaybackStartCompletion = null;
+            try
+            {
+                await standardPlaybackStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            }
+            finally
+            {
+                if (ReferenceEquals(_standardPlaybackStartCompletion, standardPlaybackStarted))
+                    _standardPlaybackStartCompletion = null;
+            }
         }
 
         _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation,
