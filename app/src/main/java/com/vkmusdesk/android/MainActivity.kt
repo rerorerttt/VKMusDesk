@@ -112,7 +112,12 @@ class MainActivity : ComponentActivity() {
     private val yandexLoginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         try {
             val authToken = yandexSdk.extractToken(result.resultCode, result.data)
-            authToken?.value?.takeIf { it.isNotBlank() }?.let { saveYandexToken(it) }
+            val token = authToken?.value
+            if (token.isNullOrBlank()) {
+                yandexError = "Вход в Яндекс не завершён. Повторите авторизацию."
+            } else {
+                saveYandexToken(token)
+            }
         } catch (_: YandexAuthException) {
             yandexError = "Не удалось выполнить вход в Яндекс."
         }
@@ -695,6 +700,13 @@ private fun VkMusicPanel(
                 Text(if (connected) "Аккаунт VK подключён" else "Войдите в VK ниже",
                     color = Color(0xFF9DA4B2), fontSize = 12.sp)
             }
+        }
+        if (!connected) {
+            Button(
+                onClick = { webView.loadUrl("https://vk.com/audio") },
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Открыть вход VK") }
         }
         AndroidView(factory = { _ -> webView }, modifier = Modifier.fillMaxWidth().height(if (connected) 1.dp else 320.dp))
         if (connected) {
