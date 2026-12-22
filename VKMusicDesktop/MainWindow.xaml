@@ -374,9 +374,9 @@
                 <StackPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="14,0,12,0">
                     <Button Background="Transparent" BorderThickness="0" Padding="0"
                             HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
-                            Cursor="Hand" Focusable="False"
+                            Cursor="Hand" Focusable="False" ClickMode="Press"
                             ToolTip="Открыть альбом или плейлист текущего трека в VK или Яндекс Музыке"
-                            PreviewMouseLeftButtonUp="VkTestNowPlaying_MouseLeftButtonUp">
+                            Click="VkTestNowPlaying_Click">
                         <TextBlock x:Name="VkTestNowPlaying" Text="Выберите трек в VK" FontSize="14"
                                    FontWeight="SemiBold" Foreground="#F5F5F5" TextTrimming="CharacterEllipsis"
                                    TextDecorations="Underline" Cursor="Hand"/>
