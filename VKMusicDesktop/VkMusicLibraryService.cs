@@ -1412,8 +1412,12 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
             normalizedValue.Contains(term, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task<VkMusicTrack> ResolveTrackAsync(VkMusicTrack track, CancellationToken cancellationToken = default,
-        bool requireFreshStream = false)
+    public Task<VkMusicTrack> ResolveTrackAsync(
+        VkMusicTrack track, CancellationToken cancellationToken = default) =>
+        ResolveTrackAsync(track, requireFreshStream: false, cancellationToken);
+
+    public async Task<VkMusicTrack> ResolveTrackAsync(
+        VkMusicTrack track, bool requireFreshStream, CancellationToken cancellationToken = default)
     {
         string audioId = track.OwnerId + "_" + track.Id +
             (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey);
