@@ -4820,6 +4820,10 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // The overlay owns all pointer input while a cover is open.
         // Disable the underlying track list itself so no routed or captured
         // click can activate a row beneath a transparent/empty preview area.
+        // Disable the complete underlying page, not just its ScrollViewer.
+        // This guarantees that a click used to dismiss the normal preview cannot
+        // activate any track row while the overlay is being closed.
+        _pageContent.IsHitTestVisible = false;
         _scrollViewer.IsHitTestVisible = false;
         _coverPreviewOverlay.Visibility = Visibility.Visible;
         _coverPreviewOverlay.Focus();
@@ -4831,6 +4835,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         ExitCoverFullScreen();
         _coverPreviewTimer?.Stop();
         _coverPreviewOverlay.Visibility = Visibility.Collapsed;
+        _pageContent.IsHitTestVisible = true;
         _scrollViewer.IsHitTestVisible = true;
         if (_coverPreviewHeaderPanel is not null)
         {
