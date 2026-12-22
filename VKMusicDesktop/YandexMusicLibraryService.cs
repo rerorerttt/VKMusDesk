@@ -2073,12 +2073,12 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                     NumberStyles.Integer, CultureInfo.InvariantCulture, out int reportedTotal) &&
                     reportedTotal > 0)
                     total = reportedTotal;
-                int.TryParse(FindDirect(pager, "page"), NumberStyles.Integer,
-                    CultureInfo.InvariantCulture, out int returnedPage);
+                bool hasReturnedPage = int.TryParse(FindDirect(pager, "page"),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out int returnedPage);
                 int.TryParse(FindDirect(pager, "perPage", "per_page"), NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out int returnedPageSize);
                 if (returnedPageSize > 0) pageSize = returnedPageSize;
-                page = returnedPage + 1;
+                page = hasReturnedPage ? returnedPage + 1 : page + 1;
             }
             else
             {
