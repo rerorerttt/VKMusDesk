@@ -427,6 +427,10 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 throw new InvalidOperationException("LibVLC не смог запустить поток " + sourceName + ".");
             Diagnostic("LIBVLC_PLAY_RETURNED_TRUE", new { generation = Volatile.Read(ref _generation) });
 
+            // Reuse the active LibVLC media object to inspect source metadata.
+            // This avoids opening a second network stream just to obtain bitrate.
+            _ = ProbeYandexMediaFormatAsync(media, token, Volatile.Read(ref _generation));
+
             var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
             if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
             {
@@ -493,6 +497,37 @@ internal sealed class VkAsioAudioOutput : IDisposable
             try { media?.Dispose(); } catch { }
             try { libVlc?.Dispose(); } catch { }
             if (ownsPlayback) StopHost();
+        }
+    }
+
+    private async Task ProbeYandexMediaFormatAsync(Media media, CancellationToken token, int generation)
+    {
+        try
+        {
+            await media.Parse(MediaParseOptions.ParseNetwork, 8000).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
+            if (audio is null) return;
+
+            int bitrate = audio.Bitrate > int.MaxValue ? int.MaxValue : (int)audio.Bitrate;
+            int sampleRate = audio.Data.Audio.Rate > int.MaxValue ? int.MaxValue : (int)audio.Data.Audio.Rate;
+            int channels = checked((int)audio.Data.Audio.Channels);
+            if (bitrate > 0)
+                FormatDetected?.Invoke(sampleRate, bitrate, channels);
+
+            YandexAsioDiagnostics.Write("SOURCE_FORMAT_PROBED", new
+            {
+                generation,
+                codec = media.CodecDescription(TrackType.Audio, audio.Codec),
+                bitrate_kbps = bitrate / 1000d,
+                sample_rate = sampleRate,
+                channels
+            });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            YandexAsioDiagnostics.WriteException("SOURCE_FORMAT_PROBE_FAILED", ex, new { generation });
         }
     }
 
