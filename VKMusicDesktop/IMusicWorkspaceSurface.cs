@@ -19,6 +19,8 @@ internal interface IMusicWorkspaceSurface
     bool ContainsVuMeterHost(Border host);
     void SetPlaybackState(string trackId, string title, string artist, bool stopped, bool paused,
         double position, double duration, double volume);
+    void SetSharedPlaybackDisplay(string title, string artist, bool stopped, bool paused,
+        double position, double duration, double volume);
     void SetAudioInfo(string format, string output);
     void PlayNextAfterEnd();
     void SetStatus(string message);
