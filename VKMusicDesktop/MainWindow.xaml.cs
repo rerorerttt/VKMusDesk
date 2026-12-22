@@ -4092,6 +4092,10 @@ public partial class MainWindow : Window
                 // Keep low-delay and input-fast-seek disabled: only restore zero network
                 // caching for Yandex. VK and the independent ASIO PCM path remain unchanged.
                 media.AddOption(":network-caching=" + (yandexMusic ? "0" : "800"));
+                // Yandex delivers a network audio stream; VLC clock-jitter compensation can add avoidable delay
+                // before clock updates are reflected. Keep this isolated from VK and the ASIO PCM pipeline.
+                if (yandexMusic)
+                    media.AddOption(":clock-jitter=0");
                 if (yandexMusic)
                     VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=0 lowDelay=false inputFastSeek=false");
                 _vkTestMedia = media;
