@@ -72,8 +72,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private TextBlock _durationLabel = null!;
     private Button _backButton = null!;
     private List<VkMusicTrack> _queue = new();
-    private readonly List<VkMusicTrack> _qobuzPlaybackQueue = new();
-    private int _qobuzPlaybackQueueIndex = -1;
     private readonly List<VkMusicTrack> _similarQueue = new();
     private int _similarQueueIndex = -1;
     private List<VkMusicTrack> _visibleQueue = new();
@@ -107,8 +105,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private static readonly string PlaybackHistoryDirectory = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusDesk");
     private string PlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
-        string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ? "playback-history-yandex.jsonl" :
-        string.Equals(_providerName, "Qobuz", StringComparison.Ordinal) ? "playback-history-qobuz.jsonl" : "playback-history.jsonl");
+        string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ? "playback-history-yandex.jsonl" : "playback-history.jsonl");
     private string LegacyPlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
         "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
@@ -566,9 +563,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var grid = new Grid { Margin = new Thickness(18, 9, 18, 9) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        bool isQobuz = string.Equals(_providerName, "Qobuz", StringComparison.Ordinal);
-        bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) || isQobuz;
-        int navigationButtonColumns = isQobuz ? 5 : 4;
+        bool hasProviderAlbums = string.Equals(_providerName, "Яндекс", StringComparison.Ordinal);
+        const int navigationButtonColumns = 4;
         for (int column = 0; column < navigationButtonColumns; column++)
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -583,24 +579,13 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             else await LoadPlaylistsAsync();
         };
         Grid.SetColumn(playlists, 1); grid.Children.Add(playlists);
-        int historyColumn = 2;
-        int backColumn = 3;
-        if (isQobuz)
-        {
-            var myPlaylists = MakeNavButton("Плейлисты");
-            myPlaylists.Click += async (_, _) => await LoadPlaylistsAsync();
-            Grid.SetColumn(myPlaylists, 2);
-            grid.Children.Add(myPlaylists);
-            historyColumn = 3;
-            backColumn = 4;
-        }
         var history = MakeNavButton("История");
         history.Click += async (_, _) => await LoadHistoryAsync();
-        Grid.SetColumn(history, historyColumn); grid.Children.Add(history);
+        Grid.SetColumn(history, 2); grid.Children.Add(history);
         back = MakeNavButton("← Назад");
         back.Visibility = Visibility.Collapsed;
         back.Click += (_, _) => NavigateBack();
-        Grid.SetColumn(back, backColumn); grid.Children.Add(back);
+        Grid.SetColumn(back, 3); grid.Children.Add(back);
 
         var searchPanel = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
         searchPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
@@ -650,7 +635,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         searchPanel.Children.Add(searchButton);
 
         Grid.SetRow(searchPanel, 1);
-        Grid.SetColumnSpan(searchPanel, isQobuz ? 6 : 5);
+        Grid.SetColumnSpan(searchPanel, 5);
         grid.Children.Add(searchPanel);
 
         return new Border { Background = Brush("#111111"), BorderBrush = Brush("#303030"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 14, 8), Child = grid };
@@ -999,12 +984,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private async Task PlaySearchPreviewTrackAsync(VkMusicTrack track)
     {
         _currentPlaybackTrack = track;
-        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
-        {
-            _qobuzPlaybackQueue.Clear();
-            _qobuzPlaybackQueue.Add(track);
-            _qobuzPlaybackQueueIndex = 0;
-        }
         UpdateCurrentTrackSaveButton();
         try
         {
@@ -1207,14 +1186,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         {
             if (_similarQueue.Count == 0) return;
             _ = AdvanceSimilarQueueAfterEndAsync();
-            return;
-        }
-        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
-        {
-            if (_qobuzPlaybackQueue.Count <= 1) return;
-            int nextQobuzIndex = _qobuzPlaybackQueueIndex < 0
-                ? 0 : (_qobuzPlaybackQueueIndex + 1) % _qobuzPlaybackQueue.Count;
-            _ = PlayQobuzQueueAtAsync(nextQobuzIndex);
             return;
         }
         if (_queue.Count == 0) return;
@@ -1947,11 +1918,9 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private string SavedTrackLinksPath(long userId)
     {
-        string providerPrefix = string.Equals(_providerName, "Qobuz", StringComparison.Ordinal)
-            ? "qobuz-" : "";
         return System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VKMusDesk", "saved-track-links-" + providerPrefix +
+            "VKMusDesk", "saved-track-links-" +
             userId.ToString(CultureInfo.InvariantCulture) + ".json");
     }
 
@@ -2250,8 +2219,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 }
                 _playbackHistoryEntries.Reverse();
             }
-            else if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) &&
-                !string.Equals(_providerName, "Qobuz", StringComparison.Ordinal) && File.Exists(LegacyPlaybackHistoryPath))
+            else if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) && File.Exists(LegacyPlaybackHistoryPath))
             {
                 List<PlaybackHistoryEntry>? legacy =
                     JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(File.ReadAllText(LegacyPlaybackHistoryPath));
@@ -3989,11 +3957,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var downloadButton = MakeDownloadActionButton();
-        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
-        {
-            downloadButton.Visibility = Visibility.Collapsed;
-            downloadButton.IsHitTestVisible = false;
-        }
         downloadButton.Margin = new Thickness(1, 0, 1, 0);
         downloadButton.Click += async (_, e) =>
         {
@@ -4328,8 +4291,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = Cursors.Hand,
-            Visibility = string.Equals(_providerName, "Qobuz", StringComparison.Ordinal)
-                ? Visibility.Collapsed : Visibility.Visible,
+            Visibility = Visibility.Visible,
             ToolTip = playlistSaved ? "Удалить из моих плейлистов" : "Добавить в мои плейлисты"
         };
         RegisterPlaylistSaveButton(playlist, savePlaylistButton);
@@ -4356,11 +4318,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             FontSize = 11, VerticalAlignment = VerticalAlignment.Center
         });
         var playlistDownload = MakeDownloadActionButton();
-        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
-        {
-            playlistDownload.Visibility = Visibility.Collapsed;
-            playlistDownload.IsHitTestVisible = false;
-        }
         playlistDownload.Margin = new Thickness(10, 0, 0, 0);
         playlistDownload.Opacity = 1;
         playlistDownload.IsHitTestVisible = true;
@@ -4941,8 +4898,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         bool playlistSaved = _myPlaylistKeys.Contains(playlist.OwnerId + "_" + playlist.Id);
         var saveButton = new Button
         {
-            Visibility = playlist.IsAlbum || string.Equals(_providerName, "Qobuz", StringComparison.Ordinal)
-                ? Visibility.Collapsed : Visibility.Visible,
+            Visibility = playlist.IsAlbum ? Visibility.Collapsed : Visibility.Visible,
             Content = playlistSaved ? "×" : "+", Width = 32, Height = 32,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 6, compact ? 4 : 22, 0), Padding = new Thickness(0),
@@ -5041,13 +4997,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private async Task PlayAtAsync(int index)
     {
         if (index < 0 || index >= _queue.Count) return;
-        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
-        {
-            _qobuzPlaybackQueue.Clear();
-            _qobuzPlaybackQueue.AddRange(_queue);
-            await PlayQobuzQueueAtAsync(index);
-            return;
-        }
 
         _queueIndex = index;
         _currentPlaybackTrack = _queue[index];
@@ -5066,27 +5015,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             SetStatus("Не удалось воспроизвести: " + ex.Message);
             if (_isSimilarMode)
                 await AdvanceSimilarQueueAfterEndAsync();
-        }
-    }
-
-    private async Task PlayQobuzQueueAtAsync(int index)
-    {
-        if (index < 0 || index >= _qobuzPlaybackQueue.Count) return;
-        _qobuzPlaybackQueueIndex = index;
-        VkMusicTrack track = _qobuzPlaybackQueue[index];
-        _currentPlaybackTrack = track;
-        try
-        {
-            SetStatus("Подготовка потока…");
-            await _playTrack(track);
-            RegisterPlaybackTrackIdentity(track);
-            if (!_isHistoryView) RecordPlaybackHistory(track);
-            RefreshTrackSaveButtons(track);
-            SetStatus("Воспроизведение");
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Не удалось воспроизвести: " + ex.Message);
         }
     }
 
@@ -5114,15 +5042,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             if (_providerFeedback is not null && _similarQueueIndex >= 0 && _similarQueueIndex < _similarQueue.Count)
                 await SendProviderFeedbackSafelyAsync(_similarQueue[_similarQueueIndex], "skip");
             await PlaySimilarAtAsync(nextSimilar);
-            return;
-        }
-        if (string.Equals(_providerName, "Qobuz", StringComparison.Ordinal))
-        {
-            if (_qobuzPlaybackQueue.Count <= 1) return;
-            int nextQobuz = _qobuzPlaybackQueueIndex < 0
-                ? (direction > 0 ? 0 : _qobuzPlaybackQueue.Count - 1)
-                : (_qobuzPlaybackQueueIndex + direction + _qobuzPlaybackQueue.Count) % _qobuzPlaybackQueue.Count;
-            await PlayQobuzQueueAtAsync(nextQobuz);
             return;
         }
         if (_queue.Count == 0) return;
