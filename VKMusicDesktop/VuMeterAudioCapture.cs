@@ -22,9 +22,17 @@ internal sealed class VuMeterAudioCapture : IDisposable
     private volatile float _right;
     private volatile float _directLeft;
     private volatile float _directRight;
+    private volatile float _lastLoopbackLeftRms;
+    private volatile float _lastLoopbackRightRms;
+    private long _lastLoopbackTimestampTicks;
+    private long _loopbackSampleSequence;
 
     public float Left => CombineLevels(_left, _directLeft);
     public float Right => CombineLevels(_right, _directRight);
+    public float LastLoopbackLeftRms => _lastLoopbackLeftRms;
+    public float LastLoopbackRightRms => _lastLoopbackRightRms;
+    public long LastLoopbackTimestampTicks => System.Threading.Interlocked.Read(ref _lastLoopbackTimestampTicks);
+    public long LoopbackSampleSequence => System.Threading.Interlocked.Read(ref _loopbackSampleSequence);
 
     private static float CombineLevels(float first, float second) =>
         Math.Clamp(MathF.Sqrt(first * first + second * second), 0f, 1f);
@@ -187,6 +195,14 @@ internal sealed class VuMeterAudioCapture : IDisposable
             _left = _endpointLevels.Values.Max(x => x.Left);
             _right = _endpointLevels.Values.Max(x => x.Right);
         }
+
+        // Preserve the unsmoothed WASAPI block level and its capture timestamp.
+        // This lets the latency probe distinguish real loopback callbacks from
+        // the UI's 50 ms polling cadence and from the VU meter's release smoothing.
+        _lastLoopbackLeftRms = leftRms;
+        _lastLoopbackRightRms = rightRms;
+        System.Threading.Interlocked.Exchange(ref _lastLoopbackTimestampTicks, System.Diagnostics.Stopwatch.GetTimestamp());
+        System.Threading.Interlocked.Increment(ref _loopbackSampleSequence);
     }
 
     private static int ReadInt24(byte[] buffer, int offset)
@@ -217,6 +233,9 @@ internal sealed class VuMeterAudioCapture : IDisposable
             _endpointLevels.Clear();
             _enumerator = null;
             _left = _right = _directLeft = _directRight = 0;
+            _lastLoopbackLeftRms = _lastLoopbackRightRms = 0;
+            System.Threading.Interlocked.Exchange(ref _lastLoopbackTimestampTicks, 0);
+            System.Threading.Interlocked.Exchange(ref _loopbackSampleSequence, 0);
         }
 
         foreach (WasapiLoopbackCapture capture in captures)
