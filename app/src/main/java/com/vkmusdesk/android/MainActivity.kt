@@ -65,9 +65,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.lifecycle.lifecycleScope
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.yandex.authsdk.YandexAuthException
+import com.yandex.authsdk.YandexAuthLoginOptions
+import com.yandex.authsdk.YandexAuthOptions
+import com.yandex.authsdk.YandexAuthSdk
 
 private data class LocalTrack(val uri: Uri, val title: String)
 
@@ -77,9 +82,35 @@ class MainActivity : ComponentActivity() {
     private val localTracks = mutableStateListOf<LocalTrack>()
     private var pendingPlayIndex = -1
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
+    private lateinit var yandexSdk: YandexAuthSdk
+    private lateinit var tokenStore: SecureTokenStore
+    private var yandexToken by mutableStateOf<String?>(null)
+    private var yandexApi: YandexMusicApi? = null
+    private var yandexAccount by mutableStateOf("")
+    private var yandexError by mutableStateOf("")
+    private var yandexLoading by mutableStateOf(false)
+    private val yandexTracks = mutableStateListOf<YandexTrack>()
+    private val yandexLoginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        try {
+            val authToken = yandexSdk.extractToken(result.resultCode, result.data)
+            authToken?.value?.takeIf { it.isNotBlank() }?.let { saveYandexToken(it) }
+        } catch (_: YandexAuthException) {
+            yandexError = "Не удалось выполнить вход в Яндекс."
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tokenStore = SecureTokenStore(this)
+        yandexSdk = YandexAuthSdk(this, YandexAuthOptions(this, true, 0))
+        yandexToken = tokenStore.read()
+        yandexToken?.let { token ->
+            yandexApi = YandexMusicApi(token)
+            lifecycleScope.launch {
+                try { yandexAccount = yandexApi?.connect().orEmpty(); yandexError = "" }
+                catch (error: Exception) { yandexError = error.message ?: "Не удалось подключиться к Яндексу." }
+            }
+        }
         localTracks.addAll(preferences.getStringSet("local_tracks", emptySet()).orEmpty().mapNotNull { encoded ->
             val parts = encoded.split("|", limit = 2)
             if (parts.size != 2) null else runCatching { LocalTrack(Uri.parse(Uri.decode(parts[0])), Uri.decode(parts[1])) }.getOrNull()
@@ -101,7 +132,25 @@ class MainActivity : ComponentActivity() {
                 controller = mediaController,
                 tracks = localTracks,
                 onImport = { picker.launch(arrayOf("audio/*")) },
-                onPlayTrack = { playLocalTrack(it) }
+                onPlayTrack = { playLocalTrack(it) },
+                yandexTokenPresent = !yandexToken.isNullOrBlank(),
+                yandexAccount = yandexAccount,
+                yandexTracks = yandexTracks,
+                yandexError = yandexError,
+                yandexLoading = yandexLoading,
+                onYandexLogin = {
+                    yandexLoginLauncher.launch(yandexSdk.createLoginIntent(YandexAuthLoginOptions.Builder().build()))
+                },
+                onYandexLogout = {
+                    tokenStore.clear()
+                    yandexToken = null
+                    yandexApi = null
+                    yandexAccount = ""
+                    yandexTracks.clear()
+                    yandexError = ""
+                },
+                onYandexSearch = { searchYandex(it) },
+                onPlayYandexTrack = { playYandexTrack(it) }
             )
         }
     }
@@ -130,6 +179,61 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun saveYandexToken(token: String) {
+        tokenStore.write(token)
+        yandexToken = token
+        yandexApi = YandexMusicApi(token)
+        yandexError = ""
+        lifecycleScope.launch {
+            try { yandexAccount = yandexApi?.connect().orEmpty() }
+            catch (error: Exception) { yandexError = error.message ?: "Не удалось подключиться к Яндексу." }
+        }
+    }
+
+    private fun searchYandex(query: String) {
+        val api = yandexApi
+        if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
+        yandexLoading = true
+        yandexError = ""
+        lifecycleScope.launch {
+            try {
+                val results = api.searchTracks(query)
+                yandexTracks.clear()
+                yandexTracks.addAll(results)
+                if (results.isEmpty()) yandexError = "По этому запросу ничего не найдено."
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Ошибка поиска Яндекс Музыки."
+            } finally { yandexLoading = false }
+        }
+    }
+
+    private fun playYandexTrack(track: YandexTrack) {
+        val api = yandexApi
+        val player = mediaController
+        if (api == null || player == null) {
+            yandexError = "Плеер или авторизация Яндекса ещё не готовы."
+            return
+        }
+        yandexLoading = true
+        yandexError = ""
+        lifecycleScope.launch {
+            try {
+                val stream = api.resolve(track)
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setArtworkUri(track.coverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                    .build()
+                val item = MediaItem.Builder().setUri(stream.url).setMediaMetadata(metadata).build()
+                player.setMediaItem(item)
+                player.prepare()
+                player.play()
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Не удалось запустить трек."
+            } finally { yandexLoading = false }
+        }
+    }
+
     private fun persistLocalTracks() {
         preferences.edit().putStringSet("local_tracks", localTracks.map { Uri.encode(it.uri.toString()) + "|" + Uri.encode(it.title) }.toSet()).apply()
     }
@@ -152,7 +256,16 @@ private fun MusDeskApp(
     controller: MediaController?,
     tracks: List<LocalTrack>,
     onImport: () -> Unit,
-    onPlayTrack: (Int) -> Unit
+    onPlayTrack: (Int) -> Unit,
+    yandexTokenPresent: Boolean,
+    yandexAccount: String,
+    yandexTracks: List<YandexTrack>,
+    yandexError: String,
+    yandexLoading: Boolean,
+    onYandexLogin: () -> Unit,
+    onYandexLogout: () -> Unit,
+    onYandexSearch: (String) -> Unit,
+    onPlayYandexTrack: (YandexTrack) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -216,10 +329,21 @@ private fun MusDeskApp(
                     Spacer(Modifier.height(14.dp))
                     when (screen) {
                         "Музыка", "Моя музыка", "Поиск" -> {
-                            ProviderNotice(
-                                if (provider == "VK") "VK Музыка" else "Яндекс Музыка",
-                                "Авторизация и каталог этого источника ещё не подключены."
-                            )
+                            if (provider == "Яндекс") {
+                                YandexMusicPanel(
+                                    connected = yandexTokenPresent,
+                                    account = yandexAccount,
+                                    tracks = yandexTracks,
+                                    error = yandexError,
+                                    loading = yandexLoading,
+                                    onLogin = onYandexLogin,
+                                    onLogout = onYandexLogout,
+                                    onSearch = onYandexSearch,
+                                    onPlay = onPlayYandexTrack
+                                )
+                            } else {
+                                ProviderNotice("VK Музыка", "Авторизация VK и перенос музыкального каталога ещё не подключены.")
+                            }
                             Spacer(Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Локальные аудиофайлы", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -249,6 +373,63 @@ private fun MusDeskApp(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun YandexMusicPanel(
+    connected: Boolean,
+    account: String,
+    tracks: List<YandexTrack>,
+    error: String,
+    loading: Boolean,
+    onLogin: () -> Unit,
+    onLogout: () -> Unit,
+    onSearch: (String) -> Unit,
+    onPlay: (YandexTrack) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Яндекс Музыка", fontWeight = FontWeight.SemiBold)
+                Text(if (connected) account.ifBlank { "Аккаунт подключён" } else "Аккаунт не подключён",
+                    color = Color(0xFF9DA4B2), fontSize = 12.sp)
+            }
+            if (connected) Button(onClick = onLogout) { Text("Выйти") }
+            else Button(onClick = onLogin) { Text("Войти") }
+        }
+        if (connected) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                    label = { Text("Трек или исполнитель") }
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+            }
+            if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
+            LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(tracks) { _, track ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
+                        }
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
+                    }
+                    Divider(color = Color(0xFF292C33))
+                }
+            }
+        } else {
+            Text("Вход выполняется через официальный Yandex Auth SDK. Токен хранится в Android Keystore.",
+                color = Color(0xFF9DA4B2), fontSize = 12.sp)
         }
     }
 }
