@@ -4551,21 +4551,20 @@ public partial class MainWindow : Window
                         bool clockChanged = _vkYandexLastMediaTimeMs < 0 ||
                             Math.Abs(mediaTime - _vkYandexLastMediaTimeMs) >= 5;
                         if (clockChanged)
-                        {
                             _vkYandexLastMediaTimeMs = mediaTime;
-                            if (Math.Abs(reportedSeconds - _vkPlayerPositionSeconds) <= 0.75)
-                            {
-                                _vkYandexClockAwaitingAdvance = false;
-                                _vkPlayerPositionSeconds = reportedSeconds;
-                                _vkPlaybackClock.Restart();
-                            }
-                            else if (DateTime.UtcNow - _vkYandexClockAwaitingSinceUtc > TimeSpan.FromSeconds(5))
-                            {
-                                VkTestLog($"YANDEX_MEDIA_CLOCK_RESYNC_TIMEOUT expected={_vkPlayerPositionSeconds.ToString("0.000", CultureInfo.InvariantCulture)} actual={reportedSeconds.ToString("0.000", CultureInfo.InvariantCulture)}");
-                                _vkYandexClockAwaitingAdvance = false;
-                                _vkPlayerPositionSeconds = reportedSeconds;
-                                _vkPlaybackClock.Restart();
-                            }
+
+                        if (clockChanged && Math.Abs(reportedSeconds - _vkPlayerPositionSeconds) <= 0.75)
+                        {
+                            _vkYandexClockAwaitingAdvance = false;
+                            _vkPlayerPositionSeconds = reportedSeconds;
+                            _vkPlaybackClock.Restart();
+                        }
+                        else if (DateTime.UtcNow - _vkYandexClockAwaitingSinceUtc > TimeSpan.FromSeconds(5))
+                        {
+                            VkTestLog($"YANDEX_MEDIA_CLOCK_RESYNC_TIMEOUT expected={_vkPlayerPositionSeconds.ToString("0.000", CultureInfo.InvariantCulture)} actual={reportedSeconds.ToString("0.000", CultureInfo.InvariantCulture)}");
+                            _vkYandexClockAwaitingAdvance = false;
+                            _vkPlayerPositionSeconds = reportedSeconds;
+                            _vkPlaybackClock.Restart();
                         }
                         return _vkPlayerPositionSeconds;
                     }
