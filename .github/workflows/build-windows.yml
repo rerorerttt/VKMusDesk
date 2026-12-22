@@ -1,83 +1,99 @@
-name: Build Windows EXE
+name: Build Windows Self-Contained
+
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - "MusDesk-*"
     paths:
-      - 'VKMusicDesktop/**'
-      - 'tools/VuMeterSmokeTest/**'
-      - 'tools/build_vu_frames.py'
-      - 'VU meter/bw.bin'
-      - 'VUEditor/VUEditor.exe'
-      - '.github/workflows/build-windows.yml'
+      - "VKMusicDesktop/**"
+      - "Spek Проверка Музыки/**"
+      - "tools/VuMeterSmokeTest/**"
+      - ".github/workflows/build-windows.yml"
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Extract the original VU frames from bw.bin
+
+      - name: Verify required source assets
         shell: pwsh
         run: |
-          $work = Join-Path $env:RUNNER_TEMP 'vu-extract'
-          New-Item -ItemType Directory -Force $work | Out-Null
-          New-Item -ItemType Directory -Force (Join-Path $work 'Frames1') | Out-Null
-          New-Item -ItemType Directory -Force (Join-Path $work 'Frames2') | Out-Null
-          Copy-Item 'VUEditor/VUEditor.exe' (Join-Path $work 'VUEditor.exe')
-          Copy-Item 'VU meter/bw.bin' (Join-Path $work 'bw.bin')
-          Push-Location $work
-          try {
-            $p = Start-Process -FilePath '.\VUEditor.exe' -ArgumentList @('bw.bin', 'Frames1\\', 'Frames2\\') -Wait -PassThru -NoNewWindow
-            if ($p.ExitCode -ne 0) { throw "VUEditor extraction failed with exit code $($p.ExitCode)." }
-          } finally { Pop-Location }
-          $frames = @(Get-ChildItem (Join-Path $work 'Frames1') -File -Filter 'Frame*.bmp')
-          if ($frames.Count -ne 1024 -or !(Test-Path (Join-Path $work 'Frames1/Back.bmp'))) {
-            throw "Expected Back.bmp and 1024 extracted frames; found $($frames.Count)."
+          $required = @(
+            "VKMusicDesktop/Assets/VuFrames.zip",
+            "Spek Проверка Музыки/spek.exe"
+          )
+          foreach ($path in $required) {
+            if (!(Test-Path $path)) { throw "Required source asset is missing: $path" }
           }
-          Write-Host "VUEditor extracted $($frames.Count) full-resolution frames."
-      - name: Build compact frame archive
-        shell: pwsh
-        run: |
-          python -m pip install --disable-pip-version-check pillow numpy
-          python tools/build_vu_frames.py (Join-Path $env:RUNNER_TEMP 'vu-extract/Frames1') 'VKMusicDesktop/Assets/VuFrames.zip'
-          $archive = Get-Item 'VKMusicDesktop/Assets/VuFrames.zip'
-          Write-Host "Embedded VU frame archive: $($archive.Length) bytes"
-      - name: Commit generated VU frame archive to main
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add 'VKMusicDesktop/Assets/VuFrames.zip'
-          if (git diff --cached --quiet) {
-            Write-Host 'VU frame archive is already committed and up to date.'
-          } else {
-            git commit -m 'Add prepared VU meter frame assets'
-            git -c http.extraheader="AUTHORIZATION: basic $([Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:GH_TOKEN")))" push origin HEAD:main
-          }
+
       - name: Restore
-        run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj
+        run: dotnet restore VKMusicDesktop/VKMusicDesktop.csproj -r win-x64
+
       - name: Build
-        run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release --no-restore
-      - name: Smoke test extracted frames and stereo rendering
+        run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --no-restore
+
+      - name: Smoke test VU meter assets and stereo rendering
         run: dotnet run --project tools/VuMeterSmokeTest/VuMeterSmokeTest.csproj -c Release -- VKMusicDesktop/bin/Release/net8.0-windows10.0.17763.0/VKMusicDesktop.dll
-      - name: Publish self-contained Windows app
-        run: dotnet publish VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
-      - name: Verify executable exists
+
+      - name: Publish self-contained folder
+        run: dotnet publish VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --self-contained true --no-restore -p:UseAppHost=true -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -p:CopyLocalLockFileAssemblies=true -o publish
+
+      - name: Verify managed runtime and native media engine
         shell: pwsh
         run: |
-          if (!(Test-Path 'publish/VKMusicDesktop.exe')) { throw 'Published executable was not found.' }
+          $required = @(
+            "publish/VKMusicDesktop.exe",
+            "publish/VKMusicDesktop.dll",
+            "publish/VKMusicDesktop.runtimeconfig.json",
+            "publish/coreclr.dll",
+            "publish/hostfxr.dll",
+            "publish/libvlc/win-x64/libvlc.dll",
+            "publish/libvlc/win-x64/libvlccore.dll",
+            "publish/Spek/spek.exe"
+          )
+          foreach ($path in $required) {
+            if (!(Test-Path $path)) { throw "Published dependency is missing: $path" }
+          }
+          if (!(Test-Path "publish/libvlc/win-x64/plugins")) {
+            throw "LibVLC plugins directory is missing."
+          }
+
+      - name: Verify LibVLC native DLL can load
+        shell: pwsh
+        run: |
+          $native = (Resolve-Path "publish/libvlc/win-x64").Path
+          $env:PATH = "$native;$env:PATH"
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class NativeLibVlcSmokeTest {
+              [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+              public static extern IntPtr LoadLibrary(string fileName);
+              [DllImport("libvlc.dll", CallingConvention = CallingConvention.Cdecl)]
+              public static extern IntPtr libvlc_get_version();
+          }
+          "@
+          $handle = [NativeLibVlcSmokeTest]::LoadLibrary((Join-Path $native "libvlc.dll"))
+          if ($handle -eq [IntPtr]::Zero) {
+            throw "Windows could not load libvlc.dll. Win32 error: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+          }
+          $version = [Runtime.InteropServices.Marshal]::PtrToStringAnsi([NativeLibVlcSmokeTest]::libvlc_get_version())
+          if ([string]::IsNullOrWhiteSpace($version)) { throw "LibVLC returned an empty version." }
+          Write-Host "Native LibVLC loaded successfully: $version"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: VKMusicDesktop-win-x64
+          name: VKMusicDesktop-win-x64-self-contained
           path: publish/
           if-no-files-found: error
           retention-days: 14
