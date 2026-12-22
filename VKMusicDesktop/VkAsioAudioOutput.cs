@@ -63,6 +63,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
     public string LastError { get; private set; } = "";
     public event Action<string>? StatusChanged;
     public event Action<int, int, int>? FormatDetected;
+    public event Action<string, int, int, int>? SourceFormatDetected;
     public event Action<float, float>? AudioLevelsAvailable;
 
     private readonly record struct Packet(byte[]? Data, int Command, float Value = 0, int Generation = 0, bool IsPcm16 = false);
@@ -521,10 +522,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
                 throw new InvalidOperationException("LibVLC не смог запустить поток " + sourceName + ".");
             Diagnostic("LIBVLC_PLAY_RETURNED_TRUE", new { generation = Volatile.Read(ref _generation) });
 
-            // Reuse the active LibVLC media object to inspect source metadata.
-            // This avoids opening a second network stream just to obtain bitrate.
-            if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
-                _ = ProbeYandexMediaFormatAsync(media, token, Volatile.Read(ref _generation));
+            // Inspect the active stream for both providers. This reports the encoded
+            // source codec/bitrate, not the PCM format sent to the ASIO device.
+            _ = ProbeMediaFormatAsync(media, token, Volatile.Read(ref _generation), sourceName);
 
             var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
             // Publish the decoded PCM format for both VK and Yandex.
@@ -592,26 +592,27 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
-    private async Task ProbeYandexMediaFormatAsync(Media media, CancellationToken token, int generation)
+    private async Task ProbeMediaFormatAsync(Media media, CancellationToken token, int generation, string sourceName)
     {
         try
         {
             await media.Parse(MediaParseOptions.ParseNetwork, 8000).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            var audioTracks = media.Tracks.Where(track => track.TrackType == TrackType.Audio).ToArray();
-            if (audioTracks.Length == 0) return;
-            var audio = audioTracks[0];
+            var audio = media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Audio);
+            if (audio is null) return;
 
             int bitrate = audio.Bitrate > int.MaxValue ? int.MaxValue : (int)audio.Bitrate;
             int sampleRate = audio.Data.Audio.Rate > int.MaxValue ? int.MaxValue : (int)audio.Data.Audio.Rate;
             int channels = checked((int)audio.Data.Audio.Channels);
-            if (bitrate > 0)
-                FormatDetected?.Invoke(sampleRate, bitrate, channels);
+            string codec = media.CodecDescription(TrackType.Audio, audio.Codec);
+            if (string.IsNullOrWhiteSpace(codec)) codec = "Неизвестный кодек";
 
-            YandexAsioDiagnostics.Write("SOURCE_FORMAT_PROBED", new
+            SourceFormatDetected?.Invoke(codec, bitrate, sampleRate, channels);
+            Diagnostic("SOURCE_FORMAT_PROBED", new
             {
                 generation,
-                codec = media.CodecDescription(TrackType.Audio, audio.Codec),
+                source = sourceName,
+                codec,
                 bitrate_kbps = bitrate / 1000d,
                 sample_rate = sampleRate,
                 channels
@@ -620,7 +621,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            YandexAsioDiagnostics.WriteException("SOURCE_FORMAT_PROBE_FAILED", ex, new { generation });
+            DiagnosticException("SOURCE_FORMAT_PROBE_FAILED", ex, new { generation, source = sourceName });
         }
     }
 
