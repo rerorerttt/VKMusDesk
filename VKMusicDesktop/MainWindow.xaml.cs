@@ -1,5 +1,6 @@
 using Microsoft.Web.WebView2.Core;
 using NAudio.Wave;
+using NAudio.CoreAudioApi;
 using LibVLCSharp.Shared;
 using System.Text.Json;
 using System.Diagnostics;
@@ -827,6 +828,7 @@ public partial class MainWindow : Window
     private LibVLCSharp.Shared.MediaPlayer? _vkTestMediaPlayer;
     private VkAsioAudioOutput? _vkTestAsioOutput;
     private string _vkTestPlayerOutputMode = "";
+    private bool _vkCurrentPlaybackIsYandex;
     private string _vkTestPlayerAsioDriver = "";
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
@@ -4019,6 +4021,7 @@ public partial class MainWindow : Window
             return;
         }
         _vkCurrentPlaybackGeneration = generation;
+        _vkCurrentPlaybackIsYandex = yandexMusic;
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
 
@@ -4209,11 +4212,11 @@ public partial class MainWindow : Window
                 // system-player builds (250 ms). A zero-millisecond network cache was
                 // introduced in the latency-regression branch and is not used by VK.
                 // Keep the VK cache and the independent ASIO PCM path unchanged.
-                media.AddOption(":network-caching=" + (yandexMusic ? "250" : "800"));
+                media.AddOption(":network-caching=" + (yandexMusic ? "50" : "800"));
                 if (startPositionSeconds > 0)
                     media.AddOption(":start-time=" + startPositionSeconds.ToString("0.###", CultureInfo.InvariantCulture));
                 if (yandexMusic)
-                    VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=250 lowDelay=false inputFastSeek=false");
+                    VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=50 lowDelay=true inputFastSeek=true");
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
@@ -4777,9 +4780,44 @@ public partial class MainWindow : Window
             _vkTestAsioOutput?.SetVolume((float)_vkPlaybackVolume);
         else if (_vkTestMediaPlayer is not null)
         {
-            _vkTestMediaPlayer.Volume = percent;
+            if (_vkCurrentPlaybackIsYandex)
+            {
+                // Keep LibVLC's decoded-sample gain at unity. Change the Windows
+                // per-process audio session instead, so already queued PCM is
+                // attenuated immediately rather than waiting for the VLC queue.
+                _vkTestMediaPlayer.Volume = 100;
+                if (!TrySetCurrentProcessAudioSessionVolume((float)_vkPlaybackVolume))
+                    VkTestLog("YANDEX_SESSION_VOLUME_UNAVAILABLE fallback=libvlc-software-volume");
+            }
+            else _vkTestMediaPlayer.Volume = percent;
         }
         EndAudioLatencyProbeCommand(probeId, "volume", requestedVolume, commandStart);
+    }
+
+    private bool TrySetCurrentProcessAudioSessionVolume(float volume)
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var sessions = device.AudioSessionManager.Sessions;
+            uint processId = (uint)Environment.ProcessId;
+            bool updated = false;
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                var session = sessions[i];
+                if (session.GetProcessID != processId) continue;
+                session.SimpleAudioVolume.Volume = Math.Clamp(volume, 0f, 1f);
+                updated = true;
+            }
+            VkTestLog($"YANDEX_SESSION_VOLUME processId={processId} volume={volume:0.000} updated={updated}");
+            return updated;
+        }
+        catch (Exception ex)
+        {
+            VkTestLog("YANDEX_SESSION_VOLUME_FAILED " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
     }
 
     private async Task ApplyVkPlayerSeekAsync(double ratio)
