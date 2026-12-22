@@ -378,7 +378,7 @@
                             ToolTip="Открыть альбом или плейлист текущего трека в VK или Яндекс Музыке">
                         <TextBlock x:Name="VkTestNowPlaying" Text="Выберите трек в VK" FontSize="14"
                                    FontWeight="SemiBold" Foreground="#F5F5F5" TextTrimming="CharacterEllipsis"
-                                   Cursor="Hand"
+                                   TextDecorations="Underline" Cursor="Hand"
                                    PreviewMouseLeftButtonUp="VkTestNowPlaying_MouseLeftButtonUp"/>
                     </Button>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
