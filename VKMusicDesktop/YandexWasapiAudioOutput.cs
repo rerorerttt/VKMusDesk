@@ -49,6 +49,7 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
             throw new ObjectDisposedException(nameof(YandexWasapiAudioOutput));
         StopCore();
         _stopping = false;
+        _paused = false;
         _volume = Math.Clamp(volume, 0f, 1f);
         _formatReady = new TaskCompletionSource<WaveFormat>(TaskCreationOptions.RunContinuationsAsynchronously);
         _firstPcm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -249,6 +250,9 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
     private void StopCore()
     {
         _stopping = true;
+        _paused = false;
+        _formatReady?.TrySetCanceled();
+        _firstPcm?.TrySetCanceled();
         try { _player?.Stop(); } catch { }
         try { _output?.Stop(); } catch { }
         try { _output?.Dispose(); } catch { }
