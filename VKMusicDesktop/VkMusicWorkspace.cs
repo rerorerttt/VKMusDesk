@@ -3242,8 +3242,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             else
                 UpdateCurrentTrackSaveButton();
 
-            int firstIndex = _queue.Count;
-            _queue.AddRange(unseen);
+            int firstIndex = _visibleQueue.Count;
+            _visibleQueue.AddRange(unseen);
             _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, unseen, 0, generation, firstIndex);
             await _trackRenderTask;
             if (generation == _renderGeneration)
@@ -3831,10 +3831,10 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     {
         _isNewsFeedPlaybackMode = false;
         int generation = ++_renderGeneration;
-        _queue = tracks.ToList();
-        _visibleQueue = _queue;
+        // The visible catalog and the active playback queue are independent.
+        // Navigating to another page must not replace the queue currently playing.
+        _visibleQueue = tracks.ToList();
         if (!_isSimilarMode) _similarSeedTrack = null;
-        _queueIndex = -1;
         _trackRowVisuals.Clear();
         _trackSaveButtons.Clear();
         _trackSaveButtonTracks.Clear();
@@ -3851,7 +3851,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 Text = title, FontSize = 23, FontWeight = FontWeights.SemiBold,
                 Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 18)
             });
-        if (_queue.Count == 0)
+        if (_visibleQueue.Count == 0)
         {
             _content.Children.Add(new TextBlock { Text = "Треки не найдены.", Foreground = Brush("#A1A1A1"), FontSize = 13 });
             SetStatus("0 треков");
@@ -3861,7 +3861,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var rows = new StackPanel();
         _trackRowsHost = rows;
         _content.Children.Add(rows);
-        VkMusicTrack[] snapshot = _queue.ToArray();
+        VkMusicTrack[] snapshot = _visibleQueue.ToArray();
         // Keep the first layout pass short; append the remaining rows in
         // small dispatcher-friendly batches so image/control creation cannot
         // monopolize the UI thread during startup.
@@ -3874,7 +3874,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             : Task.CompletedTask;
         SetPlaybackState(_currentTrackId, _nowPlaying.Text, _artist.Text,
             _currentTrackStopped, _currentTrackPaused, 0, 0, _volumeSlider.Value);
-        SetStatus(_queue.Count + " треков");
+        SetStatus(_visibleQueue.Count + " треков");
     }
 
     private async Task AppendTrackRowsAsync(Panel rows, VkMusicTrack[] tracks, int start, int generation, int indexOffset = 0)
