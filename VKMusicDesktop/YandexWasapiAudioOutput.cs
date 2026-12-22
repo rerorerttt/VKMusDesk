@@ -165,16 +165,18 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
                 rightEnergy += r * r;
             }
 
-            BufferedWaveProvider? buffer;
-            lock (_sync) buffer = _buffer;
-            if (buffer is null || _stopping) return;
+            lock (_sync)
+            {
+                BufferedWaveProvider? buffer = _buffer;
+                if (buffer is null || _stopping) return;
 
-            // Never let an old output backlog accumulate behind the user's seek or
-            // volume changes. Keep at most roughly 100 ms before appending this block.
-            int maxQueuedBytes = Math.Max(4096, buffer.WaveFormat.AverageBytesPerSecond / 10);
-            if (buffer.BufferedBytes > maxQueuedBytes)
-                buffer.Clear();
-            buffer.AddSamples(pcm, 0, pcm.Length);
+                // Never let an old output backlog accumulate behind the user's seek or
+                // volume changes. Keep at most roughly 100 ms before appending this block.
+                int maxQueuedBytes = Math.Max(4096, buffer.WaveFormat.AverageBytesPerSecond / 10);
+                if (buffer.BufferedBytes > maxQueuedBytes)
+                    DrainBuffer(buffer);
+                buffer.AddSamples(pcm, 0, pcm.Length);
+            }
 
             Interlocked.Increment(ref _callbackCount);
             Interlocked.Add(ref _frames, frames);
@@ -198,9 +200,27 @@ internal sealed class YandexWasapiAudioOutput : IDisposable
         }
     }
 
+    private static void DrainBuffer(BufferedWaveProvider buffer)
+    {
+        // BufferedWaveProvider in the project's NAudio version has no Clear().
+        // Reading the queued byte count consumes the existing samples without
+        // allocating or changing the provider's format.
+        byte[] discard = new byte[Math.Min(8192, Math.Max(1, buffer.BufferedBytes))];
+        while (buffer.BufferedBytes > 0)
+        {
+            int requested = Math.Min(discard.Length, buffer.BufferedBytes);
+            int read = buffer.Read(discard, 0, requested);
+            if (read <= 0) break;
+        }
+    }
+
     private void ClearQueuedAudio()
     {
-        lock (_sync) _buffer?.Clear();
+        lock (_sync)
+        {
+            if (_buffer is not null)
+                DrainBuffer(_buffer);
+        }
     }
 
     public void SetVolume(float volume)
