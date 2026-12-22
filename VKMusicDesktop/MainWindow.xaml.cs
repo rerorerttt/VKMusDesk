@@ -4038,8 +4038,8 @@ public partial class MainWindow : Window
             VkTestPlayPauseButton.Content = _vkPlaybackStopped ? "▶" : (_vkTestPaused ? "▶" : "Ⅱ");
             VkTestPlayPauseButton.IsEnabled = hasTrack;
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
-            VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped &&
-            VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress &&
+            VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
+            VkTestDownloadButton.IsEnabled = hasTrack && !_vkDownloadInProgress;
         }
         finally { _updatingVkPlayerUi = false; }
         foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
