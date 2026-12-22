@@ -272,10 +272,9 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private async Task DecodeAndForwardAsync(string url, string referrer, string sourceName, CancellationToken token, int generation)
     {
-        if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal) ||
-            IsAdaptiveStreamUrl(url))
+        if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
         {
-            await DecodeWithLibVlcAsync(url, referrer, token, sourceName).ConfigureAwait(false);
+            await DecodeYandexWithLibVlcAsync(url, referrer, token).ConfigureAwait(false);
             return;
         }
 
@@ -460,31 +459,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
         }
     }
 
-    private async Task DecodeWithLibVlcAsync(
-        string url, string referrer, CancellationToken token, string sourceName)
+    private async Task DecodeYandexWithLibVlcAsync(string url, string referrer, CancellationToken token)
     {
-        bool isYandex = string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal);
-        void Diagnostic(string stage, object details)
-        {
-            if (isYandex)
-                YandexAsioDiagnostics.Write(stage, details);
-            else
-                AppLog.Write("VK_ASIO", JsonSerializer.Serialize(new { stage, details }));
-        }
-        void DiagnosticException(string stage, Exception exception, object details)
-        {
-            if (isYandex)
-                YandexAsioDiagnostics.WriteException(stage, exception, details);
-            else
-                AppLog.Write("VK_ASIO", JsonSerializer.Serialize(new
-                {
-                    stage,
-                    exception_type = exception.GetType().FullName,
-                    hresult = exception.HResult,
-                    message = exception.Message,
-                    details
-                }));
-        }
+        const string sourceName = "Яндекс Музыка";
+        void Diagnostic(string stage, object details) => YandexAsioDiagnostics.Write(stage, details);
+        void DiagnosticException(string stage, Exception exception, object details) =>
+            YandexAsioDiagnostics.WriteException(stage, exception, details);
 
         LibVLC? libVlc = null;
         Media? media = null;
@@ -543,13 +523,15 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             // Reuse the active LibVLC media object to inspect source metadata.
             // This avoids opening a second network stream just to obtain bitrate.
-            if (isYandex)
-                _ = ProbeYandexMediaFormatAsync(media, token, Volatile.Read(ref _generation));
+            _ = ProbeYandexMediaFormatAsync(media, token, Volatile.Read(ref _generation));
 
             var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
-            // Publish the decoder's actual input rate/channels from the managed task,
-            // never from LibVLC's native setup callback.
-            try { FormatDetected?.Invoke(pcmFormat.SampleRate, 0, checked((int)pcmFormat.SourceChannels)); } catch { }
+            if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
+            {
+                // Publish the decoded source format from the managed decode task,
+                // never from LibVLC's native setup callback.
+                try { FormatDetected?.Invoke(pcmFormat.SampleRate, 0, checked((int)pcmFormat.SourceChannels)); } catch { }
+            }
             Diagnostic("PCM_FORMAT_ACCEPTED", new
             {
                 generation = Volatile.Read(ref _generation),
@@ -727,18 +709,6 @@ internal sealed class VkAsioAudioOutput : IDisposable
         long current;
         while (value > (current = Interlocked.Read(ref target)) &&
                Interlocked.CompareExchange(ref target, value, current) != current) { }
-    }
-
-    private static bool IsAdaptiveStreamUrl(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-            return false;
-        return uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".aac", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
     }
 
     private static HttpRequestMessage CreateStreamRequest(string url, string referrer)

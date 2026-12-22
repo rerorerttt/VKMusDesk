@@ -150,18 +150,6 @@ public partial class MainWindow : Window
         return Uri.TryCreate(value, UriKind.Absolute, out var uri) ? uri.Host : "";
     }
 
-    private static bool IsAdaptiveVkStreamUrl(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-            return false;
-        return uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".aac", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase) ||
-               uri.AbsolutePath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
-    }
-
     private static string FormatSampleRate(int sampleRate) =>
         sampleRate > 0
             ? (sampleRate / 1000d).ToString("0.###", CultureInfo.CurrentCulture) + " кГц"
@@ -674,7 +662,6 @@ public partial class MainWindow : Window
     private bool _vkTestInitialized;
     private LibVLC? _vkTestLibVlc;
     private LibVLCSharp.Shared.MediaPlayer? _vkTestMediaPlayer;
-    private TaskCompletionSource<bool>? _standardPlaybackStartCompletion;
     private VkAsioAudioOutput? _vkTestAsioOutput;
     private string _vkTestPlayerOutputMode = "";
     private string _vkTestPlayerAsioDriver = "";
@@ -915,7 +902,6 @@ public partial class MainWindow : Window
     const generation = ++selectionGeneration;
     window.chrome.webview.postMessage('VKMD_TEST_TRACK:' + JSON.stringify({
       ids: info.ids, generation, title: info.title, artist: info.artist, duration: info.duration || 0,
-      accessKey: info.accessKey || '',
       userId: String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0),
       ownerId: info.ownerId
     }));
@@ -3447,8 +3433,6 @@ public partial class MainWindow : Window
             using var document = JsonDocument.Parse(payload);
             var root = document.RootElement;
             string ids = root.GetProperty("ids").GetString() ?? "";
-            string accessKey = root.TryGetProperty("accessKey", out var accessKeyElement)
-                ? accessKeyElement.GetString() ?? "" : "";
             if (string.IsNullOrWhiteSpace(ids))
                 throw new InvalidOperationException("VK не передал ID выбранного трека.");
 
@@ -3501,7 +3485,7 @@ public partial class MainWindow : Window
                     string.IsNullOrWhiteSpace(_vkPendingTrackTitle) ? track.Title : _vkPendingTrackTitle,
                     string.IsNullOrWhiteSpace(_vkPendingTrackArtist) ? track.Artist : _vkPendingTrackArtist,
                     durationSeconds,
-                    AccessKey: accessKey,
+                    AccessKey: trackIdentity.Length > 2 ? trackIdentity[2] : "",
                     StreamUrl: streamUrl);
                 streamUrl = await StartVkPlaybackWithRefreshAsync(capturedTrack, streamUrl, generation);
                 if (generation != _vkPendingTrackGeneration) return;
@@ -3678,10 +3662,7 @@ public partial class MainWindow : Window
         _vkTestMediaPlayer.Opening += (_, _) =>
             VkTestLog($"LIBVLC_EVENT Opening playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
         _vkTestMediaPlayer.Playing += (_, _) =>
-        {
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
-            _standardPlaybackStartCompletion?.TrySetResult(true);
-        };
         _vkTestMediaPlayer.Paused += (_, _) => VkTestLog("LIBVLC_EVENT Paused");
         _vkTestMediaPlayer.Stopped += (_, _) => VkTestLog("LIBVLC_EVENT Stopped");
         _vkTestMediaPlayer.EndReached += (_, _) =>
@@ -3693,8 +3674,6 @@ public partial class MainWindow : Window
         _vkTestMediaPlayer.EncounteredError += (_, _) =>
         {
             VkTestLog("LIBVLC_EVENT EncounteredError");
-            _standardPlaybackStartCompletion?.TrySetException(
-                new InvalidOperationException("LibVLC не смог получить или декодировать аудиопоток VK."));
             Dispatcher.BeginInvoke(new Action(() => StatusText.Text = "Ошибка декодирования или получения аудиопотока"));
         };
         VkTestLog($"AUDIO_OUTPUT mode=STANDARD playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)}");
@@ -3706,7 +3685,6 @@ public partial class MainWindow : Window
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
         string? yandexSourceCodec = null, int yandexSourceBitrate = 0)
     {
-        bool vkAdaptiveStream = !yandexMusic && IsAdaptiveVkStreamUrl(url);
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
         StopVkTestPlayback();
@@ -3764,9 +3742,7 @@ public partial class MainWindow : Window
                         if (_vkCurrentPlaybackGeneration == generation)
                             VkTestFormatInfo.Text = yandexMusic
                                 ? $"{(string.IsNullOrWhiteSpace(yandexSourceCodec) ? "Кодек источника неизвестен" : yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant())} · {bitrateText} · {rateText} · {channelText}"
-                                : vkAdaptiveStream
-                                    ? $"VK · LibVLC · {rateText} · {channelText}"
-                                    : $"MP3 · ≈{(bitRate / 1000d).ToString("0", CultureInfo.CurrentCulture)} кбит/с · {rateText} · {channelText}";
+                                : $"MP3 · ≈{(bitRate / 1000d).ToString("0", CultureInfo.CurrentCulture)} кбит/с · {rateText} · {channelText}";
                     }));
                 };
                 _vkTestPlayerOutputMode = "asio";
@@ -3799,8 +3775,8 @@ public partial class MainWindow : Window
                     {
                         if (message.StartsWith("ASIO_HOST_READY", StringComparison.Ordinal))
                         {
-                            StatusText.Text = yandexMusic || vkAdaptiveStream
-                                ? $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, LibVLC декодирует аудиопоток в PCM."
+                            StatusText.Text = yandexMusic
+                                ? $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, LibVLC декодирует исходный аудиоформат в PCM."
                                 : $"ASIO: драйвер {_audioOutputSettings.AsioDriver} запущен, декодирование MP3.";
                             if (_vkCurrentPlaybackGeneration == generation)
                                 VkTestOutputInfo.Text = "ASIO · " + _audioOutputSettings.AsioDriver;
@@ -3839,11 +3815,9 @@ public partial class MainWindow : Window
                 };
 
                 string providerCode = yandexMusic ? "YANDEX" : "VK";
-                string decoderName = yandexMusic || vkAdaptiveStream ? "LibVLC-S16N" : "NAudio.ACM.MP3";
+                string decoderName = yandexMusic ? "LibVLC-S16N" : "NAudio.ACM.MP3";
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={providerCode} decoder={decoderName} output=isolated_ASIO_host");
-                VkTestFormatInfo.Text = yandexMusic || vkAdaptiveStream
-                    ? "LibVLC · ожидание декодированного PCM"
-                    : "MP3 · ожидание данных потока";
+                VkTestFormatInfo.Text = yandexMusic ? "LibVLC · ожидание декодированного PCM" : "MP3 · ожидание данных потока";
                 _vkTestAsioOutput.Start(url,
                     referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
                     sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
@@ -3887,13 +3861,6 @@ public partial class MainWindow : Window
         VkTestOutputInfo.Text = "Windows · " + outputName;
 
         Media? media = null;
-        TaskCompletionSource<bool>? standardPlaybackStarted = null;
-        if (!yandexMusic)
-        {
-            standardPlaybackStarted = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            _standardPlaybackStartCompletion = standardPlaybackStarted;
-        }
         await _standardPlayerGate.WaitAsync();
         try
         {
@@ -3922,19 +3889,6 @@ public partial class MainWindow : Window
             });
         }
         finally { _standardPlayerGate.Release(); }
-
-        if (standardPlaybackStarted is not null)
-        {
-            try
-            {
-                await standardPlaybackStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
-            }
-            finally
-            {
-                if (ReferenceEquals(_standardPlaybackStartCompletion, standardPlaybackStarted))
-                    _standardPlaybackStartCompletion = null;
-            }
-        }
 
         _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation,
             yandexMusic ? "Яндекс" : "VK", yandexMusic ? yandexSourceCodec : null,
@@ -4070,91 +4024,40 @@ public partial class MainWindow : Window
     private async Task<string> StartVkPlaybackWithRefreshAsync(
         VkMusicTrack track, string initialUrl, long generation)
     {
-        var candidates = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        void AddCandidate(string? url)
+        try
         {
-            if (string.IsNullOrWhiteSpace(url) ||
-                !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
-                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-                return;
-            if (seen.Add(url)) candidates.Add(url);
+            await StartVkTestPlaybackAsync(initialUrl, generation);
+            return initialUrl;
         }
-
-        if (_vkMusicLibrary is not null)
+        catch (Exception firstFailure) when (
+            _audioOutputSettings.Mode == "asio" &&
+            _vkMusicLibrary is not null &&
+            (firstFailure.ToString().Contains("10061", StringComparison.OrdinalIgnoreCase) ||
+             firstFailure.ToString().Contains("ConnectionRefused", StringComparison.OrdinalIgnoreCase) ||
+             firstFailure.ToString().Contains("SocketException", StringComparison.OrdinalIgnoreCase) ||
+             firstFailure.ToString().Contains("HttpRequestException", StringComparison.OrdinalIgnoreCase)))
         {
-            try
+            VkTestLog("VK_ASIO_REFRESH_URL_BEGIN id=" + track.OwnerId + "_" + track.Id);
+            VkMusicTrack refreshed = await _vkMusicLibrary.ResolveTrackAsync(
+                track with { StreamUrl = "" }, requireFreshStream: true);
+            string refreshedUrl = refreshed.StreamUrl ?? "";
+            if (refreshedUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
             {
-                IReadOnlyList<VkMusicTrack> variants = await _vkMusicLibrary.ResolvePlaybackTracksAsync(
-                    track with { StreamUrl = "" }, requireFreshStream: true);
-                foreach (VkMusicTrack variant in variants)
-                    AddCandidate(variant.StreamUrl);
-                VkTestLog("VK_PLAYBACK_VARIANTS_RESOLVED count=" + variants.Count +
-                    " first_kind=" + (candidates.Count > 0 && IsAdaptiveVkStreamUrl(candidates[0]) ? "adaptive" : "direct"));
+                long userId = await _vkMusicLibrary.GetUserIdAsync();
+                refreshedUrl = VkAudioUrlDecoder.Decode(refreshedUrl, userId);
             }
-            catch (Exception ex)
-            {
-                VkTestLog("VK_PLAYBACK_VARIANTS_RESOLVE_FAILED type=" + ex.GetType().Name +
-                    " message=" + ex.Message);
-            }
+            if (!Uri.TryCreate(refreshedUrl, UriKind.Absolute, out Uri? refreshedUri) ||
+                (refreshedUri.Scheme != Uri.UriSchemeHttps && refreshedUri.Scheme != Uri.UriSchemeHttp))
+                throw new InvalidOperationException("VK не вернул допустимую обновлённую ссылку на аудиопоток.", firstFailure);
 
-            if (candidates.Count == 0)
-            {
-                try
-                {
-                    VkMusicTrack direct = await _vkMusicLibrary.ResolveTrackAsync(
-                        track with { StreamUrl = "" }, requireFreshStream: true);
-                    string directUrl = direct.StreamUrl ?? "";
-                    if (directUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
-                    {
-                        long userId = await _vkMusicLibrary.GetUserIdAsync();
-                        directUrl = VkAudioUrlDecoder.Decode(directUrl, userId);
-                    }
-                    AddCandidate(directUrl);
-                }
-                catch (Exception ex)
-                {
-                    VkTestLog("VK_PLAYBACK_DIRECT_RESOLVE_FAILED type=" + ex.GetType().Name);
-                }
-            }
+            string initialHost = Uri.TryCreate(initialUrl, UriKind.Absolute, out Uri? initialUri)
+                ? initialUri.Host : "";
+            VkTestLog("VK_ASIO_REFRESH_URL_RECEIVED old_host=" + initialHost +
+                " new_host=" + refreshedUri.Host +
+                " url_changed=" + (!string.Equals(initialUrl, refreshedUrl, StringComparison.Ordinal)));
+            await StartVkTestPlaybackAsync(refreshedUrl, generation);
+            return refreshedUrl;
         }
-
-        AddCandidate(initialUrl);
-        if (candidates.Count == 0)
-            throw new InvalidOperationException("VK не вернул ни одного допустимого варианта аудиопотока.");
-
-        Exception? lastFailure = null;
-        for (int index = 0; index < candidates.Count; index++)
-        {
-            if (generation != _vkPendingTrackGeneration)
-                throw new OperationCanceledException("Выбор трека изменился во время запуска VK.");
-            string candidate = candidates[index];
-            Uri candidateUri = new(candidate);
-            try
-            {
-                VkTestLog("VK_PLAYBACK_ATTEMPT index=" + (index + 1) +
-                    " of=" + candidates.Count +
-                    " kind=" + (IsAdaptiveVkStreamUrl(candidate) ? "libvlc" : "mp3") +
-                    " host=" + candidateUri.Host);
-                await StartVkTestPlaybackAsync(candidate, generation);
-                VkTestLog("VK_PLAYBACK_STARTED index=" + (index + 1) + " host=" + candidateUri.Host);
-                return candidate;
-            }
-            catch (OperationCanceledException) when (generation != _vkPendingTrackGeneration)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastFailure = ex;
-                VkTestLog("VK_PLAYBACK_VARIANT_FAILED index=" + (index + 1) +
-                    " host=" + candidateUri.Host + " type=" + ex.GetType().Name);
-            }
-        }
-
-        throw new InvalidOperationException(
-            "VK не удалось запустить ни один из полученных вариантов аудиопотока.",
-            lastFailure);
     }
 
     private async Task PlayYandexTrackAsync(VkMusicTrack track)
@@ -4213,10 +4116,22 @@ public partial class MainWindow : Window
         _vkPendingTrackId = selectedTrackKey;
         _vkPendingTrackCompletion?.TrySetCanceled();
 
-        // Resolve inside the authenticated VK page and prefer the HLS/DASH
-        // variants actually used by the website player over the legacy MP3 URL.
-        VkMusicTrack resolved = track;
-        string streamUrl = track.StreamUrl ?? "";
+        // URLs embedded in catalog, playlist and search responses can point to
+        // a dead VK CDN node. Resolve a fresh signed URL for every new playback.
+        VkMusicTrack resolved = await _vkMusicLibrary.ResolveTrackAsync(
+            track with { StreamUrl = "" }, requireFreshStream: true);
+        if (generation != _vkPendingTrackGeneration) return;
+        string streamUrl = resolved.StreamUrl ?? "";
+        if (streamUrl.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
+        {
+            long userId = await _vkMusicLibrary.GetUserIdAsync();
+            streamUrl = VkAudioUrlDecoder.Decode(streamUrl, userId);
+            resolved = resolved with { StreamUrl = streamUrl };
+        }
+        if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out var streamUri) ||
+            (streamUri.Scheme != Uri.UriSchemeHttps && streamUri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("VK не вернул допустимую прямую ссылку на поток.");
+
         _vkPendingTrackId = resolved.OwnerId + "_" + resolved.Id;
         streamUrl = await StartVkPlaybackWithRefreshAsync(resolved, streamUrl, generation);
         if (generation != _vkPendingTrackGeneration) return;
@@ -4568,8 +4483,6 @@ public partial class MainWindow : Window
     {
         // A user stop or a track replacement must not be mistaken for natural end.
         _vkAutoAdvanceTriggered = true;
-        _standardPlaybackStartCompletion?.TrySetCanceled();
-        _standardPlaybackStartCompletion = null;
         _vkTestPaused = false;
         _vkPlaybackStopped = !clearTrack;
         _vkPlaybackClock.Reset();

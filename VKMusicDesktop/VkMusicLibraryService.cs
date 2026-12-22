@@ -1443,112 +1443,6 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
         };
     }
 
-    public async Task<VkMusicTrack> ResolvePlaybackTrackAsync(
-        VkMusicTrack track, CancellationToken cancellationToken = default, bool requireFreshStream = true)
-    {
-        IReadOnlyList<VkMusicTrack> variants = await ResolvePlaybackTracksAsync(
-            track, cancellationToken, requireFreshStream);
-        return variants[0];
-    }
-
-    public async Task<IReadOnlyList<VkMusicTrack>> ResolvePlaybackTracksAsync(
-        VkMusicTrack track, CancellationToken cancellationToken = default, bool requireFreshStream = true)
-    {
-        string audioId = track.OwnerId + "_" + track.Id +
-            (string.IsNullOrWhiteSpace(track.AccessKey) ? "" : "_" + track.AccessKey);
-        using JsonDocument result = await CallApiAsync("audio.getById",
-            new { audios = audioId }, cancellationToken);
-        VkMusicTrack? resolved = FindResolvedTrack(
-            result.RootElement, track.OwnerId, track.Id, preferAdaptiveStream: true);
-        List<string> streamUrls = FindResolvedPlaybackStreamUrls(result.RootElement, track.OwnerId, track.Id);
-        if (streamUrls.Count == 0 && !string.IsNullOrWhiteSpace(resolved?.StreamUrl))
-            streamUrls.Add(resolved.StreamUrl);
-        if (streamUrls.Count == 0)
-        {
-            if (!requireFreshStream && !string.IsNullOrWhiteSpace(track.StreamUrl))
-                return new[] { track };
-            throw new InvalidOperationException("VK не вернул доступные варианты аудиопотока для выбранного трека.");
-        }
-
-        VkMusicTrack metadata = resolved ?? track;
-        return streamUrls.Select(url => track with
-        {
-            StreamUrl = url,
-            Title = string.IsNullOrWhiteSpace(metadata.Title) ? track.Title : metadata.Title,
-            Artist = string.IsNullOrWhiteSpace(metadata.Artist) ? track.Artist : metadata.Artist,
-            Duration = metadata.Duration > 0 ? metadata.Duration : track.Duration,
-            CoverUrl = string.IsNullOrWhiteSpace(metadata.CoverUrl) ? track.CoverUrl : metadata.CoverUrl,
-            ContextId = string.IsNullOrWhiteSpace(track.ContextId) ? metadata.ContextId : track.ContextId,
-            ContextOwnerId = string.IsNullOrWhiteSpace(track.ContextOwnerId) ? metadata.ContextOwnerId : track.ContextOwnerId,
-            ContextTitle = string.IsNullOrWhiteSpace(track.ContextTitle) ? metadata.ContextTitle : track.ContextTitle,
-            ContextAccessKey = string.IsNullOrWhiteSpace(track.ContextAccessKey) ? metadata.ContextAccessKey : track.ContextAccessKey,
-            ContextIsAlbum = string.IsNullOrWhiteSpace(track.ContextId) ? metadata.ContextIsAlbum : track.ContextIsAlbum
-        }).ToArray();
-    }
-
-    private static List<string> FindResolvedPlaybackStreamUrls(JsonElement node, string ownerId, string audioId)
-    {
-        if (node.ValueKind == JsonValueKind.Array)
-        {
-            JsonElement[] items = node.EnumerateArray().ToArray();
-            if (items.Length >= 3 &&
-                ((items[0].ToString() == audioId && items[1].ToString() == ownerId) ||
-                 (items[0].ToString() == ownerId && items[1].ToString() == audioId)) &&
-                items[2].ValueKind == JsonValueKind.String)
-            {
-                string direct = items[2].GetString() ?? "";
-                return IsUsablePlaybackUrl(direct) ? new List<string> { direct } : new List<string>();
-            }
-            foreach (JsonElement child in items)
-            {
-                List<string> found = FindResolvedPlaybackStreamUrls(child, ownerId, audioId);
-                if (found.Count > 0) return found;
-            }
-        }
-        else if (node.ValueKind == JsonValueKind.Object)
-        {
-            if (TryString(node, "id", out string id) && id == audioId &&
-                TryString(node, "owner_id", out string owner) && owner == ownerId)
-            {
-                var urls = new List<string>();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                void Add(string value)
-                {
-                    if (IsUsablePlaybackUrl(value) && seen.Add(value)) urls.Add(value);
-                }
-
-                if (node.TryGetProperty("audio_streams", out JsonElement streams) &&
-                    streams.ValueKind == JsonValueKind.Array)
-                {
-                    string[] types = { "hls_ts", "hls_range", "dash", "aac", "aac_low", "mp3" };
-                    foreach (string type in types)
-                    foreach (JsonElement stream in streams.EnumerateArray())
-                    {
-                        if (stream.ValueKind != JsonValueKind.Object ||
-                            !string.Equals(FirstString(stream, "type"), type, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        Add(FirstString(stream, "url"));
-                        Add(FirstString(stream, "fallback_url"));
-                    }
-                }
-                Add(FirstString(node, "url"));
-                return urls;
-            }
-
-            foreach (JsonProperty property in node.EnumerateObject())
-            {
-                List<string> found = FindResolvedPlaybackStreamUrls(property.Value, ownerId, audioId);
-                if (found.Count > 0) return found;
-            }
-        }
-        return new List<string>();
-    }
-
-    private static bool IsUsablePlaybackUrl(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) &&
-        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) &&
-        !value.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase);
-
     private async Task EnsureUserAsync()
     {
         if (_userId <= 0) await GetUserIdAsync();
@@ -2094,8 +1988,7 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                 CollectPlaylists(property.Value, result, seen, albums);
     }
 
-    private static VkMusicTrack? FindResolvedTrack(
-        JsonElement node, string ownerId, string audioId, bool preferAdaptiveStream = false)
+    private static VkMusicTrack? FindResolvedTrack(JsonElement node, string ownerId, string audioId)
     {
         if (node.ValueKind == JsonValueKind.Array)
         {
@@ -2111,56 +2004,26 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
                     items.Length > 4 ? items[4].ToString() : "", 0, StreamUrl: url);
             foreach (JsonElement child in items)
             {
-                VkMusicTrack? found = FindResolvedTrack(child, ownerId, audioId, preferAdaptiveStream);
+                VkMusicTrack? found = FindResolvedTrack(child, ownerId, audioId);
                 if (found is not null) return found;
             }
         }
         else if (node.ValueKind == JsonValueKind.Object)
         {
             if (TryString(node, "id", out string id) && id == audioId &&
-                TryString(node, "owner_id", out string owner) && owner == ownerId)
+                TryString(node, "owner_id", out string owner) && owner == ownerId &&
+                TryString(node, "url", out string url) && IsStreamReference(url))
             {
-                string url = FirstString(node, "url");
-                if (preferAdaptiveStream && node.TryGetProperty("audio_streams", out JsonElement streams))
-                    url = FindPreferredPlaybackStreamUrl(streams) ?? url;
-                if (IsStreamReference(url))
-                {
-                    var context = FindTrackContext(node);
-                    return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
-                        TryNumber(node, "duration"), FindCoverUrl(node),
-                        FirstString(node, "access_key", "accessKey"), url,
-                        context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum);
-                }
+                var context = FindTrackContext(node);
+                return new VkMusicTrack(id, owner, FirstString(node, "title"), FirstString(node, "artist"),
+                    TryNumber(node, "duration"), FindCoverUrl(node),
+                    FirstString(node, "access_key", "accessKey"), url,
+                    context.Id, context.OwnerId, context.Title, context.AccessKey, context.IsAlbum);
             }
             foreach (JsonProperty property in node.EnumerateObject())
             {
-                VkMusicTrack? found = FindResolvedTrack(property.Value, ownerId, audioId, preferAdaptiveStream);
+                VkMusicTrack? found = FindResolvedTrack(property.Value, ownerId, audioId);
                 if (found is not null) return found;
-            }
-        }
-        return null;
-    }
-
-    private static string? FindPreferredPlaybackStreamUrl(JsonElement streams)
-    {
-        if (streams.ValueKind != JsonValueKind.Array) return null;
-        string[] preferredTypes = { "hls_ts", "hls_range", "dash", "aac", "aac_low", "mp3" };
-        foreach (string preferredType in preferredTypes)
-        {
-            foreach (JsonElement stream in streams.EnumerateArray())
-            {
-                if (stream.ValueKind != JsonValueKind.Object ||
-                    !string.Equals(FirstString(stream, "type"), preferredType, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                foreach (string field in new[] { "url", "fallback_url" })
-                {
-                    string candidate = FirstString(stream, field);
-                    if (Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) &&
-                        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) &&
-                        !candidate.Contains("audio_api_unavailable", StringComparison.OrdinalIgnoreCase))
-                        return candidate;
-                }
             }
         }
         return null;
