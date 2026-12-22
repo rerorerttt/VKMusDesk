@@ -2020,93 +2020,89 @@ internal sealed class VkMusicLibraryService : IVkMusicLibraryService
 
     private static string FindCoverUrl(JsonElement element, bool thumbnail = false, int minimumDimension = 100)
     {
-        if (element.ValueKind == JsonValueKind.Array)
+        var candidates = new List<(string Url, long Width, long Height, long Area)>();
+
+        void AddCandidate(string candidate, long width, long height)
         {
-            string selected = SelectCoverVariant(element, thumbnail, minimumDimension);
-            if (!string.IsNullOrWhiteSpace(selected)) return selected;
-            foreach (JsonElement item in element.EnumerateArray())
-            {
-                string found = FindCoverUrl(item, thumbnail);
-                if (!string.IsNullOrWhiteSpace(found)) return found;
-            }
-            return "";
-        }
-        if (element.ValueKind != JsonValueKind.Object) return "";
-
-        if (element.TryGetProperty("sizes", out JsonElement sizes) && sizes.ValueKind == JsonValueKind.Array)
-        {
-            string selected = SelectCoverVariant(sizes, thumbnail, minimumDimension);
-            if (!string.IsNullOrWhiteSpace(selected)) return selected;
-        }
-
-        string[] names = thumbnail
-            ? minimumDimension >= 300
-                ? new[] { "photo_300", "photo_270", "photo_256", "photo_600", "photo_807",
-                          "photo_1280", "photo_1600", "photo_1920", "photo_2560",
-                          "photo_200", "photo_135", "photo_100", "photo_50", "url", "cover_url" }
-                : new[] { "photo_100", "photo_50", "photo_135", "photo_200", "photo_256", "photo_270",
-                          "photo_300", "photo_600", "photo_807", "photo_1280", "photo_1600",
-                          "photo_1920", "photo_2560", "url", "cover_url" }
-            : new[] { "photo_2560", "photo_1920", "photo_1600", "photo_1280", "photo_1200",
-                       "photo_807", "photo_600", "photo_300", "photo_270", "photo_200",
-                       "photo_135", "photo_100", "photo_50", "url", "cover_url" };
-
-        foreach (string name in names)
-        {
-            if (element.TryGetProperty(name, out JsonElement value) &&
-                value.ValueKind == JsonValueKind.String &&
-                Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) &&
-                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
-                return uri.ToString();
-        }
-
-        foreach (string name in new[] { "photo", "photos", "image", "images", "thumb", "cover", "album" })
-        {
-            if (!element.TryGetProperty(name, out JsonElement nested)) continue;
-            if (nested.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-            {
-                string found = FindCoverUrl(nested, thumbnail, minimumDimension);
-                if (!string.IsNullOrEmpty(found)) return found;
-            }
-        }
-        return "";
-    }
-
-    private static string SelectCoverVariant(JsonElement variants, bool thumbnail, int minimumDimension)
-    {
-        string largestUrl = "";
-        long largestArea = -1;
-        string smallestAdequateUrl = "";
-        long smallestAdequateArea = long.MaxValue;
-
-        foreach (JsonElement item in variants.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object) continue;
-            string candidate = FirstString(item, "url", "src");
-            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) ||
                 (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-                continue;
+                return;
 
-            long width = (long)TryNumber(item, "width");
-            long height = (long)TryNumber(item, "height");
-            long area = width * height;
-            if (area > largestArea)
+            long area = width > 0 && height > 0 ? width * height : 0;
+            candidates.Add((uri.ToString(), width, height, area));
+        }
+
+        void Collect(JsonElement node, bool imageContext)
+        {
+            if (node.ValueKind == JsonValueKind.Array)
             {
-                largestArea = area;
-                largestUrl = candidate;
+                foreach (JsonElement item in node.EnumerateArray())
+                    Collect(item, imageContext);
+                return;
+            }
+            if (node.ValueKind != JsonValueKind.Object) return;
+
+            if (node.TryGetProperty("sizes", out JsonElement sizes) &&
+                sizes.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement size in sizes.EnumerateArray())
+                {
+                    if (size.ValueKind != JsonValueKind.Object) continue;
+                    AddCandidate(FirstString(size, "url", "src"),
+                        (long)TryNumber(size, "width"),
+                        (long)TryNumber(size, "height"));
+                }
             }
 
-            // Artist-mix portraits are displayed at 158px. Prefer a rendition
-            // of at least 300x300 for crisp display on high-density screens.
-            if (thumbnail && width >= minimumDimension && height >= minimumDimension && area < smallestAdequateArea)
+            foreach (JsonProperty property in node.EnumerateObject())
             {
-                smallestAdequateArea = area;
-                smallestAdequateUrl = candidate;
+                string name = property.Name;
+                JsonElement value = property.Value;
+
+                if (name.StartsWith("photo_", StringComparison.OrdinalIgnoreCase) &&
+                    value.ValueKind == JsonValueKind.String)
+                {
+                    string suffix = name["photo_".Length..];
+                    long dimension = long.TryParse(suffix, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out long parsed) ? parsed : 0;
+                    AddCandidate(value.GetString() ?? "", dimension, dimension);
+                    continue;
+                }
+
+                if (value.ValueKind == JsonValueKind.String &&
+                    (name.Equals("cover_url", StringComparison.OrdinalIgnoreCase) ||
+                     name.Equals("photo", StringComparison.OrdinalIgnoreCase) ||
+                     (imageContext && (name.Equals("url", StringComparison.OrdinalIgnoreCase) ||
+                                       name.Equals("src", StringComparison.OrdinalIgnoreCase)))))
+                {
+                    AddCandidate(value.GetString() ?? "", 0, 0);
+                    continue;
+                }
+
+                if (value.ValueKind is JsonValueKind.Object or JsonValueKind.Array &&
+                    name is "photo" or "photos" or "image" or "images" or "thumb" or "cover" or "album")
+                    Collect(value, true);
             }
         }
 
-        if (!thumbnail) return largestUrl;
-        return !string.IsNullOrWhiteSpace(smallestAdequateUrl) ? smallestAdequateUrl : largestUrl;
+        Collect(element, false);
+        if (candidates.Count == 0) return "";
+
+        if (thumbnail)
+        {
+            var adequate = candidates
+                .Where(candidate => candidate.Width >= minimumDimension &&
+                                    candidate.Height >= minimumDimension &&
+                                    candidate.Area > 0)
+                .OrderBy(candidate => candidate.Area)
+                .FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(adequate.Url)) return adequate.Url;
+        }
+
+        return candidates
+            .OrderByDescending(candidate => candidate.Area)
+            .ThenByDescending(candidate => Math.Max(candidate.Width, candidate.Height))
+            .First().Url;
     }
 
     private static bool TryString(JsonElement element, string name, out string value)
