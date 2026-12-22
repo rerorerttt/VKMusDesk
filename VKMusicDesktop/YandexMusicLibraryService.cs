@@ -1914,7 +1914,8 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
 
         return results.Where(album =>
                 string.IsNullOrWhiteSpace(artistQuery) ||
-                (!string.IsNullOrWhiteSpace(album.Artist) && MatchesAllSearchTerms(album.Artist, artistQuery)))
+                string.IsNullOrWhiteSpace(album.Artist) ||
+                MatchesAllSearchTerms(album.Artist, artistQuery))
             .Take(limit).ToArray();
     }
 
@@ -2016,7 +2017,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         }
 
         throw new InvalidOperationException(
-            $"Не удалось загрузить альбомы исполнителя «{artistName}». "
+            $"Не удалось загрузить альбомы исполнителя «{artistName}». " +
             (endpointErrors.Count == 0 ? "Яндекс не вернул альбомы." : string.Join(" | ", endpointErrors)));
     }
 
@@ -2028,6 +2029,7 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
         int page = 0;
         int total = int.MaxValue;
         int pageSize = 20;
+        string previousPageSignature = "";
 
         while (albums.Count < remaining && page < 100 && albums.Count < total)
         {
@@ -2039,6 +2041,13 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
             IReadOnlyList<VkMusicPlaylist> pageItems = ParsePlaylists(result, true);
             if (pageItems.Count == 0) break;
 
+            string pageSignature = string.Join("|", pageItems.Select(album => album.Id));
+            // Some Yandex resources ignore page parameters. Detect that safely,
+            // while allowing short pages when pagination metadata is absent.
+            if (string.Equals(pageSignature, previousPageSignature, StringComparison.Ordinal))
+                break;
+            previousPageSignature = pageSignature;
+
             foreach (VkMusicPlaylist album in pageItems)
                 if (seen.Add(album.Id)) albums.Add(album);
 
@@ -2048,19 +2057,19 @@ internal sealed class YandexMusicLibraryService : IYandexMusicLibraryService, ID
                 result.TryGetProperty("pager", out JsonElement pager) &&
                 pager.ValueKind == JsonValueKind.Object)
             {
-                int.TryParse(FindDirect(pager, "total"), NumberStyles.Integer,
-                    CultureInfo.InvariantCulture, out total);
+                if (int.TryParse(FindDirect(pager, "total", "totalCount", "total_count"),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out int reportedTotal) &&
+                    reportedTotal > 0)
+                    total = reportedTotal;
                 int.TryParse(FindDirect(pager, "page"), NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out int returnedPage);
                 int.TryParse(FindDirect(pager, "perPage", "per_page"), NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out int returnedPageSize);
-                if (total <= 0) total = albums.Count;
                 if (returnedPageSize > 0) pageSize = returnedPageSize;
                 page = returnedPage + 1;
             }
             else
             {
-                if (pageItems.Count < pageSize) break;
                 page++;
             }
         }
