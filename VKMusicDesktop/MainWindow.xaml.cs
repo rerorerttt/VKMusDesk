@@ -130,6 +130,7 @@ public partial class MainWindow : Window
         _audioLatencyProbeAction = action;
         _audioLatencyProbeCommandTimestamp = now;
         _audioLatencyProbeLastSampleTimestamp = 0;
+        _audioLatencyProbeStartLoopbackSequence = _vuMeterCapture?.LoopbackSampleSequence ?? 0;
         _audioLatencyProbeUntilTimestamp = now + Stopwatch.Frequency * 4;
 
         long playerTime = -1;
@@ -163,6 +164,7 @@ public partial class MainWindow : Window
             source_bitrate_kbps = _currentYandexTrack?.StreamBitrate ?? 0,
             loopback_capture_available = _vuMeterCapture is not null,
             loopback_sample_sequence = _vuMeterCapture?.LoopbackSampleSequence ?? 0,
+            loopback_samples_since_command = Math.Max(0, (_vuMeterCapture?.LoopbackSampleSequence ?? 0) - _audioLatencyProbeStartLoopbackSequence),
             loopback_last_callback_age_ms = GetLoopbackCallbackAgeMs(),
             loopback_left_rms = _vuMeterCapture?.LastLoopbackLeftRms ?? 0,
             loopback_right_rms = _vuMeterCapture?.LastLoopbackRightRms ?? 0
@@ -203,6 +205,7 @@ public partial class MainWindow : Window
             player_volume = playerVolume,
             loopback_capture_available = _vuMeterCapture is not null,
             loopback_sample_sequence = _vuMeterCapture?.LoopbackSampleSequence ?? 0,
+            loopback_samples_since_command = Math.Max(0, (_vuMeterCapture?.LoopbackSampleSequence ?? 0) - _audioLatencyProbeStartLoopbackSequence),
             loopback_last_callback_age_ms = GetLoopbackCallbackAgeMs(),
             loopback_left_rms = _vuMeterCapture?.LastLoopbackLeftRms ?? 0,
             loopback_right_rms = _vuMeterCapture?.LastLoopbackRightRms ?? 0
@@ -271,6 +274,7 @@ public partial class MainWindow : Window
             volume_slider_value = Math.Round(VkPlayerVolumeSlider.Value, 4),
             loopback_capture_available = _vuMeterCapture is not null,
             loopback_sample_sequence = _vuMeterCapture?.LoopbackSampleSequence ?? 0,
+            loopback_samples_since_command = Math.Max(0, (_vuMeterCapture?.LoopbackSampleSequence ?? 0) - _audioLatencyProbeStartLoopbackSequence),
             loopback_last_callback_age_ms = GetLoopbackCallbackAgeMs(),
             loopback_left_rms = _vuMeterCapture?.LastLoopbackLeftRms ?? 0,
             loopback_right_rms = _vuMeterCapture?.LastLoopbackRightRms ?? 0
@@ -829,6 +833,7 @@ public partial class MainWindow : Window
     private long _audioLatencyProbeUntilTimestamp;
     private long _audioLatencyProbeLastSampleTimestamp;
     private long _audioLatencyProbeCommandTimestamp;
+    private long _audioLatencyProbeStartLoopbackSequence;
     private long _audioLatencyProbeId;
     private string _audioLatencyProbeAction = "";
     private readonly double[] _vuScrollPositions = new double[5];
