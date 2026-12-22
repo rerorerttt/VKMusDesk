@@ -234,8 +234,7 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             // LibVLC owns Yandex stream seeking; keep its decoder and the initialized
             // ASIO device alive, discard queued pre-seek PCM and continue at the target.
-            if (string.Equals(_streamSourceName, "Яндекс Музыка", StringComparison.Ordinal) &&
-                _decoderPlayer is { } yandexPlayer)
+            if (_decoderPlayer is { } yandexPlayer)
             {
                 int seekGeneration = Interlocked.Increment(ref _generation);
                 _seekStartSeconds = Math.Max(0, seconds);
@@ -272,12 +271,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
     private async Task DecodeAndForwardAsync(string url, string referrer, string sourceName, CancellationToken token, int generation)
     {
-        if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
-        {
-            await DecodeYandexWithLibVlcAsync(url, referrer, token).ConfigureAwait(false);
-            return;
-        }
+        // Use LibVLC for every provider. The previous VK path only decoded
+        // MP3 frames and therefore rejected AAC and other valid VK stream codecs.
+        await DecodeYandexWithLibVlcAsync(url, referrer, token).ConfigureAwait(false);
+        return;
 
+        /* Legacy MP3-only VK decoder (unreachable after universal decoder routing).
         IMp3FrameDecompressor? decoder = null;
         HttpResponseMessage? response = null;
         try
@@ -457,11 +456,12 @@ internal sealed class VkAsioAudioOutput : IDisposable
             }
             if (generation == Volatile.Read(ref _generation)) StopHost();
         }
+        */
     }
 
     private async Task DecodeYandexWithLibVlcAsync(string url, string referrer, CancellationToken token)
     {
-        const string sourceName = "Яндекс Музыка";
+        string sourceName = _streamSourceName;
         void Diagnostic(string stage, object details) => YandexAsioDiagnostics.Write(stage, details);
         void DiagnosticException(string stage, Exception exception, object details) =>
             YandexAsioDiagnostics.WriteException(stage, exception, details);
@@ -523,7 +523,8 @@ internal sealed class VkAsioAudioOutput : IDisposable
 
             // Reuse the active LibVLC media object to inspect source metadata.
             // This avoids opening a second network stream just to obtain bitrate.
-            _ = ProbeYandexMediaFormatAsync(media, token, Volatile.Read(ref _generation));
+            if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
+                _ = ProbeYandexMediaFormatAsync(media, token, Volatile.Read(ref _generation));
 
             var pcmFormat = await formatReady.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
             if (string.Equals(sourceName, "Яндекс Музыка", StringComparison.Ordinal))
