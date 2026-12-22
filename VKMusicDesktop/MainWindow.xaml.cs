@@ -4213,6 +4213,7 @@ public partial class MainWindow : Window
                 // introduced in the latency-regression branch and is not used by VK.
                 // Keep the VK cache and the independent ASIO PCM path unchanged.
                 media.AddOption(":network-caching=" + (yandexMusic ? "50" : "800"));
+                if (yandexMusic) media.AddOption(":input-fast-seek");
                 if (startPositionSeconds > 0)
                     media.AddOption(":start-time=" + startPositionSeconds.ToString("0.###", CultureInfo.InvariantCulture));
                 if (yandexMusic)
