@@ -1862,7 +1862,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         return _queueIndex >= 0 && _queueIndex < _queue.Count ? _queue[_queueIndex] : null;
     }
 
-    public bool HasCurrentTrack => GetCurrentQueueTrack() is not null;
+    public bool HasCurrentTrack => GetPlayerSaveTrack() is not null;
 
     public bool IsCurrentTrackSaved => GetCurrentQueueTrack() is { } track && IsTrackSaved(track);
 
@@ -2044,7 +2044,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private VkMusicPlaylist? GetCurrentTrackContextPlaylist()
     {
-        VkMusicTrack? track = GetCurrentQueueTrack();
+        VkMusicTrack? track = GetPlayerSaveTrack();
         if (track is null ||
             !long.TryParse(track.ContextId, out _) ||
             !long.TryParse(track.ContextOwnerId, out _))
@@ -2069,11 +2069,13 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         await OpenPlaylistAsync(context);
     }
 
-    public async Task OpenCurrentTrackAlbumAsync()
+    public async Task<bool> OpenCurrentTrackAlbumAsync()
     {
+        // Use the active playback item, not the currently displayed catalog.
         VkMusicPlaylist? context = GetCurrentTrackContextPlaylist();
-        if (context is null) return;
+        if (context is null) return false;
         await OpenPlaylistAsync(context);
+        return true;
     }
 
     public async Task<bool> ToggleCurrentTrackSavedAsync()
