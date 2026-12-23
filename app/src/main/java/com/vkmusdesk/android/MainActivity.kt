@@ -1965,7 +1965,7 @@ private fun VkMusicPanel(
                     }
                 }
             } else if (section == "Поиск" && searchCategory in setOf("Треки", "Мои треки") || section == "Поиск" && searchCategory == "Исполнители" && selectedArtist != null) {
-                val visibleTracks = searchTracks.filter { selectedArtist == null || it.artist.equals(selectedArtist, true) }
+                val visibleTracks = searchTracks.filter { selectedArtist == null || it.artist.contains(selectedArtist, true) }
                 if (selectedArtist != null) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Исполнитель: $selectedArtist", Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -1974,7 +1974,7 @@ private fun VkMusicPanel(
                 }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(visibleTracks, key = { "${it.ownerId}:${it.id}" }, contentType = { "track" }) { track ->
-                        Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().height(64.dp).clickable { onPlay(track) }, verticalAlignment = Alignment.CenterVertically) {
                             ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) { Text(track.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp) }
