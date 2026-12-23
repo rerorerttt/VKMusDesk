@@ -180,6 +180,8 @@ class MainActivity : ComponentActivity() {
     private var activeVkTrack: VkTrack? = null
     private var vkRetryingAfterError = false
     private val yandexTracks = mutableStateListOf<YandexTrack>()
+    private val yandexSavedTracks = mutableStateListOf<YandexTrack>()
+    private var yandexShowingMyTracks = false
     private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -276,6 +278,9 @@ class MainActivity : ComponentActivity() {
                 yandexTokenPresent = !yandexToken.isNullOrBlank(),
                 yandexAccount = yandexAccount,
                 yandexTracks = yandexTracks,
+                yandexSavedTracks = yandexSavedTracks,
+                onToggleYandexTrack = { toggleYandexTrack(it) },
+                onToggleYandexCollection = { toggleYandexCollection(it) },
                 yandexError = yandexError,
                 yandexLoading = yandexLoading,
                 onYandexLogin = { openYandexLogin() },
@@ -289,6 +294,7 @@ class MainActivity : ComponentActivity() {
                     yandexApi = null
                     yandexAccount = ""
                     yandexTracks.clear()
+                    yandexSavedTracks.clear()
                     yandexCollection.clear()
                     yandexOpenedCollection = null
                     yandexQueueJob?.cancel()
@@ -1121,6 +1127,9 @@ private fun MusDeskApp(
     yandexVerificationUrl: String,
     onOpenYandexAuthUrl: () -> Unit,
     yandexTracks: List<YandexTrack>,
+    yandexSavedTracks: List<YandexTrack>,
+    onToggleYandexTrack: (YandexTrack) -> Unit,
+    onToggleYandexCollection: (YandexCollectionItem) -> Unit,
     yandexError: String,
     yandexLoading: Boolean,
     yandexCollection: List<YandexCollectionItem>,
@@ -1270,6 +1279,9 @@ private fun MusDeskApp(
                                     verificationUrl = yandexVerificationUrl,
                                     onOpenAuthUrl = onOpenYandexAuthUrl,
                                     tracks = yandexTracks,
+                                    savedTracks = yandexSavedTracks,
+                                    onToggleTrack = onToggleYandexTrack,
+                                    onToggleCollection = onToggleYandexCollection,
                                     error = yandexError,
                                     loading = yandexLoading,
                                     collection = yandexCollection,
@@ -1658,6 +1670,9 @@ private fun YandexMusicPanel(
     verificationUrl: String,
     onOpenAuthUrl: () -> Unit,
     tracks: List<YandexTrack>,
+    savedTracks: List<YandexTrack>,
+    onToggleTrack: (YandexTrack) -> Unit,
+    onToggleCollection: (YandexCollectionItem) -> Unit,
     error: String,
     loading: Boolean,
     collection: List<YandexCollectionItem>,
