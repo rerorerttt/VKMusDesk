@@ -1,6 +1,7 @@
 package com.vkmusdesk.android
 
 import android.content.ComponentName
+import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -9,6 +10,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -89,6 +91,9 @@ class MainActivity : ComponentActivity() {
     private var mediaController by mutableStateOf<MediaController?>(null)
     private val localTracks = mutableStateListOf<LocalTrack>()
     private var pendingPlayIndex = -1
+    private var pendingWebFileChooser: ValueCallback<Array<Uri>>? = null
+    private var webFilePickerLauncher: androidx.activity.result.ActivityResultLauncher<Intent>? = null
+    private val popupWebViews = mutableSetOf<WebView>()
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
     private var yandexAuthOpen by mutableStateOf(false)
     private var yandexAuthWebView: WebView? = null
@@ -116,10 +121,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         tokenStore = SecureTokenStore(this)
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
+        webFilePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = pendingWebFileChooser
+            pendingWebFileChooser = null
+            val selected = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            callback?.onReceiveValue(selected)
+        }
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
             configureDesktopAuthWebView(this)
-            webViewClient = WebViewClient()
+            webViewClient = createAuthWebViewClient(this)
         }
         vkApi = VkMusicApi(vkWebView)
         lifecycleScope.launch {
@@ -345,7 +356,7 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(false)
+            setSupportMultipleWindows(true)
             builtInZoomControls = true
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
@@ -357,7 +368,113 @@ class MainActivity : ComponentActivity() {
         webView.setBackgroundColor(android.graphics.Color.WHITE)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                if (filePathCallback == null || fileChooserParams == null) return false
+                pendingWebFileChooser?.onReceiveValue(null)
+                pendingWebFileChooser = filePathCallback
+                return try {
+                    val intent = fileChooserParams.createIntent()
+                    val launcher = webFilePickerLauncher
+                    if (launcher == null) {
+                        pendingWebFileChooser = null
+                        filePathCallback.onReceiveValue(null)
+                        false
+                    } else {
+                        launcher.launch(intent)
+                        true
+                    }
+                } catch (_: Exception) {
+                    pendingWebFileChooser = null
+                    filePathCallback.onReceiveValue(null)
+                    false
+                }
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message?
+            ): Boolean {
+                val parent = view ?: return false
+                val message = resultMsg ?: return false
+                val popup = WebView(this@MainActivity)
+                popup.settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    javaScriptCanOpenWindowsAutomatically = true
+                    setSupportMultipleWindows(false)
+                    userAgentString = parent.settings.userAgentString
+                }
+                popup.setBackgroundColor(android.graphics.Color.WHITE)
+                popup.webViewClient = object : WebViewClient() {
+                    private var forwarded = false
+                    override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        if (forwarded || url.isNullOrBlank() || url == "about:blank") return
+                        val target = Uri.parse(url)
+                        if (target.scheme == "http" || target.scheme == "https") {
+                            forwarded = true
+                            parent.post { parent.loadUrl(url) }
+                            v?.postDelayed({
+                                runCatching { v.stopLoading(); v.destroy() }
+                                popupWebViews.remove(popup)
+                            }, 250)
+                        }
+                    }
+                    override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
+                        val target = request?.url ?: return false
+                        if (target.scheme == "http" || target.scheme == "https") return false
+                        openExternalWebUri(target)
+                        return true
+                    }
+                }
+                popup.webChromeClient = WebChromeClient()
+                popupWebViews.add(popup)
+                val transport = message.obj as? WebView.WebViewTransport ?: run {
+                    popup.destroy()
+                    popupWebViews.remove(popup)
+                    return false
+                }
+                transport.webView = popup
+                message.sendToTarget()
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                window?.let {
+                    popupWebViews.remove(it)
+                    (it.parent as? android.view.ViewGroup)?.removeView(it)
+                    runCatching { it.stopLoading(); it.destroy() }
+                }
+            }
+        }
+    }
+
+    private fun createAuthWebViewClient(owner: WebView): WebViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            val uri = request?.url ?: return false
+            if (uri.scheme == "http" || uri.scheme == "https") return false
+            openExternalWebUri(uri)
+            return true
+        }
+    }
+
+    private fun openExternalWebUri(uri: Uri) {
+        try {
+            val intent = if (uri.scheme == "intent") {
+                Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+            } else {
+                Intent(Intent.ACTION_VIEW, uri)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            // Unsupported external schemes are ignored instead of leaving a blank WebView.
+        }
     }
 
     private fun openVkLogin() {
@@ -374,7 +491,14 @@ class MainActivity : ComponentActivity() {
             configureDesktopAuthWebView(this)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    return request?.url?.toString()?.let(::captureYandexAuthResult) ?: false
+                    val url = request?.url?.toString() ?: return false
+                    if (captureYandexAuthResult(url)) return true
+                    val uri = request.url
+                    if (uri.scheme != "http" && uri.scheme != "https") {
+                        openExternalWebUri(uri)
+                        return true
+                    }
+                    return false
                 }
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     if (url != null && captureYandexAuthResult(url)) view?.stopLoading()
@@ -426,6 +550,8 @@ class MainActivity : ComponentActivity() {
             webView.destroy()
         }
         yandexAuthWebView = null
+        pendingWebFileChooser?.onReceiveValue(null)
+        pendingWebFileChooser = null
     }
 
     private fun saveYandexToken(token: String) {
