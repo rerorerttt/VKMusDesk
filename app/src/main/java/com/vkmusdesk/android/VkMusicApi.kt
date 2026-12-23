@@ -240,7 +240,7 @@ class VkMusicApi(private val webView: WebView) {
         val response = api("audio.delete", JSONObject()
             .put("owner_id", ownerId)
             .put("audio_id", audioId))
-        if (response == true) return
+        if (response == true || response == 1 || response?.toString() == "1") return
         if (response is JSONObject) {
             val deleted = response.optJSONArray("audio_ids")
             if (deleted != null) {
@@ -272,7 +272,24 @@ class VkMusicApi(private val webView: WebView) {
 
     suspend fun searchAlbums(query: String, count: Int = 1000): List<VkPlaylist> {
         require(query.isNotBlank()) { "Введите название альбома или исполнителя." }
-        return searchPlaylistPages("audio.searchAlbums", query, count, albumsOnly = true)
+        val target = count.coerceIn(1, 1000)
+        val dedicated = runCatching {
+            searchPlaylistPages("audio.searchAlbums", query, target, albumsOnly = true)
+        }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            emptyList()
+        }
+        if (dedicated.isNotEmpty()) return dedicated.take(target)
+
+        // Some VK token/account combinations do not expose audio.searchAlbums.
+        // Fall back to audio.search and extract each result's nested album.
+        val search = api("audio.search", JSONObject()
+            .put("q", query.trim())
+            .put("search_own", 0)
+            .put("auto_complete", 1)
+            .put("count", 200)
+            .put("offset", 0))
+        return parseAlbumsFromSearch(search).take(target)
     }
 
     private suspend fun searchPlaylistPages(
@@ -292,6 +309,51 @@ class VkMusicApi(private val webView: WebView) {
             if (items.size < pageSize) break
             offset += pageSize
         }
+        return output.values.toList()
+    }
+
+    private fun parseAlbumsFromSearch(value: Any?): List<VkPlaylist> {
+        val output = LinkedHashMap<String, VkPlaylist>()
+
+        fun addAlbum(album: JSONObject, fallbackOwner: String = "", fallbackArtist: String = "") {
+            val id = album.optString("id").ifBlank { album.optString("album_id") }
+            val owner = album.optString("owner_id").ifBlank { fallbackOwner }
+            val title = album.optString("title").ifBlank { album.optString("name") }
+            if (id.toLongOrNull() == null || owner.toLongOrNull() == null || title.isBlank()) return
+            val artist = album.optString("artist").ifBlank { fallbackArtist }
+            val cover = findCoverUrl(album, rootImageContext = true)
+            val item = VkPlaylist(
+                id, owner, title, artist, cover,
+                album.optInt("count", album.optInt("track_count", 0)),
+                album.optString("access_key"), true
+            )
+            output.putIfAbsent("$owner:$id", item)
+        }
+
+        fun walk(node: Any?, fallbackOwner: String = "", fallbackArtist: String = "") {
+            when (node) {
+                is JSONArray -> {
+                    if (node.length() > 7) {
+                        (node.optJSONObject(7) ?: node.optJSONObject(8))?.let {
+                            addAlbum(it, node.opt(1)?.toString().orEmpty(), node.opt(4)?.toString().orEmpty())
+                        }
+                    }
+                    for (i in 0 until node.length()) walk(node.opt(i), fallbackOwner, fallbackArtist)
+                }
+                is JSONObject -> {
+                    val owner = node.optString("owner_id").ifBlank { fallbackOwner }
+                    val artist = node.optString("artist").ifBlank { fallbackArtist }
+                    node.optJSONObject("album")?.let { addAlbum(it, owner, artist) }
+                    node.optJSONArray("albums")?.let { albums ->
+                        for (i in 0 until albums.length()) albums.optJSONObject(i)?.let { addAlbum(it, owner, artist) }
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) walk(node.opt(keys.next()), owner, artist)
+                }
+            }
+        }
+
+        walk(value)
         return output.values.toList()
     }
 
@@ -327,14 +389,23 @@ class VkMusicApi(private val webView: WebView) {
         error("Проверка библиотеки VK остановлена: превышен безопасный предел в 100 000 треков.")
     }
 
-    suspend fun getMyPlaylists(offset: Int = 0, count: Int = 200, filters: String = ""): List<VkPlaylist> {
+    suspend fun getMyPlaylists(offset: Int = 0, count: Int = 100, filters: String = "all"): List<VkPlaylist> {
         val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
-        val parameters = JSONObject()
-            .put("owner_id", ownerId)
-            .put("count", count.coerceIn(1, 100))
-            .put("offset", offset.coerceAtLeast(0))
-        if (filters in setOf("all", "owned", "followed", "albums")) parameters.put("filters", filters)
-        return parsePlaylists(api("audio.getPlaylists", parameters))
+        val pageSize = count.coerceIn(1, 100)
+        val output = LinkedHashMap<String, VkPlaylist>()
+        var currentOffset = offset.coerceAtLeast(0)
+        repeat(20) {
+            val parameters = JSONObject()
+                .put("owner_id", ownerId)
+                .put("count", pageSize)
+                .put("offset", currentOffset)
+            if (filters in setOf("all", "owned", "followed", "albums")) parameters.put("filters", filters)
+            val page = parsePlaylists(api("audio.getPlaylists", parameters))
+            page.forEach { output.putIfAbsent("${it.ownerId}:${it.id}", it) }
+            if (page.size < pageSize) return output.values.toList()
+            currentOffset += pageSize
+        }
+        return output.values.toList()
     }
 
     suspend fun getPlaylistTracks(playlist: VkPlaylist, offset: Int = 0, count: Int = 200): List<VkTrack> {
@@ -722,7 +793,7 @@ class VkMusicApi(private val webView: WebView) {
         JSONArray("[$value]").getString(0)
     }.getOrDefault(value.trim('"'))
 
-    private fun findCoverUrl(value: Any?): String {
+    private fun findCoverUrl(value: Any?, rootImageContext: Boolean = false): String {
         data class Candidate(val url: String, val area: Long, val order: Int)
         val candidates = LinkedHashMap<String, Candidate>()
         var order = 0
@@ -776,7 +847,7 @@ class VkMusicApi(private val webView: WebView) {
             }
         }
 
-        walk(value)
+        walk(value, rootImageContext)
         return candidates.values.maxWithOrNull(
             compareBy<Candidate> { it.area }.thenBy { -it.order }
         )?.url.orEmpty()
@@ -796,8 +867,8 @@ class VkMusicApi(private val webView: WebView) {
                         val type = node.optString("type").lowercase()
                         val isAlbum = node.optBoolean("is_album") || type.contains("album") || node.has("album_id")
                         val photo = node.optJSONObject("photo")
-                        val cover = findCoverUrl(photo).ifBlank {
-                            node.optString("cover_url").ifBlank { findCoverUrl(node) }
+                        val cover = findCoverUrl(photo, rootImageContext = true).ifBlank {
+                            node.optString("cover_url").ifBlank { findCoverUrl(node, rootImageContext = true) }
                         }
                         val playlist = VkPlaylist(id, owner, title, node.optString("artist"), cover,
                             node.optInt("count", node.optInt("track_count", 0)),
@@ -827,8 +898,11 @@ class VkMusicApi(private val webView: WebView) {
                         val artist = node.opt(4).toString()
                         if (id.toLongOrNull() != null && owner.toLongOrNull() != null &&
                             title.isNotBlank() && artist.isNotBlank()) {
+                            val album = node.optJSONObject(7) ?: node.optJSONObject(8)
+                            val cover = findCoverUrl(album, rootImageContext = true)
+                                .ifBlank { findCoverUrl(node) }
                             val track = VkTrack(id, owner, title, artist, node.optDouble(5, 0.0),
-                                "", "", url)
+                                cover, "", url)
                             output.putIfAbsent("$owner:$id", track)
                             return
                         }
@@ -844,7 +918,7 @@ class VkMusicApi(private val webView: WebView) {
                         title.isNotBlank() && artist.isNotBlank() &&
                         (node.has("duration") || node.has("url"))) {
                         val album = node.optJSONObject("album")
-                        val cover = findCoverUrl(album).ifBlank { findCoverUrl(node) }
+                        val cover = findCoverUrl(album, rootImageContext = true).ifBlank { findCoverUrl(node) }
                         val track = VkTrack(
                             id, owner, title, artist, node.optDouble("duration", 0.0),
                             cover, node.optString("access_key"), node.optString("url")
