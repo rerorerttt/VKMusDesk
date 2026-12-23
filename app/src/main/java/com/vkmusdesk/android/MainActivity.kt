@@ -127,6 +127,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1307,11 +1308,20 @@ private fun MusDeskApp(
     }
 
     val qobuzSans = FontFamily(
+        Font(R.font.qobuz_sans_light, FontWeight.Light),
         Font(R.font.qobuz_sans_regular, FontWeight.Normal),
         Font(R.font.qobuz_sans_medium, FontWeight.Medium),
         Font(R.font.qobuz_sans_semi_bold, FontWeight.SemiBold),
-        Font(R.font.qobuz_sans_bold, FontWeight.Bold)
+        Font(R.font.qobuz_sans_bold, FontWeight.Bold),
+        Font(R.font.qobuz_sans_ultra_bold, FontWeight.ExtraBold),
+        Font(R.font.qobuz_sans_light_italic, FontWeight.Light, FontStyle.Italic),
+        Font(R.font.qobuz_sans_regular_italic, FontWeight.Normal, FontStyle.Italic),
+        Font(R.font.qobuz_sans_medium_italic, FontWeight.Medium, FontStyle.Italic),
+        Font(R.font.qobuz_sans_semi_bold_italic, FontWeight.SemiBold, FontStyle.Italic),
+        Font(R.font.qobuz_sans_bold_italic, FontWeight.Bold, FontStyle.Italic),
+        Font(R.font.qobuz_sans_ultra_bold_italic, FontWeight.ExtraBold, FontStyle.Italic)
     )
+    val qobuzEditorial = FontFamily(Font(R.font.playfair_display_regular), Font(R.font.playfair_display_bold, FontWeight.Bold))
     val qobuzTypography = Typography(
         displayLarge = TextStyle(fontFamily = qobuzSans),
         displayMedium = TextStyle(fontFamily = qobuzSans),
