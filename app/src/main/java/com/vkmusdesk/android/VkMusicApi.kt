@@ -39,7 +39,7 @@ data class VkPlaylist(
     val isAlbum: Boolean
 )
 
-class VkMusicApi(private val webView: WebView, initialAccessToken: String? = null) {
+class VkMusicApi(private val webView: WebView) {
     @Volatile private var remixSid: String? = null
     @Volatile private var pCookie: String? = null
     @Volatile private var webAccessToken: String? = null
@@ -131,8 +131,8 @@ class VkMusicApi(private val webView: WebView, initialAccessToken: String? = nul
             append(track.ownerId).append('_').append(track.id)
             if (track.accessKey.isNotBlank()) append('_').append(track.accessKey)
         }
-        // Prefer the authenticated API token. The WebView reload endpoint is
-        // only a fallback because its cookie session is independent of OAuth.
+        // Prefer the VK web-session API. The WebView reload endpoint is a fallback
+        // for stream URLs that are not returned by audio.getById.
         val result = runCatching {
             api("audio.getById", JSONObject().put("audios", audioId))
         }.getOrNull()
@@ -149,24 +149,25 @@ class VkMusicApi(private val webView: WebView, initialAccessToken: String? = nul
     }
 
     private suspend fun api(method: String, parameters: JSONObject): Any? = withContext(Dispatchers.IO) {
-        val token = accessToken?.takeIf { it.isNotBlank() }
-            ?: error("Сначала войдите в аккаунт ВКонтакте.")
-        val connection = (URL("https://api.vk.com/method/$method?v=5.199").openConnection() as HttpURLConnection)
+        val token = getWebAccessToken()
+        val connection = URL("https://api.vk.ru/method/$method?v=5.207").openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 15000
             connection.readTimeout = 25000
             connection.doOutput = true
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.setRequestProperty("User-Agent", "KateMobileAndroid/109.1 lite-550 (Android 13; SDK 33; x86_64; Google Pixel 5; ru)")
+            connection.setRequestProperty("User-Agent", WEB_USER_AGENT)
             connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             connection.setRequestProperty("Accept", "application/json")
 
             val fields = parameters.keys().asSequence().mapNotNull { key ->
                 val value = parameters.opt(key)
                 if (value == null || value === JSONObject.NULL) null
-                else "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value.toString(), "UTF-8")}"
-            }.toList()
+                else "\${URLEncoder.encode(key, "UTF-8")}=\${URLEncoder.encode(value.toString(), "UTF-8")}"
+            }.toMutableList()
+            fields += "access_token=" + URLEncoder.encode(token, "UTF-8")
+            fields += "client_id=" + WEB_APP_ID
+            fields += "lang=ru"
             connection.outputStream.use { output ->
                 output.write(fields.joinToString("&").toByteArray(Charsets.UTF_8))
             }
@@ -174,7 +175,7 @@ class VkMusicApi(private val webView: WebView, initialAccessToken: String? = nul
             val status = connection.responseCode
             val responseStream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            check(status in 200..299) { "VK вернул HTTP $status: ${body.take(240)}" }
+            check(status in 200..299) { "VK вернул HTTP $status: \${body.take(240)}" }
 
             val root = JSONObject(body)
             val apiError = root.optJSONObject("error")
@@ -185,11 +186,63 @@ class VkMusicApi(private val webView: WebView, initialAccessToken: String? = nul
             }
             val executeError = root.optJSONArray("execute_errors")?.optJSONObject(0)
             if (executeError != null) {
-                error("VK API $method: ${executeError.optString("error_msg", "Ошибка execute")}")
+                error("VK API $method: " + executeError.optString("error_msg", "Ошибка execute"))
             }
             root.opt("response")?.takeUnless { it === JSONObject.NULL } ?: root
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private suspend fun getWebAccessToken(): String = tokenMutex.withLock {
+        val now = System.currentTimeMillis() / 1000L
+        webAccessToken?.takeIf { now < webTokenExpiresAt - 60L }?.let { return@withLock it }
+
+        val remix = remixSid?.takeIf { it.isNotBlank() }
+            ?: error("Сессия VK отсутствует. Войдите в аккаунт ВКонтакте.")
+        val p = pCookie?.takeIf { it.isNotBlank() }
+            ?: error("Сессия VK неполная. Повторите вход во ВКонтакте.")
+
+        withContext(Dispatchers.IO) {
+            val connection = URL("https://login.vk.ru/?act=web_token").openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 20000
+                connection.doOutput = true
+                connection.setRequestProperty("User-Agent", WEB_USER_AGENT)
+                connection.setRequestProperty("Origin", "https://vk.ru")
+                connection.setRequestProperty("Referer", "https://vk.ru/")
+                connection.setRequestProperty("Cookie", "remixsid=$remix; p=$p")
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                connection.setRequestProperty("Accept", "application/json")
+                connection.outputStream.use { it.write("version=1&app_id=$WEB_APP_ID".toByteArray(Charsets.UTF_8)) }
+
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                check(status in 200..299) { "VK не подтвердил веб-сессию (HTTP $status)." }
+
+                val root = JSONObject(body)
+                if (root.optString("type") != "okay") {
+                    val detail = root.optString("error_info")
+                    val message = if (detail.contains("unauthorized", ignoreCase = true)) {
+                        "Сессия VK истекла. Войдите в аккаунт повторно."
+                    } else {
+                        "VK отказал в выдаче веб-сессии: " + detail.ifBlank { root.optString("type", "неизвестный ответ") }
+                    }
+                    error(message)
+                }
+                val data = root.optJSONObject("data") ?: error("VK не вернул данные веб-сессии.")
+                val freshToken = data.optString("access_token").takeIf { it.isNotBlank() }
+                    ?: error("VK не вернул веб-токен.")
+                val expires = data.optLong("expires", System.currentTimeMillis() / 1000L + 600L)
+                webAccessToken = freshToken
+                webTokenExpiresAt = expires
+                freshToken
+            } finally {
+                connection.disconnect()
+            }
         }
     }
 
@@ -267,6 +320,12 @@ class VkMusicApi(private val webView: WebView, initialAccessToken: String? = nul
                 }
             }
         }
+
+    companion object {
+        private const val WEB_APP_ID = "6287487"
+        private const val WEB_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+    }
 
     private fun decodeJsString(value: String): String = runCatching {
         JSONArray("[$value]").getString(0)
