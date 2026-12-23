@@ -1993,7 +1993,8 @@ private fun VkMusicPanel(
                     }
                 }
             } else if (section == "Поиск" && searchCategory in setOf("Треки", "Мои треки") || section == "Поиск" && searchCategory == "Исполнители" && selectedArtist != null) {
-                val visibleTracks = searchTracks.filter { selectedArtist == null || it.artist.contains(selectedArtist, true) }
+                val artistFilter = selectedArtist
+                val visibleTracks = searchTracks.filter { artistFilter == null || it.artist.contains(artistFilter, true) }
                 if (selectedArtist != null) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Исполнитель: $selectedArtist", Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.SemiBold)
