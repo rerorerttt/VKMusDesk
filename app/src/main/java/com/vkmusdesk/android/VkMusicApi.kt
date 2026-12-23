@@ -831,7 +831,17 @@ class VkMusicApi(private val webView: WebView) {
 
         fun walk(node: Any?, imageContext: Boolean = false) {
             when (node) {
-                is String -> if (imageContext) node.split(',').forEach { add(it.trim()) }
+                is String -> if (imageContext) {
+                    val raw = node.trim()
+                    if (raw.startsWith("[") && raw.endsWith("]")) {
+                        runCatching { JSONArray(raw) }.getOrNull()?.let { walk(it, true) }
+                    } else {
+                        raw.split(',').forEach { candidate ->
+                            val cleaned = candidate.trim().trim('"', '\'')
+                            if (cleaned.isNotBlank()) add(cleaned)
+                        }
+                    }
+                }
                 is JSONArray -> {
                     for (i in 0 until node.length()) walk(node.opt(i), imageContext)
                 }
