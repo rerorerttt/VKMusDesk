@@ -581,7 +581,7 @@ class MainActivity : ComponentActivity() {
     private var vkCategoryGeneration = 0
 
     private fun selectVkSearchArtist(artist: VkArtist) {
-        vkLoading = true; vkError = ""; vkSearchTracks.clear(); vkSearchPlaylists.clear()
+        vkLoading = true; vkError = ""; vkSearchOpenedPlaylist = null; vkSearchTracks.clear(); vkSearchPlaylists.clear()
         lifecycleScope.launch {
             try {
                 val (artistTracks, albums) = coroutineScope {
@@ -601,6 +601,7 @@ class MainActivity : ComponentActivity() {
         if (normalized.isBlank() || category !in setOf("Мои треки", "Мои альбомы", "Альбомы", "Плейлисты", "Исполнители")) return
         vkShowingMyTracks = false
         vkShowingCollection = false
+        vkSearchOpenedPlaylist = null
         vkCategorySearchJob?.cancel()
         val generation = ++vkCategoryGeneration
         vkSearchPlaylists.clear()
@@ -1830,7 +1831,8 @@ private fun VkMusicPanel(
                         val artistName = artist.name
                         Row(Modifier.fillMaxWidth().clickable { selectedArtist = artistName; query = artistName; onSelectSearchArtist(artist); searchCategory = "Треки" }
                             .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Explore, contentDescription = null, tint = Color(0xFFBDBDBD))
+                            if (artist.photoUrl.isNotBlank()) ArtworkImage(artist.photoUrl, Modifier.size(44.dp), ContentScale.Crop)
+                            else Icon(Icons.Default.Explore, contentDescription = null, tint = Color(0xFFBDBDBD), modifier = Modifier.size(44.dp))
                             Spacer(Modifier.width(12.dp))
                             Text(artistName, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
                             Icon(Icons.Default.ArrowDropDown, contentDescription = "Открыть артиста", tint = Color(0xFF929292))
