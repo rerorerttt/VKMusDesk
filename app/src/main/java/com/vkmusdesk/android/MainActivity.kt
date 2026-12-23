@@ -661,19 +661,37 @@ class MainActivity : ComponentActivity() {
     private var vkCategoryGeneration = 0
 
     private fun selectVkSearchArtist(artist: VkArtist) {
-        vkLoading = true; vkError = ""; vkSearchOpenedPlaylist = null; vkSearchTracks.clear(); vkSearchPlaylists.clear()
+        vkSearchJob?.cancel()
+        vkSearchGeneration++
+        vkCategorySearchJob?.cancel()
+        val generation = ++vkCategoryGeneration
+        vkLoading = true
+        vkError = ""
+        vkSearchOpenedPlaylist = null
+        vkSearchTracks.clear()
+        vkSearchPlaylists.clear()
+        vkSearchArtists.clear()
         lifecycleScope.launch {
             try {
                 val (artistTracks, albums) = coroutineScope {
-                    val trackRequest = async { vkApi.searchTracks(artist.name).filter { it.artist.contains(artist.name, true) } }
+                    val trackRequest = async {
+                        vkApi.searchTracks(artist.name).filter { it.artist.contains(artist.name, true) }
+                    }
                     val albumRequest = async { vkApi.getAlbumsByArtist(artist) }
                     trackRequest.await() to albumRequest.await()
                 }
-                vkSearchTracks.addAll(artistTracks); vkSearchPlaylists.addAll(albums)
+                if (generation != vkCategoryGeneration) return@launch
+                vkSearchTracks.addAll(artistTracks)
+                vkSearchPlaylists.addAll(albums)
                 hydrateVkCoversInBackground(artistTracks, vkSearchTracks)
-                if (artistTracks.isEmpty() && albums.isEmpty()) vkError = "Для исполнителя не найдены треки или альбомы."
-            } catch (error: Exception) { vkError = error.message ?: "Не удалось загрузить каталог исполнителя." }
-            finally { vkLoading = false }
+                if (artistTracks.isEmpty() && albums.isEmpty())
+                    vkError = "Для исполнителя не найдены треки или альбомы."
+            } catch (error: Exception) {
+                if (error !is kotlinx.coroutines.CancellationException && generation == vkCategoryGeneration)
+                    vkError = error.message ?: "Не удалось загрузить каталог исполнителя."
+            } finally {
+                if (generation == vkCategoryGeneration) vkLoading = false
+            }
         }
     }
 
@@ -683,6 +701,8 @@ class MainActivity : ComponentActivity() {
         vkShowingMyTracks = false
         vkShowingCollection = false
         vkSearchOpenedPlaylist = null
+        vkSearchJob?.cancel()
+        vkSearchGeneration++
         vkCategorySearchJob?.cancel()
         val generation = ++vkCategoryGeneration
         vkSearchTracks.clear()
