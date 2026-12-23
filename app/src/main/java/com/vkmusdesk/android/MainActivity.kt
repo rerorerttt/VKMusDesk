@@ -1080,7 +1080,10 @@ private fun ArtworkImage(
     val context = LocalContext.current
     val request = remember(url, context) {
         ImageRequest.Builder(context)
-            .data(url.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) })
+            .data(url.takeIf {
+                it.startsWith("https://", true) || it.startsWith("http://", true) ||
+                    it.startsWith("content://", true) || it.startsWith("file://", true)
+            })
             .httpHeaders(
                 Headers.Builder()
                     .add("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
