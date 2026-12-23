@@ -1,0 +1,52 @@
+.class public abstract Lfd1;
+.super Ljava/lang/Object;
+.source "r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068"
+
+# interfaces
+.implements Ltn1;
+
+
+# instance fields
+.field public final a:Lcom/qobuz/android/component/tracking/model/path/TrackingPath;
+
+
+# direct methods
+.method public constructor <init>(Lcom/qobuz/android/component/tracking/model/path/TrackingPath;)V
+    .locals 0
+
+    .line 1
+    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+
+    .line 2
+    .line 3
+    .line 4
+    iput-object p1, p0, Lfd1;->a:Lcom/qobuz/android/component/tracking/model/path/TrackingPath;
+
+    .line 5
+    .line 6
+    return-void
+.end method
+
+
+# virtual methods
+.method public final a()Lcom/qobuz/android/component/tracking/model/path/TrackingPath;
+    .locals 0
+
+    .line 1
+    iget-object p0, p0, Lfd1;->a:Lcom/qobuz/android/component/tracking/model/path/TrackingPath;
+
+    .line 2
+    .line 3
+    return-object p0
+.end method
+
+.method public final b()Ljava/lang/String;
+    .locals 0
+
+    .line 1
+    const-string p0, "/artists/favorites"
+
+    .line 2
+    .line 3
+    return-object p0
+.end method

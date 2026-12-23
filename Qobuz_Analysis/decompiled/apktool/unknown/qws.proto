@@ -1,0 +1,132 @@
+syntax = "proto3";
+
+package qobuz.qwsp;
+
+// messageTypeId 1
+// from client to frontend
+message AuthenticateMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  string jwt = 3;
+}
+
+// messageTypeId 2
+// from client to frontend
+message SubscribeMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  uint32 proto = 3; // 1 for QConnect
+  repeated bytes channels = 4; // <channelType>:<opaqueAddress>
+}
+// channel: <1 byte: channel type><N bytes: channel buffer>
+// channelType: 0x01 for "connectionId"  channel buffer: the connectionId
+// channelType: 0x02 for "backend"       channel buffer: empty
+// channelType: 0x03 for "controllers    channel buffer: the sessionId
+
+// messageTypeId 3
+// from client to frontend
+message UnsubscribeMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  uint32 proto = 3;
+  bool   channels_only = 4;
+  repeated bytes channels = 5; // relevant only if channels_only is true
+}
+// unsubscribe { proto qconnect }
+// unsubscribe { proto qconnect, channels_only true, channels [...] }
+
+// messageTypeId 4
+// from frontend to backend
+message ClientEnterMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  // TODO: should we add a "frontend id"? or a uint64
+  bytes  connectionId = 3;
+  uint32 userId = 4;
+  uint32 appId = 5; // from the jwt
+  string userAgent = 6; // from HTTP request
+  // uint32 frontEndId = 3;
+  // more metadata could be added, like remote address, remote port, User-Agent, ...
+}
+
+// messageTypeId 5
+// from frontend to backend
+message ClientLeaveMessage {
+  enum Reason {
+    REASON_UNKNOWN        = 0;
+
+    REASON_CLOSE          = 1;
+    REASON_LOST           = 2;
+    REASON_TEMPORARY      = 3;
+  }
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  bytes  connectionId = 4;
+  Reason reason = 5;
+  // TODO: add unsubscribe reason?
+  // - client unsubscribe
+  // - client close
+  // - client temporary disconnect
+  // - client dead
+  // - ...
+}
+
+// messageTypeId 6
+// from either (all 4 ways)
+message PayloadMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  optional uint32 proto = 3;           // used only for messages between client and frontend
+  optional bytes src = 4;              // used only for messages between frontend to backend (connectionId) or frontend to client (typically backend "address", but could be some day another client with a "connectionId")
+  repeated bytes dests = 5;   // used only for messages entering in the frontend (from client OR backend to frontend), but not for messages leaving the frontend.
+  bytes payload = 7;
+}
+
+//         clt->frt      frt->bck          bck->frt                        frt->clt
+// -----   ------------  ----------------  ------------------------------  -----------
+// proto   X (qconnect)  -                 -                               X
+// src     -             X (connectionId)  -                               X (backend)
+// dests   X (backend)   -                 X (connectionId|other channel)  -
+
+// messageTypeId 7
+// from frontend to client
+message PingMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+}
+
+// messageTypeId 9
+// from frontend to client
+// perhaps from frontend to backend too?
+message ErrorMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  uint32 code = 3;
+  string descr = 4;
+}
+
+// messageTypeId 10
+// from frontend to client
+message DisconnectMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  bool reconnect = 3;
+}
+
+// messageTypeId 11
+// from backend to frontend
+message AddToChannelsMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  bytes connectionId = 3;
+  repeated bytes channels = 4;
+}
+
+// messageTypeId 12
+// from backend to frontend
+message RemoveFromChannelsMessage {
+  uint32 msgId = 1;
+  uint64 msgDate = 2;
+  bytes connectionId = 3;
+  repeated bytes channels = 4;
+}

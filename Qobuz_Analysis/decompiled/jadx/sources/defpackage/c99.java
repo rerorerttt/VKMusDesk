@@ -1,0 +1,25 @@
+package defpackage;
+
+import androidx.recyclerview.widget.LinearLayoutManager;
+
+/* compiled from: r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068 */
+/* loaded from: classes.dex */
+public final class c99 extends ex3 {
+    public bc9 k;
+    public /* synthetic */ Object l;
+    public final /* synthetic */ j99 m;
+    public int n;
+
+    /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+    public c99(j99 j99Var, ex3 ex3Var) {
+        super(ex3Var);
+        this.m = j99Var;
+    }
+
+    @Override // defpackage.by1
+    public final Object invokeSuspend(Object obj) {
+        this.l = obj;
+        this.n |= LinearLayoutManager.INVALID_OFFSET;
+        return j99.f(this.m, this);
+    }
+}

@@ -1,0 +1,372 @@
+syntax = "proto3";
+
+package qconnect.controller;
+
+import "common.proto";
+
+// ########################################################################################
+// ####################### Messages from controller to server #############################
+// ########################################################################################
+
+
+message JoinSessionMessage {
+    optional bytes                  session_uuid            = 1;       // if not present, the controller wants to join an existing session for the user or create a new one
+    common.DeviceInfo               device_info             = 2;
+}
+
+message SetPlayerStateMessage {
+    message QueueItem {
+        common.QueueVersion         queue_version           = 1;
+        int32                       id                      = 2;
+    }
+    optional common.PlayingState    playing_state           = 1;
+    optional uint32                 current_position        = 2;
+    optional QueueItem              current_queue_item      = 3;
+}
+
+message SetActiveRendererMessage {
+    int32                           renderer_id             = 1;
+}
+
+message SetVolumeMessage {
+    int32                           renderer_id             = 1;
+    oneof data {
+        uint32                      volume                  = 2; // from 0 to 100
+        int32                       volume_delta            = 3;
+    }
+}
+
+message MuteVolumeMessage {
+    int32                           renderer_id             = 1;
+    bool                            value                   = 2;
+}
+
+message SetLoopModeMessage {
+    common.LoopMode                 loop_mode               = 1;
+}
+
+message SetAutoplayModeMessage {
+    common.QueueVersion             queue_version_ref       = 1; // version of the queue on which the set is done
+    bytes                           action_uuid             = 2;
+    bool                            autoplay_mode           = 3;
+    bool                            autoplay_reset          = 4;
+    bool                            autoplay_loading        = 5;
+}
+
+message SetMaxAudioQualityMessage {
+    int32                           renderer_id             = 1;
+    common.AudioQuality             max_audio_quality       = 2;
+}
+
+message MaxAudioQualityChangedMessage {
+    int32                           renderer_id             = 1;
+    common.AudioQuality             max_audio_quality       = 2;
+    optional common.NetworkType     network_type            = 3; // if present, it indicates that the max audio quality is only for this network type
+}
+
+message FileAudioQualityChangedMessage {
+    int32                           renderer_id             = 1;
+    uint32                          sampling_rate           = 2;
+    uint32                          bit_depth               = 3;
+    uint32                          nb_channels             = 4;
+    common.AudioQuality             audio_quality           = 5;
+}
+
+message DeviceAudioQualityChangedMessage {
+    int32                           renderer_id             = 1;
+    uint32                          sampling_rate           = 2;
+    uint32                          bit_depth               = 3;
+    uint32                          nb_channels             = 4;
+}
+
+
+message AskForRendererStateMessage {
+    int32                           renderer_id             = 1; // -1 for NONE
+}
+
+// QUEUE MESSAGES: the entity in charge of processing these messages is the server.enum
+// The server should always respond to these messages, either by the corresponding "Status" message or by an Error message
+// One controller should send these messages one by one with the latest valid queue_version
+message AskForQueueStateMessage {
+    common.QueueVersion             queue_version_ref       = 1; // version of the queue on which the ask is done
+    bytes                           action_uuid             = 2;
+}
+
+message SetQueueStateMessage { // envoyé le moins fréquemment possible, juste dans le cas où c'est la queue du controller qui est la plus à jour
+    message TrackWithContext {
+        fixed32 track_id                                    = 1;
+        bytes   context_uuid                                = 2; // binary representation of the context uuid
+    }
+    common.QueueVersion             queue_version_ref       = 1; // version of the queue on which the set is done
+    bytes                           action_uuid             = 2;
+    repeated TrackWithContext       tracks                  = 3;
+    bool                            shuffle_mode            = 4;
+    repeated uint32                 shuffled_track_indexes  = 5;
+    bool                            autoplay_mode           = 6;
+    bool                            autoplay_loading        = 7; // can be true if autoplay_mode is true, it indicates that the controller is asking for new autoplay tracks to be sent via AutoplayLoadTracksMessage
+    repeated TrackWithContext       autoplay_tracks         = 8;
+}
+
+// reset the whole queue including autoplay tracks
+message ClearQueueMessage {
+    common.QueueVersion             queue_version_ref       = 1; // version of the queue on which the clear is done
+    bytes                           action_uuid             = 2;
+}
+
+message QueueLoadTracksMessage {
+    common.QueueVersion             queue_version_ref            = 1; // version of the queue on which the load is done
+    bytes                           action_uuid                  = 2;
+    repeated fixed32                track_ids                    = 3;
+    uint32                          queue_position               = 4; // defines the position into the queue after loading
+    optional fixed32                shuffle_seed                 = 5; // if shuffled activated
+    optional int32                  shuffle_pivot_index          = 6; // if shuffled activated
+    optional bool                   shuffle_mode                 = 7; // enables to set in one shot the loaded tracks and the shuffle mode
+    bytes                           context_uuid                 = 8; // binary representation of the context uuid
+    bool                            autoplay_reset               = 9; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 10; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+}
+//WHY insert_after instead of insert_before? because "lire ensuite" should insert tracks after a particular one into both original and shuffle queues
+message QueueInsertTracksMessage {
+    common.QueueVersion             queue_version_ref            = 1; // version of the queue on which the insert is done
+    bytes                           action_uuid                  = 2;
+    repeated fixed32                track_ids                    = 3;
+    optional int32                  insert_after                 = 4; // undefined means at the beginning of the queue
+    optional fixed32                shuffle_seed                 = 5; // if shuffled activated
+    bytes                           context_uuid                 = 6; // binary representation of the context uuid
+    bool                            autoplay_reset               = 7; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 8; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+}
+
+message QueueAddTracksMessage {
+    common.QueueVersion             queue_version_ref            = 1; // version of the queue on which the add is done
+    bytes                           action_uuid                  = 2;
+    repeated fixed32                track_ids                    = 3;
+    optional fixed32                shuffle_seed                 = 4; // if shuffled activated
+    bytes                           context_uuid                 = 5; // binary representation of the context uuid
+    bool                            autoplay_reset               = 6; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 7; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+}
+
+message QueueRemoveTracksMessage {
+    common.QueueVersion             queue_version_ref            = 1; // version of the queue on which the remove is done
+    bytes                           action_uuid                  = 2;
+    repeated int32                  queue_item_ids               = 3;
+    bool                            autoplay_reset               = 4; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 5; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+}
+
+message QueueReorderTracksMessage {
+    common.QueueVersion             queue_version_ref            = 1; // version of the queue on which the reorder is done
+    bytes                           action_uuid                  = 2;
+    repeated int32                  queue_item_ids               = 3; // only moving queue items
+    optional int32                  insert_after                 = 4; // undefined means at the beginning of the queue
+    bool                            autoplay_reset               = 5; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 6; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+}
+
+message SetShuffleModeMessage {
+    common.QueueVersion             queue_version_ref            = 1; // version of the queue on which the shuffle mode is set
+    bytes                           action_uuid                  = 2;
+    bool                            shuffle_mode                 = 3;
+    optional fixed32                shuffle_seed                 = 4; // if shuffle_mode true // permet mode optimiste côté controller
+    optional int32                  shuffle_pivot_queue_item_id  = 5; // if shuffle_mode true // permet mode optimiste côté controller
+    bool                            autoplay_reset               = 6; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 7; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+}
+
+message AutoplayLoadTracksMessage {
+    common.QueueVersion             queue_version_ref       = 1;
+    bytes                           action_uuid             = 2;
+    repeated fixed32                track_ids               = 3;
+    bytes                           context_uuid            = 4;
+}
+
+message AutoplayRemoveTracksMessage {
+    common.QueueVersion             queue_version_ref       = 1;
+    bytes                           action_uuid             = 2;
+    repeated int32                  queue_item_ids          = 3;
+}
+
+// ########################################################################################
+// ####################### Messages from server to controller #############################
+// ########################################################################################
+
+message SessionStateMessage {
+    bytes                           session_uuid            = 1;
+    int32                           active_renderer_id      = 2; // -1 for NONE
+    common.QueueVersion             queue_version           = 3;
+    common.PlayingState             playing_state           = 4;
+    common.LoopMode                 loop_mode               = 5;
+}
+
+message RendererStateUpdatedMessage {
+    enum RendererStatus {
+        RENDERER_STATUS_UNKNOWN = 0;
+        RENDERER_STATUS_ACTIVE_CONNECTED = 1;
+        RENDERER_STATUS_ACTIVE_DISCONNECTED = 2;
+        RENDERER_STATUS_INACTIVE = 3;
+    }
+    message RendererPlayerState {
+        common.PlayingState             playing_state           = 1;
+        common.BufferState              buffer_state            = 2;
+        common.PlaybackPosition         current_position        = 3;
+        uint32                          duration                = 4;
+        int32                           current_queue_item_id   = 5; // -1 for NONE
+    }
+    int32                           renderer_id             = 1; // -1 for NONE
+    RendererStatus                  status                  = 2;
+    optional RendererPlayerState    player_state            = 3; // only if status == RENDERER_STATUS_ACTIVE_CONNECTED
+}
+
+message AddRendererMessage {
+    int32                           renderer_id             = 1;
+    common.DeviceInfo               device_info             = 2;
+}
+
+message UpdateRendererMessage {
+    int32                           renderer_id             = 1;
+    common.DeviceInfo               device_info             = 2;
+}
+
+message RemoveRendererMessage {
+    int32                           renderer_id             = 1;
+}
+
+message ActiveRendererChangedMessage {
+    int32                           active_renderer_id      = 1; // -1 for NONE
+}
+
+message VolumeChangedMessage {
+    int32                           renderer_id             = 1;
+    uint32                          volume                  = 2; // from 0 to 100
+}
+
+message VolumeMutedMessage {
+    int32                           renderer_id             = 1;
+    bool                            value                   = 2;
+}
+
+message LoopModeSetMessage {
+    common.LoopMode                 loop_mode               = 1;
+}
+
+
+// QUEUE STATUS MESSAGES
+message QueueStateMessage { // envoyé pour une première connexion, en réponse à un SetQueueStateMessage ou à un AskForQueueStateMessage
+    common.QueueVersion                    queue_version           = 1; // new version of the queue
+    optional bytes                         action_uuid             = 2; // when in response of a SetQueueStateMessage or AskForQueueStateMessage
+    repeated common.QueueTrackWithContext  tracks                  = 3;
+    bool                                   shuffle_mode            = 4;
+    repeated uint32                        shuffled_track_indexes  = 5;
+    bool                                   autoplay_mode           = 6;
+    bool                                   autoplay_loading        = 7; // can be true if autoplay_mode is true, it indicates that the controller is asking for new autoplay tracks to be sent via AutoplayLoadTracksMessage
+    repeated common.QueueTrackWithContext  autoplay_tracks         = 8;
+    optional bytes                         queue_hash              = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+// reset the whole queue including autoplay tracks
+message QueueClearedMessage {
+    common.QueueVersion             queue_version           = 1; // new version of the queue
+    bytes                           action_uuid             = 2;
+}
+
+message QueueTracksLoadedMessage {
+    common.QueueVersion             queue_version                = 1; // new version of the queue
+    bytes                           action_uuid                  = 2;
+    repeated common.QueueTrack      tracks                       = 3; // original order even for shuffle mode
+    uint32                          queue_position               = 4; // defines the position into the queue after loading
+    optional fixed32                shuffle_seed                 = 5; // if shuffle_mode true // permet mode optimiste côté controller
+    optional int32                  shuffle_pivot_queue_item_id  = 6; // if shuffle_mode true // permet mode optimiste côté controller
+    optional bool                   shuffle_mode                 = 7; // enables to set in one shot the loaded tracks and the shuffle mode
+    bytes                           context_uuid                 = 8; // binary representation of the context uuid
+    bool                            autoplay_reset               = 9; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 10; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+    optional bytes                  queue_hash                   = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+message QueueTracksReorderedMessage {
+    common.QueueVersion             queue_version                = 1; // new version of the queue
+    bytes                           action_uuid                  = 2;
+    repeated int32                  queue_item_ids               = 3; // only moving queue items
+    optional int32                  insert_after                 = 4; // undefined means at the beginning of the queue
+    bool                            autoplay_reset               = 5; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 6; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+    optional bytes                  queue_hash                   = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+message QueueTracksRemovedMessage {
+    common.QueueVersion             queue_version                = 1; // new version of the queue
+    bytes                           action_uuid                  = 2;
+    repeated int32                  queue_item_ids               = 3;
+    bool                            autoplay_reset               = 4; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 5; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+    optional bytes                  queue_hash                   = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+message QueueTracksAddedMessage {
+    common.QueueVersion             queue_version                = 1; // new version of the queue
+    bytes                           action_uuid                  = 2;
+    repeated common.QueueTrack      tracks                       = 3;
+    optional fixed32                shuffle_seed                 = 4; // if shuffled activated
+    bytes                           context_uuid                 = 5; // binary representation of the context uuid
+    bool                            autoplay_reset               = 6; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 7; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+    optional bytes                  queue_hash                   = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+message QueueTracksAddedFromAutoplayMessage {
+    common.QueueVersion             queue_version           = 1; // new version of the queue
+    repeated int32                  queue_item_ids          = 2;
+    optional bytes                  queue_hash              = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+message QueueTracksInsertedMessage {
+    common.QueueVersion             queue_version                = 1; // new version of the queue
+    bytes                           action_uuid                  = 2;
+    repeated common.QueueTrack      tracks                       = 3;
+    optional int32                  insert_after                 = 4;
+    optional fixed32                shuffle_seed                 = 5; // if shuffled activated
+    bytes                           context_uuid                 = 6; // binary representation of the context uuid
+    bool                            autoplay_reset               = 7; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 8; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+    optional bytes                  queue_hash                   = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+message ShuffleModeSetMessage {
+    common.QueueVersion             queue_version                = 1; // new version of the queue
+    bytes                           action_uuid                  = 2;
+    bool                            shuffle_mode                 = 3;
+    optional fixed32                shuffle_seed                 = 4; // if shuffle_mode true and action to shuffle needs to be done on controller side
+    optional int32                  shuffle_pivot_queue_item_id  = 5; // if shuffle_mode true and action to shuffle needs to be done on controller side
+    bool                            autoplay_reset               = 6; // if autoplay_mode is true, it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading             = 7; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+    optional bytes                  queue_hash                   = 100; // hash of the queue, used to check if the queue is the same on the controller and the server
+}
+
+message AutoplayModeSetMessage {
+    common.QueueVersion             queue_version           = 1; // new version of the queue
+    bytes                           action_uuid             = 2;
+    bool                            autoplay_mode           = 3;
+    bool                            autoplay_reset          = 4; // it indicates that the autoplay tracks have been reset
+    bool                            autoplay_loading        = 5; // if autoplay_mode is true, it indicates that new autoplay tracks will be sent via AutoplayLoadTracksMessage
+}
+
+message AutoplayTracksLoadedMessage {
+    common.QueueVersion             queue_version           = 1; // new version of the queue
+    bytes                           action_uuid             = 2;
+    repeated common.QueueTrack      tracks                  = 3;
+    bytes                           context_uuid            = 4; // binary representation of the context uuid
+}
+
+message AutoplayTracksRemovedMessage {
+    common.QueueVersion             queue_version           = 1; // new version of the queue
+    bytes                           action_uuid             = 2;
+    repeated int32                  queue_item_ids          = 3;
+}
+
+//Errors
+message QueueErrorMessage {
+    common.QueueVersion             queue_version           = 1; // version of the queue on which the error occured
+    bytes                           action_uuid             = 2; // action that was in error
+    optional common.ErrorMessage    error                   = 3;
+}

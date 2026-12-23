@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"
+    profiles="urn:mpeg:dash:profile:full:2011"
+    type="static"
+    mediaPresentationDuration="PT{{mediaPresentationDuration}}S">
+    <Period
+        id="0"
+        start="PT0S">
+        <AdaptationSet
+            id="0"
+            contentType="audio"
+            segmentAlignment="true"
+            startWithSAP="1">
+            <SegmentTemplate
+                timescale="{{timescale}}"
+                initialization="{{initialization}}"
+                media="{{media}}"
+                startNumber="1">
+                <SegmentTimeline>
+                    {{segmentTimelineItems}}
+                </SegmentTimeline>
+            </SegmentTemplate>
+            <Representation
+                id="{{representationId}}"
+                mimeType="{{mimeType}}"
+                codecs="{{codecs}}"
+                audioSamplingRate="{{samplingRate}}">
+                <AudioChannelConfiguration
+                    schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011"
+                    value="{{channelsCount}}"/>
+            </Representation>
+        </AdaptationSet>
+    </Period>
+</MPD>

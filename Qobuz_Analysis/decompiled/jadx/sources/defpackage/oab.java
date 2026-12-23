@@ -1,0 +1,110 @@
+package defpackage;
+
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import androidx.appcompat.view.menu.ListMenuItemView;
+import java.util.ArrayList;
+
+/* compiled from: r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068 */
+/* loaded from: classes3.dex */
+public final class oab extends BaseAdapter {
+    public final rab a;
+    public int b = -1;
+    public boolean c;
+    public final boolean d;
+    public final LayoutInflater e;
+    public final int f;
+
+    public oab(rab rabVar, LayoutInflater layoutInflater, boolean z, int i) {
+        this.d = z;
+        this.e = layoutInflater;
+        this.a = rabVar;
+        this.f = i;
+        a();
+    }
+
+    public final void a() {
+        rab rabVar = this.a;
+        abb abbVar = rabVar.v;
+        if (abbVar != null) {
+            rabVar.j();
+            ArrayList arrayList = rabVar.j;
+            int size = arrayList.size();
+            for (int i = 0; i < size; i++) {
+                if (((abb) arrayList.get(i)) == abbVar) {
+                    this.b = i;
+                    return;
+                }
+            }
+        }
+        this.b = -1;
+    }
+
+    @Override // android.widget.Adapter
+    /* renamed from: b, reason: merged with bridge method [inline-methods] */
+    public final abb getItem(int i) {
+        ArrayList arrayListM;
+        boolean z = this.d;
+        rab rabVar = this.a;
+        if (z) {
+            rabVar.j();
+            arrayListM = rabVar.j;
+        } else {
+            arrayListM = rabVar.m();
+        }
+        int i2 = this.b;
+        if (i2 >= 0 && i >= i2) {
+            i++;
+        }
+        return (abb) arrayListM.get(i);
+    }
+
+    @Override // android.widget.Adapter
+    public final int getCount() {
+        ArrayList arrayListM;
+        boolean z = this.d;
+        rab rabVar = this.a;
+        if (z) {
+            rabVar.j();
+            arrayListM = rabVar.j;
+        } else {
+            arrayListM = rabVar.m();
+        }
+        return this.b < 0 ? arrayListM.size() : arrayListM.size() - 1;
+    }
+
+    @Override // android.widget.Adapter
+    public final long getItemId(int i) {
+        return i;
+    }
+
+    @Override // android.widget.Adapter
+    public final View getView(int i, View view, ViewGroup viewGroup) {
+        boolean z = false;
+        if (view == null) {
+            view = this.e.inflate(this.f, viewGroup, false);
+        }
+        int i2 = getItem(i).b;
+        int i3 = i - 1;
+        int i4 = i3 >= 0 ? getItem(i3).b : i2;
+        ListMenuItemView listMenuItemView = (ListMenuItemView) view;
+        if (this.a.n() && i2 != i4) {
+            z = true;
+        }
+        listMenuItemView.setGroupDividerEnabled(z);
+        ubb ubbVar = (ubb) view;
+        if (this.c) {
+            listMenuItemView.setForceShowIcon(true);
+        }
+        ubbVar.a(getItem(i));
+        return view;
+    }
+
+    @Override // android.widget.BaseAdapter
+    public final void notifyDataSetChanged() {
+        a();
+        super.notifyDataSetChanged();
+    }
+}

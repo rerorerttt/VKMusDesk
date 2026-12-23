@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="ibg_bug_annotation_colors_names_content_description">
+        <item>Red color</item>
+        <item>Green color</item>
+        <item>Purple color</item>
+        <item>Blue color</item>
+        <item>Orange color</item>
+        <item>Yellow color</item>
+        <item>Grey color</item>
+    </string-array>
+    <string-array name="profile_creation_months">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout android:id="@id/mainLayout" android:background="@drawable/rounded_top_rectangle_widget" android:layout_width="fill_parent" android:layout_height="92.0dip" android:paddingStart="16.0dip" android:paddingEnd="16.0dip"
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <LinearLayout android:orientation="horizontal" android:id="@id/coverLayout" android:layout_width="fill_parent" android:layout_height="fill_parent">
+        <FrameLayout android:layout_width="60.0dip" android:layout_height="60.0dip" android:layout_marginTop="16.0dip" android:layout_marginBottom="16.0dip" android:foreground="@drawable/fg_rounded_rectangle_transparent" android:foregroundTint="@color/widget_card">
+            <ImageView android:id="@id/coverImageView" android:layout_width="fill_parent" android:layout_height="fill_parent" style="@style/RecentlyPlayedWidgetCover" />
+            <FrameLayout android:id="@id/isPlayingLayout" android:background="#80000000" android:layout_width="fill_parent" android:layout_height="fill_parent">
+                <ImageView android:layout_gravity="bottom" android:layout_width="18.0dip" android:layout_height="18.0dip" android:layout_marginBottom="6.0dip" android:src="@drawable/ic_player_volume_up" android:tint="@color/widget_off_white" android:layout_marginStart="6.0dip" app:tint="@color/widget_off_white" />
+            </FrameLayout>
+        </FrameLayout>
+        <LinearLayout android:layout_gravity="center_vertical" android:orientation="vertical" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0" android:layout_marginStart="16.0dip" android:layout_marginEnd="16.0dip">
+            <TextView android:id="@id/titleTextView" android:layout_width="fill_parent" android:layout_height="wrap_content" style="@style/RecentlyPlayedWidgetTitle" />
+            <TextView android:id="@id/subTitleTextView" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="4.0dip" style="@style/RecentlyPlayedWidgetSubtitle" />
+        </LinearLayout>
+        <ImageView android:id="@id/homeImageView" android:layout_width="24.0dip" android:layout_height="24.0dip" android:layout_marginTop="16.0dip" android:src="@drawable/ic_logo_qobuz_widget" />
+    </LinearLayout>
+</FrameLayout>

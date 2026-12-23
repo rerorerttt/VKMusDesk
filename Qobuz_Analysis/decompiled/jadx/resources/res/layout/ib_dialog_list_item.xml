@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/instabug_prompt_option_container"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="56dp"
+    style="@style/InstabugDialogItemContainer">
+    <ImageView
+        android:id="@+id/instabug_prompt_option_icon"
+        android:padding="0dp"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginTop="@dimen/ib_core_margin_top_prompt_option_icon"
+        android:layout_marginBottom="0dp"
+        android:tint="?attr/instabug_theme_tinting_color"
+        android:layout_alignTop="@+id/instabug_prompt_option_title"
+        android:layout_alignBottom="@+id/instabug_prompt_option_title"
+        android:layout_marginEnd="@dimen/ib_core_margin_right_prompt_option_icon_default"/>
+    <TextView
+        android:id="@+id/instabug_prompt_option_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_toEndOf="@+id/instabug_prompt_option_icon"
+        android:layout_alignParentEnd="true"
+        style="@style/InstabugDialogItemText"/>
+    <TextView
+        android:id="@+id/instabug_prompt_option_description"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_below="@+id/instabug_prompt_option_title"
+        android:layout_alignStart="@+id/instabug_prompt_option_title"
+        android:layout_alignParentEnd="true"
+        style="@style/InstabugDialogItemDescription"/>
+</RelativeLayout>

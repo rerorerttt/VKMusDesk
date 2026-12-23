@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout android:id="@id/mainLayout" android:background="@color/widget_background9" android:layout_width="fill_parent" android:layout_height="fill_parent" style="@style/Widget.Qobuzmusicandroid.AppWidget.Container"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <TextView android:gravity="center" android:layout_gravity="center" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_api_error_state" android:alpha="0.8" android:layout_marginStart="@dimen/default_horizontal_spacing" android:layout_marginEnd="@dimen/default_horizontal_spacing" style="@style/Widget.Qobuz.Text.Subtitle2" />
+    <FrameLayout android:layout_gravity="bottom" android:id="@id/homeLayout" android:layout_width="fill_parent" android:layout_height="36.0dip">
+        <ImageView android:layout_gravity="center" android:layout_width="wrap_content" android:layout_height="16.0dip" android:src="@drawable/widget_qobuz_logo" />
+    </FrameLayout>
+</FrameLayout>

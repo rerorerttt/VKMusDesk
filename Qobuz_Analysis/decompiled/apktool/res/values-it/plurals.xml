@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="albums">
+        <item quantity="other">%d album</item>
+        <item quantity="one">%d album</item>
+        <item quantity="many">%d album</item>
+    </plurals>
+    <plurals name="awards">
+        <item quantity="other">%d riconoscimenti</item>
+        <item quantity="one">%d premio</item>
+        <item quantity="many">%d riconoscimenti</item>
+    </plurals>
+    <plurals name="club_likes">
+        <item quantity="other">%d like</item>
+        <item quantity="one">%d like</item>
+    </plurals>
+    <plurals name="club_playlists_count">
+        <item quantity="other">%d playlist</item>
+        <item quantity="one">%d playlist</item>
+    </plurals>
+    <plurals name="club_posts">
+        <item quantity="other">%d post</item>
+        <item quantity="one">%d post</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_artists">
+        <item quantity="other">%d artisti</item>
+        <item quantity="one">%d artista</item>
+        <item quantity="many">%d artisti</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_playlists">
+        <item quantity="other">%d playlist</item>
+        <item quantity="one">%d playlist</item>
+        <item quantity="many">%d playlist</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_tracks">
+        <item quantity="other">%d tracce</item>
+        <item quantity="one">%d traccia</item>
+        <item quantity="many">%d tracce</item>
+    </plurals>
+    <plurals name="genre_selection_button">
+        <item quantity="other">Prosegui con i generi %d</item>
+        <item quantity="one">Prosegui con il genere %d</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_days_ago">
+        <item quantity="other">%d giorni fa</item>
+        <item quantity="one">%d giorno fa</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_hours_ago">
+        <item quantity="other">%d ore fa</item>
+        <item quantity="one">%d ora fa</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_minutes_ago">
+        <item quantity="other">%d minuti fa</item>
+        <item quantity="one">%d minuto fa</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%d articoli</item>
+        <item quantity="one">%d articolo</item>
+        <item quantity="many">%d articoli</item>
+    </plurals>
+    <plurals name="labels">
+        <item quantity="other">%d etichette</item>
+        <item quantity="one">%d etichetta</item>
+        <item quantity="many">%d etichette</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_days">
+        <item quantity="other">%d giorni fa</item>
+        <item quantity="one">%d giorno fa</item>
+        <item quantity="many">%d giorni fa</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_hours">
+        <item quantity="other">%d h fa</item>
+        <item quantity="one">%d h fa</item>
+        <item quantity="many">%d h fa</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_minutes">
+        <item quantity="other">%d min fa</item>
+        <item quantity="one">%d min fa</item>
+        <item quantity="many">%d min fa</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_weeks">
+        <item quantity="other">%d settimane fa</item>
+        <item quantity="one">%d settimana fa</item>
+        <item quantity="many">%d settimane fa</item>
+    </plurals>
+    <plurals name="mtrl_badge_content_description">
+        <item quantity="other">%d nuove notifiche</item>
+        <item quantity="one">%d nuova notifica</item>
+    </plurals>
+    <plurals name="notification_download_failed_tracks">
+        <item quantity="other">Impossibile scaricare %d tracce</item>
+        <item quantity="one">Impossibile scaricare %d traccia</item>
+        <item quantity="many">Impossibile scaricare %d tracce</item>
+    </plurals>
+    <plurals name="notify_sleep_timer_minutes">
+        <item quantity="other">La riproduzione si interromperà tra %d minuti.</item>
+        <item quantity="one">La riproduzione si interromperà tra %d minuto.</item>
+        <item quantity="many">La riproduzione si interromperà tra %d minuti.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_hint_remaining">
+        <item quantity="other">Mancano %d min.</item>
+        <item quantity="one">Manca %d min.</item>
+        <item quantity="many">Mancano %d min.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_minutes">
+        <item quantity="other">%d minuti</item>
+        <item quantity="one">%d minuto</item>
+        <item quantity="many">%d minuti</item>
+    </plurals>
+    <plurals name="tracks">
+        <item quantity="other">%d tracce</item>
+        <item quantity="one">%d traccia</item>
+        <item quantity="many">%d tracce</item>
+    </plurals>
+</resources>

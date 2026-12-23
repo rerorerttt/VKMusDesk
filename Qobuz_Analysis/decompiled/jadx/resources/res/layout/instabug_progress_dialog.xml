@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:gravity="center"
+    android:layout_gravity="center"
+    android:orientation="horizontal"
+    android:paddingLeft="8dp"
+    android:paddingTop="16dp"
+    android:paddingRight="8dp"
+    android:paddingBottom="16dp"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginLeft="24dp"
+    android:layout_marginRight="24dp"
+    android:minWidth="@dimen/ib_core_dialog_width_default"
+    android:layout_marginHorizontal="24dp"
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="16dp">
+    <androidx.core.widget.ContentLoadingProgressBar
+        android:id="@+id/ib_progress_bar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginHorizontal="12dp"
+        style="?android:attr/progressBarStyle"/>
+    <TextView
+        android:gravity="center_vertical"
+        android:id="@+id/ib_progress_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:text="@string/instabug_str_dialog_message_preparing"
+        android:layout_weight="1"/>
+</LinearLayout>

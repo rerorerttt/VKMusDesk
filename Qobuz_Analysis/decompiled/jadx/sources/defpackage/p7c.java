@@ -1,0 +1,87 @@
+package defpackage;
+
+import com.qobuz.android.mobile.feature.onboarding.OnboardingActivity;
+
+/* compiled from: r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068 */
+/* loaded from: classes4.dex */
+public final class p7c extends jfg implements s17 {
+    public final /* synthetic */ int k;
+    public int l;
+    public final /* synthetic */ OnboardingActivity m;
+
+    /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+    public /* synthetic */ p7c(OnboardingActivity onboardingActivity, bx3 bx3Var, int i) {
+        super(2, bx3Var);
+        this.k = i;
+        this.m = onboardingActivity;
+    }
+
+    @Override // defpackage.by1
+    public final bx3 create(Object obj, bx3 bx3Var) {
+        int i = this.k;
+        OnboardingActivity onboardingActivity = this.m;
+        switch (i) {
+            case 0:
+                return new p7c(onboardingActivity, bx3Var, 0);
+            default:
+                return new p7c(onboardingActivity, bx3Var, 1);
+        }
+    }
+
+    @Override // defpackage.s17
+    public final Object invoke(Object obj, Object obj2) {
+        int i = this.k;
+        pfh pfhVar = pfh.a;
+        k34 k34Var = (k34) obj;
+        bx3 bx3Var = (bx3) obj2;
+        switch (i) {
+        }
+        return ((p7c) create(k34Var, bx3Var)).invokeSuspend(pfhVar);
+    }
+
+    @Override // defpackage.by1
+    public final Object invokeSuspend(Object obj) {
+        int i = this.k;
+        pfh pfhVar = pfh.a;
+        OnboardingActivity onboardingActivity = this.m;
+        l34 l34Var = l34.a;
+        bx3 bx3Var = null;
+        switch (i) {
+            case 0:
+                int i2 = this.l;
+                if (i2 != 0) {
+                    if (i2 == 1) {
+                        i5e.U(obj);
+                        return pfhVar;
+                    }
+                    lii.j("call to 'resume' before 'invoke' with coroutine");
+                    return null;
+                }
+                i5e.U(obj);
+                z9 z9Var = onboardingActivity.s;
+                if (z9Var == null) {
+                    p58.w("accountManager");
+                    throw null;
+                }
+                w0g w0gVar = z9Var.s;
+                i48 i48Var = new i48(29, onboardingActivity);
+                this.l = 1;
+                w0gVar.collect(new b02(i48Var, 6), this);
+                return l34Var;
+            default:
+                int i3 = this.l;
+                if (i3 == 0) {
+                    i5e.U(obj);
+                    p7c p7cVar = new p7c(onboardingActivity, bx3Var, 0);
+                    this.l = 1;
+                    return owd.u(onboardingActivity, tf9.d, p7cVar, this) == l34Var ? l34Var : pfhVar;
+                }
+                if (i3 == 1) {
+                    i5e.U(obj);
+                    return pfhVar;
+                }
+                lii.j("call to 'resume' before 'invoke' with coroutine");
+                return null;
+        }
+    }
+}

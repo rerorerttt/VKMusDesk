@@ -1,0 +1,46 @@
+package com.braze.triggers.conditions;
+
+import com.braze.support.BrazeLogger;
+import com.braze.support.StringUtils;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/* compiled from: r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068 */
+/* loaded from: classes3.dex */
+public final class b extends l {
+    public static final String d = BrazeLogger.getBrazeLogTag((Class<?>) b.class);
+    public final String c;
+
+    public b(JSONObject jSONObject) {
+        super(jSONObject);
+        this.c = jSONObject.getJSONObject("data").getString("event_name");
+    }
+
+    @Override // com.braze.triggers.conditions.c
+    public final boolean a(com.braze.triggers.events.b bVar) {
+        if (!(bVar instanceof com.braze.triggers.events.a)) {
+            return false;
+        }
+        com.braze.triggers.events.a aVar = (com.braze.triggers.events.a) bVar;
+        if (StringUtils.isNullOrBlank(aVar.f) || !aVar.f.equals(this.c)) {
+            return false;
+        }
+        return this.a.a(bVar);
+    }
+
+    @Override // com.braze.models.IPutIntoJson
+    /* renamed from: forJsonPut */
+    public final Object getValue() throws JSONException {
+        JSONObject jSONObjectC = super.c();
+        try {
+            jSONObjectC.put("type", "custom_event_property");
+            JSONObject jSONObject = jSONObjectC.getJSONObject("data");
+            jSONObject.put("event_name", this.c);
+            jSONObjectC.put("data", jSONObject);
+            return jSONObjectC;
+        } catch (JSONException e) {
+            BrazeLogger.e(d, "Caught exception creating CustomEventWithPropertiesTriggerCondition Json.", e);
+            return jSONObjectC;
+        }
+    }
+}
