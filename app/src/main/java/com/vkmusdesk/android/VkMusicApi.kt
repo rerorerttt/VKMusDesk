@@ -74,6 +74,16 @@ class VkMusicApi(private val webView: WebView) {
         return id
     }
 
+    suspend fun searchTracksQuick(query: String): List<VkTrack> {
+        require(query.isNotBlank()) { "Введите название трека или исполнителя." }
+        val result = api("audio.search", JSONObject()
+            .put("q", query.trim())
+            .put("auto_complete", 1)
+            .put("count", 30)
+            .put("offset", 0))
+        return parseTracks(result)
+    }
+
     suspend fun searchTracks(query: String, ownOnly: Boolean = false): List<VkTrack> {
         require(query.isNotBlank()) { "Введите название трека или исполнителя." }
         val normalized = query.trim()
