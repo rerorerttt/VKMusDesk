@@ -1144,7 +1144,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val isSavedNow = refreshed.any { sameYandexTrack(it, track) }
                 if (isSavedNow == wasSaved) error("Яндекс не подтвердил изменение списка «Мне нравится».")
-                yandexError = if (isSavedNow) "Трек добавлен в «Мне нравится»." else "Трек удалён из «Мне нравится»."
+                yandexError = ""
             } catch (error: Exception) {
                 yandexError = handleYandexFailure(error, "Не удалось изменить избранное Яндекса.")
             }
@@ -1168,7 +1168,7 @@ class MainActivity : ComponentActivity() {
                 if (yandexOpenedCollection?.let { sameYandexCollection(it, item) } == true) {
                     yandexOpenedCollection = updated
                 }
-                yandexError = if (updated.isSaved) "Добавлено в библиотеку Яндекса." else "Удалено из библиотеки Яндекса."
+                yandexError = ""
             } catch (error: Exception) {
                 yandexError = handleYandexFailure(error, "Не удалось изменить библиотеку Яндекса.")
             }
@@ -1957,13 +1957,24 @@ private fun YandexMusicPanel(
                 ArtworkImage(url = openedCollection.coverUrl, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = ContentScale.Fit)
                 Text(openedCollection.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                 if (openedCollection.artist.isNotBlank()) Text(openedCollection.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
-                if (openedCollection.isAlbum) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        IconButton(onClick = { onToggleCollection(openedCollection) }) {
-                            Icon(if (openedCollection.isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (openedCollection.isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                tint = Color.White, modifier = Modifier.size(27.dp))
-                        }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { tracks.firstOrNull()?.let(onPlay) },
+                        enabled = tracks.isNotEmpty() && !loading,
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести альбом или плейлист",
+                            tint = Color.White, modifier = Modifier.size(34.dp))
+                    }
+                    IconButton(onClick = { onToggleCollection(openedCollection) }, enabled = !loading) {
+                        Icon(if (openedCollection.isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = if (openedCollection.isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                            tint = if (openedCollection.isSaved) Color(0xFFFF6B7A) else Color.White,
+                            modifier = Modifier.size(27.dp))
                     }
                 }
             }
