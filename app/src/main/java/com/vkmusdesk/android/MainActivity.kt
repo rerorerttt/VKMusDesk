@@ -433,14 +433,12 @@ class MainActivity : ComponentActivity() {
                 popup.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
                         val uri = request?.url ?: return false
-                        if (captureYandexAuthResult(uri.toString())) return true
                         if (uri.scheme == "http" || uri.scheme == "https") return false
                         openExternalWebUri(uri)
                         return true
                     }
 
                     override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                        if (url != null && captureYandexAuthResult(url)) v?.stopLoading()
                     }
                 }
 
@@ -521,7 +519,7 @@ class MainActivity : ComponentActivity() {
         }
         vkError = ""
         vkAuthOpen = true
-        owner.post { owner.loadUrl("https://vk.com/audio") }
+        vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
         return true
     }
 
