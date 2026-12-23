@@ -1032,14 +1032,12 @@ private fun MusDeskApp(
                                     initialSearch = screen == "Search"
                                 )
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Файлы", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                Text("${tracks.size}", color = Color(0xFFAAAAAA))
-                            }
-                            if (tracks.isEmpty()) {
-                                Text("Добавьте аудиофайл через +. Фоновое воспроизведение обслуживает Android MediaSession.", color = Color(0xFF9A9EAA), modifier = Modifier.padding(top = 12.dp))
-                            } else {
+                            if (tracks.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Файлы", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text("${tracks.size}", color = Color(0xFFAAAAAA))
+                                }
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     itemsIndexed(tracks) { index, track ->
                                         Row(
