@@ -1076,7 +1076,9 @@ class MainActivity : ComponentActivity() {
                     yandexTracks.clear()
                     yandexTracks.addAll(refreshed)
                 }
-                yandexError = if (refreshed.any { sameYandexTrack(it, track) }) "Трек добавлен в «Мне нравится»." else "Трек удалён из «Мне нравится»."
+                val isSavedNow = refreshed.any { sameYandexTrack(it, track) }
+                if (isSavedNow == wasSaved) error("Яндекс не подтвердил изменение списка «Мне нравится».")
+                yandexError = if (isSavedNow) "Трек добавлен в «Мне нравится»." else "Трек удалён из «Мне нравится»."
             } catch (error: Exception) {
                 yandexError = handleYandexFailure(error, "Не удалось изменить избранное Яндекса.")
             }
@@ -1095,7 +1097,8 @@ class MainActivity : ComponentActivity() {
                 val refreshed = api.getMyAlbumsAndPlaylists()
                 yandexCollection.clear()
                 yandexCollection.addAll(refreshed)
-                val updated = refreshed.firstOrNull { sameYandexCollection(it, item) } ?: item.copy(isSaved = !wasSaved)
+                val updated = refreshed.firstOrNull { sameYandexCollection(it, item) } ?: item.copy(isSaved = false)
+                if (updated.isSaved == wasSaved) error("Яндекс не подтвердил изменение библиотеки.")
                 if (yandexOpenedCollection?.let { sameYandexCollection(it, item) } == true) {
                     yandexOpenedCollection = updated
                 }
