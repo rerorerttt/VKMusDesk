@@ -702,6 +702,8 @@ class MainActivity : ComponentActivity() {
                         val results = vkApi.searchMyTracks(normalized, count = 1000)
                         if (generation == vkCategoryGeneration) {
                             vkSearchTracks.clear(); vkSearchTracks.addAll(results)
+                            val savedKeys = vkSavedTracks.map { "${it.ownerId}:${it.id}" }.toHashSet()
+                            vkSavedTracks.addAll(results.filter { "${it.ownerId}:${it.id}" !in savedKeys })
                             hydrateVkCoversInBackground(results, vkSearchTracks)
                             if (results.isEmpty()) vkError = "В моей музыкальной библиотеке совпадений нет."
                         }
@@ -710,6 +712,8 @@ class MainActivity : ComponentActivity() {
                         val results = vkApi.searchMyPlaylistsAndAlbums(normalized)
                         if (generation == vkCategoryGeneration) {
                             vkSearchPlaylists.clear(); vkSearchPlaylists.addAll(results)
+                            val savedKeys = vkSavedPlaylists.map { "${it.ownerId}:${it.id}" }.toHashSet()
+                            vkSavedPlaylists.addAll(results.filter { "${it.ownerId}:${it.id}" !in savedKeys })
                             if (results.isEmpty()) vkError = "В моей библиотеке альбомов и плейлистов совпадений нет."
                         }
                     }
@@ -1767,10 +1771,10 @@ private fun VkMusicPanel(
             onSearchCategory(query, category)
         else onSearch(query)
     }
-    LaunchedEffect(connected, initialSearch, section) {
-        // Do not preload the entire collection while the user is in Search.
-        // This was competing with search and cover requests on the UI thread/network.
-        if (connected && section == "Коллекция") onLoadPlaylists()
+    LaunchedEffect(connected, initialSearch) {
+        // Do not preload the entire collection when the app opens directly in Search.
+        // Entering Collection explicitly loads it from its tab action.
+        if (connected && !initialSearch) onLoadPlaylists()
     }
     Column(Modifier.fillMaxWidth()) {
         if (!connected) {
@@ -1905,7 +1909,8 @@ private fun VkMusicPanel(
                             IconButton(onClick = { searchAlbumTracks.firstOrNull()?.let(onPlay) }, enabled = searchAlbumTracks.isNotEmpty() && !loading) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести", tint = Color.White, modifier = Modifier.size(34.dp))
                             }
-                            val saved = savedPlaylists.any { it.id == album.id && it.ownerId == album.ownerId }
+                            val saved = (currentUserId.isNotBlank() && album.ownerId == currentUserId) ||
+                                savedPlaylists.any { it.id == album.id && it.ownerId == album.ownerId }
                             IconButton(onClick = { onTogglePlaylist(album) }, enabled = !loading) {
                                 Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = if (saved) "Удалить из библиотеки" else "Сохранить в библиотеку", tint = if (saved) Color(0xFFFF6B7A) else Color.White)
                             }
