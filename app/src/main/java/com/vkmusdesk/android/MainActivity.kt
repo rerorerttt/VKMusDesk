@@ -1997,7 +1997,7 @@ private fun PersistentPlayerBar(
             controller?.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty())
     }
     val currentVkTrackSaved = currentVkTrack != null && savedVkTracks.any { saved ->
-        saved.id == currentVkTrack.id && saved.title.trim().equals(currentVkTrack.title.trim(), true) &&
+        saved.title.trim().equals(currentVkTrack.title.trim(), true) &&
             saved.artist.trim().equals(currentVkTrack.artist.trim(), true)
     }
     val currentYandexTrack = run {
