@@ -1214,16 +1214,6 @@ private fun VkMusicPanel(
                         IconButton(onClick = onBackPlaylist) { Icon(Icons.Default.Menu, contentDescription = "Назад") }
                         Text(openedPlaylist.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Плейлисты", "Альбомы").forEach { tab ->
-                            Surface(
-                                color = if (filter == tab) Color(0xFFF0F0F0) else Color(0xFF202020),
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.clickable { filter = tab }
-                            ) { Text(tab, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = if (filter == tab) Color.Black else Color.White, fontSize = 13.sp) }
-                        }
-                    }
                 }
             }
             if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
@@ -1552,9 +1542,6 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                                         color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Spacer(Modifier.weight(1f))
-                                IconButton(onClick = { showInfo = true }) {
-                                    Icon(Icons.Default.Info, contentDescription = "Информация об аудио", tint = Color.White)
-                                }
                             }
                         }
                         Spacer(Modifier.height(28.dp))
@@ -1622,10 +1609,10 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onMenu) { Icon(Icons.Default.LibraryMusic, contentDescription = "Музыка", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
-                        IconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, contentDescription = "Очередь", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = { onNavigate("Обзор") }) { Icon(Icons.Default.Explore, contentDescription = "Обзор", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = { onNavigate("Журнал") }) { Icon(Icons.Default.MenuBook, contentDescription = "Журнал", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                         IconButton(onClick = { showInfo = true }) { Icon(Icons.Default.Info, contentDescription = "Информация", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
-                        IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, contentDescription = "Меню", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, contentDescription = "Очередь", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                     }
                 }
             }
@@ -1661,39 +1648,45 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     }
 
     Surface(color = Color(0xFF080808), shadowElevation = 12.dp) {
-        Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable { showPlayer = true }, verticalAlignment = Alignment.CenterVertically) {
-                    if (artworkUri != null) ArtworkImage(url = artworkUri.toString(),
-                        modifier = Modifier.size(42.dp), contentScale = ContentScale.Crop)
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text(title.ifBlank { "Выберите трек" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Text(artist.ifBlank { " " },
-                            color = Color(0xFFAAAAAA), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth()) {
+            Surface(
+                color = Color(0xFF202020),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(Modifier.weight(1f).clickable { showPlayer = true }, verticalAlignment = Alignment.CenterVertically) {
+                            if (artworkUri != null) ArtworkImage(url = artworkUri.toString(),
+                                modifier = Modifier.size(52.dp), contentScale = ContentScale.Crop)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(title.ifBlank { "Выберите трек" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                Text(artist.ifBlank { " " },
+                                    color = Color(0xFFAAAAAA), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        IconButton(onClick = { favorite = !favorite }) {
+                            Icon(Icons.Default.Favorite, contentDescription = "Избранное",
+                                tint = if (favorite) Color.White else Color(0xFF8C8C8C))
+                        }
+                        IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
+                            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Воспроизведение", tint = Color.White, modifier = Modifier.size(29.dp))
+                        }
                     }
-                }
-                IconButton(onClick = { favorite = !favorite }) {
-                    Icon(Icons.Default.Favorite, contentDescription = "Избранное",
-                        tint = if (favorite) Color.White else Color(0xFF8C8C8C))
-                }
-                IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
-                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = "Воспроизведение", tint = Color.White, modifier = Modifier.size(29.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = if (duration > 0) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f,
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = Color(0xFFE6B75A),
+                        trackColor = Color(0xFF343434)
+                    )
                 }
             }
-            Slider(
-                value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
-                onValueChange = { position = it.toLong() },
-                onValueChangeFinished = { controller?.seekTo(position) },
-                valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                modifier = Modifier.fillMaxWidth().height(18.dp),
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = Color.White, activeTrackColor = Color.White,
-                    inactiveTrackColor = Color(0xFF555555)
-                )
-            )
-            Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceAround,
+            Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp), horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically) {
                 listOf("Обзор", "Журнал", "Библиотека", "Поиск").forEachIndexed { index, label ->
                     val icon = when (index) {
