@@ -389,7 +389,12 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(true)
+            // VK's SMS/phone confirmation uses target=_blank/window.open.
+            // Keep it in this same WebView: Android's multi-window popup was
+            // rendered as a black surface on some devices and lost the challenge UI.
+            // With multiple windows disabled, Android WebView treats popup navigation
+            // as a top-level navigation in this WebView, preserving cookies and session.
+            setSupportMultipleWindows(false)
             builtInZoomControls = true
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
