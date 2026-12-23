@@ -1520,6 +1520,154 @@ private fun MusDeskApp(
 }
 
 @Composable
+private fun QobuzDiscoverHome(
+    connected: Boolean,
+    savedTracks: List<VkTrack>,
+    savedPlaylists: List<VkPlaylist>,
+    onOpenLibrary: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onPlayTrack: (VkTrack) -> Unit,
+    onOpenPlaylist: (VkPlaylist) -> Unit
+) {
+    val ink = Color(0xFF080808)
+    val muted = Color(0xFF969696)
+    Column(Modifier.fillMaxWidth().weight(1f)) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("QOBUZ", color = Color.White, fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
+                Text("Discover", color = Color.White, fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-0.7).sp)
+            }
+            IconButton(onClick = onOpenSearch) {
+                Icon(Icons.Default.Search, contentDescription = "Поиск музыки",
+                    tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
+            contentPadding = PaddingValues(bottom = 20.dp)
+        ) {
+            item {
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1B1B1B)).clickable(onClick = onOpenSearch)
+                        .padding(horizontal = 20.dp, vertical = 22.dp)
+                ) {
+                    Column {
+                        Text(if (connected) "MUSIC, WITHOUT LIMITS" else "YOUR MUSIC STARTS HERE",
+                            color = Color(0xFFBDBDBD), fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Text(if (connected) "Найдите следующую любимую запись" else "Подключите VK и откройте свою музыку",
+                            color = Color.White, fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold, lineHeight = 27.sp)
+                        Spacer(Modifier.height(18.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (connected) "ИСКАТЬ МУЗЫКУ" else "ОТКРЫТЬ ПОИСК",
+                                color = Color.White, fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Icon(Icons.Default.ArrowForward, contentDescription = null,
+                                tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+            if (savedPlaylists.isNotEmpty()) {
+                item {
+                    Column {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Your collection", color = Color.White, fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("SEE ALL", color = muted, fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                                modifier = Modifier.clickable(onClick = onOpenLibrary).padding(6.dp))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            savedPlaylists.take(10).forEach { playlist ->
+                                Column(
+                                    Modifier.width(148.dp).clickable { onOpenPlaylist(playlist) }
+                                ) {
+                                    ArtworkImage(
+                                        url = playlist.coverUrl,
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Spacer(Modifier.height(9.dp))
+                                    Text(playlist.title, color = Color.White, fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold, maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis)
+                                    Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Album" else "Playlist" },
+                                        color = muted, fontSize = 11.sp, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (savedTracks.isNotEmpty()) {
+                item {
+                    Column {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Your favorites", color = Color.White, fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("SEE ALL", color = muted, fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                                modifier = Modifier.clickable(onClick = onOpenLibrary).padding(6.dp))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        savedTracks.take(8).forEach { track ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onPlayTrack(track) }
+                                    .padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ArtworkImage(track.coverUrl, Modifier.size(54.dp).clip(RoundedCornerShape(3.dp)),
+                                    ContentScale.Crop)
+                                Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                                    Text(track.title, color = Color.White, fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    Text(track.artist, color = muted, fontSize = 12.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести",
+                                    tint = Color.White.copy(alpha = 0.8f))
+                            }
+                            Divider(color = Color(0xFF262626))
+                        }
+                    }
+                }
+            }
+            if (savedTracks.isEmpty() && savedPlaylists.isEmpty()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (connected) "Ваша коллекция пока пуста" else "Войдите в VK, чтобы загрузить коллекцию",
+                            color = muted, fontSize = 14.sp)
+                        Spacer(Modifier.height(14.dp))
+                        Text("ПОИСК МУЗЫКИ", color = Color.White, fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+                            modifier = Modifier.clickable(onClick = onOpenSearch).padding(10.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ArtworkImage(
     url: String,
     modifier: Modifier = Modifier,
