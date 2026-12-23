@@ -96,6 +96,7 @@ jobs:
           sudo unzip -q /tmp/jadx.zip -d /opt/jadx
           sudo ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx
       - name: Decode resources and decompile DEX
+        # JADX can emit useful partial Java output when some obfuscated classes fail.
         run: |
           mkdir -p Qobuz_Analysis/decompiled
           java -jar /tmp/apktool.jar d -f /tmp/qobuz/qobuz.apk -o Qobuz_Analysis/decompiled/apktool
