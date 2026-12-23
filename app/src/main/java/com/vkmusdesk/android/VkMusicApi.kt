@@ -199,15 +199,10 @@ class VkMusicApi(private val webView: WebView) {
         return parseTracks(api("audio.get", parameters))
     }
 
-    suspend fun getAllMyTracks(): List<VkTrack> {
-        val output = LinkedHashMap<String, VkTrack>()
-        for (page in 0 until 50) {
-            val batch = getMyTracks(page * 200, 200)
-            batch.forEach { output.putIfAbsent(it.ownerId + "_" + it.id, it) }
-            if (batch.size < 200) break
-        }
-        return output.values.toList()
-    }
+    // Load the first page immediately. Fetching up to 10,000 tracks serially
+    // blocked the library screen and delayed first paint; pagination is handled
+    // separately so the list stays responsive.
+    suspend fun getAllMyTracks(): List<VkTrack> = getMyTracks(0, 200)
 
     suspend fun getMyPlaylists(offset: Int = 0, count: Int = 200, filters: String = ""): List<VkPlaylist> {
         val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
@@ -604,6 +599,31 @@ class VkMusicApi(private val webView: WebView) {
         JSONArray("[$value]").getString(0)
     }.getOrDefault(value.trim('"'))
 
+    private fun findCoverUrl(value: Any?): String {
+        val candidates = LinkedHashSet<String>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                is JSONObject -> {
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val child = node.opt(key)
+                        if (child is String && child.startsWith("https://", true) &&
+                            (key.startsWith("photo_", true) || key in setOf("url", "src", "cover_url", "thumb", "photo"))) {
+                            candidates.add(child)
+                        } else if (child is JSONObject || child is JSONArray) {
+                            walk(child)
+                        }
+                    }
+                }
+                is String -> if (node.startsWith("https://", true)) candidates.add(node)
+            }
+        }
+        walk(value)
+        return candidates.firstOrNull().orEmpty()
+    }
+
     private fun parsePlaylists(value: Any?): List<VkPlaylist> {
         val output = LinkedHashMap<String, VkPlaylist>()
         fun walk(node: Any?) {
@@ -618,8 +638,8 @@ class VkMusicApi(private val webView: WebView) {
                         val type = node.optString("type").lowercase()
                         val isAlbum = node.optBoolean("is_album") || type.contains("album") || node.has("album_id")
                         val photo = node.optJSONObject("photo")
-                        val cover = node.optString("cover_url").ifBlank {
-                            photo?.optString("photo_300").orEmpty().ifBlank { photo?.optString("photo_135").orEmpty() }
+                        val cover = findCoverUrl(photo).ifBlank {
+                            node.optString("cover_url").ifBlank { findCoverUrl(node) }
                         }
                         val playlist = VkPlaylist(id, owner, title, node.optString("artist"), cover,
                             node.optInt("count", node.optInt("track_count", 0)),
@@ -666,8 +686,7 @@ class VkMusicApi(private val webView: WebView) {
                         title.isNotBlank() && artist.isNotBlank() &&
                         (node.has("duration") || node.has("url"))) {
                         val album = node.optJSONObject("album")
-                        val cover = album?.optString("thumb")?.ifBlank { album?.optString("cover_url").orEmpty() }
-                            ?: node.optString("cover_url")
+                        val cover = findCoverUrl(album).ifBlank { findCoverUrl(node) }
                         val track = VkTrack(
                             id, owner, title, artist, node.optDouble("duration", 0.0),
                             cover, node.optString("access_key"), node.optString("url")
