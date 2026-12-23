@@ -659,39 +659,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleVkPlaylist(playlist: VkPlaylist) {
-        if (!vkConnected || playlist.ownerId == vkUserId) return
+        if (!vkConnected) return
         lifecycleScope.launch {
             try {
+                val isOwned = playlist.ownerId == vkUserId
                 val wasSaved = vkSavedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                val shouldBeSaved = !wasSaved
-                // followPlaylist adds a foreign album/playlist and toggles the
-                // subscription off when called again. deletePlaylist would
-                // delete a playlist owned by the user.
-                vkApi.followPlaylist(playlist)
+                val shouldBeSaved = if (isOwned) false else !wasSaved
 
-                if (shouldBeSaved) {
-                    if (vkSavedPlaylists.none { it.id == playlist.id && it.ownerId == playlist.ownerId })
-                        vkSavedPlaylists.add(0, playlist)
-                } else {
-                    vkSavedPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                }
+                // Foreign collections are unfollowed; owned playlists are deleted.
+                if (isOwned) vkApi.deletePlaylist(playlist) else vkApi.followPlaylist(playlist)
 
                 var refreshed = vkApi.getMyPlaylists()
                 var serverHasTarget = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
                 if (serverHasTarget != shouldBeSaved) {
-                    delay(400)
+                    delay(500)
                     refreshed = vkApi.getMyPlaylists()
                     serverHasTarget = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
                 }
-                if (serverHasTarget != shouldBeSaved) {
-                    vkSavedPlaylists.clear()
-                    vkSavedPlaylists.addAll(refreshed)
-                    if (vkShowingCollection) {
-                        vkPlaylists.clear()
-                        vkPlaylists.addAll(refreshed)
-                    }
-                    error("VK не подтвердил изменение альбома или плейлиста.")
-                }
+                check(serverHasTarget == shouldBeSaved)
 
                 vkSavedPlaylists.clear()
                 vkSavedPlaylists.addAll(refreshed)
@@ -699,8 +684,13 @@ class MainActivity : ComponentActivity() {
                     vkPlaylists.clear()
                     vkPlaylists.addAll(refreshed)
                 }
+                if (isOwned && vkOpenedPlaylist?.let {
+                        it.id == playlist.id && it.ownerId == playlist.ownerId
+                    } == true) {
+                    vkOpenedPlaylist = null
+                }
                 vkError = ""
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 val refreshed = runCatching { vkApi.getMyPlaylists() }.getOrNull()
                 if (refreshed != null) {
                     vkSavedPlaylists.clear()
@@ -710,7 +700,8 @@ class MainActivity : ComponentActivity() {
                         vkPlaylists.addAll(refreshed)
                     }
                 }
-                vkError = error.message ?: "Не удалось обновить библиотеку VK."
+                // Failures remain silent; visible state always reflects the server.
+                vkError = ""
             }
         }
     }
@@ -1589,14 +1580,6 @@ private fun VkMusicPanel(
                     if (loading) {
                         androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
-                    if (error.isNotBlank()) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                            Text(error, color = Color(0xFF9B1C1C), fontSize = 12.sp)
-                            Button(onClick = { webView.reload() }, modifier = Modifier.padding(top = 4.dp)) {
-                                Text("Повторить")
-                            }
-                        }
-                    }
                     // One native FrameLayout owns both the opener and any VK popup.
                     // This lets onCreateWindow attach the child synchronously.
                     AndroidView(
@@ -1684,7 +1667,6 @@ private fun VkMusicPanel(
                 }
             }
             if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
-            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
             if (section == "Поиск" && searchCategory in setOf("Альбомы", "Плейлисты")) {
                 val visible = playlists.filter { if (searchCategory == "Альбомы") it.isAlbum else !it.isAlbum }
                 LazyVerticalGrid(columns = GridCells.Fixed(2),
@@ -1772,12 +1754,11 @@ private fun VkMusicPanel(
                         }
                         IconButton(
                             onClick = { onTogglePlaylist(openedPlaylist) },
-                            enabled = !loading && !playlistOwned
+                            enabled = !loading
                         ) {
                             Icon(
                                 if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = when {
-                                    playlistOwned -> "Уже находится в вашей библиотеке"
                                     playlistSaved -> "Удалить из библиотеки"
                                     else -> "Сохранить в библиотеку"
                                 },
@@ -1877,8 +1858,7 @@ private fun YandexMusicPanel(
                     color = Color(0xFF9DA4B2), fontSize = 12.sp
                 )
             }
-            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
-            return
+                return
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Поиск", "Мне нравится", "Коллекция").forEach { tab ->
