@@ -869,9 +869,8 @@ class VkMusicApi(private val webView: WebView) {
                         val type = node.optString("type").lowercase()
                         val isAlbum = node.optBoolean("is_album") || type.contains("album") || node.has("album_id")
                         val photo = node.optJSONObject("photo")
-                        val cover = findCoverUrl(photo, rootImageContext = true).ifBlank {
-                            node.optString("cover_url").ifBlank { findCoverUrl(node, rootImageContext = true) }
-                        }
+                        val cover = findCoverUrl(photo, rootImageContext = true)
+                            .ifBlank { findCoverUrl(node, rootImageContext = true) }
                         val playlist = VkPlaylist(id, owner, title, node.optString("artist"), cover,
                             node.optInt("count", node.optInt("track_count", 0)),
                             node.optString("access_key"), isAlbum)
