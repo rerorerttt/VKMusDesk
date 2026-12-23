@@ -14,9 +14,6 @@ import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.ActivityResultLauncher
-import com.petersamokhin.vksdk.android.auth.VkAuth
-import com.petersamokhin.vksdk.android.auth.model.VkAuthResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
@@ -106,7 +103,6 @@ class MainActivity : ComponentActivity() {
     private var yandexAuthJob: Job? = null
     private var yandexAuthCode by mutableStateOf("")
     private var yandexVerificationUrl by mutableStateOf("")
-    private lateinit var vkAuthLauncher: ActivityResultLauncher<Intent>
     private lateinit var tokenStore: SecureTokenStore
     private var yandexToken by mutableStateOf<String?>(null)
     private var yandexApi: YandexMusicApi? = null
@@ -116,11 +112,11 @@ class MainActivity : ComponentActivity() {
     private var yandexQueueJob: Job? = null
     private lateinit var vkWebView: WebView
     private lateinit var vkApi: VkMusicApi
-    private var vkToken by mutableStateOf<String?>(null)
     private var vkConnected by mutableStateOf(false)
     private var vkAuthOpen by mutableStateOf(false)
     private var vkError by mutableStateOf("")
     private var vkLoading by mutableStateOf(false)
+    private var vkAuthCheckInProgress = false
     private val vkTracks = mutableStateListOf<VkTrack>()
     private val vkPlaylists = mutableStateListOf<VkPlaylist>()
     private var vkOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
@@ -129,30 +125,6 @@ class MainActivity : ComponentActivity() {
     private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
-        vkAuthLauncher = VkAuth.register(this) { result ->
-            result.fold(
-                onSuccess = { authResult ->
-                    when (authResult) {
-                        is VkAuthResult.AccessToken -> saveVkToken(authResult.accessToken)
-                        is VkAuthResult.Error -> {
-                            vkAuthOpen = false
-                            vkError = authResult.description
-                                ?: authResult.exception?.message
-                                ?: authResult.error
-                                ?: "Вход VK отменён или не завершён."
-                        }
-                        is VkAuthResult.Code -> {
-                            vkAuthOpen = false
-                            vkError = "VK вернул код вместо токена. Повторите вход."
-                        }
-                    }
-                },
-                onFailure = { error ->
-                    vkAuthOpen = false
-                    vkError = error.message ?: "Не удалось завершить вход VK."
-                }
-            )
-        }
         super.onCreate(savedInstanceState)
         tokenStore = SecureTokenStore(this)
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
@@ -168,23 +140,24 @@ class MainActivity : ComponentActivity() {
             webViewClient = createAuthWebViewClient(this)
         }
         vkApi = VkMusicApi(vkWebView)
-        vkToken = tokenStore.readVk()
-        vkToken?.let { savedToken ->
-            vkApi.setAccessToken(savedToken)
+        tokenStore.readVkCookies()?.let { (remixSid, pCookie) ->
+            vkApi.setWebCookies(remixSid, pCookie)
+            CookieManager.getInstance().setCookie("https://vk.ru", "remixsid=$remixSid; Path=/; Secure; HttpOnly")
+            CookieManager.getInstance().setCookie("https://vk.com", "remixsid=$remixSid; Path=/; Secure; HttpOnly")
+            CookieManager.getInstance().setCookie("https://login.vk.ru", "p=$pCookie; Path=/; Secure; HttpOnly")
+            CookieManager.getInstance().setCookie("https://login.vk.com", "p=$pCookie; Path=/; Secure; HttpOnly")
+            CookieManager.getInstance().flush()
             lifecycleScope.launch {
                 try {
                     vkApi.userId()
                     vkConnected = true
                     vkError = ""
-                    // Warm the optional VK web session in the background. API
-                    // calls no longer depend on this page or its cookies.
                     vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
                 } catch (_: Exception) {
                     tokenStore.clearVk()
-                    vkToken = null
-                    vkApi.setAccessToken(null)
+                    vkApi.setWebCookies(null, null)
                     vkConnected = false
-                    vkError = "Сохранённая авторизация VK недействительна. Войдите снова."
+                    vkError = "Сессия VK истекла. Войдите в аккаунт повторно."
                 }
             }
         }
@@ -415,7 +388,8 @@ class MainActivity : ComponentActivity() {
             mediaPlaybackRequiresUserGesture = false
             allowContentAccess = true
             allowFileAccess = false
-            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            safeBrowsingEnabled = true
         }
         webView.isFocusable = true
         webView.isFocusableInTouchMode = true
@@ -525,44 +499,96 @@ class MainActivity : ComponentActivity() {
 
     private fun createAuthWebViewClient(owner: WebView): WebViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-            val url = request?.url?.toString() ?: return false
-            if (captureVkAuthResult(url)) return true
-            val uri = request.url
-            if (uri.scheme == "http" || uri.scheme == "https") return false
-            openExternalWebUri(uri)
+            val uri = request?.url ?: return false
+            if (uri.scheme == "about") return false
+            val host = uri.host.orEmpty().lowercase()
+            val isVkHost = host == "vk.com" || host.endsWith(".vk.com") ||
+                host == "vk.ru" || host.endsWith(".vk.ru")
+            if (uri.scheme == "https" && isVkHost) return false
+            vkError = "Для безопасности входа разрешены только защищённые страницы ВКонтакте."
             return true
         }
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-            if (url != null && captureVkAuthResult(url)) view?.stopLoading()
+            super.onPageStarted(view, url, favicon)
+            if (vkAuthOpen) {
+                vkLoading = true
+                vkError = ""
+            }
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            if (vkAuthOpen) {
+                vkLoading = false
+                tryCompleteVkWebLogin()
+            }
+        }
+
+        override fun onReceivedError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            error: android.webkit.WebResourceError?
+        ) {
+            super.onReceivedError(view, request, error)
+            if (request?.isForMainFrame == true && vkAuthOpen) {
+                vkLoading = false
+                vkError = "Не удалось открыть страницу VK. Проверьте подключение и повторите попытку."
+            }
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            errorResponse: android.webkit.WebResourceResponse?
+        ) {
+            super.onReceivedHttpError(view, request, errorResponse)
+            if (request?.isForMainFrame == true && vkAuthOpen) {
+                val status = errorResponse?.statusCode ?: 0
+                vkLoading = false
+                vkError = "VK вернул HTTP $status. Страница входа не завершилась."
+            }
         }
     }
 
-    // OAuth route used by the open-source FlutterVK Android client.
-    // Once VK confirms the account, keep the same WebView cookie context and
-    // open vk.com/audio for the existing music bridge.
-    private fun captureVkAuthResult(url: String): Boolean {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        if (uri.host != "oauth.vk.com" || uri.path != "/blank.html") return false
-        val fragment = uri.fragment.orEmpty()
-        if (fragment.isBlank() && uri.encodedQuery.isNullOrBlank()) return false
-        // VK normally returns an implicit-flow token in the URL fragment.
-        // Some intermediate pages/providers expose error details in the query.
-        val parameterSources = listOfNotNull(uri.encodedFragment, uri.encodedQuery)
-            .map { Uri.parse("https://local.invalid/?$it") }
-        val token = parameterSources.firstNotNullOfOrNull { it.getQueryParameter("access_token") }
-        val error = parameterSources.firstNotNullOfOrNull { it.getQueryParameter("error") }
-        val errorDescription = parameterSources.firstNotNullOfOrNull { it.getQueryParameter("error_description") }
-        if (token.isNullOrBlank() || !token.startsWith("vk1")) {
-            vkError = errorDescription ?: error
-                ?: "ВКонтакте не завершил авторизацию. Повторите вход."
-            vkAuthOpen = false
-            return true
+    private fun readVkCookie(url: String, name: String): String? {
+        val raw = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
+        return raw.split(";").firstNotNullOfOrNull { part ->
+            val pair = part.trim().split("=", limit = 2)
+            if (pair.size == 2 && pair[0] == name) pair[1].takeIf { it.isNotBlank() } else null
         }
-        vkError = ""
-        vkAuthOpen = true
-        saveVkToken(token)
-        return true
+    }
+
+    private fun tryCompleteVkWebLogin() {
+        if (!vkAuthOpen || vkAuthCheckInProgress) return
+        val remixSid = listOf("https://vk.ru", "https://vk.com")
+            .firstNotNullOfOrNull { readVkCookie(it, "remixsid") }
+        val pCookie = listOf("https://login.vk.ru", "https://login.vk.com", "https://vk.ru", "https://vk.com")
+            .firstNotNullOfOrNull { readVkCookie(it, "p") }
+        if (remixSid.isNullOrBlank() || pCookie.isNullOrBlank()) return
+
+        vkAuthCheckInProgress = true
+        vkLoading = true
+        vkError = "Проверяем защищённую сессию ВКонтакте…"
+        vkApi.setWebCookies(remixSid, pCookie)
+        lifecycleScope.launch {
+            try {
+                vkApi.userId()
+                tokenStore.writeVkCookies(remixSid, pCookie)
+                vkConnected = true
+                vkAuthOpen = false
+                vkError = ""
+                closeAuthPopups()
+                CookieManager.getInstance().flush()
+                vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
+            } catch (error: Exception) {
+                vkError = error.message?.takeIf { it.isNotBlank() }
+                    ?: "VK пока не подтвердил вход. Завершите проверку на странице и повторите."
+            } finally {
+                vkAuthCheckInProgress = false
+                vkLoading = false
+            }
+        }
     }
 
     private fun closeAuthPopups() {
@@ -571,69 +597,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun saveVkToken(token: String) {
-        tokenStore.writeVk(token)
-        vkToken = token
-        vkApi.setAccessToken(token)
-        vkConnected = false
-        vkLoading = true
-        vkError = "Проверяем авторизацию ВКонтакте…"
-        lifecycleScope.launch {
-            try {
-                vkApi.userId()
-                vkConnected = true
-                vkAuthOpen = false
-                closeAuthPopups()
-                vkError = ""
-                // Keep the WebView available for endpoints that still rely on
-                // VK's page-side stream resolver; API authentication is token based.
-                vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
-            } catch (error: Exception) {
-                tokenStore.clearVk()
-                vkToken = null
-                vkApi.setAccessToken(null)
-                vkConnected = false
-                vkAuthOpen = false
-                vkError = error.message?.takeIf { it.isNotBlank() }
-                    ?: "VK отклонил токен авторизации. Повторите вход."
-            } finally {
-                vkLoading = false
-            }
-        }
-    }
-
-    private fun openExternalWebUri(uri: Uri) {
-        try {
-            val intent = if (uri.scheme == "intent") {
-                Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
-            } else {
-                Intent(Intent.ACTION_VIEW, uri)
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-            // Unsupported external schemes are ignored instead of leaving a blank WebView.
-        }
-    }
-
     private fun openVkLogin() {
         vkError = ""
-        vkAuthOpen = false
-        try {
-            val params = VkAuth.AuthParams(
-                clientId = 2685278, // public Kate Mobile client used by established open-source VK music clients
-                responseType = VkAuth.ResponseType.AccessToken,
-                scopes = listOf(VkAuth.Scope.Audio, VkAuth.Scope.Offline),
-                redirectUri = VkAuth.VK_REDIRECT_URI_DEFAULT,
-                display = VkAuth.Display.Mobile,
-                revoke = true,
-                apiVersion = "5.199"
-            )
-            // Use the SDK-owned auth Activity, not an embedded WebView. It handles
-            // mobile VK forms, popup navigation, and result parsing itself.
-            VkAuth.login(this, vkAuthLauncher, params, VkAuth.AuthMode.RequireWebView)
-        } catch (error: Exception) {
-            vkAuthOpen = false
-            vkError = error.message ?: "Не удалось открыть авторизацию VK."
+        vkAuthCheckInProgress = false
+        vkLoading = true
+        vkAuthOpen = true
+        vkWebView.post {
+            runCatching { vkWebView.stopLoading() }
+            vkWebView.loadUrl("https://vk.com/login")
         }
     }
 
@@ -1057,6 +1028,10 @@ private fun VkMusicPanel(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Вход в VK", Modifier.weight(1f), color = Color.Black, fontWeight = FontWeight.SemiBold)
                         IconButton(onClick = onCloseAuth) { Text("✕", color = Color.Black) }
+                    }
+                    if (error.isNotBlank()) {
+                        Text(error, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = Color(0xFF9B1C1C), fontSize = 12.sp)
                     }
                     AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
                 }
