@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private var pendingWebFileChooser: ValueCallback<Array<Uri>>? = null
     private var webFilePickerLauncher: androidx.activity.result.ActivityResultLauncher<Intent>? = null
     private val popupWebViews = mutableSetOf<WebView>()
+    private val popupDialogs = mutableMapOf<WebView, android.app.Dialog>()
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
     private var yandexAuthOpen by mutableStateOf(false)
     private var yandexAuthWebView: WebView? = null
@@ -403,53 +404,59 @@ class MainActivity : ComponentActivity() {
             ): Boolean {
                 val parent = view ?: return false
                 val message = resultMsg ?: return false
+
+                // A target=_blank authentication page must be rendered as a real,
+                // attached WebView. Forwarding its URL to the parent loses popup
+                // document state and breaks phone/code verification forms.
                 val popup = WebView(this@MainActivity)
-                popup.settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    javaScriptCanOpenWindowsAutomatically = true
-                    setSupportMultipleWindows(false)
-                    userAgentString = parent.settings.userAgentString
-                }
-                popup.setBackgroundColor(android.graphics.Color.WHITE)
+                configureDesktopAuthWebView(popup)
                 popup.webViewClient = object : WebViewClient() {
-                    private var forwarded = false
-                    override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                        if (forwarded || url.isNullOrBlank() || url == "about:blank") return
-                        val target = Uri.parse(url)
-                        if (target.scheme == "http" || target.scheme == "https") {
-                            forwarded = true
-                            parent.post { parent.loadUrl(url) }
-                            v?.postDelayed({
-                                runCatching { v.stopLoading(); v.destroy() }
-                                popupWebViews.remove(popup)
-                            }, 250)
-                        }
-                    }
                     override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
-                        val target = request?.url ?: return false
-                        if (target.scheme == "http" || target.scheme == "https") return false
-                        openExternalWebUri(target)
+                        val uri = request?.url ?: return false
+                        if (captureYandexAuthResult(uri.toString())) return true
+                        if (uri.scheme == "http" || uri.scheme == "https") return false
+                        openExternalWebUri(uri)
                         return true
                     }
+
+                    override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        if (url != null && captureYandexAuthResult(url)) v?.stopLoading()
+                    }
                 }
-                popup.webChromeClient = WebChromeClient()
-                popupWebViews.add(popup)
-                val transport = message.obj as? WebView.WebViewTransport ?: run {
-                    popup.destroy()
+
+                val popupDialog = android.app.Dialog(this@MainActivity)
+                popupDialog.setContentView(popup)
+                popupDialog.setCancelable(true)
+                popupDialog.setOnDismissListener {
+                    popupDialogs.remove(popup)
                     popupWebViews.remove(popup)
+                    runCatching { popup.stopLoading(); popup.destroy() }
+                }
+                popupWebViews.add(popup)
+                popupDialogs[popup] = popupDialog
+
+                val transport = message.obj as? WebView.WebViewTransport ?: run {
+                    popupDialog.dismiss()
                     return false
                 }
                 transport.webView = popup
                 message.sendToTarget()
+
+                popupDialog.window?.setBackgroundDrawableResource(android.R.color.white)
+                popupDialog.show()
+                popupDialog.window?.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 return true
             }
 
             override fun onCloseWindow(window: WebView?) {
-                window?.let {
-                    popupWebViews.remove(it)
-                    (it.parent as? android.view.ViewGroup)?.removeView(it)
-                    runCatching { it.stopLoading(); it.destroy() }
+                window?.let { popup ->
+                    popupDialogs.remove(popup)?.dismiss()
+                    popupWebViews.remove(popup)
+                    (popup.parent as? android.view.ViewGroup)?.removeView(popup)
+                    runCatching { popup.stopLoading(); popup.destroy() }
                 }
             }
         }
