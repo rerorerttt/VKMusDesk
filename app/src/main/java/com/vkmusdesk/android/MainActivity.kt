@@ -63,6 +63,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import coil.compose.AsyncImage
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -911,7 +914,7 @@ private fun MusDeskApp(
             Scaffold(
                 containerColor = Color.Black,
                 contentWindowInsets = WindowInsets.navigationBars,
-                bottomBar = { PersistentPlayerBar(controller, onMenu = { scope.launch { drawerState.open() } }) }
+                bottomBar = { PersistentPlayerBar(controller, onMenu = { scope.launch { drawerState.open() } }, onNavigate = { screen = it }) }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
                     Row(
@@ -1351,7 +1354,7 @@ private fun ProviderNotice(title: String, message: String) {
 }
 
 @Composable
-private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit) {
+private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit, onNavigate: (String) -> Unit) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -1595,6 +1598,22 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                     inactiveTrackColor = Color(0xFF555555)
                 )
             )
+            Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically) {
+                listOf("Обзор", "Журнал", "Библиотека", "Поиск").forEachIndexed { index, label ->
+                    val icon = when (index) {
+                        0 -> Icons.Default.Explore
+                        1 -> Icons.Default.MenuBook
+                        2 -> Icons.Default.LibraryMusic
+                        else -> Icons.Default.Search
+                    }
+                    Column(Modifier.weight(1f).clickable { onNavigate(if (label == "Библиотека") "Моя музыка" else label) }.padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
+                        Text(label, color = Color(0xFFBDBDBD), fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }
