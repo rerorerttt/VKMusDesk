@@ -1751,8 +1751,7 @@ private fun VkMusicPanel(
                                 if (query.isNotBlank()) {
                                     keyboardController?.hide()
                                     selectedArtist = null
-                                    if (category == "Треки" || category == "Исполнители") onSearch(query)
-                                    else onSearchCategory(query, category)
+                                    if (category == "Треки") onSearch(query) else onSearchCategory(query, category)
                                 }
                             }
                         ) {
