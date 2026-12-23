@@ -589,7 +589,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val existing = vkApi.getMyTrackById(track.id)
-                if (existing != null) {
+                if (existing != null && sameVkTrack(existing, track)) {
                     if (vkSavedTracks.none { sameVkTrack(it, existing) }) vkSavedTracks.add(0, existing)
                     vkError = "Трек уже находится в вашей библиотеке VK."
                     return@launch
@@ -597,7 +597,7 @@ class MainActivity : ComponentActivity() {
                 vkApi.saveTrack(track)
                 val refreshed = refreshVkSavedTracks()
                 val confirmed = refreshed.firstOrNull { sameVkTrack(it, track) }
-                    ?: vkApi.getMyTrackById(track.id)
+                    ?: vkApi.getMyTrackById(track.id)?.takeIf { sameVkTrack(it, track) }
                     ?: error("VK принял запрос, но трек не появился в вашей библиотеке. Сохранение не подтверждено.")
                 if (vkSavedTracks.none { sameVkTrack(it, confirmed) }) vkSavedTracks.add(0, confirmed)
                 vkError = "Трек сохранён в библиотеке VK."
@@ -612,10 +612,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val savedCopy = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
-                    ?: vkApi.getMyTrackById(track.id)
+                    ?: vkApi.getMyTrackById(track.id)?.takeIf { sameVkTrack(it, track) }
                     ?: error("Сохранённая копия трека не найдена в вашей библиотеке VK.")
                 vkApi.deleteTrack(savedCopy)
-                if (vkApi.getMyTrackById(track.id) != null) {
+                if (vkApi.getMyTrackById(track.id)?.let { sameVkTrack(it, track) } == true) {
                     error("VK не подтвердил удаление трека из библиотеки.")
                 }
                 refreshVkSavedTracks()
