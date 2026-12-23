@@ -2,11 +2,16 @@ package com.vkmusdesk.android
 
 import android.os.SystemClock
 import android.webkit.WebView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.UUID
 import kotlin.coroutines.resume
 
@@ -32,15 +37,32 @@ data class VkPlaylist(
     val isAlbum: Boolean
 )
 
-class VkMusicApi(private val webView: WebView) {
-    suspend fun isReady(): Boolean {
-        val value = evaluate("Boolean(typeof window.vkApi?.api === 'function' && Number(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0) > 0)")
-        return value == "true"
+class VkMusicApi(private val webView: WebView, initialAccessToken: String? = null) {
+    @Volatile private var accessToken: String? = initialAccessToken
+    @Volatile private var cachedUserId: String? = null
+
+    fun setAccessToken(token: String?) {
+        accessToken = token?.takeIf { it.isNotBlank() }
+        cachedUserId = null
     }
 
+    suspend fun isReady(): Boolean = runCatching {
+        userId()
+        true
+    }.getOrDefault(false)
+
     suspend fun userId(): String {
-        val raw = evaluate("String(window.vk?.id || window.cur?.user_id || window.cur?.oid || 0)")
-        return decodeJsString(raw.orEmpty())
+        cachedUserId?.let { return it }
+        val result = api("users.get", JSONObject().put("fields", ""))
+        val user = when (result) {
+            is JSONArray -> result.optJSONObject(0)
+            is JSONObject -> result
+            else -> null
+        } ?: error("VK не вернул данные пользователя.")
+        val id = user.optString("id").takeIf { it.toLongOrNull() != null }
+            ?: error("VK не вернул корректный ID пользователя.")
+        cachedUserId = id
+        return id
     }
 
     suspend fun searchTracks(query: String, ownOnly: Boolean = false): List<VkTrack> {
@@ -96,66 +118,75 @@ class VkMusicApi(private val webView: WebView) {
     }
 
     suspend fun resolve(track: VkTrack): String {
-        val reloaded = reloadAudio(track)
-        if (reloaded.isNotBlank()) return reloaded
-
         val audioId = buildString {
             append(track.ownerId).append('_').append(track.id)
             if (track.accessKey.isNotBlank()) append('_').append(track.accessKey)
         }
-        val result = api("audio.getById", JSONObject().put("audios", audioId))
+        // Prefer the authenticated API token. The WebView reload endpoint is
+        // only a fallback because its cookie session is independent of OAuth.
+        val result = runCatching {
+            api("audio.getById", JSONObject().put("audios", audioId))
+        }.getOrNull()
         val resolved = parseTracks(result).firstOrNull {
             it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
         }
-        return resolved?.streamUrl
-            ?: track.streamUrl.takeIf { it.startsWith("https://") }
+        if (!resolved?.streamUrl.isNullOrBlank()) return resolved!!.streamUrl
+
+        val reloaded = reloadAudio(track)
+        if (reloaded.isNotBlank()) return reloaded
+
+        return track.streamUrl.takeIf { it.startsWith("https://") }
             ?: error("VK не вернул прямую ссылку на аудиопоток для «${track.artist} — ${track.title}».")
     }
 
-    private suspend fun api(method: String, parameters: JSONObject): Any? {
-        check(isReady()) { "VK ещё не завершил загрузку авторизованной музыкальной сессии." }
-        val id = UUID.randomUUID().toString().replace("-", "")
-        val idJs = JSONObject.quote(id)
-        val methodJs = JSONObject.quote(method)
-        val argsJs = parameters.toString()
-        val start = """
-            (() => {
-              window.__vkmdAndroidCalls ??= Object.create(null);
-              (async () => {
-                try {
-                  const value = await window.vkApi.api($methodJs, $argsJs);
-                  window.__vkmdAndroidCalls[$idJs] = { done: true, value };
-                } catch (error) {
-                  window.__vkmdAndroidCalls[$idJs] = { done: true, error: String(error?.message || error) };
-                }
-              })();
-              return true;
-            })()
-        """.trimIndent()
-        check(evaluate(start) == "true") { "Не удалось запустить запрос VK $method." }
-        val poll = """
-            (() => {
-              const state = window.__vkmdAndroidCalls?.[$idJs];
-              if (!state?.done) return null;
-              delete window.__vkmdAndroidCalls[$idJs];
-              return state;
-            })()
-        """.trimIndent()
-        val deadline = SystemClock.elapsedRealtime() + 25000
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val raw = evaluate(poll)
-            if (!raw.isNullOrBlank() && raw != "null") {
-                val state = JSONObject(raw)
-                val error = state.optString("error")
-                check(error.isBlank()) { "VK API $method: $error" }
-                return state.opt("value")
+    private suspend fun api(method: String, parameters: JSONObject): Any? = withContext(Dispatchers.IO) {
+        val token = accessToken?.takeIf { it.isNotBlank() }
+            ?: error("Сначала войдите в аккаунт ВКонтакте.")
+        val connection = (URL("https://api.vk.com/method/$method?v=5.199").openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 25000
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("User-Agent", "KateMobileAndroid/109.1 lite-550 (Android 13; SDK 33; x86_64; Google Pixel 5; ru)")
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            connection.setRequestProperty("Accept", "application/json")
+
+            val fields = parameters.keys().asSequence().mapNotNull { key ->
+                val value = parameters.opt(key)
+                if (value == null || value === JSONObject.NULL) null
+                else "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value.toString(), "UTF-8")}"
+            }.toList()
+            connection.outputStream.use { output ->
+                output.write(fields.joinToString("&").toByteArray(Charsets.UTF_8))
             }
-            delay(100)
+
+            val status = connection.responseCode
+            val responseStream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            check(status in 200..299) { "VK вернул HTTP $status: ${body.take(240)}" }
+
+            val root = JSONObject(body)
+            val error = root.optJSONObject("error")
+            if (error != null) {
+                val code = error.optInt("error_code")
+                val message = error.optString("error_msg", "Неизвестная ошибка API")
+                error("VK API $method ($code): $message")
+            }
+            val executeError = root.optJSONArray("execute_errors")?.optJSONObject(0)
+            if (executeError != null) {
+                error("VK API $method: ${executeError.optString("error_msg", "Ошибка execute")}")
+            }
+            root.opt("response")?.takeUnless { it === JSONObject.NULL } ?: root
+        } finally {
+            connection.disconnect()
         }
-        error("VK API $method не ответил за 25 секунд.")
     }
 
     private suspend fun reloadAudio(track: VkTrack): String {
+        val hasWebSession = evaluate("Boolean(typeof window.vkApi?.api === 'function')") == "true"
+        if (!hasWebSession) return ""
         val id = UUID.randomUUID().toString().replace("-", "")
         val idJs = JSONObject.quote(id)
         val audioIdJs = JSONObject.quote("${track.ownerId}_${track.id}")
