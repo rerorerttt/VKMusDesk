@@ -178,6 +178,8 @@ class MainActivity : ComponentActivity() {
     private val vkTracks = mutableStateListOf<VkTrack>()
     private val vkSearchTracks = mutableStateListOf<VkTrack>()
     private val vkSearchPlaylists = mutableStateListOf<VkPlaylist>()
+    private val vkSearchAlbumTracks = mutableStateListOf<VkTrack>()
+    private var vkSearchOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
     private val vkSavedTracks = mutableStateListOf<VkTrack>()
     private val vkPlaylists = mutableStateListOf<VkPlaylist>()
     private val vkSavedPlaylists = mutableStateListOf<VkPlaylist>()
@@ -325,6 +327,10 @@ class MainActivity : ComponentActivity() {
                 vkTracks = vkTracks,
                 vkSearchTracks = vkSearchTracks,
                 vkSearchPlaylists = vkSearchPlaylists,
+                vkSearchAlbumTracks = vkSearchAlbumTracks,
+                vkSearchOpenedPlaylist = vkSearchOpenedPlaylist,
+                onOpenSearchPlaylist = { openVkSearchPlaylist(it) },
+                onBackSearchPlaylist = { vkSearchOpenedPlaylist = null },
                 vkSavedTracks = vkSavedTracks,
                 vkError = vkError,
                 vkLoading = vkLoading,
@@ -484,6 +490,23 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось загрузить альбомы и плейлисты VK."
             } finally { vkLoading = false }
+        }
+    }
+
+    private fun openVkSearchPlaylist(playlist: VkPlaylist) {
+        vkLoading = true
+        vkError = ""
+        vkSearchOpenedPlaylist = playlist
+        lifecycleScope.launch {
+            try {
+                val loaded = vkApi.getPlaylistTracks(playlist)
+                val cover = playlist.coverUrl.ifBlank { loaded.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty() }
+                vkSearchOpenedPlaylist = playlist.copy(coverUrl = cover)
+                vkSearchAlbumTracks.clear()
+                vkSearchAlbumTracks.addAll(loaded.map { if (it.coverUrl.isBlank()) it.copy(coverUrl = cover) else it })
+                if (loaded.isEmpty()) vkError = "В этом альбоме или плейлисте нет доступных треков."
+            } catch (error: Exception) { vkError = error.message ?: "Не удалось открыть результат поиска VK." }
+            finally { vkLoading = false }
         }
     }
 
@@ -1446,6 +1469,10 @@ private fun MusDeskApp(
                                     tracks = vkTracks,
                                     searchTracks = vkSearchTracks,
                                     searchPlaylists = vkSearchPlaylists,
+                                    searchAlbumTracks = vkSearchAlbumTracks,
+                                    searchOpenedPlaylist = vkSearchOpenedPlaylist,
+                                    onOpenSearchPlaylist = onOpenSearchPlaylist,
+                                    onBackSearchPlaylist = onBackSearchPlaylist,
                                     savedTracks = vkSavedTracks,
                                     error = vkError,
                                     loading = vkLoading,
@@ -1543,6 +1570,10 @@ private fun VkMusicPanel(
     tracks: List<VkTrack>,
     searchTracks: List<VkTrack>,
     searchPlaylists: List<VkPlaylist>,
+    searchAlbumTracks: List<VkTrack>,
+    searchOpenedPlaylist: VkPlaylist?,
+    onOpenSearchPlaylist: (VkPlaylist) -> Unit,
+    onBackSearchPlaylist: () -> Unit,
     savedTracks: List<VkTrack>,
     error: String,
     loading: Boolean,
@@ -1695,7 +1726,38 @@ private fun VkMusicPanel(
                 }
             }
             if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
-            if (section == "Поиск" && searchCategory in setOf("Мои альбомы", "Альбомы", "Плейлисты")) {
+            if (section == "Поиск" && searchOpenedPlaylist != null) {
+                val album = searchOpenedPlaylist
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onBackSearchPlaylist) { Icon(Icons.Default.Menu, contentDescription = "Назад к поиску") }
+                            Text(album.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        ArtworkImage(url = album.coverUrl, modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp), contentScale = ContentScale.Fit)
+                        Text(album.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                        if (album.artist.isNotBlank()) Text(album.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            IconButton(onClick = { searchAlbumTracks.firstOrNull()?.let(onPlay) }, enabled = searchAlbumTracks.isNotEmpty() && !loading) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести", tint = Color.White, modifier = Modifier.size(34.dp))
+                            }
+                            val saved = savedPlaylists.any { it.id == album.id && it.ownerId == album.ownerId }
+                            IconButton(onClick = { onTogglePlaylist(album) }, enabled = !loading) {
+                                Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = if (saved) "Удалить из библиотеки" else "Сохранить в библиотеку", tint = if (saved) Color(0xFFFF6B7A) else Color.White)
+                            }
+                        }
+                    }
+                    items(searchAlbumTracks, key = { "${it.ownerId}:${it.id}" }) { track ->
+                        Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp) }
+                            IconButton(onClick = { selectedActionTrack = track }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.MoreVert, contentDescription = "Команды трека", tint = Color(0xFFE0E0E0)) }
+                        }
+                        Divider(color = Color(0xFF292C33))
+                    }
+                }
+            } else if (section == "Поиск" && searchCategory in setOf("Мои альбомы", "Альбомы", "Плейлисты")) {
                 val visible = searchPlaylists.filter { when (searchCategory) { "Альбомы" -> it.isAlbum; "Плейлисты" -> !it.isAlbum; else -> true } }
                 LazyVerticalGrid(columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -1703,7 +1765,7 @@ private fun VkMusicPanel(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
                     items(visible) { playlist ->
-                        Column(Modifier.fillMaxWidth().clickable { section = "Коллекция"; onOpenPlaylist(playlist) }) {
+                        Column(Modifier.fillMaxWidth().clickable { onOpenSearchPlaylist(playlist) }) {
                             Box {
                                 ArtworkImage(url = playlist.coverUrl,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(1f),
