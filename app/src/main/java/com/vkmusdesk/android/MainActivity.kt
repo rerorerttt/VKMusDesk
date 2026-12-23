@@ -418,12 +418,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private var vkSearchJob: Job? = null
+    private var vkSearchGeneration = 0
 
     private fun searchVk(query: String) {
         if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
         val normalized = query.trim()
         if (normalized.isBlank()) return
         vkSearchJob?.cancel()
+        val generation = ++vkSearchGeneration
         vkSearchJob = lifecycleScope.launch {
             vkLoading = true
             vkError = ""
@@ -448,7 +450,7 @@ class MainActivity : ComponentActivity() {
                     vkError = error.message ?: "Ошибка поиска VK Музыки."
                 }
             } finally {
-                if (vkSearchJob?.isActive != true) vkLoading = false
+                if (generation == vkSearchGeneration) vkLoading = false
             }
         }
     }
