@@ -1311,7 +1311,6 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var title by remember { mutableStateOf("Выберите трек") }
     var audioInfo by remember { mutableStateOf("") }
     var showArtwork by remember { mutableStateOf(false) }
-    var showArtwork by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller) {
         while (true) {
