@@ -70,4 +70,12 @@ val copyQobuzFonts by tasks.registering(Copy::class) {
     }
     into(layout.buildDirectory.dir("generated/qobuz-font-res/font"))
 }
-tasks.named("preBuild").configure { dependsOn(copyQobuzFonts) }
+val copyQobuzIcons by tasks.registering(Copy::class) {
+    from(rootProject.file("Qobuz_Analysis/decompiled/apktool/res/drawable-anydpi-v24")) {
+        include("ic_action_discover_half_filled.xml", "ic_action_search_filled.xml",
+            "ic_auto_nav_library.xml", "ic_player_play_arrow.xml", "ic_player_queue.xml",
+            "ic_player_lyrics.xml", "ic_player_audio_output.xml")
+    }
+    into(layout.buildDirectory.dir("generated/qobuz-font-res/drawable-anydpi-v24"))
+}
+tasks.named("preBuild").configure { dependsOn(copyQobuzFonts, copyQobuzIcons) }
