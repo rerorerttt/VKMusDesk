@@ -930,9 +930,15 @@ class VkMusicApi(private val webView: WebView) {
         }
 
         walk(value, rootImageContext)
-        return candidates.values.maxWithOrNull(
+        // Prefer a source around 600 px for album art. The list thumbnails are
+        // downsampled by Coil to their actual Compose bounds; fetching 1200+ px
+        // originals for every 50 dp row only wastes bandwidth and decode work.
+        val uiSized = candidates.values
+            .filter { it.area >= 360_000L }
+            .minWithOrNull(compareBy<Candidate> { it.area }.thenBy { it.order })
+        return (uiSized ?: candidates.values.maxWithOrNull(
             compareBy<Candidate> { it.area }.thenBy { -it.order }
-        )?.url.orEmpty()
+        ))?.url.orEmpty()
     }
 
     private fun parsePlaylists(value: Any?): List<VkPlaylist> {
