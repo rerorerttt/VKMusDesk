@@ -5,7 +5,6 @@ import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
-import android.os.SystemClock
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
@@ -15,6 +14,7 @@ import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.viewinterop.AndroidView
@@ -81,21 +81,16 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.lifecycle.lifecycleScope
 import com.google.common.util.concurrent.ListenableFuture
-import kotlinx.coroutines.Dispatchers
+import com.yandex.authsdk.YandexAuthException
+import com.yandex.authsdk.YandexAuthLoginOptions
+import com.yandex.authsdk.YandexAuthOptions
+import com.yandex.authsdk.YandexAuthSdk
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.util.UUID
-import org.json.JSONObject
 
 private data class LocalTrack(val uri: Uri, val title: String)
 
-private const val YANDEX_OAUTH_CLIENT_ID = "23cabbbdc6cd418abb4b39c32c41195d"
-private const val YANDEX_OAUTH_CLIENT_SECRET = "53bc75238f0c4d08a118e51fe9203300"
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -108,8 +103,8 @@ class MainActivity : ComponentActivity() {
     private val popupDialogs = mutableMapOf<WebView, android.app.Dialog>()
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
     private var yandexAuthOpen by mutableStateOf(false)
-    private var yandexDeviceCode by mutableStateOf("")
-    private var yandexVerificationUrl by mutableStateOf("")
+    private lateinit var yandexAuthSdk: YandexAuthSdk
+    private lateinit var yandexAuthLauncher: ActivityResultLauncher<Intent>
     private lateinit var tokenStore: SecureTokenStore
     private var yandexToken by mutableStateOf<String?>(null)
     private var yandexApi: YandexMusicApi? = null
@@ -140,6 +135,22 @@ class MainActivity : ComponentActivity() {
             pendingWebFileChooser = null
             val selected = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
             callback?.onReceiveValue(selected)
+        }
+        yandexAuthSdk = YandexAuthSdk(this, YandexAuthOptions(this, true, 0))
+        yandexAuthLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            yandexAuthOpen = false
+            try {
+                val authToken = yandexAuthSdk.extractToken(result.resultCode, result.data)
+                if (authToken?.value.isNullOrBlank()) {
+                    yandexError = "Яндекс не вернул токен авторизации. Повторите вход."
+                } else {
+                    saveYandexToken(authToken!!.value)
+                }
+            } catch (error: YandexAuthException) {
+                yandexError = error.message ?: "Не удалось завершить авторизацию Яндекса. Повторите вход."
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Ошибка авторизации Яндекса."
+            }
         }
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
@@ -204,10 +215,6 @@ class MainActivity : ComponentActivity() {
                 yandexLoading = yandexLoading,
                 onYandexLogin = { openYandexLogin() },
                 yandexAuthOpen = yandexAuthOpen,
-                yandexDeviceCode = yandexDeviceCode,
-                yandexVerificationUrl = yandexVerificationUrl,
-                onOpenYandexVerification = { openYandexVerification() },
-                onCopyYandexCode = { copyYandexDeviceCode() },
                 onYandexLogout = {
                     tokenStore.clear()
                     yandexToken = null
@@ -604,124 +611,17 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    // Yandex OAuth Device Flow: the user confirms a short code in the real
-    // browser. No embedded login WebView or popup is involved.
     private fun openYandexLogin() {
         yandexError = ""
         yandexAuthOpen = true
-        yandexDeviceCode = ""
-        yandexVerificationUrl = ""
-        yandexLoading = true
-        lifecycleScope.launch {
-            try {
-                val deviceId = preferences.getString("yandex_device_id", null)
-                    ?: UUID.randomUUID().toString().also {
-                        preferences.edit().putString("yandex_device_id", it).apply()
-                    }
-                val (codeStatus, codeBody) = postOAuthForm(
-                    "https://oauth.yandex.ru/device/code",
-                    mapOf(
-                        "client_id" to YANDEX_OAUTH_CLIENT_ID,
-                        "device_id" to deviceId,
-                        "device_name" to "VKMusDesk Android"
-                    )
-                )
-                if (codeStatus !in 200..299) {
-                    error(oauthErrorMessage(codeBody, "Яндекс не выдал код авторизации."))
-                }
-                val codeResponse = JSONObject(codeBody)
-                val deviceCode = codeResponse.getString("device_code")
-                yandexDeviceCode = codeResponse.getString("user_code")
-                yandexVerificationUrl = codeResponse.getString("verification_url")
-                var interval = codeResponse.optLong("interval", 5L).coerceAtLeast(1L)
-                val expiresAt = SystemClock.elapsedRealtime() +
-                    codeResponse.optLong("expires_in", 600L).coerceAtLeast(1L) * 1000L
-
-                // Launch the real system browser (Chrome when it is the default).
-                openYandexVerification()
-
-                while (SystemClock.elapsedRealtime() < expiresAt) {
-                    delay(interval * 1000L)
-                    val (tokenStatus, tokenBody) = postOAuthForm(
-                        "https://oauth.yandex.ru/token",
-                        mapOf(
-                            "grant_type" to "device_code",
-                            "code" to deviceCode,
-                            "client_id" to YANDEX_OAUTH_CLIENT_ID,
-                            "client_secret" to YANDEX_OAUTH_CLIENT_SECRET
-                        )
-                    )
-                    val tokenResponse = runCatching { JSONObject(tokenBody) }.getOrNull()
-                    if (tokenStatus in 200..299) {
-                        val accessToken = tokenResponse?.optString("access_token").orEmpty()
-                        if (accessToken.isBlank()) error("Яндекс вернул пустой токен авторизации.")
-                        saveYandexToken(accessToken)
-                        return@launch
-                    }
-                    when (tokenResponse?.optString("error")) {
-                        "authorization_pending" -> Unit
-                        "slow_down" -> interval += 5L
-                        "expired_token" -> error("Срок действия кода Яндекса истёк. Запросите новый код.")
-                        "access_denied" -> error("Вход в Яндекс был отклонён.")
-                        else -> error(oauthErrorMessage(tokenBody, "Не удалось подтвердить вход в Яндекс."))
-                    }
-                }
-                error("Срок действия кода Яндекса истёк. Запросите новый код.")
-            } catch (error: Exception) {
-                yandexAuthOpen = false
-                yandexError = error.message ?: "Ошибка авторизации Яндекса."
-            } finally {
-                yandexLoading = false
-            }
-        }
-    }
-
-    private fun openYandexVerification() {
-        val url = yandexVerificationUrl
-        if (url.isBlank()) return
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            yandexAuthLauncher.launch(
+                yandexAuthSdk.createLoginIntent(YandexAuthLoginOptions.Builder().build())
+            )
         } catch (error: Exception) {
-            yandexError = error.message ?: "Не удалось открыть страницу подтверждения Яндекса."
+            yandexAuthOpen = false
+            yandexError = error.message ?: "Не удалось запустить защищённую авторизацию Яндекса."
         }
-    }
-
-    private fun copyYandexDeviceCode() {
-        if (yandexDeviceCode.isBlank()) return
-        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-            as android.content.ClipboardManager
-        clipboard.setPrimaryClip(
-            android.content.ClipData.newPlainText("Yandex device code", yandexDeviceCode)
-        )
-    }
-
-    private suspend fun postOAuthForm(url: String, fields: Map<String, String>): Pair<Int, String> =
-        withContext(Dispatchers.IO) {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.connectTimeout = 15000
-                connection.readTimeout = 15000
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                val body = fields.entries.joinToString("&") { (key, value) ->
-                    "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value, "UTF-8")}"
-                }
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                status to response
-            } finally {
-                connection.disconnect()
-            }
-        }
-
-    private fun oauthErrorMessage(body: String, fallback: String): String {
-        val response = runCatching { JSONObject(body) }.getOrNull() ?: return fallback
-        return response.optString("error_description").takeIf { it.isNotBlank() }
-            ?: response.optString("error").takeIf { it.isNotBlank() }
-            ?: fallback
     }
 
     private fun saveYandexToken(token: String) {
@@ -729,8 +629,6 @@ class MainActivity : ComponentActivity() {
         yandexToken = token
         yandexApi = YandexMusicApi(token)
         yandexAuthOpen = false
-        yandexDeviceCode = ""
-        yandexVerificationUrl = ""
         yandexError = ""
         lifecycleScope.launch {
             try { yandexAccount = yandexApi?.connect().orEmpty() }
@@ -895,10 +793,6 @@ private fun MusDeskApp(
     yandexTokenPresent: Boolean,
     yandexAccount: String,
     yandexAuthOpen: Boolean,
-    yandexDeviceCode: String,
-    yandexVerificationUrl: String,
-    onOpenYandexVerification: () -> Unit,
-    onCopyYandexCode: () -> Unit,
     yandexTracks: List<YandexTrack>,
     yandexError: String,
     yandexLoading: Boolean,
@@ -996,10 +890,6 @@ private fun MusDeskApp(
                                     connected = yandexTokenPresent,
                                     account = yandexAccount,
                                     authOpen = yandexAuthOpen,
-                                    deviceCode = yandexDeviceCode,
-                                    verificationUrl = yandexVerificationUrl,
-                                    onOpenVerification = onOpenYandexVerification,
-                                    onCopyCode = onCopyYandexCode,
                                     tracks = yandexTracks,
                                     error = yandexError,
                                     loading = yandexLoading,
@@ -1206,10 +1096,6 @@ private fun YandexMusicPanel(
     connected: Boolean,
     account: String,
     authOpen: Boolean,
-    deviceCode: String,
-    verificationUrl: String,
-    onOpenVerification: () -> Unit,
-    onCopyCode: () -> Unit,
     tracks: List<YandexTrack>,
     error: String,
     loading: Boolean,
@@ -1240,23 +1126,10 @@ private fun YandexMusicPanel(
         if (!connected) {
             Text("Откроется стандартная страница Яндекс ID. После подтверждения доступа приложение сохранит токен.",
                 color = Color(0xFF9DA4B2), fontSize = 12.sp)
-            if (authOpen) {
-                Text(
-                    if (deviceCode.isBlank()) "Получаем код подтверждения Яндекса…"
-                    else "Введите этот код на странице Яндекса: $deviceCode",
-                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-                )
-                if (deviceCode.isNotBlank()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenVerification) { Text("Открыть Яндекс ID") }
-                        Button(onClick = onCopyCode) { Text("Скопировать код") }
-                    }
-                    Text(
-                        "После подтверждения приложение автоматически завершит вход.",
-                        color = Color(0xFF9DA4B2), fontSize = 12.sp
-                    )
-                }
-            }
+            if (authOpen) Text(
+                "Открыта защищённая авторизация Яндекс ID. После входа вернитесь в приложение — токен будет принят автоматически.",
+                color = Color(0xFF9DA4B2), fontSize = 12.sp
+            )
             return
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
