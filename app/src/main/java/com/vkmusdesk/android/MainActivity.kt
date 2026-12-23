@@ -982,7 +982,10 @@ private fun MusDeskApp(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        IconButton(onClick = onMenu, modifier = Modifier.size(42.dp)) {
+                            Icon(Icons.Default.Menu, contentDescription = "Открыть меню", tint = Color.White)
+                        }
+                        Column(Modifier.weight(1f)) {
                             Text(if (screen == "Search") "Search" else screen, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1657,28 +1660,23 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     Surface(color = Color(0xFF080808), shadowElevation = 12.dp) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onMenu, modifier = Modifier.size(42.dp)) {
-                    Icon(Icons.Default.Menu, contentDescription = "Открыть меню", tint = Color.White)
-                }
                 Row(Modifier.weight(1f).clickable { showPlayer = true }, verticalAlignment = Alignment.CenterVertically) {
-                    if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = null,
-                        modifier = Modifier.size(40.dp), contentScale = ContentScale.Crop)
-                    Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                    if (artworkUri != null) ArtworkImage(url = artworkUri.toString(),
+                        modifier = Modifier.size(42.dp), contentScale = ContentScale.Crop)
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(title.ifBlank { "Выберите трек" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Text(listOf(artist, audioInfo).filter { it.isNotBlank() }.joinToString(" · "),
-                            color = Color(0xFFAAAAAA), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(artist.ifBlank { " " },
+                            color = Color(0xFFAAAAAA), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек", tint = Color.White)
+                IconButton(onClick = { favorite = !favorite }) {
+                    Icon(Icons.Default.Favorite, contentDescription = "Избранное",
+                        tint = if (favorite) Color.White else Color(0xFF8C8C8C))
                 }
                 IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
                     Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = "Воспроизведение", tint = Color.White)
-                }
-                IconButton(onClick = { controller?.seekToNextMediaItem() }) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек", tint = Color.White)
+                        contentDescription = "Воспроизведение", tint = Color.White, modifier = Modifier.size(29.dp))
                 }
             }
             Slider(
