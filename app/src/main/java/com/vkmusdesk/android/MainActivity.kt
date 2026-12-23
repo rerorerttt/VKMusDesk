@@ -11,6 +11,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.ValueCallback
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -98,7 +99,7 @@ class MainActivity : ComponentActivity() {
     private var pendingWebFileChooser: ValueCallback<Array<Uri>>? = null
     private var webFilePickerLauncher: androidx.activity.result.ActivityResultLauncher<Intent>? = null
     private val popupWebViews = mutableSetOf<WebView>()
-    private var vkPopupWebView by mutableStateOf<WebView?>(null)
+    private lateinit var vkAuthContainer: FrameLayout
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
     private var yandexAuthOpen by mutableStateOf(false)
     private var yandexAuthJob: Job? = null
@@ -139,6 +140,14 @@ class MainActivity : ComponentActivity() {
         vkWebView = WebView(this).apply {
             configureAuthWebView(this)
             webViewClient = createAuthWebViewClient(this)
+        }
+        // Keep opener and target=_blank children in one native ViewGroup.
+        // The popup must be attached synchronously before WebViewTransport is sent.
+        vkAuthContainer = FrameLayout(this).apply {
+            addView(vkWebView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
         }
         vkApi = VkMusicApi(vkWebView)
         val savedVkCookies = tokenStore.readVkCookies()
@@ -234,7 +243,7 @@ class MainActivity : ComponentActivity() {
                 vkError = vkError,
                 vkLoading = vkLoading,
                 vkWebView = vkWebView,
-                popupWebView = vkPopupWebView,
+                vkAuthContainer = vkAuthContainer,
                 vkAuthOpen = vkAuthOpen,
                 onVkLogin = { openVkLogin() },
                 onCloseVkAuth = { vkAuthOpen = false; vkLoading = false; vkAuthCheckInProgress = false; vkWebView.stopLoading(); closeAuthPopups() },
@@ -394,7 +403,7 @@ class MainActivity : ComponentActivity() {
             // rendered as a black surface on some devices and lost the challenge UI.
             // With multiple windows disabled, Android WebView treats popup navigation
             // as a top-level navigation in this WebView, preserving cookies and session.
-            setSupportMultipleWindows(false)
+            setSupportMultipleWindows(true)
             builtInZoomControls = true
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
@@ -456,15 +465,18 @@ class MainActivity : ComponentActivity() {
                     popup.destroy()
                     return false
                 }
-                // Render the VK challenge popup inside the same Compose auth window.
-                // A separate native Dialog was leaving the SMS/code step as a black surface.
+                // Android requires the child WebView to be inserted into the
+                // View hierarchy BEFORE sending WebViewTransport. Do this now,
+                // synchronously, rather than waiting for Compose recomposition.
                 popupWebViews.add(popup)
-                vkPopupWebView?.let { previous ->
-                    popupWebViews.remove(previous)
-                    (previous.parent as? android.view.ViewGroup)?.removeView(previous)
-                    runCatching { previous.stopLoading(); previous.destroy() }
-                }
-                vkPopupWebView = popup
+                vkAuthContainer.addView(
+                    popup,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+                popup.bringToFront()
                 transport.webView = popup
                 message.sendToTarget()
                 return true
@@ -473,8 +485,8 @@ class MainActivity : ComponentActivity() {
             override fun onCloseWindow(window: WebView?) {
                 val popup = window ?: return
                 popupWebViews.remove(popup)
-                if (vkPopupWebView === popup) vkPopupWebView = null
                 (popup.parent as? android.view.ViewGroup)?.removeView(popup)
+                if (popupWebViews.isEmpty()) vkWebView.bringToFront()
                 runCatching { popup.stopLoading(); popup.destroy() }
             }
         }
@@ -582,7 +594,7 @@ class MainActivity : ComponentActivity() {
             (popup.parent as? android.view.ViewGroup)?.removeView(popup)
             runCatching { popup.stopLoading(); popup.destroy() }
         }
-        vkPopupWebView = null
+        vkWebView.bringToFront()
     }
 
     private fun openVkLogin() {
@@ -821,7 +833,7 @@ private fun MusDeskApp(
     vkError: String,
     vkLoading: Boolean,
     vkWebView: WebView,
-    popupWebView: WebView?,
+    vkAuthContainer: FrameLayout,
     vkAuthOpen: Boolean,
     onVkLogin: () -> Unit,
     onCloseVkAuth: () -> Unit,
@@ -925,7 +937,7 @@ private fun MusDeskApp(
                                     error = vkError,
                                     loading = vkLoading,
                                     webView = vkWebView,
-                                    popupWebView = popupWebView,
+                                    authContainer = vkAuthContainer,
                                     authOpen = vkAuthOpen,
                                     onOpenAuth = onVkLogin,
                                     onCloseAuth = onCloseVkAuth,
@@ -979,7 +991,7 @@ private fun VkMusicPanel(
     error: String,
     loading: Boolean,
     webView: WebView,
-    popupWebView: WebView?,
+    authContainer: FrameLayout,
     authOpen: Boolean,
     onOpenAuth: () -> Unit,
     onCloseAuth: () -> Unit,
@@ -1034,22 +1046,11 @@ private fun VkMusicPanel(
                     // Keep the opener WebView attached while VK's target=_blank
                     // challenge is displayed above it. Replacing the opener with the
                     // popup detaches window.opener and can leave the challenge black.
-                    androidx.compose.foundation.layout.Box(
-                        Modifier.weight(1f).fillMaxWidth()
-                    ) {
-                        AndroidView(
-                            factory = { webView },
-                            modifier = Modifier.fillMaxSize(),
-                            update = { it.requestFocus() }
-                        )
-                        popupWebView?.let { popup ->
-                            AndroidView(
-                                factory = { popup },
-                                modifier = Modifier.fillMaxSize(),
-                                update = { it.requestFocus() }
-                            )
-                        }
-                    }
+                    AndroidView(
+                        factory = { authContainer },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        update = { it.requestFocus() }
+                    )
                 }
             }
         }
