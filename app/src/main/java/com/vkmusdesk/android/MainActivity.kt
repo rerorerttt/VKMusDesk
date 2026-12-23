@@ -1321,22 +1321,23 @@ private fun MusDeskApp(
         Font(R.font.qobuz_sans_bold_italic, FontWeight.Bold, FontStyle.Italic),
         Font(R.font.qobuz_sans_ultra_bold_italic, FontWeight.ExtraBold, FontStyle.Italic)
     )
-    val qobuzTypography = Typography(
-        displayLarge = TextStyle(fontFamily = qobuzSans),
-        displayMedium = TextStyle(fontFamily = qobuzSans),
-        displaySmall = TextStyle(fontFamily = qobuzSans),
-        headlineLarge = TextStyle(fontFamily = qobuzSans),
-        headlineMedium = TextStyle(fontFamily = qobuzSans),
-        headlineSmall = TextStyle(fontFamily = qobuzSans),
-        titleLarge = TextStyle(fontFamily = qobuzSans),
-        titleMedium = TextStyle(fontFamily = qobuzSans),
-        titleSmall = TextStyle(fontFamily = qobuzSans),
-        bodyLarge = TextStyle(fontFamily = qobuzSans),
-        bodyMedium = TextStyle(fontFamily = qobuzSans),
-        bodySmall = TextStyle(fontFamily = qobuzSans),
-        labelLarge = TextStyle(fontFamily = qobuzSans),
-        labelMedium = TextStyle(fontFamily = qobuzSans),
-        labelSmall = TextStyle(fontFamily = qobuzSans)
+    val baseTypography = Typography()
+    val qobuzTypography = baseTypography.copy(
+        displayLarge = baseTypography.displayLarge.copy(fontFamily = qobuzSans),
+        displayMedium = baseTypography.displayMedium.copy(fontFamily = qobuzSans),
+        displaySmall = baseTypography.displaySmall.copy(fontFamily = qobuzSans),
+        headlineLarge = baseTypography.headlineLarge.copy(fontFamily = qobuzSans),
+        headlineMedium = baseTypography.headlineMedium.copy(fontFamily = qobuzSans),
+        headlineSmall = baseTypography.headlineSmall.copy(fontFamily = qobuzSans),
+        titleLarge = baseTypography.titleLarge.copy(fontFamily = qobuzSans),
+        titleMedium = baseTypography.titleMedium.copy(fontFamily = qobuzSans),
+        titleSmall = baseTypography.titleSmall.copy(fontFamily = qobuzSans),
+        bodyLarge = baseTypography.bodyLarge.copy(fontFamily = qobuzSans),
+        bodyMedium = baseTypography.bodyMedium.copy(fontFamily = qobuzSans),
+        bodySmall = baseTypography.bodySmall.copy(fontFamily = qobuzSans),
+        labelLarge = baseTypography.labelLarge.copy(fontFamily = qobuzSans),
+        labelMedium = baseTypography.labelMedium.copy(fontFamily = qobuzSans),
+        labelSmall = baseTypography.labelSmall.copy(fontFamily = qobuzSans)
     )
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Color(0xFFE0E0E0),
@@ -1549,9 +1550,16 @@ private fun QobuzDiscoverHome(
     onOpenPlaylist: (VkPlaylist) -> Unit
 ) {
     val muted = Color(0xFF969696)
+    var discoverTab by remember { mutableStateOf("Home") }
+    val shownPlaylists = when (discoverTab) {
+        "For You" -> savedPlaylists.filter { it.isAlbum }
+        "Editor's Picks" -> savedPlaylists.filter { !it.isAlbum }
+        else -> savedPlaylists
+    }
+    val shownTracks = if (discoverTab == "Editor's Picks") emptyList() else savedTracks
     Column(Modifier.fillMaxWidth().fillMaxHeight()) {
         Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp),
+            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
@@ -1565,38 +1573,28 @@ private fun QobuzDiscoverHome(
                     tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(26.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("Home", "For You", "Editor's Picks").forEach { tab ->
+                val selected = discoverTab == tab
+                Column(Modifier.clickable { discoverTab = tab }.padding(vertical = 5.dp)) {
+                    Text(tab, color = if (selected) Color.White else muted,
+                        fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                    Spacer(Modifier.height(7.dp))
+                    Box(Modifier.width(if (selected) 24.dp else 0.dp).height(2.dp)
+                        .background(Color.White, RoundedCornerShape(2.dp)))
+                }
+            }
+        }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(26.dp),
             contentPadding = PaddingValues(bottom = 20.dp)
         ) {
-            item {
-                Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1B1B1B)).clickable(onClick = onOpenSearch)
-                        .padding(horizontal = 20.dp, vertical = 22.dp)
-                ) {
-                    Column {
-                        Text(if (connected) "MUSIC, WITHOUT LIMITS" else "YOUR MUSIC STARTS HERE",
-                            color = Color(0xFFBDBDBD), fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Text(if (connected) "Найдите следующую любимую запись" else "Подключите VK и откройте свою музыку",
-                            color = Color.White, fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold, lineHeight = 27.sp)
-                        Spacer(Modifier.height(18.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (connected) "ИСКАТЬ МУЗЫКУ" else "ОТКРЫТЬ ПОИСК",
-                                color = Color.White, fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                            Spacer(Modifier.width(8.dp))
-                            Icon(Icons.Default.ArrowForward, contentDescription = null,
-                                tint = Color.White, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
-            if (savedPlaylists.isNotEmpty()) {
+            if (shownPlaylists.isNotEmpty()) {
                 item {
                     Column {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1611,7 +1609,7 @@ private fun QobuzDiscoverHome(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            savedPlaylists.take(10).forEach { playlist ->
+                            shownPlaylists.take(10).forEach { playlist ->
                                 Column(
                                     Modifier.width(148.dp).clickable { onOpenPlaylist(playlist) }
                                 ) {
@@ -1634,7 +1632,7 @@ private fun QobuzDiscoverHome(
                     }
                 }
             }
-            if (savedTracks.isNotEmpty()) {
+            if (shownTracks.isNotEmpty()) {
                 item {
                     Column {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1645,7 +1643,7 @@ private fun QobuzDiscoverHome(
                                 modifier = Modifier.clickable(onClick = onOpenLibrary).padding(6.dp))
                         }
                         Spacer(Modifier.height(8.dp))
-                        savedTracks.take(8).forEach { track ->
+                        shownTracks.take(8).forEach { track ->
                             Row(
                                 Modifier.fillMaxWidth().clickable { onPlayTrack(track) }
                                     .padding(vertical = 7.dp),
@@ -1668,7 +1666,7 @@ private fun QobuzDiscoverHome(
                     }
                 }
             }
-            if (savedTracks.isEmpty() && savedPlaylists.isEmpty()) {
+            if (shownTracks.isEmpty() && shownPlaylists.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(vertical = 28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1753,6 +1751,7 @@ private fun VkMusicPanel(
     var section by remember(initialSearch, searchRequest) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
+    var collectionFilter by remember { mutableStateOf("Альбомы") }
     var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
     fun submitSearch(category: String = searchCategory) {
         keyboardController?.hide()
@@ -1800,8 +1799,8 @@ private fun VkMusicPanel(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Треки", "Альбомы").forEach { tab ->
-                    val selected = if (section == "Поиск") searchCategory == tab else if (tab == "Треки") section == "Моя музыка" else section == "Коллекция"
+                listOf("Треки", "Альбомы", "Плейлисты").forEach { tab ->
+                    val selected = if (section == "Поиск") searchCategory == tab else if (tab == "Треки") section == "Моя музыка" else section == "Коллекция" && collectionFilter == tab
                     Surface(
                         color = Color(0xFF202020),
                         shape = RoundedCornerShape(22.dp),
@@ -1818,7 +1817,7 @@ private fun VkMusicPanel(
                             } else if (tab == "Треки") {
                                 section = "Моя музыка"; onLoadMyTracks()
                             } else {
-                                section = "Коллекция"; onLoadPlaylists()
+                                section = "Коллекция"; collectionFilter = tab; onLoadPlaylists()
                             }
                         }
                     ) { Text(tab, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp) }
@@ -1911,8 +1910,8 @@ private fun VkMusicPanel(
                 }
             } else if (section == "Коллекция" && openedPlaylist == null) {
                 // Qobuz-style collection: albums and playlists share one large-cover grid.
-                val visible = playlists
-                Text("Недавно добавлено", color = Color(0xFFB8B8B8), fontSize = 13.sp,
+                val visible = playlists.filter { if (collectionFilter == "Альбомы") it.isAlbum else !it.isAlbum }
+                Text(if (collectionFilter == "Альбомы") "Альбомы" else "Плейлисты", color = Color(0xFFB8B8B8), fontSize = 13.sp,
                     modifier = Modifier.padding(top = 12.dp, bottom = 10.dp))
                 LazyVerticalGrid(columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxWidth().weight(1f),
