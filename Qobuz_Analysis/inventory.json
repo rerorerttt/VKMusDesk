@@ -1,0 +1,56 @@
+{
+  "product": "Qobuz for Android",
+  "version_from_filename": "10.3.0.2",
+  "source_filename": "Qobuz_+Music+&+Editorial_10.3.0.2_APKPure.apk",
+  "original_git_blob_sha": "8815b7e462c50703f98bef5b4b47bde6bbae906a",
+  "confirmed_components": {
+    "dex_files_count": 4,
+    "android_resources": true,
+    "embedded_music_database": true,
+    "native_libraries": [
+      "libflacJNI.so",
+      "libusbaudio.so"
+    ]
+  },
+  "observed_domain_entities": [
+    "albums",
+    "artists",
+    "tracks",
+    "releases",
+    "playlists"
+  ],
+  "observed_feature_areas": [
+    "favorites",
+    "downloads",
+    "purchases",
+    "imports",
+    "playback queue",
+    "lyrics",
+    "translations",
+    "search history",
+    "Hi-Res audio",
+    "bit depth",
+    "sample rate",
+    "equalizer",
+    "USB audio"
+  ],
+  "identified_screens": [
+    "Discover",
+    "Library",
+    "Search",
+    "Album Detail",
+    "Artist Detail",
+    "Playlist Detail",
+    "Full Player"
+  ],
+  "not_captured": [
+    "package name",
+    "full manifest",
+    "exact APK size",
+    "DEX class index/decompilation",
+    "complete resource listing",
+    "database filename and schema",
+    "native ABI and symbols"
+  ],
+  "archive_scope": "Original APK plus retained inspection notes; not a full JADX/apktool decompilation."
+}
