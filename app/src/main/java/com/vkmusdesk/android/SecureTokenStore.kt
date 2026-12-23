@@ -12,10 +12,19 @@ import javax.crypto.spec.GCMParameterSpec
 
 class SecureTokenStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("secure_auth", Context.MODE_PRIVATE)
+    // Keep the existing alias so already saved Yandex tokens remain decryptable.
     private val alias = "vkmusdesk.yandex.oauth.aes"
 
-    fun read(): String? = runCatching {
-        val encoded = prefs.getString("yandex_token", null) ?: return null
+    fun read(): String? = readToken("yandex_token")
+    fun write(token: String) = writeToken("yandex_token", token)
+    fun clear() = clearToken("yandex_token")
+
+    fun readVk(): String? = readToken("vk_token")
+    fun writeVk(token: String) = writeToken("vk_token", token)
+    fun clearVk() = clearToken("vk_token")
+
+    private fun readToken(storageKey: String): String? = runCatching {
+        val encoded = prefs.getString(storageKey, null) ?: return null
         val bytes = Base64.decode(encoded, Base64.NO_WRAP)
         require(bytes.size > 12)
         val iv = bytes.copyOfRange(0, 12)
@@ -25,15 +34,17 @@ class SecureTokenStore(context: Context) {
         String(cipher.doFinal(encrypted), Charsets.UTF_8)
     }.getOrNull()
 
-    fun write(token: String) {
+    private fun writeToken(storageKey: String, token: String) {
         require(token.isNotBlank())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString("yandex_token", Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(storageKey, Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)).apply()
     }
 
-    fun clear() { prefs.edit().remove("yandex_token").apply() }
+    private fun clearToken(storageKey: String) {
+        prefs.edit().remove(storageKey).apply()
+    }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
