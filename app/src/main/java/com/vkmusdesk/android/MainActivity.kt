@@ -364,7 +364,7 @@ class MainActivity : ComponentActivity() {
         vkError = ""
         vkWebView.stopLoading()
         vkWebView.clearFocus()
-        vkWebView.loadUrl("https://vk.com/")
+        vkWebView.loadUrl("https://vk.com/audio")
         vkAuthOpen = true
     }
 
