@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -399,7 +401,9 @@ class MainActivity : ComponentActivity() {
         vkError = ""
         lifecycleScope.launch {
             try {
-                val tracks = vkApi.getPlaylistTracks(playlist)
+                val tracks = vkApi.getPlaylistTracks(playlist).map { track ->
+                    if (track.coverUrl.isBlank()) track.copy(coverUrl = playlist.coverUrl) else track
+                }
                 vkTracks.clear()
                 vkTracks.addAll(tracks)
                 vkOpenedPlaylist = playlist
@@ -1165,7 +1169,10 @@ private fun VkMusicPanel(
             }
         }
         if (connected) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 listOf("Плейлисты", "Треки", "Альбомы", "Поиск").forEach { tab ->
                     val selected = when (tab) {
                         "Треки" -> section == "Моя музыка"
