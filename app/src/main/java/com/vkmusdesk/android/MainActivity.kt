@@ -1098,12 +1098,14 @@ private fun VkMusicPanel(
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
             if (section == "Коллекция" && openedPlaylist == null) {
                 val visible = playlists.filter { it.isAlbum == (filter == "Альбомы") }
-                LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(visible) { _, playlist ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(vertical = 9.dp),
+                            Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            AsyncImage(model = playlist.coverUrl, contentDescription = null, modifier = Modifier.size(58.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Альбом" else "Плейлист" },
@@ -1115,12 +1117,19 @@ private fun VkMusicPanel(
                     }
                 }
             } else {
-                LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (openedPlaylist != null) {
+                    AsyncImage(model = openedPlaylist.coverUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                    Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                    if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
+                }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(tracks) { _, track ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 9.dp),
+                            Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            AsyncImage(model = track.coverUrl, contentDescription = null, modifier = Modifier.size(42.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
@@ -1238,12 +1247,14 @@ private fun YandexMusicPanel(
         if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
         if (section == "Коллекция" && openedCollection == null) {
             val visibleItems = collection.filter { it.isAlbum == (collectionFilter == "Альбомы") }
-            LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(visibleItems) { _, item ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpenCollection(item) }.padding(vertical = 9.dp),
+                        Modifier.fillMaxWidth().clickable { onOpenCollection(item) }.padding(vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        AsyncImage(model = item.coverUrl, contentDescription = null, modifier = Modifier.size(58.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(item.artist.ifBlank { if (item.isAlbum) "Альбом" else "Плейлист" },
@@ -1255,12 +1266,19 @@ private fun YandexMusicPanel(
                 }
             }
         } else {
-            LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (openedCollection != null) {
+                AsyncImage(model = openedCollection.coverUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                Text(openedCollection.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                if (openedCollection.artist.isNotBlank()) Text(openedCollection.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
+            }
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(tracks) { _, track ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 9.dp),
+                        Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        AsyncImage(model = track.coverUrl, contentDescription = null, modifier = Modifier.size(42.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
