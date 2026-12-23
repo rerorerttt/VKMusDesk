@@ -1026,11 +1026,23 @@ private fun VkMusicPanel(
                             }
                         }
                     }
-                    key(popupWebView) {
-                        if (popupWebView != null) {
-                            AndroidView(factory = { popupWebView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
-                        } else {
-                            AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
+                    // Keep the opener WebView attached while VK's target=_blank
+                    // challenge is displayed above it. Replacing the opener with the
+                    // popup detaches window.opener and can leave the challenge black.
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.weight(1f).fillMaxWidth()
+                    ) {
+                        AndroidView(
+                            factory = { webView },
+                            modifier = Modifier.fillMaxSize(),
+                            update = { it.requestFocus() }
+                        )
+                        popupWebView?.let { popup ->
+                            AndroidView(
+                                factory = { popup },
+                                modifier = Modifier.fillMaxSize(),
+                                update = { it.requestFocus() }
+                            )
                         }
                     }
                 }
