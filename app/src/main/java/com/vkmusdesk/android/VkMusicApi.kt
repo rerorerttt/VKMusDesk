@@ -1013,9 +1013,8 @@ class VkMusicApi(private val webView: WebView) {
         }
 
         walk(value, rootImageContext)
-        // Prefer a source around 600 px for album art. The list thumbnails are
-        // downsampled by Coil to their actual Compose bounds; fetching 1200+ px
-        // originals for every 50 dp row only wastes bandwidth and decode work.
+        // Use 300 px sources for track rows and 600 px for album tiles.
+        // This keeps list requests small while preserving sharp large covers.
         val uiSized = candidates.values
             .filter { it.area >= preferredSize * preferredSize }
             .minWithOrNull(compareBy<Candidate> { it.area }.thenBy { it.order })
