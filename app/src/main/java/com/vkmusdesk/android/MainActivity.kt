@@ -1442,18 +1442,16 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         )
                     }
                     Column(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Surface(color = Color.White.copy(alpha = 0.13f), shape = RoundedCornerShape(24.dp)) {
-                                Text(audioInfo.ifBlank { "Параметры аудио недоступны" },
-                                    Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    color = Color.White, fontSize = 13.sp, maxLines = 1)
-                            }
-                            IconButton(onClick = { showInfo = true }) {
-                                Icon(Icons.Default.Info, contentDescription = "Информация об аудио", tint = Color.White)
+                        if (audioInfo.isNotBlank()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(color = Color.White.copy(alpha = 0.13f), shape = RoundedCornerShape(24.dp)) {
+                                    Text(audioInfo, Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = { showInfo = true }) {
+                                    Icon(Icons.Default.Info, contentDescription = "Информация об аудио", tint = Color.White)
+                                }
                             }
                         }
                         Spacer(Modifier.height(28.dp))
