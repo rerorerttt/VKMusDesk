@@ -7,6 +7,7 @@ on:
       - MusDesk-0.00269-Android-Redesign-Search-Playback
       - MusDesk-0.00273-Android-VK-Playback-Covers
       - MusDesk-0.00274-Android-Qobuz-Search-Collection
+      - MusDesk-0.00275-Android-Qobuz-Search-Library-Experience
     paths:
       - "android/**"
       - "app/**"
@@ -53,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: env.HAS_STABLE_SIGNING == 'true'
         with:
-          name: VKMusDesk-0.2.74-Android-debug
+          name: VKMusDesk-0.2.75-Android-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
