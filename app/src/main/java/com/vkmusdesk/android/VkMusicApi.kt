@@ -483,11 +483,26 @@ class VkMusicApi(private val webView: WebView) {
             val ids = batch.joinToString(",") { track ->
                 "${track.ownerId}_${track.id}" + track.accessKey.takeIf { it.isNotBlank() }?.let { "_$it" }.orEmpty()
             }
-            val metadata = runCatching {
+            var metadata = runCatching {
                 parseTracks(api("audio.get", JSONObject().put("audio_ids", ids).put("count", batch.size)))
             }.getOrElse { emptyList() }
             metadata.forEach { track ->
                 if (track.coverUrl.isNotBlank()) resolved["${track.ownerId}:${track.id}"] = track.coverUrl
+            }
+            // audio.get occasionally omits album artwork for otherwise valid
+            // audio_ids. Retry only the unresolved IDs through the by-id endpoint.
+            val unresolved = batch.filter { resolved["${it.ownerId}:${it.id}"].isNullOrBlank() }
+            if (unresolved.isNotEmpty()) {
+                val fallbackIds = unresolved.joinToString(",") { track ->
+                    "${track.ownerId}_${track.id}" +
+                        track.accessKey.takeIf { it.isNotBlank() }?.let { "_$it" }.orEmpty()
+                }
+                metadata = runCatching {
+                    parseTracks(api("audio.getById", JSONObject().put("audios", fallbackIds)))
+                }.getOrElse { emptyList() }
+                metadata.forEach { track ->
+                    if (track.coverUrl.isNotBlank()) resolved["${track.ownerId}:${track.id}"] = track.coverUrl
+                }
             }
         }
         return tracks.map { track ->
