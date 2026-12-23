@@ -1753,6 +1753,7 @@ private fun VkMusicPanel(
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
     var collectionFilter by remember { mutableStateOf("Альбомы") }
+    var openedArtist by remember { mutableStateOf<String?>(null) }
     var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
     fun submitSearch(category: String = searchCategory) {
         keyboardController?.hide()
@@ -1800,8 +1801,12 @@ private fun VkMusicPanel(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Треки", "Альбомы", "Плейлисты").forEach { tab ->
-                    val selected = if (section == "Поиск") searchCategory == tab else if (tab == "Треки") section == "Моя музыка" else section == "Коллекция" && collectionFilter == tab
+                listOf("Треки", "Альбомы", "Плейлисты", "Исполнители").forEach { tab ->
+                    val selected = if (section == "Поиск") searchCategory == tab else when (tab) {
+                        "Треки" -> section == "Моя музыка"
+                        "Исполнители" -> section == "Исполнители"
+                        else -> section == "Коллекция" && collectionFilter == tab
+                    }
                     Surface(
                         color = Color(0xFF202020),
                         shape = RoundedCornerShape(22.dp),
@@ -1816,8 +1821,13 @@ private fun VkMusicPanel(
                                     submitSearch(tab)
                                 }
                             } else if (tab == "Треки") {
+                                openedArtist = null
                                 section = "Моя музыка"; onLoadMyTracks()
+                            } else if (tab == "Исполнители") {
+                                openedArtist = null
+                                section = "Исполнители"; onLoadMyTracks()
                             } else {
+                                openedArtist = null
                                 section = "Коллекция"; collectionFilter = tab; onLoadPlaylists()
                             }
                         }
@@ -1899,14 +1909,71 @@ private fun VkMusicPanel(
                 val artists = tracks.map { it.artist.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(artists) { artistName ->
-                        Row(Modifier.fillMaxWidth().clickable { query = artistName; searchCategory = "Треки"; onSearch(artistName) }
-                            .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clickable {
+                            openedArtist = artistName
+                            section = "Исполнители"
+                            onSearch(artistName)
+                        }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Explore, contentDescription = null, tint = Color(0xFFBDBDBD))
                             Spacer(Modifier.width(12.dp))
                             Text(artistName, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
                             Icon(Icons.Default.ArrowDropDown, contentDescription = "Открыть артиста", tint = Color(0xFF929292))
                         }
                         Divider(color = Color(0xFF292C33))
+                    }
+                }
+            } else if (section == "Исполнители" && openedArtist == null) {
+                val artists = savedTracks.map { it.artist.trim() }
+                    .filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sorted()
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    items(artists) { artistName ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            openedArtist = artistName
+                            onSearch(artistName)
+                        }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(color = Color(0xFF252525), shape = RoundedCornerShape(50.dp),
+                                modifier = Modifier.size(46.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(artistName.take(1).uppercase(), color = Color.White,
+                                        fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(artistName, color = Color.White, fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Исполнитель", color = Color(0xFF929292), fontSize = 12.sp)
+                            }
+                            Icon(Icons.Default.ArrowForward, contentDescription = "Открыть исполнителя",
+                                tint = Color(0xFF929292), modifier = Modifier.size(18.dp))
+                        }
+                        Divider(color = Color(0xFF292C33))
+                    }
+                }
+            } else if (section == "Исполнители" && openedArtist != null) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { openedArtist = null; onLoadMyTracks() }) {
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Назад", tint = Color.White)
+                        }
+                        Text(openedArtist.orEmpty(), color = Color.White, fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("Most popular", color = Color(0xFFB8B8B8), fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(tracks.filter { it.artist.equals(openedArtist, true) }) { track ->
+                            Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                ArtworkImage(track.coverUrl, Modifier.size(48.dp), ContentScale.Crop)
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(track.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(track.artist, color = Color(0xFF929292), fontSize = 12.sp)
+                                }
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести",
+                                    tint = Color.White)
+                            }
+                            Divider(color = Color(0xFF292C33))
+                        }
                     }
                 }
             } else if (section == "Коллекция" && openedPlaylist == null) {
