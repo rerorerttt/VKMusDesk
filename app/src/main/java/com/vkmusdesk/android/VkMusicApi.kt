@@ -160,14 +160,21 @@ class VkMusicApi(private val webView: WebView) {
             connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             connection.setRequestProperty("Accept", "application/json")
 
-            val fields = parameters.keys().asSequence().mapNotNull { key ->
+            val fields = mutableListOf<String>()
+            val keys = parameters.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
                 val value = parameters.opt(key)
-                if (value == null || value === JSONObject.NULL) null
-                else "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value.toString(), "UTF-8")}"
-            }.toMutableList()
-            fields += "access_token=" + URLEncoder.encode(token, "UTF-8")
-            fields += "client_id=" + WEB_APP_ID
-            fields += "lang=ru"
+                if (value != null && value !== JSONObject.NULL) {
+                    fields.add(
+                        URLEncoder.encode(key, "UTF-8") + "=" +
+                            URLEncoder.encode(value.toString(), "UTF-8")
+                    )
+                }
+            }
+            fields.add("access_token=" + URLEncoder.encode(token, "UTF-8"))
+            fields.add("client_id=" + WEB_APP_ID)
+            fields.add("lang=ru")
             connection.outputStream.use { output ->
                 output.write(fields.joinToString("&").toByteArray(Charsets.UTF_8))
             }
