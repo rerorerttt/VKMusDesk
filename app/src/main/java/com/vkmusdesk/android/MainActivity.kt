@@ -1826,7 +1826,7 @@ private fun PersistentPlayerBar(
         val parts = mediaId.split("_", limit = 2)
         if (!vkConnected || parts.size != 2 || parts[0].toLongOrNull() == null || parts[1].toLongOrNull() == null || title.isBlank()) null
         else VkTrack(parts[1], parts[0], title, artist, duration / 1000.0, artworkUri?.toString().orEmpty(), "",
-            controller.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty())
+            controller?.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty())
     }
     val currentVkTrackSaved = currentVkTrack != null && savedVkTracks.any { saved ->
         saved.id == currentVkTrack.id && saved.title.trim().equals(currentVkTrack.title.trim(), true) &&
