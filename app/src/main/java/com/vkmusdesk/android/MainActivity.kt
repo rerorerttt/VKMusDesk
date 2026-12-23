@@ -456,6 +456,7 @@ class MainActivity : ComponentActivity() {
                 popupWebViews.add(popup)
                 vkPopupWebView?.let { previous ->
                     popupWebViews.remove(previous)
+                    (previous.parent as? android.view.ViewGroup)?.removeView(previous)
                     runCatching { previous.stopLoading(); previous.destroy() }
                 }
                 vkPopupWebView = popup
