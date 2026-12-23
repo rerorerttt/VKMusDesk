@@ -1149,7 +1149,7 @@ class MainActivity : ComponentActivity() {
             .setArtist(track.artist)
             .setArtworkUri(track.coverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
             .build()
-        return MediaItem.Builder().setUri(streamUrl).setMediaMetadata(metadata).build()
+        return MediaItem.Builder().setMediaId("ym_${track.id}_${track.albumId}").setUri(streamUrl).setMediaMetadata(metadata).build()
     }
 
     private fun persistLocalTracks() {
@@ -1272,6 +1272,7 @@ private fun MusDeskApp(
                 containerColor = Color.Black,
                 contentWindowInsets = WindowInsets.navigationBars,
                 bottomBar = { PersistentPlayerBar(controller, vkConnected, vkSavedTracks, onSaveVkTrack, onDeleteVkTrack,
+                    yandexTokenPresent, yandexSavedTracks, onToggleYandexTrack,
                     onMenu = { scope.launch { drawerState.open() } }, onNavigate = { screen = it }) }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp).animateContentSize()) {
@@ -1906,6 +1907,9 @@ private fun PersistentPlayerBar(
     savedVkTracks: List<VkTrack>,
     onSaveVkTrack: (VkTrack) -> Unit,
     onDeleteVkTrack: (VkTrack) -> Unit,
+    yandexConnected: Boolean,
+    savedYandexTracks: List<YandexTrack>,
+    onToggleYandexTrack: (YandexTrack) -> Unit,
     onMenu: () -> Unit,
     onNavigate: (String) -> Unit
 ) {
@@ -1930,6 +1934,14 @@ private fun PersistentPlayerBar(
     val currentVkTrackSaved = currentVkTrack != null && savedVkTracks.any { saved ->
         saved.id == currentVkTrack.id && saved.title.trim().equals(currentVkTrack.title.trim(), true) &&
             saved.artist.trim().equals(currentVkTrack.artist.trim(), true)
+    }
+    val currentYandexTrack = run {
+        val parts = controller?.currentMediaItem?.mediaId.orEmpty().split("_", limit = 3)
+        if (!yandexConnected || parts.size < 2 || parts[0] != "ym" || title.isBlank()) null
+        else YandexTrack(parts[1], parts.getOrNull(2).orEmpty(), title, artist, duration, artworkUri?.toString().orEmpty())
+    }
+    val currentYandexTrackSaved = currentYandexTrack != null && savedYandexTracks.any {
+        it.id == currentYandexTrack.id && it.albumId == currentYandexTrack.albumId
     }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
@@ -2071,11 +2083,15 @@ private fun PersistentPlayerBar(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton(onClick = {
-                                currentVkTrack?.let { if (currentVkTrackSaved) onDeleteVkTrack(it) else onSaveVkTrack(it) }
-                            }, enabled = currentVkTrack != null) {
-                                Icon(if (currentVkTrackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = if (currentVkTrackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                    tint = if (currentVkTrack != null) Color.White else Color.White.copy(alpha = 0.35f))
+                                when {
+                                    currentVkTrack != null -> if (currentVkTrackSaved) onDeleteVkTrack(currentVkTrack) else onSaveVkTrack(currentVkTrack)
+                                    currentYandexTrack != null -> onToggleYandexTrack(currentYandexTrack)
+                                }
+                            }, enabled = currentVkTrack != null || currentYandexTrack != null) {
+                                val isSaved = currentVkTrackSaved || currentYandexTrackSaved
+                                Icon(if (isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = if (isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                    tint = if (currentVkTrack != null || currentYandexTrack != null) Color.White else Color.White.copy(alpha = 0.35f))
                             }
                             IconButton(onClick = { showQueue = true }) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "Дополнительно", tint = Color.White)
@@ -2197,11 +2213,15 @@ private fun PersistentPlayerBar(
                             }
                         }
                         IconButton(onClick = {
-                            currentVkTrack?.let { if (currentVkTrackSaved) onDeleteVkTrack(it) else onSaveVkTrack(it) }
-                        }, enabled = currentVkTrack != null) {
-                            Icon(if (currentVkTrackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (currentVkTrackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                tint = if (currentVkTrack != null) Color.White else Color(0xFF555555))
+                            when {
+                                currentVkTrack != null -> if (currentVkTrackSaved) onDeleteVkTrack(currentVkTrack) else onSaveVkTrack(currentVkTrack)
+                                currentYandexTrack != null -> onToggleYandexTrack(currentYandexTrack)
+                            }
+                        }, enabled = currentVkTrack != null || currentYandexTrack != null) {
+                            val isSaved = currentVkTrackSaved || currentYandexTrackSaved
+                            Icon(if (isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                tint = if (currentVkTrack != null || currentYandexTrack != null) Color.White else Color(0xFF555555))
                         }
                         IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
                             Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
