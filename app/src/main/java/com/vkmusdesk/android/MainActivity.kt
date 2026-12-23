@@ -1660,7 +1660,16 @@ private fun ArtworkImage(
 ) {
     val context = LocalContext.current
     var imageFailed by remember(url) { mutableStateOf(false) }
-    val request = remember(url, context) {
+    var retryAttempt by remember(url) { mutableStateOf(0) }
+    var retryRequested by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url, retryRequested) {
+        if (retryRequested && retryAttempt < 2) {
+            delay(300L * (retryAttempt + 1))
+            retryAttempt += 1
+            retryRequested = false
+        }
+    }
+    val request = remember(url, context, retryAttempt) {
         ImageRequest.Builder(context)
             .data(url.takeIf {
                 it.startsWith("https://", true) || it.startsWith("http://", true) ||
@@ -1686,8 +1695,10 @@ private fun ArtworkImage(
             contentDescription = null,
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)),
             contentScale = contentScale,
-            onError = { imageFailed = true },
-            onSuccess = { imageFailed = false }
+            onError = {
+                if (retryAttempt < 2) retryRequested = true else imageFailed = true
+            },
+            onSuccess = { imageFailed = false; retryRequested = false }
         )
     }
 }
