@@ -600,20 +600,42 @@ class VkMusicApi(private val webView: WebView) {
     }.getOrDefault(value.trim('"'))
 
     private fun findCoverUrl(value: Any?): String {
-        val candidates = LinkedHashSet<String>()
-        fun walk(node: Any?, imageContext: Boolean) {
+        data class Candidate(val url: String, val area: Long, val order: Int)
+        val candidates = LinkedHashMap<String, Candidate>()
+        var order = 0
+
+        fun add(url: String?, width: Long = 0, height: Long = 0) {
+            if (url.isNullOrBlank() || !url.startsWith("https://", true)) return
+            val area = if (width > 0 && height > 0) width * height else 0L
+            val candidate = Candidate(url, area, order++)
+            val previous = candidates[url]
+            if (previous == null || candidate.area > previous.area) candidates[url] = candidate
+        }
+
+        fun walk(node: Any?, imageContext: Boolean = false) {
             when (node) {
-                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i), imageContext)
+                is JSONArray -> {
+                    for (i in 0 until node.length()) walk(node.opt(i), imageContext)
+                }
                 is JSONObject -> {
+                    val width = node.optLong("width", 0L)
+                    val height = node.optLong("height", 0L)
+                    val directUrl = node.optString("url").ifBlank { node.optString("src") }
+                    if (imageContext && directUrl.isNotBlank()) add(directUrl, width, height)
+
                     val keys = node.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
                         val child = node.opt(key)
-                        val imageField = key.startsWith("photo_", true) ||
-                            key in setOf("cover_url", "thumb", "photo") ||
-                            (imageContext && key in setOf("url", "src"))
-                        if (child is String && child.startsWith("https://", true) && imageField) {
-                            candidates.add(child)
+                        if (child is String && child.startsWith("https://", true)) {
+                            when {
+                                key.startsWith("photo_", true) -> {
+                                    val dimension = Regex("\\d+").find(key)?.value?.toLongOrNull() ?: 0L
+                                    add(child, dimension, dimension)
+                                }
+                                key in setOf("cover_url", "thumb") -> add(child)
+                                imageContext && key in setOf("url", "src") -> add(child, width, height)
+                            }
                         } else if (child is JSONObject || child is JSONArray) {
                             val nestedImageContext = imageContext ||
                                 key in setOf("photo", "photos", "image", "images", "thumb", "cover", "album", "sizes")
@@ -623,8 +645,11 @@ class VkMusicApi(private val webView: WebView) {
                 }
             }
         }
-        walk(value, false)
-        return candidates.firstOrNull().orEmpty()
+
+        walk(value)
+        return candidates.values.maxWithOrNull(
+            compareBy<Candidate> { it.area }.thenBy { -it.order }
+        )?.url.orEmpty()
     }
 
     private fun parsePlaylists(value: Any?): List<VkPlaylist> {
