@@ -1516,11 +1516,11 @@ private fun VkMusicPanel(
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
     var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
-    fun submitSearch() {
+    fun submitSearch(category: String = searchCategory) {
         keyboardController?.hide()
         if (query.isBlank()) return
-        if (searchCategory == "Альбомы" || searchCategory == "Плейлисты")
-            onSearchCategory(query, searchCategory)
+        if (category == "Альбомы" || category == "Плейлисты")
+            onSearchCategory(query, category)
         else onSearch(query)
     }
     LaunchedEffect(connected, initialSearch) {
@@ -1583,7 +1583,7 @@ private fun VkMusicPanel(
                             if (section == "Поиск") {
                                 searchCategory = tab
                                 if (query.isNotBlank()) {
-                                    submitSearch()
+                                    submitSearch(tab)
                                 }
                             } else if (tab == "Треки") {
                                 section = "Моя музыка"; onLoadMyTracks()
