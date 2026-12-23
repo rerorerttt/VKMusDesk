@@ -416,6 +416,27 @@ class VkMusicApi(private val webView: WebView) {
         return parseTracks(result).firstOrNull { it.id == audioId && it.ownerId == ownerId }
     }
 
+    suspend fun loadMissingTrackCovers(tracks: List<VkTrack>): List<VkTrack> {
+        val missing = tracks.filter { it.coverUrl.isBlank() }
+        if (missing.isEmpty()) return tracks
+        val resolved = HashMap<String, String>()
+        for (batch in missing.chunked(100)) {
+            val ids = batch.joinToString(",") { track ->
+                "${track.ownerId}_${track.id}" + track.accessKey.takeIf { it.isNotBlank() }?.let { "_$it" }.orEmpty()
+            }
+            val metadata = runCatching {
+                parseTracks(api("audio.get", JSONObject().put("audio_ids", ids).put("count", batch.size)))
+            }.getOrElse { emptyList() }
+            metadata.forEach { track ->
+                if (track.coverUrl.isNotBlank()) resolved["${track.ownerId}:${track.id}"] = track.coverUrl
+            }
+        }
+        return tracks.map { track ->
+            if (track.coverUrl.isNotBlank()) track
+            else track.copy(coverUrl = resolved["${track.ownerId}:${track.id}"].orEmpty())
+        }
+    }
+
     // Load the first page immediately. Fetching up to 10,000 tracks serially
     // blocked the library screen and delayed first paint; pagination is handled
     // separately so the list stays responsive.
