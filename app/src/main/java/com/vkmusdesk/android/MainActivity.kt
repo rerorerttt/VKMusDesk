@@ -1090,6 +1090,9 @@ private fun VkMusicPanel(
     var section by remember(initialSearch) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
     var filter by remember { mutableStateOf("Плейлисты") }
     var collectionGrid by remember { mutableStateOf(false) }
+    LaunchedEffect(connected, initialSearch) {
+        if (connected && !initialSearch) onLoadPlaylists()
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
