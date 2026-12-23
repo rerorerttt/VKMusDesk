@@ -986,14 +986,25 @@ private fun MusDeskApp(
                             Icon(Icons.Default.Menu, contentDescription = "Открыть меню", tint = Color.White)
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(if (screen == "Search") "Search" else screen, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                when (screen) {
+                                    "Search" -> "Поиск"
+                                    "Library" -> "Библиотека"
+                                    "History" -> "История"
+                                    "Downloads" -> "Загрузки"
+                                    "Settings" -> "Настройки"
+                                    else -> screen
+                                },
+                                fontSize = 29.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
                             IconButton(onClick = { screen = "Search" }) { Icon(Icons.Default.Search, contentDescription = "Search") }
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
                     when (screen) {
                         "Library", "Search", "Музыка", "Моя музыка", "Поиск" -> {
                             if (provider == "Яндекс") {
@@ -1130,12 +1141,6 @@ private fun VkMusicPanel(
         if (connected && !initialSearch) onLoadPlaylists()
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                
-                
-            }
-        }
         if (!connected) {
             Button(
                 onClick = onOpenAuth,
@@ -1474,16 +1479,33 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                     .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
                     ?.getTrackFormat(0)
                 audioInfo = if (audioFormat == null) "" else {
-                    val codec = audioFormat.sampleMimeType?.substringAfter('/')?.uppercase().orEmpty()
-                    val rate = if (audioFormat.sampleRate > 0) "${audioFormat.sampleRate / 1000.0} kHz" else ""
-                    val depth = when (audioFormat.pcmEncoding) {
-                        C.ENCODING_PCM_8BIT -> "8 bit"
-                        C.ENCODING_PCM_16BIT -> "16 bit"
-                        C.ENCODING_PCM_24BIT -> "24 bit"
-                        C.ENCODING_PCM_32BIT -> "32 bit"
-                        C.ENCODING_PCM_FLOAT -> "32 bit float"
-                        else -> ""
+                    val mime = audioFormat.sampleMimeType.orEmpty()
+                    val codec = when (mime) {
+                        "audio/flac" -> "FLAC"
+                        "audio/mpeg" -> "MP3"
+                        "audio/mp4a-latm" -> "AAC"
+                        "audio/opus" -> "OPUS"
+                        "audio/vorbis" -> "VORBIS"
+                        "audio/alac" -> "ALAC"
+                        "audio/raw" -> "PCM"
+                        else -> mime.substringAfter('/').uppercase().takeIf { it.isNotBlank() }.orEmpty()
                     }
+                    val rate = if (audioFormat.sampleRate > 0) {
+                        val khz = audioFormat.sampleRate / 1000.0
+                        "${"%.1f".format(java.util.Locale.US, khz)} kHz"
+                    } else ""
+                    // PCM encoding describes decoded/raw PCM only. It must not be
+                    // presented as the bit depth of a compressed FLAC/MP3/AAC source.
+                    val depth = if (audioFormat.sampleMimeType == "audio/raw") {
+                        when (audioFormat.pcmEncoding) {
+                            C.ENCODING_PCM_8BIT -> "8 bit"
+                            C.ENCODING_PCM_16BIT -> "16 bit"
+                            C.ENCODING_PCM_24BIT -> "24 bit"
+                            C.ENCODING_PCM_32BIT -> "32 bit"
+                            C.ENCODING_PCM_FLOAT -> "32 bit float"
+                            else -> ""
+                        }
+                    } else ""
                     val bitrate = if (audioFormat.bitrate > 0) "${audioFormat.bitrate / 1000} kbps" else ""
                     listOf(codec, depth, rate, bitrate).filter { it.isNotBlank() }.joinToString(" / ")
                 }
