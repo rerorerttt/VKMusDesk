@@ -291,6 +291,8 @@ class MainActivity : ComponentActivity() {
                 onCloseVkAuth = { vkAuthOpen = false; vkLoading = false; vkAuthCheckInProgress = false; vkWebView.stopLoading(); closeAuthPopups() },
                 onVkSearch = { searchVk(it) },
                 onPlayVkTrack = { playVkTrack(it) },
+                onSaveVkTrack = { saveVkTrack(it) },
+                onDeleteVkTrack = { deleteVkTrack(it) },
                 vkPlaylists = vkPlaylists,
                 vkOpenedPlaylist = vkOpenedPlaylist,
                 onLoadVkMyTracks = { loadVkMyTracks() },
@@ -451,6 +453,31 @@ class MainActivity : ComponentActivity() {
                 }
             } finally {
                 if (generation == vkSearchGeneration) vkLoading = false
+            }
+        }
+    }
+
+    private fun saveVkTrack(track: VkTrack) {
+        if (!vkConnected) return
+        lifecycleScope.launch {
+            try {
+                vkApi.saveTrack(track)
+                vkError = "Трек добавлен в вашу библиотеку VK."
+            } catch (error: Exception) {
+                vkError = error.message ?: "Не удалось сохранить трек VK."
+            }
+        }
+    }
+
+    private fun deleteVkTrack(track: VkTrack) {
+        if (!vkConnected) return
+        lifecycleScope.launch {
+            try {
+                vkApi.deleteTrack(track)
+                vkTracks.removeAll { it.id == track.id && it.ownerId == track.ownerId }
+                vkError = "Трек удалён из библиотеки VK."
+            } catch (error: Exception) {
+                vkError = error.message ?: "Не удалось удалить трек VK."
             }
         }
     }
@@ -946,6 +973,8 @@ private fun MusDeskApp(
     onCloseVkAuth: () -> Unit,
     onVkSearch: (String) -> Unit,
     onPlayVkTrack: (VkTrack) -> Unit,
+    onSaveVkTrack: (VkTrack) -> Unit,
+    onDeleteVkTrack: (VkTrack) -> Unit,
     vkPlaylists: List<VkPlaylist>,
     vkOpenedPlaylist: VkPlaylist?,
     onLoadVkMyTracks: () -> Unit,
@@ -1067,6 +1096,8 @@ private fun MusDeskApp(
                                     onCloseAuth = onCloseVkAuth,
                                     onSearch = onVkSearch,
                                     onPlay = onPlayVkTrack,
+                                    onSaveTrack = onSaveVkTrack,
+                                    onDeleteTrack = onDeleteVkTrack,
                                     playlists = vkPlaylists,
                                     openedPlaylist = vkOpenedPlaylist,
                                     onLoadMyTracks = onLoadVkMyTracks,
@@ -1150,6 +1181,8 @@ private fun VkMusicPanel(
     onCloseAuth: () -> Unit,
     onSearch: (String) -> Unit,
     onPlay: (VkTrack) -> Unit,
+    onSaveTrack: (VkTrack) -> Unit,
+    onDeleteTrack: (VkTrack) -> Unit,
     playlists: List<VkPlaylist>,
     openedPlaylist: VkPlaylist?,
     onLoadMyTracks: () -> Unit,
@@ -1347,6 +1380,15 @@ private fun VkMusicPanel(
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
+                            }
+                            IconButton(onClick = {
+                                if (section == "Моя музыка") onDeleteTrack(track) else onSaveTrack(track)
+                            }, modifier = Modifier.size(38.dp)) {
+                                Icon(
+                                    if (section == "Моя музыка") Icons.Default.Favorite else Icons.Default.Add,
+                                    contentDescription = if (section == "Моя музыка") "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                    tint = Color(0xFFE0E0E0)
+                                )
                             }
                             Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
                         }
