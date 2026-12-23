@@ -959,9 +959,15 @@ class VkMusicApi(private val webView: WebView) {
                         if (id.toLongOrNull() != null && owner.toLongOrNull() != null &&
                             title.isNotBlank() && artist.isNotBlank()) {
                             val album = node.optJSONObject(7) ?: node.optJSONObject(8)
-                            val cover = findCoverUrl(album, rootImageContext = true)
+                            var cover = findCoverUrl(album, rootImageContext = true)
                                 .ifBlank { findCoverUrl(node.opt(14), rootImageContext = true) }
-                                .ifBlank { findCoverUrl(node) }
+                            if (cover.isBlank()) {
+                                for (fieldIndex in 7 until node.length()) {
+                                    cover = findCoverUrl(node.opt(fieldIndex), rootImageContext = true)
+                                    if (cover.isNotBlank()) break
+                                }
+                            }
+                            if (cover.isBlank()) cover = findCoverUrl(node)
                             val track = VkTrack(id, owner, title, artist, node.optDouble(5, 0.0),
                                 cover, "", url)
                             output.putIfAbsent("$owner:$id", track)
@@ -979,7 +985,10 @@ class VkMusicApi(private val webView: WebView) {
                         title.isNotBlank() && artist.isNotBlank() &&
                         (node.has("duration") || node.has("url"))) {
                         val album = node.optJSONObject("album")
-                        val cover = findCoverUrl(album, rootImageContext = true).ifBlank { findCoverUrl(node) }
+                        val cover = findCoverUrl(album, rootImageContext = true)
+                            .ifBlank { findCoverUrl(node.opt("track_covers"), rootImageContext = true) }
+                            .ifBlank { findCoverUrl(node.opt("photo"), rootImageContext = true) }
+                            .ifBlank { findCoverUrl(node) }
                         val track = VkTrack(
                             id, owner, title, artist, node.optDouble("duration", 0.0),
                             cover, node.optString("access_key"), node.optString("url")
