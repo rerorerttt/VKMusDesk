@@ -291,12 +291,13 @@ class VkMusicApi(private val webView: WebView) {
     }
 
     suspend fun getAlbumsByArtist(artist: VkArtist, count: Int = 500): List<VkPlaylist> {
+        val artistId = artist.id.toLongOrNull() ?: return emptyList()
         val output = LinkedHashMap<String, VkPlaylist>()
         var offset = 0
         val target = count.coerceIn(1, 500)
         while (offset < target) {
             val pageSize = minOf(100, target - offset)
-            val response = api("audio.getAlbumsByArtist", JSONObject().put("artist_id", artist.id.toLong())
+            val response = api("audio.getAlbumsByArtist", JSONObject().put("artist_id", artistId)
                 .put("count", pageSize).put("offset", offset))
             val page = parsePlaylists(response).filter { it.isAlbum }
             page.forEach { output.putIfAbsent("${it.ownerId}:${it.id}", it.copy(artist = artist.name, isAlbum = true)) }
