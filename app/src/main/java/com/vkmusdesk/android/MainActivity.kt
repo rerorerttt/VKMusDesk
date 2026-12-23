@@ -2132,17 +2132,6 @@ private fun PersistentPlayerBar(
                                     color = Color.White.copy(alpha = 0.72f), fontSize = 17.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton(onClick = {
-                                when {
-                                    currentVkTrack != null -> if (currentVkTrackSaved) onDeleteVkTrack(currentVkTrack) else onSaveVkTrack(currentVkTrack)
-                                    currentYandexTrack != null -> onToggleYandexTrack(currentYandexTrack)
-                                }
-                            }, enabled = currentVkTrack != null || currentYandexTrack != null) {
-                                val isSaved = currentVkTrackSaved || currentYandexTrackSaved
-                                Icon(if (isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = if (isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                    tint = if (currentVkTrack != null || currentYandexTrack != null) Color.White else Color.White.copy(alpha = 0.35f))
-                            }
                             IconButton(onClick = { showQueue = true }) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "Дополнительно", tint = Color.White)
                             }
@@ -2261,17 +2250,6 @@ private fun PersistentPlayerBar(
                                 Text(artist.ifBlank { " " },
                                     color = Color(0xFFAAAAAA), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        }
-                        IconButton(onClick = {
-                            when {
-                                currentVkTrack != null -> if (currentVkTrackSaved) onDeleteVkTrack(currentVkTrack) else onSaveVkTrack(currentVkTrack)
-                                currentYandexTrack != null -> onToggleYandexTrack(currentYandexTrack)
-                            }
-                        }, enabled = currentVkTrack != null || currentYandexTrack != null) {
-                            val isSaved = currentVkTrackSaved || currentYandexTrackSaved
-                            Icon(if (isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                tint = if (currentVkTrack != null || currentYandexTrack != null) Color.White else Color(0xFF555555))
                         }
                         IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
                             Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
