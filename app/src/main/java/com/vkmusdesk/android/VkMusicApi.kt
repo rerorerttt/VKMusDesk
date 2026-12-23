@@ -190,6 +190,36 @@ class VkMusicApi(private val webView: WebView) {
         return normalized.isNotEmpty() && normalized.all { text.contains(it) }
     }
 
+    suspend fun searchPlaylists(query: String, count: Int = 1000): List<VkPlaylist> {
+        require(query.isNotBlank()) { "Введите название плейлиста." }
+        return searchPlaylistPages("audio.searchPlaylists", query, count, albumsOnly = false)
+    }
+
+    suspend fun searchAlbums(query: String, count: Int = 1000): List<VkPlaylist> {
+        require(query.isNotBlank()) { "Введите название альбома или исполнителя." }
+        return searchPlaylistPages("audio.searchAlbums", query, count, albumsOnly = true)
+    }
+
+    private suspend fun searchPlaylistPages(
+        method: String, query: String, count: Int, albumsOnly: Boolean
+    ): List<VkPlaylist> {
+        val target = count.coerceIn(1, 1000)
+        val output = LinkedHashMap<String, VkPlaylist>()
+        var offset = 0
+        while (offset < target) {
+            val pageSize = minOf(100, target - offset)
+            val page = api(method, JSONObject()
+                .put("q", query.trim())
+                .put("count", pageSize)
+                .put("offset", offset))
+            val items = parsePlaylists(page).filter { !albumsOnly || it.isAlbum }
+            items.forEach { output.putIfAbsent("${it.ownerId}:${it.id}", it) }
+            if (items.size < pageSize) break
+            offset += pageSize
+        }
+        return output.values.toList()
+    }
+
     suspend fun getMyTracks(offset: Int = 0, count: Int = 200): List<VkTrack> {
         val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
         val parameters = JSONObject()
