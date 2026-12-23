@@ -586,17 +586,6 @@ class MainActivity : ComponentActivity() {
         first.title.trim().equals(second.title.trim(), ignoreCase = true) &&
             first.artist.trim().equals(second.artist.trim(), ignoreCase = true)
 
-    private suspend fun refreshVkSavedTracks(): List<VkTrack> {
-        val refreshed = vkApi.getAllMyTracks()
-        vkSavedTracks.clear()
-        vkSavedTracks.addAll(refreshed)
-        if (vkShowingMyTracks) {
-            vkTracks.clear()
-            vkTracks.addAll(refreshed)
-        }
-        return refreshed
-    }
-
     private fun saveVkTrack(track: VkTrack) {
         if (!vkConnected) return
         lifecycleScope.launch {
@@ -613,9 +602,6 @@ class MainActivity : ComponentActivity() {
                 val savedCopy = track.copy(ownerId = identityParts[0], id = identityParts[1])
                 vkSavedTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
                 vkSavedTracks.add(0, savedCopy)
-                // Refresh is best-effort only: the desktop client trusts the
-                // exact new_owner_id/new_audio_id returned by audio.add.
-                runCatching { refreshVkSavedTracks() }
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось сохранить трек VK."
             }
@@ -626,15 +612,15 @@ class MainActivity : ComponentActivity() {
         if (!vkConnected) return
         lifecycleScope.launch {
             try {
-                val savedCopy = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
+                val savedCopy = vkSavedTracks.firstOrNull { it.id == track.id && it.ownerId == track.ownerId }
+                    ?: vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
                     ?: vkApi.getAllMyTracks().firstOrNull { sameVkTrack(it, track) }
                     ?: error("Сохранённая копия трека не найдена в вашей библиотеке VK.")
                 vkApi.deleteTrack("${savedCopy.ownerId}_${savedCopy.id}")
-                vkSavedTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
+                vkSavedTracks.removeAll { it.id == savedCopy.id && it.ownerId == savedCopy.ownerId }
                 if (vkShowingMyTracks) {
-                    vkTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
+                    vkTracks.removeAll { it.id == savedCopy.id && it.ownerId == savedCopy.ownerId }
                 }
-                runCatching { refreshVkSavedTracks() }
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось удалить трек VK."
             }
