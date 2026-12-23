@@ -262,6 +262,7 @@ class MainActivity : ComponentActivity() {
                 controller = mediaController,
                 tracks = localTracks,
                 history = playHistory,
+                onPlayHistory = { playHistoryTrack(it) },
                 onImport = { picker.launch(arrayOf("audio/*")) },
                 onPlayTrack = { playLocalTrack(it) },
                 yandexTokenPresent = !yandexToken.isNullOrBlank(),
@@ -493,6 +494,19 @@ class MainActivity : ComponentActivity() {
                 if (generation == vkSearchGeneration) vkLoading = false
             }
         }
+    }
+
+    private fun playHistoryTrack(item: HistoryTrack) {
+        val player = mediaController ?: return
+        val uri = item.streamUrl.takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return
+        val metadata = MediaMetadata.Builder()
+            .setTitle(item.title)
+            .setArtist(item.artist)
+            .setArtworkUri(item.coverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+            .build()
+        player.setMediaItem(MediaItem.Builder().setMediaId(item.id).setUri(uri).setMediaMetadata(metadata).build())
+        player.prepare()
+        player.play()
     }
 
     private fun saveVkTrack(track: VkTrack) {
@@ -980,6 +994,7 @@ private fun MusDeskApp(
     controller: MediaController?,
     tracks: List<LocalTrack>,
     history: List<HistoryTrack>,
+    onPlayHistory: (HistoryTrack) -> Unit,
     onImport: () -> Unit,
     onPlayTrack: (Int) -> Unit,
     yandexTokenPresent: Boolean,
@@ -1106,7 +1121,7 @@ private fun MusDeskApp(
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     items(history) { item ->
-                                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                        Row(Modifier.fillMaxWidth().clickable { onPlayHistory(item) }.padding(vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically) {
                                             if (item.coverUrl.isNotBlank()) ArtworkImage(item.coverUrl,
                                                 Modifier.size(48.dp), ContentScale.Crop)
@@ -1115,6 +1130,7 @@ private fun MusDeskApp(
                                                 Text(item.artist, color = Color(0xFF929292), fontSize = 12.sp,
                                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
+                                            Icon(Icons.Default.PlayArrow, contentDescription = "Повторить трек", tint = Color.White)
                                         }
                                         Divider(color = Color(0xFF292C33))
                                     }
