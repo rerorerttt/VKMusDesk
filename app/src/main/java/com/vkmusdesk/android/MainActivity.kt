@@ -588,11 +588,18 @@ class MainActivity : ComponentActivity() {
         if (!vkConnected) return
         lifecycleScope.launch {
             try {
+                val existing = vkApi.getMyTrackById(track.id)
+                if (existing != null) {
+                    if (vkSavedTracks.none { sameVkTrack(it, existing) }) vkSavedTracks.add(0, existing)
+                    vkError = "Трек уже находится в вашей библиотеке VK."
+                    return@launch
+                }
                 vkApi.saveTrack(track)
                 val refreshed = refreshVkSavedTracks()
-                if (refreshed.none { sameVkTrack(it, track) }) {
-                    error("VK принял запрос, но трек не появился в вашей библиотеке. Обновление не подтверждено.")
-                }
+                val confirmed = refreshed.firstOrNull { sameVkTrack(it, track) }
+                    ?: vkApi.getMyTrackById(track.id)
+                    ?: error("VK принял запрос, но трек не появился в вашей библиотеке. Сохранение не подтверждено.")
+                if (vkSavedTracks.none { sameVkTrack(it, confirmed) }) vkSavedTracks.add(0, confirmed)
                 vkError = "Трек сохранён в библиотеке VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось сохранить трек VK."
@@ -605,13 +612,14 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val savedCopy = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
-                    ?: vkApi.getAllMyTracks().firstOrNull { sameVkTrack(it, track) }
+                    ?: vkApi.getMyTrackById(track.id)
                     ?: error("Сохранённая копия трека не найдена в вашей библиотеке VK.")
                 vkApi.deleteTrack(savedCopy)
-                val refreshed = refreshVkSavedTracks()
-                if (refreshed.any { sameVkTrack(it, track) }) {
+                if (vkApi.getMyTrackById(track.id) != null) {
                     error("VK не подтвердил удаление трека из библиотеки.")
                 }
+                refreshVkSavedTracks()
+                vkSavedTracks.removeAll { sameVkTrack(it, track) }
                 vkError = "Трек удалён из библиотеки VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось удалить трек VK."
