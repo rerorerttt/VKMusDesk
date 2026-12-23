@@ -112,6 +112,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
@@ -157,6 +158,8 @@ class MainActivity : ComponentActivity() {
     private val vkPlaylists = mutableStateListOf<VkPlaylist>()
     private var vkOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
     private var vkQueueJob: Job? = null
+    private var activeVkTrack: VkTrack? = null
+    private var vkRetryingAfterError = false
     private val yandexTracks = mutableStateListOf<YandexTrack>()
     private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
@@ -305,7 +308,28 @@ class MainActivity : ComponentActivity() {
         controllerFuture = future
         future.addListener({
             try {
-                mediaController = future.get()
+                val connectedController = future.get()
+                mediaController = connectedController
+                connectedController.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        val failedTrack = activeVkTrack ?: return
+                        if (vkRetryingAfterError) return
+                        vkRetryingAfterError = true
+                        lifecycleScope.launch {
+                            try {
+                                val refreshedUrl = vkApi.resolve(failedTrack)
+                                connectedController.setMediaItem(createVkMediaItem(failedTrack, refreshedUrl))
+                                connectedController.prepare()
+                                connectedController.play()
+                                vkError = ""
+                            } catch (retryError: Exception) {
+                                vkError = retryError.message ?: "Не удалось восстановить аудиопоток VK."
+                            } finally {
+                                vkRetryingAfterError = false
+                            }
+                        }
+                    }
+                })
                 if (pendingPlayIndex >= 0) {
                     val index = pendingPlayIndex
                     pendingPlayIndex = -1
@@ -398,6 +422,8 @@ class MainActivity : ComponentActivity() {
         vkError = ""
         vkQueueJob = lifecycleScope.launch {
             try {
+                activeVkTrack = track
+                vkRetryingAfterError = false
                 val stream = vkApi.resolve(track)
                 player.setMediaItem(createVkMediaItem(track, stream))
                 player.prepare()
