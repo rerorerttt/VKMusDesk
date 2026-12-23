@@ -601,26 +601,29 @@ class VkMusicApi(private val webView: WebView) {
 
     private fun findCoverUrl(value: Any?): String {
         val candidates = LinkedHashSet<String>()
-        fun walk(node: Any?) {
+        fun walk(node: Any?, imageContext: Boolean) {
             when (node) {
-                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i), imageContext)
                 is JSONObject -> {
                     val keys = node.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
                         val child = node.opt(key)
-                        if (child is String && child.startsWith("https://", true) &&
-                            (key.startsWith("photo_", true) || key in setOf("url", "src", "cover_url", "thumb", "photo"))) {
+                        val imageField = key.startsWith("photo_", true) ||
+                            key in setOf("cover_url", "thumb", "photo") ||
+                            (imageContext && key in setOf("url", "src"))
+                        if (child is String && child.startsWith("https://", true) && imageField) {
                             candidates.add(child)
                         } else if (child is JSONObject || child is JSONArray) {
-                            walk(child)
+                            val nestedImageContext = imageContext ||
+                                key in setOf("photo", "photos", "image", "images", "thumb", "cover", "album", "sizes")
+                            walk(child, nestedImageContext)
                         }
                     }
                 }
-                is String -> if (node.startsWith("https://", true)) candidates.add(node)
             }
         }
-        walk(value)
+        walk(value, false)
         return candidates.firstOrNull().orEmpty()
     }
 
