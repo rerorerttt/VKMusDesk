@@ -10,8 +10,8 @@ android {
         applicationId = "com.vkmusdesk.android.next"
         minSdk = 26
         targetSdk = 35
-        versionCode = 280
-        versionName = "0.2.80-android"
+        versionCode = 281
+        versionName = "0.2.81-android"
     }
     signingConfigs {
         getByName("debug") {
