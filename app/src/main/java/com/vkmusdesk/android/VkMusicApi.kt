@@ -117,23 +117,35 @@ class VkMusicApi(private val webView: WebView) {
             }
 
             data class CursorRequest(val kind: String, val id: String, val cursor: String)
-            val cursors = LinkedHashSet<CursorRequest>()
-            for (page in pages.drop(1)) {
-                val body = page as? JSONObject ?: continue
-                val section = body.optJSONObject("section") ?: continue
+            val pending = ArrayDeque<CursorRequest>()
+            val visited = HashSet<String>()
+            fun enqueueCursors(page: Any?) {
+                val body = page as? JSONObject ?: return
+                val section = body.optJSONObject("section") ?: return
                 val sectionId = section.optString("id").ifBlank { section.optString("section_id") }
                 val next = section.optString("next_from")
-                if (sectionId.isNotBlank() && next.isNotBlank()) cursors.add(CursorRequest("section", sectionId, next))
+                if (sectionId.isNotBlank() && next.isNotBlank()) {
+                    val key = "section:$sectionId:$next"
+                    if (visited.add(key)) pending.addLast(CursorRequest("section", sectionId, next))
+                }
                 section.optJSONArray("blocks")?.let { blocks ->
                     for (i in 0 until blocks.length()) {
                         val block = blocks.optJSONObject(i) ?: continue
                         val id = block.optString("id").ifBlank { block.optString("block_id") }
                         val cursor = block.optString("next_from")
-                        if (id.isNotBlank() && cursor.isNotBlank()) cursors.add(CursorRequest("block", id, cursor))
+                        if (id.isNotBlank() && cursor.isNotBlank()) {
+                            val key = "block:$id:$cursor"
+                            if (visited.add(key)) pending.addLast(CursorRequest("block", id, cursor))
+                        }
                     }
                 }
             }
-            for (request in cursors) {
+            pages.drop(1).forEach(::enqueueCursors)
+            // Follow every continuation cursor, not just the first page. Bound
+            // pagination to avoid a malformed/repeating VK cursor hanging search.
+            var pageCount = 0
+            while (pending.isNotEmpty() && pageCount < 40) {
+                val request = pending.removeFirst()
                 val page = if (request.kind == "section") {
                     api("catalog.getSection", JSONObject().put("section_id", request.id)
                         .put("start_from", request.cursor).put("extended", 1).put("need_blocks", 1))
@@ -142,6 +154,8 @@ class VkMusicApi(private val webView: WebView) {
                         .put("start_from", request.cursor).put("extended", 1))
                 }
                 pages.add(page)
+                enqueueCursors(page)
+                pageCount++
             }
 
             val output = LinkedHashMap<String, VkTrack>()
