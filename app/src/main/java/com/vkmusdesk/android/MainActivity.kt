@@ -2047,7 +2047,7 @@ private fun VkMusicPanel(
                         }
                     }
                     items(tracks, key = { "${it.ownerId}:${it.id}" }, contentType = { "track" }) { track ->
-                        Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
+                        Row(Modifier.fillMaxWidth().height(64.dp).clickable { onPlay(track) },
                             verticalAlignment = Alignment.CenterVertically) {
                             ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
