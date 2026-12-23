@@ -10,8 +10,8 @@ android {
         applicationId = "com.vkmusdesk.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 274
-        versionName = "0.2.74-android"
+        versionCode = 275
+        versionName = "0.2.75-android"
     }
     buildFeatures { compose = true }
     compileOptions {
