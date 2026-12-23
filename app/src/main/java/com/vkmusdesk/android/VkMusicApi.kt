@@ -952,7 +952,11 @@ class VkMusicApi(private val webView: WebView) {
         JSONArray("[$value]").getString(0)
     }.getOrDefault(value.trim('"'))
 
-    private fun findCoverUrl(value: Any?, rootImageContext: Boolean = false): String {
+    private fun findCoverUrl(
+        value: Any?,
+        rootImageContext: Boolean = false,
+        preferredSize: Long = 600
+    ): String {
         data class Candidate(val url: String, val area: Long, val order: Int)
         val candidates = LinkedHashMap<String, Candidate>()
         var order = 0
@@ -1013,7 +1017,7 @@ class VkMusicApi(private val webView: WebView) {
         // downsampled by Coil to their actual Compose bounds; fetching 1200+ px
         // originals for every 50 dp row only wastes bandwidth and decode work.
         val uiSized = candidates.values
-            .filter { it.area >= 360_000L }
+            .filter { it.area >= preferredSize * preferredSize }
             .minWithOrNull(compareBy<Candidate> { it.area }.thenBy { it.order })
         return (uiSized ?: candidates.values.maxWithOrNull(
             compareBy<Candidate> { it.area }.thenBy { -it.order }
@@ -1066,15 +1070,15 @@ class VkMusicApi(private val webView: WebView) {
                         if (id.toLongOrNull() != null && owner.toLongOrNull() != null &&
                             title.isNotBlank() && artist.isNotBlank()) {
                             val album = node.optJSONObject(7) ?: node.optJSONObject(8)
-                            var cover = findCoverUrl(album, rootImageContext = true)
-                                .ifBlank { findCoverUrl(node.opt(14), rootImageContext = true) }
+                            var cover = findCoverUrl(album, rootImageContext = true, preferredSize = 300)
+                                .ifBlank { findCoverUrl(node.opt(14), rootImageContext = true, preferredSize = 300) }
                             if (cover.isBlank()) {
                                 for (fieldIndex in 7 until node.length()) {
-                                    cover = findCoverUrl(node.opt(fieldIndex), rootImageContext = true)
+                                    cover = findCoverUrl(node.opt(fieldIndex), rootImageContext = true, preferredSize = 300)
                                     if (cover.isNotBlank()) break
                                 }
                             }
-                            if (cover.isBlank()) cover = findCoverUrl(node)
+                            if (cover.isBlank()) cover = findCoverUrl(node, preferredSize = 300)
                             val track = VkTrack(id, owner, title, artist, node.optDouble(5, 0.0),
                                 cover, "", url)
                             output.putIfAbsent("$owner:$id", track)
@@ -1092,10 +1096,10 @@ class VkMusicApi(private val webView: WebView) {
                         title.isNotBlank() && artist.isNotBlank() &&
                         (node.has("duration") || node.has("url"))) {
                         val album = node.optJSONObject("album")
-                        val cover = findCoverUrl(album, rootImageContext = true)
-                            .ifBlank { findCoverUrl(node.opt("track_covers"), rootImageContext = true) }
-                            .ifBlank { findCoverUrl(node.opt("photo"), rootImageContext = true) }
-                            .ifBlank { findCoverUrl(node) }
+                        val cover = findCoverUrl(album, rootImageContext = true, preferredSize = 300)
+                            .ifBlank { findCoverUrl(node.opt("track_covers"), rootImageContext = true, preferredSize = 300) }
+                            .ifBlank { findCoverUrl(node.opt("photo"), rootImageContext = true, preferredSize = 300) }
+                            .ifBlank { findCoverUrl(node, preferredSize = 300) }
                         val track = VkTrack(
                             id, owner, title, artist, node.optDouble("duration", 0.0),
                             cover, node.optString("access_key"), node.optString("url")
