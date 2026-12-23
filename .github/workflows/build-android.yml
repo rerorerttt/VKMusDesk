@@ -60,11 +60,15 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)"
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee apk-certificate.txt
           expected="$(grep "SHA256:" signing-fingerprint.txt | sed "s/.*SHA256: //" | tr -d ":" | tr "[:upper:]" "[:lower:]")"
-          actual="$(grep "Signer #1 certificate SHA-256 digest:" apk-certificate.txt | sed "s/.*: //" | tr -d ":" | tr "[:upper:]" "[:lower:]")"
+          actual="$(sed -n -E 's/^(Signer #1 certificate SHA-256 digest:|V[0-9]+ Signer: certificate SHA-256 digest:) *//p' apk-certificate.txt | head -n1 | tr -d ":" | tr "[:upper:]" "[:lower:]")"
+          if ! [[ "$actual" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not parse a valid SHA-256 signer certificate from apksigner output."
+            exit 1
+          fi
           test -n "$expected" && test "$expected" = "$actual"
       - uses: actions/upload-artifact@v4
         with:
-          name: VKMusDesk-0.2.75-Android-debug
+          name: VKMusDesk-0.2.76-Android-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             signing-fingerprint.txt
