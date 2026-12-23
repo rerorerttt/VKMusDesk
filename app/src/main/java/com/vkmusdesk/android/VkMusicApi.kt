@@ -212,6 +212,18 @@ class VkMusicApi(private val webView: WebView) {
             .put("audio_id", track.id.toLong()))
     }
 
+    suspend fun followPlaylist(playlist: VkPlaylist) {
+        api("audio.followPlaylist", JSONObject()
+            .put("owner_id", playlist.ownerId.toLong())
+            .put("playlist_id", playlist.id.toLong()))
+    }
+
+    suspend fun deletePlaylist(playlist: VkPlaylist) {
+        api("audio.deletePlaylist", JSONObject()
+            .put("owner_id", playlist.ownerId.toLong())
+            .put("playlist_id", playlist.id.toLong()))
+    }
+
     suspend fun searchPlaylists(query: String, count: Int = 1000): List<VkPlaylist> {
         require(query.isNotBlank()) { "Введите название плейлиста." }
         return searchPlaylistPages("audio.searchPlaylists", query, count, albumsOnly = false)
