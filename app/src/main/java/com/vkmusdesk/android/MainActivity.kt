@@ -338,7 +338,7 @@ class MainActivity : ComponentActivity() {
 
     private fun configureDesktopAuthWebView(webView: WebView) {
         webView.settings.apply {
-            userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
             useWideViewPort = true
             loadWithOverviewMode = true
             javaScriptEnabled = true
