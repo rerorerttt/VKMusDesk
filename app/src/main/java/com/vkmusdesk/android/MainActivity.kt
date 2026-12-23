@@ -1298,6 +1298,12 @@ private fun MusDeskApp(
         searchRequest += 1
         screen = "Search"
     }
+    LaunchedEffect(vkConnected, screen) {
+        if (vkConnected && screen == "Overview") {
+            onLoadVkMyTracks()
+            onLoadVkPlaylists()
+        }
+    }
 
     val qobuzSans = FontFamily(
         Font(R.font.qobuz_sans_regular, FontWeight.Normal),
