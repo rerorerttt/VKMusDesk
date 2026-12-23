@@ -188,10 +188,8 @@ class MainActivity : ComponentActivity() {
         }
         vkApi = VkMusicApi(vkWebView)
         val savedVkCookies = tokenStore.readVkCookies()
-        if (savedVkCookies == null) {
-            // Remove legacy third-party OAuth tokens; this build no longer uses them.
-            tokenStore.clearVk()
-        }
+        // A missing/unreadable encrypted value is not proof that the VK session
+        // is invalid. Never erase saved credentials during app startup.
         savedVkCookies?.let { (remixSid, pCookie) ->
             vkApi.setWebCookies(remixSid, pCookie)
             CookieManager.getInstance().setCookie("https://vk.ru", "remixsid=$remixSid; Path=/; Secure; HttpOnly")
@@ -205,11 +203,12 @@ class MainActivity : ComponentActivity() {
                     vkConnected = true
                     vkError = ""
                     vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
-                } catch (_: Exception) {
-                    tokenStore.clearVk()
-                    vkApi.setWebCookies(null, null)
+                } catch (error: Exception) {
+                    // Preserve encrypted cookies on network/API failures. A transient
+                    // outage must not force the user to authenticate again.
                     vkConnected = false
-                    vkError = "Сессия VK истекла. Войдите в аккаунт повторно."
+                    vkError = "Не удалось восстановить сессию VK: " +
+                        (error.message ?: "проверьте подключение и повторите попытку.")
                 }
             }
         }
@@ -443,7 +442,7 @@ class MainActivity : ComponentActivity() {
                 player.prepare()
                 player.play()
                 vkLoading = false
-                for (nextTrack in queue.drop(1).take(30)) {
+                for (nextTrack in queue.drop(1).take(1)) {
                     val nextStream = vkApi.resolve(nextTrack)
                     player.addMediaItem(createVkMediaItem(nextTrack, nextStream))
                 }
