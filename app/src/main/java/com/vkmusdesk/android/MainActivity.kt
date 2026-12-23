@@ -398,11 +398,9 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            // VK's SMS/phone confirmation uses target=_blank/window.open.
-            // Keep it in this same WebView: Android's multi-window popup was
-            // rendered as a black surface on some devices and lost the challenge UI.
-            // With multiple windows disabled, Android WebView treats popup navigation
-            // as a top-level navigation in this WebView, preserving cookies and session.
+            // VK opens its phone/SMS challenge through target=_blank/window.open.
+            // Enable multi-window support so onCreateWindow receives the request;
+            // the child is attached to vkAuthContainer before its transport is bound.
             setSupportMultipleWindows(true)
             builtInZoomControls = true
             displayZoomControls = false
@@ -1043,9 +1041,8 @@ private fun VkMusicPanel(
                             }
                         }
                     }
-                    // Keep the opener WebView attached while VK's target=_blank
-                    // challenge is displayed above it. Replacing the opener with the
-                    // popup detaches window.opener and can leave the challenge black.
+                    // One native FrameLayout owns both the opener and any VK popup.
+                    // This lets onCreateWindow attach the child synchronously.
                     AndroidView(
                         factory = { authContainer },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
