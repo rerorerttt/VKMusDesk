@@ -66,6 +66,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -1379,7 +1380,7 @@ private fun MusDeskApp(
         ) {
             Scaffold(
                 containerColor = Color.Black,
-                contentWindowInsets = WindowInsets.navigationBars,
+                contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = { PersistentPlayerBar(controller, vkConnected, vkSavedTracks, onSaveVkTrack, onDeleteVkTrack,
                     yandexTokenPresent, yandexSavedTracks, onToggleYandexTrack,
                     onMenu = { scope.launch { drawerState.open() } }, onNavigate = { if (it == "Search") openSearch() else screen = it }) }
@@ -2303,12 +2304,19 @@ private fun PersistentPlayerBar(
                 artist = controller.mediaMetadata.artist?.toString().orEmpty()
                 album = controller.mediaMetadata.albumTitle?.toString().orEmpty()
                 artworkUri = controller.mediaMetadata.artworkUri
-                val audioFormat = controller.currentTracks.groups
-                    .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
-                    ?.getTrackFormat(0)
+                val selectedAudioGroup = controller.currentTracks.groups
+                    .firstOrNull { group ->
+                        group.type == C.TRACK_TYPE_AUDIO &&
+                            (0 until group.length).any { group.isTrackSelected(it) }
+                    }
+                val selectedAudioIndex = selectedAudioGroup?.let { group ->
+                    (0 until group.length).firstOrNull { group.isTrackSelected(it) }
+                }
+                val audioFormat = if (selectedAudioGroup != null && selectedAudioIndex != null) {
+                    selectedAudioGroup.getTrackFormat(selectedAudioIndex)
+                } else null
                 audioInfo = if (audioFormat == null) "" else {
                     val mime = audioFormat.sampleMimeType.orEmpty()
-                    val lossless = mime in setOf("audio/flac", "audio/alac", "audio/raw", "audio/true-hd", "audio/vnd.dts.hd")
                     val codec = when (mime) {
                         "audio/flac" -> "FLAC"
                         "audio/mpeg" -> "MP3"
@@ -2335,8 +2343,9 @@ private fun PersistentPlayerBar(
                             else -> ""
                         }
                     } else ""
+                    val channels = if (audioFormat.channelCount > 0) "${audioFormat.channelCount} ch" else ""
                     val bitrate = if (audioFormat.bitrate > 0) "${audioFormat.bitrate / 1000} kbps" else ""
-                    listOf(codec, depth, rate, bitrate).filter { it.isNotBlank() }.joinToString(" / ")
+                    listOf(codec, rate, channels, bitrate).filter { it.isNotBlank() }.joinToString(" / ")
                 }
             }
             delay(250)
