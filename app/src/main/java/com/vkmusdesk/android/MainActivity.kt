@@ -129,15 +129,6 @@ class MainActivity : ComponentActivity() {
     private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        tokenStore = SecureTokenStore(this)
-        setVolumeControlStream(AudioManager.STREAM_MUSIC)
-        webFilePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val callback = pendingWebFileChooser
-            pendingWebFileChooser = null
-            val selected = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-            callback?.onReceiveValue(selected)
-        }
         vkAuthLauncher = VkAuth.register(this) { result ->
             result.fold(
                 onSuccess = { authResult ->
@@ -161,6 +152,15 @@ class MainActivity : ComponentActivity() {
                     vkError = error.message ?: "Не удалось завершить вход VK."
                 }
             )
+        }
+        super.onCreate(savedInstanceState)
+        tokenStore = SecureTokenStore(this)
+        setVolumeControlStream(AudioManager.STREAM_MUSIC)
+        webFilePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = pendingWebFileChooser
+            pendingWebFileChooser = null
+            val selected = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            callback?.onReceiveValue(selected)
         }
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
