@@ -451,11 +451,17 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 vkUserId = vkApi.userId()
-                val playlists = vkApi.getMyPlaylists()
+                val (playlists, savedTracks) = coroutineScope {
+                    val playlistRequest = async { vkApi.getMyPlaylists() }
+                    val trackRequest = async { vkApi.getAllMyTracks() }
+                    playlistRequest.await() to trackRequest.await()
+                }
                 vkPlaylists.clear()
                 vkPlaylists.addAll(playlists)
                 vkSavedPlaylists.clear()
                 vkSavedPlaylists.addAll(playlists)
+                vkSavedTracks.clear()
+                vkSavedTracks.addAll(savedTracks)
                 if (playlists.isEmpty()) vkError = "VK не вернул альбомы и плейлисты."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось загрузить альбомы и плейлисты VK."
