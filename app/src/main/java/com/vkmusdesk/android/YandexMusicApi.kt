@@ -62,12 +62,33 @@ class YandexMusicApi(private val token: String) {
             .getOrElse { if (it is YandexAuthenticationExpiredException) throw it else emptyList() }.forEach { items["album:${it.id}"] = it }
         runCatching { parseCollectionItems(get("/users/${enc(uid)}/presaves?includeReleased=true&includeUpcoming=true"), true, saved = true) }
             .getOrElse { if (it is YandexAuthenticationExpiredException) throw it else emptyList() }.forEach { items.putIfAbsent("album:${it.id}", it) }
+        val likedPlaylists = runCatching {
+            parseCollectionItems(get("/users/${enc(uid)}/likes/playlists"), false, saved = true)
+        }.getOrElse { if (it is YandexAuthenticationExpiredException) throw it else emptyList() }
+        likedPlaylists.forEach { items["playlist:${it.ownerId}:${it.id}"] = it }
         var playlists = runCatching {
             parseCollectionItems(get("/landing-blocks/collection/playlists-liked-and-playlists-created?count=500"), false)
         }.getOrElse { if (it is YandexAuthenticationExpiredException) throw it else emptyList() }
         if (playlists.isEmpty()) playlists = parseCollectionItems(get("/users/${enc(uid)}/playlists/list"), false)
         playlists.forEach { items.putIfAbsent("playlist:${it.ownerId}:${it.id}", it) }
         items.values.toList()
+    }
+
+    suspend fun setTrackLiked(track: YandexTrack, liked: Boolean) = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) connect()
+        ensureUid()
+        val trackId = if (track.albumId.isBlank()) track.id else "${track.id}:${track.albumId}"
+        val action = if (liked) "add-multiple" else "remove"
+        postForm("/users/${enc(uid)}/likes/tracks/$action", "track-ids=" + enc(trackId))
+    }
+
+    suspend fun setCollectionLiked(item: YandexCollectionItem, liked: Boolean) = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) connect()
+        ensureUid()
+        val type = if (item.isAlbum) "albums" else "playlists"
+        val id = if (item.isAlbum) item.id else "${item.ownerId}:${item.id}"
+        val action = if (liked) "add-multiple" else "remove"
+        postForm("/users/${enc(uid)}/likes/$type/$action", "${if (item.isAlbum) "album" else "playlist"}-ids=" + enc(id))
     }
 
     suspend fun getCollectionTracks(item: YandexCollectionItem): List<YandexTrack> = withContext(Dispatchers.IO) {
