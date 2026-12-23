@@ -235,7 +235,7 @@ class MainActivity : ComponentActivity() {
                 vkWebView = vkWebView,
                 vkAuthOpen = vkAuthOpen,
                 onVkLogin = { openVkLogin() },
-                onCloseVkAuth = { vkAuthOpen = false; closeAuthPopups() },
+                onCloseVkAuth = { vkAuthOpen = false; vkLoading = false; vkAuthCheckInProgress = false; vkWebView.stopLoading(); closeAuthPopups() },
                 onVkSearch = { searchVk(it) },
                 onPlayVkTrack = { playVkTrack(it) },
                 vkPlaylists = vkPlaylists,
