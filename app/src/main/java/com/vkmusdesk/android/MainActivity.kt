@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
@@ -1483,8 +1484,8 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                                 Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек", tint = Color.White, modifier = Modifier.size(38.dp))
                             }
                             IconButton(onClick = {
-                                val current = controller?.repeatMode ?: C.REPEAT_MODE_OFF
-                                controller?.repeatMode = if (current == C.REPEAT_MODE_OFF) C.REPEAT_MODE_ALL else C.REPEAT_MODE_OFF
+                                val current = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+                                controller?.repeatMode = if (current == C.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else C.REPEAT_MODE_OFF
                             }) {
                                 Icon(Icons.Default.Repeat, contentDescription = "Повтор", tint = Color.White)
                             }
