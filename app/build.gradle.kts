@@ -26,6 +26,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+    sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/qobuz-font-res"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -55,3 +56,16 @@ dependencies {
     implementation("com.google.guava:guava:33.7.2-android")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+
+val copyQobuzFonts by tasks.registering(Copy::class) {
+    from(rootProject.file("Qobuz_Analysis/decompiled/apktool/res/font")) {
+        include("qobuz_sans_regular.ttf", "qobuz_sans_medium.ttf", "qobuz_sans_bold.ttf",
+            "qobuz_sans_light.ttf", "qobuz_sans_semi_bold.ttf", "qobuz_sans_ultra_bold.ttf",
+            "qobuz_sans_regular_italic.ttf", "qobuz_sans_medium_italic.ttf",
+            "qobuz_sans_bold_italic.ttf", "qobuz_sans_semi_bold_italic.ttf")
+        rename { it.lowercase() }
+    }
+    into(layout.buildDirectory.dir("generated/qobuz-font-res/font"))
+}
+tasks.named("preBuild").configure { dependsOn(copyQobuzFonts) }
