@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - MusDesk-0.00268-Android
+      - MusDesk-0.00269-Android-Redesign-Search-Playback
     paths:
       - "android/**"
       - "app/**"
