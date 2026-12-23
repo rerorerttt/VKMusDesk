@@ -38,15 +38,18 @@ jobs:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            echo "::error::Add the ANDROID_DEBUG_KEYSTORE_BASE64 repository secret before building. A temporary key would break in-place updates and lose the saved login."
-            exit 1
+            echo "HAS_STABLE_SIGNING=false" >> "$GITHUB_ENV"
+            echo "::warning::No persistent signing key configured. Build will be validated, but no installable artifact will be published."
+          else
+            echo "HAS_STABLE_SIGNING=true" >> "$GITHUB_ENV"
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            chmod 600 "$HOME/.android/debug.keystore"
           fi
-          mkdir -p "$HOME/.android"
-          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
+        if: env.HAS_STABLE_SIGNING == 'true'
         with:
           name: VKMusDesk-0.2.72-Android-debug
           path: app/build/outputs/apk/debug/app-debug.apk
