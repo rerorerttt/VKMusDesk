@@ -35,6 +35,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.guava:guava:33.7.2-android")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
