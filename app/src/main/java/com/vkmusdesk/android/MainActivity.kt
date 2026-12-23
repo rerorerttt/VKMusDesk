@@ -41,7 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.core.graphics.drawable.toBitmap
 import coil.ImageLoader
 import coil.request.ImageRequest
-import coil.request.Headers
+import okhttp3.Headers
 import coil.request.SuccessResult
 import androidx.palette.graphics.Palette
 import androidx.compose.ui.viewinterop.AndroidView
@@ -982,7 +982,7 @@ private fun MusDeskApp(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onMenu, modifier = Modifier.size(42.dp)) {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }, modifier = Modifier.size(42.dp)) {
                             Icon(Icons.Default.Menu, contentDescription = "Открыть меню", tint = Color.White)
                         }
                         Column(Modifier.weight(1f)) {
