@@ -473,9 +473,9 @@ class MainActivity : ComponentActivity() {
                 // Fetch the first page of each category concurrently. Do not walk
                 // hundreds of pages before showing the first useful results.
                 val (tracks, albums, playlists) = coroutineScope {
-                    val tracksTask = async { vkApi.searchTracks(normalized) }
-                    val albumsTask = async { vkApi.searchAlbums(normalized, count = 100) }
-                    val playlistsTask = async { vkApi.searchPlaylists(normalized, count = 100) }
+                    val tracksTask = async { runCatching { vkApi.searchTracks(normalized) }.getOrDefault(emptyList()) }
+                    val albumsTask = async { runCatching { vkApi.searchAlbums(normalized, count = 100) }.getOrDefault(emptyList()) }
+                    val playlistsTask = async { runCatching { vkApi.searchPlaylists(normalized, count = 100) }.getOrDefault(emptyList()) }
                     Triple(tracksTask.await(), albumsTask.await(), playlistsTask.await())
                 }
                 vkTracks.clear()
