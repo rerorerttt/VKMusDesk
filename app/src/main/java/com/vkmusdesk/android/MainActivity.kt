@@ -1548,9 +1548,8 @@ private fun QobuzDiscoverHome(
     onPlayTrack: (VkTrack) -> Unit,
     onOpenPlaylist: (VkPlaylist) -> Unit
 ) {
-    val ink = Color(0xFF080808)
     val muted = Color(0xFF969696)
-    Column(Modifier.fillMaxWidth().weight(1f)) {
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
         Row(
             Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically
