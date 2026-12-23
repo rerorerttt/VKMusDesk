@@ -744,7 +744,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val existing = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
-                    ?: vkApi.getAllMyTracks().firstOrNull { sameVkTrack(it, track) }
+                    ?: vkApi.searchTracks(track.title, ownOnly = true).firstOrNull { sameVkTrack(it, track) }
                 if (existing != null) {
                     if (vkSavedTracks.none { it.id == existing.id && it.ownerId == existing.ownerId })
                         vkSavedTracks.add(0, existing)
@@ -774,7 +774,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val savedCopy = vkSavedTracks.firstOrNull { it.id == track.id && it.ownerId == track.ownerId }
                     ?: vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
-                    ?: vkApi.getAllMyTracks().firstOrNull { sameVkTrack(it, track) }
+                    ?: vkApi.searchTracks(track.title, ownOnly = true).firstOrNull { sameVkTrack(it, track) }
                     ?: error("Сохранённая копия трека не найдена в вашей библиотеке VK.")
                 val identity = "${savedCopy.ownerId}_${savedCopy.id}"
                 vkApi.deleteTrack(identity)
@@ -793,11 +793,8 @@ class MainActivity : ComponentActivity() {
 
                 vkSavedTracks.removeAll { it.id == savedCopy.id && it.ownerId == savedCopy.ownerId }
                 if (vkShowingMyTracks) {
-                    val refreshed = vkApi.getAllMyTracks()
-                    vkTracks.clear()
-                    vkTracks.addAll(refreshed)
-                    vkSavedTracks.clear()
-                    vkSavedTracks.addAll(refreshed)
+                    vkTracks.removeAll { it.id == savedCopy.id && it.ownerId == savedCopy.ownerId }
+                    vkMyTracksNextOffset = (vkMyTracksNextOffset - 1).coerceAtLeast(0)
                 }
                 vkError = ""
             } catch (error: Exception) {
