@@ -443,10 +443,15 @@ class MainActivity : ComponentActivity() {
 
                 popupDialog.window?.setBackgroundDrawableResource(android.R.color.white)
                 popupDialog.show()
-                popupDialog.window?.setLayout(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                )
+                popupDialog.window?.apply {
+                    setLayout(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                    decorView.isFocusableInTouchMode = true
+                    decorView.requestFocus()
+                }
                 message.sendToTarget()
                 return true
             }
