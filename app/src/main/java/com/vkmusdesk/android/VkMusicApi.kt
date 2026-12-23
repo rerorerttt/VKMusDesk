@@ -405,6 +405,7 @@ class VkMusicApi(private val webView: WebView) {
                 if (state.optInt("status") !in 200..299) return ""
                 val body = state.optString("body")
                 val parsed = runCatching { JSONTokener(body).nextValue() }.getOrNull()
+                    ?: parseReloadJsonFragment(body)
                 val payload = if (parsed is JSONObject) parsed.optJSONArray("payload") else null
                 val inner = payload?.optJSONArray(1)
                 val first = inner?.opt(0)
@@ -413,12 +414,77 @@ class VkMusicApi(private val webView: WebView) {
                     null -> parsed
                     else -> first
                 } ?: parsed
-                val tracks = parseTracks(unwrapped)
-                return tracks.firstOrNull {
-                    it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
-                }?.streamUrl.orEmpty()
+                return findReloadAudioStream(unwrapped, track)
             }
             delay(100)
+        }
+        return ""
+    }
+
+    private fun parseReloadJsonFragment(body: String): Any? {
+        for (part in body.split("<!>")) {
+            val marker = part.indexOf("<!json>", ignoreCase = true)
+            if (marker < 0) continue
+            val fragment = part.substring(marker + "<!json>".length).trim()
+            val parsed = runCatching { JSONTokener(fragment).nextValue() }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    // reload_audio uses both legacy positional records and object records.
+    // Accept the same ID/owner permutations as the desktop client and only
+    // return a URL belonging to the exact requested track.
+    private fun findReloadAudioStream(value: Any?, requested: VkTrack): String {
+        fun validUrl(url: String): Boolean =
+            url.startsWith("https://", true) || url.startsWith("http://", true) ||
+                url.contains("audio_api_unavailable", true)
+
+        when (value) {
+            is JSONArray -> {
+                val fields = (0 until value.length()).map { value.opt(it) }
+                if (fields.size >= 3) {
+                    val first = fields[0]?.toString().orEmpty()
+                    val second = fields[1]?.toString().orEmpty()
+                    val matches =
+                        (first == requested.id && second == requested.ownerId) ||
+                        (first == "${requested.ownerId}_${requested.id}" && second == requested.ownerId) ||
+                        (first == requested.ownerId && second == requested.id)
+                    val url = fields[2] as? String ?: ""
+                    if (matches && validUrl(url)) return url
+                }
+                for (child in fields) {
+                    val found = findReloadAudioStream(child, requested)
+                    if (found.isNotBlank()) return found
+                }
+            }
+            is JSONObject -> {
+                val id = value.optString("id")
+                val owner = value.optString("owner_id")
+                if (id == requested.id && owner == requested.ownerId) {
+                    val url = value.optString("url")
+                    if (validUrl(url)) return url
+                    val streams = value.optJSONArray("audio_streams")
+                    if (streams != null) {
+                        for (i in 0 until streams.length()) {
+                            val stream = streams.optJSONObject(i) ?: continue
+                            val streamUrl = stream.optString("url").ifBlank {
+                                stream.optString("fallback_url")
+                            }
+                            if (validUrl(streamUrl)) return streamUrl
+                        }
+                    }
+                }
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val found = findReloadAudioStream(value.opt(keys.next()), requested)
+                    if (found.isNotBlank()) return found
+                }
+            }
+            is String -> {
+                val nested = runCatching { JSONTokener(value).nextValue() }.getOrNull()
+                if (nested != null && nested !is String) return findReloadAudioStream(nested, requested)
+            }
         }
         return ""
     }
