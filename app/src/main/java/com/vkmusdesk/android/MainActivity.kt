@@ -1376,25 +1376,28 @@ private fun MusDeskApp(
                         IconButton(onClick = { scope.launch { drawerState.open() } }, modifier = Modifier.size(42.dp)) {
                             Icon(Icons.Default.Menu, contentDescription = "Открыть меню", tint = Color.White)
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                when (screen) {
-                                    "Search" -> "Поиск"
-                                    "Library" -> "Моя музыка"
-                                    "Overview" -> "Обзор"
-                                    "History" -> "История"
-                                    "Downloads" -> "Загрузки"
-                                    "Settings" -> "Настройки"
-                                    else -> screen
-                                },
-                                fontSize = 29.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
-                            IconButton(onClick = { openSearch() }) { Icon(Icons.Default.Search, contentDescription = "Search") }
+                        if (screen != "Overview") {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    when (screen) {
+                                        "Search" -> "Поиск"
+                                        "Library" -> "Моя музыка"
+                                        "History" -> "История"
+                                        "Downloads" -> "Загрузки"
+                                        "Settings" -> "Настройки"
+                                        else -> screen
+                                    },
+                                    fontSize = 27.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
+                                IconButton(onClick = { openSearch() }) { Icon(Icons.Default.Search, contentDescription = "Search") }
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                     when (screen) {
@@ -2554,21 +2557,19 @@ private fun PersistentPlayerBar(
             }
             Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp), horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically) {
-                listOf("Обзор", "Журнал", "Библиотека", "Поиск").forEachIndexed { index, label ->
+                listOf("Обзор", "Поиск", "Моя музыка").forEachIndexed { index, label ->
                     val icon = when (index) {
                         0 -> Icons.Default.Explore
-                        1 -> Icons.Default.MenuBook
-                        2 -> Icons.Default.LibraryMusic
-                        else -> Icons.Default.Search
+                        1 -> Icons.Default.Search
+                        else -> Icons.Default.LibraryMusic
                     }
                     Column(Modifier.weight(1f).clickable {
                         when (label) {
-                            "Обзор" -> if (controller != null && controller.mediaItemCount > 0) showPlayer = true else onNavigate("Overview")
-                            "Библиотека" -> onNavigate("Library")
+                            "Обзор" -> onNavigate("Overview")
+                            "Моя музыка" -> onNavigate("Library")
                             "Поиск" -> onNavigate("Search")
-                            "Журнал" -> onNavigate("History")
                         }
-                    }.padding(vertical = 5.dp),
+                    }.padding(vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
                         Text(label, color = Color(0xFFBDBDBD), fontSize = 10.sp, maxLines = 1)
