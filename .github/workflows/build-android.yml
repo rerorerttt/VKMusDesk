@@ -9,6 +9,7 @@ on:
       - MusDesk-0.00274-Android-Qobuz-Search-Collection
       - MusDesk-0.00275-Android-Qobuz-Search-Library-Experience
       - MusDesk-0.00276-Android-Qobuz-Track-Actions-Stable-Signing
+      - MusDesk-0.00277-Android-Qobuz-Search-Scroll-Covers
     paths:
       - "android/**"
       - "app/**"
