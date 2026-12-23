@@ -10,6 +10,7 @@ on:
       - MusDesk-0.00275-Android-Qobuz-Search-Library-Experience
       - MusDesk-0.00276-Android-Qobuz-Track-Actions-Stable-Signing
       - MusDesk-0.00277-Android-Qobuz-Search-Scroll-Covers
+      - MusDesk-0.00278-Android-Search-Performance-Fix
     paths:
       - "android/**"
       - "app/**"
@@ -78,7 +79,7 @@ jobs:
           retention-days: 14
 
   extract-qobuz-reference:
-    if: github.ref != 'refs/heads/MusDesk-0.00277-Android-Qobuz-Search-Scroll-Covers'
+    if: github.ref != 'refs/heads/MusDesk-0.00277-Android-Qobuz-Search-Scroll-Covers' && github.ref != 'refs/heads/MusDesk-0.00278-Android-Search-Performance-Fix'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
