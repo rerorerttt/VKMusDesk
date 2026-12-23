@@ -585,7 +585,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val (artistTracks, albums) = coroutineScope {
-                    val trackRequest = async { vkApi.searchTracks(artist.name).filter { it.artist.equals(artist.name, true) } }
+                    val trackRequest = async { vkApi.searchTracks(artist.name).filter { it.artist.contains(artist.name, true) } }
                     val albumRequest = async { vkApi.getAlbumsByArtist(artist) }
                     trackRequest.await() to albumRequest.await()
                 }
@@ -1350,6 +1350,7 @@ private fun MusDeskApp(
     onCloseVkAuth: () -> Unit,
     onVkSearch: (String) -> Unit,
     onVkSearchCategory: (String, String) -> Unit,
+    onSelectVkSearchArtist: (VkArtist) -> Unit,
     onPlayVkTrack: (VkTrack) -> Unit,
     onSaveVkTrack: (VkTrack) -> Unit,
     onDeleteVkTrack: (VkTrack) -> Unit,
@@ -1807,7 +1808,7 @@ private fun VkMusicPanel(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
-                    items(visible) { playlist ->
+                    items(visible, key = { "${it.ownerId}:${it.id}" }) { playlist ->
                         Column(Modifier.fillMaxWidth().clickable { onOpenSearchPlaylist(playlist) }) {
                             Box {
                                 ArtworkImage(url = playlist.coverUrl,
@@ -1866,7 +1867,7 @@ private fun VkMusicPanel(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(visible) { playlist ->
+                    items(visible, key = { "${it.ownerId}:${it.id}" }) { playlist ->
                         Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
                             Box {
                                 ArtworkImage(url = playlist.coverUrl,
