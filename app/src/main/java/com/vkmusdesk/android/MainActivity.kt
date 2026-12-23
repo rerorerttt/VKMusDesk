@@ -240,7 +240,7 @@ class MainActivity : ComponentActivity() {
                 vkWebView = vkWebView,
                 vkAuthOpen = vkAuthOpen,
                 onVkLogin = { openVkLogin() },
-                onCloseVkAuth = { vkAuthOpen = false },
+                onCloseVkAuth = { vkAuthOpen = false; closeAuthPopups() },
                 onVkSearch = { searchVk(it) },
                 onPlayVkTrack = { playVkTrack(it) },
                 vkPlaylists = vkPlaylists,
@@ -548,6 +548,12 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    private fun closeAuthPopups() {
+        popupDialogs.values.toList().forEach { dialog ->
+            runCatching { if (dialog.isShowing) dialog.dismiss() }
+        }
+    }
+
     private fun saveVkToken(token: String) {
         tokenStore.writeVk(token)
         vkToken = token
@@ -560,6 +566,7 @@ class MainActivity : ComponentActivity() {
                 vkApi.userId()
                 vkConnected = true
                 vkAuthOpen = false
+                closeAuthPopups()
                 vkError = ""
                 // Keep the WebView available for endpoints that still rely on
                 // VK's page-side stream resolver; API authentication is token based.
