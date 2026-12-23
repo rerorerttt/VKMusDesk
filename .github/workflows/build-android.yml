@@ -5,6 +5,7 @@ on:
     branches:
       - MusDesk-0.00268-Android
       - MusDesk-0.00269-Android-Redesign-Search-Playback
+      - MusDesk-0.00273-Android-VK-Playback-Covers
     paths:
       - "android/**"
       - "app/**"
