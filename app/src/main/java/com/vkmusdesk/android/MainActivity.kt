@@ -1492,6 +1492,9 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var showInfo by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(false) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var hiResAudio by remember { mutableStateOf(false) }
     var dominantColor by remember { mutableStateOf(Color(0xFF292929)) }
     val context = LocalContext.current
 
@@ -1510,6 +1513,8 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                     ?.getTrackFormat(0)
                 audioInfo = if (audioFormat == null) "" else {
                     val mime = audioFormat.sampleMimeType.orEmpty()
+                    val lossless = mime in setOf("audio/flac", "audio/alac", "audio/raw", "audio/true-hd", "audio/vnd.dts.hd")
+                    hiResAudio = lossless && audioFormat.sampleRate > 48_000
                     val codec = when (mime) {
                         "audio/flac" -> "FLAC"
                         "audio/mpeg" -> "MP3"
@@ -1578,7 +1583,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                             modifier = Modifier.width(64.dp).height(5.dp)) {}
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        val artSize = maxWidth.coerceAtMost(maxHeight * 0.88f)
+                        val artSize = maxWidth.coerceAtMost(maxHeight * 0.95f)
                         AsyncImage(
                             model = artworkUri,
                             contentDescription = "Обложка альбома. Нажмите, чтобы закрыть",
@@ -1590,8 +1595,20 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         if (audioInfo.isNotBlank()) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Surface(color = Color.White.copy(alpha = 0.13f), shape = RoundedCornerShape(24.dp)) {
-                                    Text(audioInfo, Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(
+                                        Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (hiResAudio) {
+                                            Surface(color = Color(0xFFFFD86B), shape = RoundedCornerShape(4.dp)) {
+                                                Text("Hi-Res", Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
+                                                    color = Color(0xFF241D0C), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                            Spacer(Modifier.width(9.dp))
+                                        }
+                                        Text(audioInfo, color = Color.White, fontSize = 13.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                                 Spacer(Modifier.weight(1f))
                             }
@@ -1618,9 +1635,11 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                             onValueChange = { position = it.toLong() },
                             onValueChangeFinished = { controller?.seekTo(position) },
                             valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                            modifier = Modifier.fillMaxWidth().height(22.dp),
                             colors = androidx.compose.material3.SliderDefaults.colors(
-                                thumbColor = Color.White, activeTrackColor = Color.White,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                                thumbColor = Color.Transparent, activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                                activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent
                             )
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1634,8 +1653,12 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(onClick = { controller?.shuffleModeEnabled = !(controller?.shuffleModeEnabled ?: false) }) {
-                                Icon(Icons.Default.Shuffle, contentDescription = "Перемешать", tint = Color.White)
+                            IconButton(onClick = {
+                                shuffleEnabled = !(controller?.shuffleModeEnabled ?: shuffleEnabled)
+                                controller?.shuffleModeEnabled = shuffleEnabled
+                            }) {
+                                Icon(Icons.Default.Shuffle, contentDescription = "Перемешать",
+                                    tint = if (shuffleEnabled) Color.White else Color.White.copy(alpha = 0.72f))
                             }
                             IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
                                 Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек", tint = Color.White, modifier = Modifier.size(38.dp))
@@ -1649,10 +1672,11 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                                 Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек", tint = Color.White, modifier = Modifier.size(38.dp))
                             }
                             IconButton(onClick = {
-                                val current = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
-                                controller?.repeatMode = if (current == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+                                repeatMode = if (repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+                                controller?.repeatMode = repeatMode
                             }) {
-                                Icon(Icons.Default.Repeat, contentDescription = "Повтор", tint = Color.White)
+                                Icon(Icons.Default.Repeat, contentDescription = "Повтор",
+                                    tint = if (repeatMode == Player.REPEAT_MODE_OFF) Color.White.copy(alpha = 0.72f) else Color.White)
                             }
                         }
                     }
