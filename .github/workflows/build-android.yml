@@ -57,9 +57,10 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify APK uses the restored persistent certificate
         run: |
-          apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee apk-certificate.txt
-          expected="$(grep "SHA256:" signing-fingerprint.txt | sed "s/.*SHA256: //")"
-          actual="$(grep "Signer #1 certificate SHA-256 digest:" apk-certificate.txt | sed "s/.*: //")"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee apk-certificate.txt
+          expected="$(grep "SHA256:" signing-fingerprint.txt | sed "s/.*SHA256: //" | tr -d ":" | tr "[:upper:]" "[:lower:]")"
+          actual="$(grep "Signer #1 certificate SHA-256 digest:" apk-certificate.txt | sed "s/.*: //" | tr -d ":" | tr "[:upper:]" "[:lower:]")"
           test -n "$expected" && test "$expected" = "$actual"
       - uses: actions/upload-artifact@v4
         with:
