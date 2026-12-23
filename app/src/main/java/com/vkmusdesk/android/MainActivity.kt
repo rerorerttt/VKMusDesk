@@ -1399,7 +1399,7 @@ private fun VkMusicPanel(
     var collectionGrid by remember { mutableStateOf(true) }
     var pendingPlaylistRemoval by remember { mutableStateOf<VkPlaylist?>(null) }
     LaunchedEffect(connected, initialSearch) {
-        if (connected && !initialSearch) onLoadPlaylists()
+        if (connected) onLoadPlaylists()
     }
     Column(Modifier.fillMaxWidth()) {
         if (!connected) {
