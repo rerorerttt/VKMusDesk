@@ -978,6 +978,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadYandexMyTracks() {
+        yandexShowingMyTracks = true
         val api = yandexApi
         if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
         yandexLoading = true
@@ -986,6 +987,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val tracks = api.getMyTracks()
+                yandexSavedTracks.clear()
+                yandexSavedTracks.addAll(tracks)
                 yandexTracks.clear()
                 yandexTracks.addAll(tracks)
                 if (tracks.isEmpty()) yandexError = "В «Мне нравится» пока нет треков."
@@ -996,6 +999,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadYandexCollection() {
+        yandexShowingMyTracks = false
         val api = yandexApi
         if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
         yandexLoading = true
@@ -1014,6 +1018,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openYandexCollection(item: YandexCollectionItem) {
+        yandexShowingMyTracks = false
         val api = yandexApi
         if (api == null) return
         yandexLoading = true
@@ -1032,6 +1037,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun searchYandex(query: String) {
+        yandexShowingMyTracks = false
         val api = yandexApi
         if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
         yandexLoading = true
@@ -1041,10 +1047,62 @@ class MainActivity : ComponentActivity() {
                 val results = api.searchTracks(query)
                 yandexTracks.clear()
                 yandexTracks.addAll(results)
+                lifecycleScope.launch {
+                    runCatching { api.getMyTracks() }.onSuccess { liked ->
+                        yandexSavedTracks.clear()
+                        yandexSavedTracks.addAll(liked)
+                    }
+                }
                 if (results.isEmpty()) yandexError = "По этому запросу ничего не найдено."
             } catch (error: Exception) {
                 yandexError = handleYandexFailure(error, "Ошибка поиска Яндекс Музыки.")
             } finally { yandexLoading = false }
+        }
+    }
+
+    private fun sameYandexTrack(first: YandexTrack, second: YandexTrack): Boolean =
+        first.id == second.id && first.albumId == second.albumId
+
+    private fun toggleYandexTrack(track: YandexTrack) {
+        val api = yandexApi ?: run { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
+        lifecycleScope.launch {
+            try {
+                val wasSaved = yandexSavedTracks.any { sameYandexTrack(it, track) }
+                api.setTrackLiked(track, !wasSaved)
+                val refreshed = api.getMyTracks()
+                yandexSavedTracks.clear()
+                yandexSavedTracks.addAll(refreshed)
+                if (yandexShowingMyTracks) {
+                    yandexTracks.clear()
+                    yandexTracks.addAll(refreshed)
+                }
+                yandexError = if (refreshed.any { sameYandexTrack(it, track) }) "Трек добавлен в «Мне нравится»." else "Трек удалён из «Мне нравится»."
+            } catch (error: Exception) {
+                yandexError = handleYandexFailure(error, "Не удалось изменить избранное Яндекса.")
+            }
+        }
+    }
+
+    private fun sameYandexCollection(first: YandexCollectionItem, second: YandexCollectionItem): Boolean =
+        first.id == second.id && first.ownerId == second.ownerId && first.isAlbum == second.isAlbum
+
+    private fun toggleYandexCollection(item: YandexCollectionItem) {
+        val api = yandexApi ?: run { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
+        lifecycleScope.launch {
+            try {
+                val wasSaved = yandexCollection.firstOrNull { sameYandexCollection(it, item) }?.isSaved ?: item.isSaved
+                api.setCollectionLiked(item, !wasSaved)
+                val refreshed = api.getMyAlbumsAndPlaylists()
+                yandexCollection.clear()
+                yandexCollection.addAll(refreshed)
+                val updated = refreshed.firstOrNull { sameYandexCollection(it, item) } ?: item.copy(isSaved = !wasSaved)
+                if (yandexOpenedCollection?.let { sameYandexCollection(it, item) } == true) {
+                    yandexOpenedCollection = updated
+                }
+                yandexError = if (updated.isSaved) "Добавлено в библиотеку Яндекса." else "Удалено из библиотеки Яндекса."
+            } catch (error: Exception) {
+                yandexError = handleYandexFailure(error, "Не удалось изменить библиотеку Яндекса.")
+            }
         }
     }
 
