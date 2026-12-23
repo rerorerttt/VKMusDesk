@@ -1355,21 +1355,13 @@ private fun MusDeskApp(
                     shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
                 ) {
                     Column(Modifier.padding(20.dp)) {
-                        Text("LIBRARY", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
-                        Spacer(Modifier.height(16.dp))
+                        Text("QOBUZ", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.4.sp, color = Color.White)
+                        Spacer(Modifier.height(20.dp))
                         listOf("Overview", "Search", "Library", "History", "Downloads", "Settings").forEach { item ->
                             NavigationDrawerItem(
                                 label = { Text(item) }, selected = screen == item,
                                 onClick = { if (item == "Search") openSearch() else screen = item; scope.launch { drawerState.close() } }
-                            )
-                        }
-                        Spacer(Modifier.height(22.dp))
-                        Text("MUSIC SERVICES", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
-                        Spacer(Modifier.height(8.dp))
-                        listOf("VK", "Яндекс").forEach { service ->
-                            NavigationDrawerItem(
-                                label = { Text(service) }, selected = provider == service,
-                                onClick = { provider = service; screen = "Library"; scope.launch { drawerState.close() } }
                             )
                         }
                     }
