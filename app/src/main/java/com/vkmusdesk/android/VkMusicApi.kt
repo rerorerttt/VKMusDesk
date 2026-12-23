@@ -227,27 +227,27 @@ class VkMusicApi(private val webView: WebView) {
     }
 
     suspend fun resolve(track: VkTrack): String {
-        val audioId = buildString {
-            append(track.ownerId).append('_').append(track.id)
-            if (track.accessKey.isNotBlank()) append('_').append(track.accessKey)
+            val audioId = buildString {
+                append(track.ownerId).append('_').append(track.id)
+                if (track.accessKey.isNotBlank()) append('_').append(track.accessKey)
+            }
+            // Match the known-working Android 0.2.68 playback path: resolve the
+            // canonical URL with audio.getById first, then use reload_audio only
+            // when VK did not return a usable URL. Do not rewrite the returned URL.
+            val result = runCatching {
+                api("audio.getById", JSONObject().put("audios", audioId))
+            }.getOrNull()
+            val resolved = parseTracks(result).firstOrNull {
+                it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
+            }
+            if (!resolved?.streamUrl.isNullOrBlank()) return resolved!!.streamUrl
+    
+            val reloaded = runCatching { reloadAudio(track) }.getOrDefault("")
+            if (reloaded.startsWith("https://")) return reloaded
+    
+            return track.streamUrl.takeIf { it.startsWith("https://") }
+                ?: error("VK не вернул прямую ссылку на аудиопоток для «${track.artist} — ${track.title}».")
         }
-        // Mirror the Windows player: refresh the stream through the authenticated
-        // VK web player first, because audio.getById can return stale CDN URLs.
-        val reloaded = reloadAudio(track)
-        if (reloaded.isNotBlank()) return decodeStreamUrl(reloaded)
-
-        val result = runCatching {
-            api("audio.getById", JSONObject().put("audios", audioId))
-        }.getOrNull()
-        val resolved = parseTracks(result).firstOrNull {
-            it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
-        }
-        if (!resolved?.streamUrl.isNullOrBlank()) return decodeStreamUrl(resolved!!.streamUrl)
-
-        return track.streamUrl.takeIf { it.startsWith("https://") }?.let { decodeStreamUrl(it) }
-            ?: error("VK не вернул прямую ссылку на аудиопоток для «${track.artist} — ${track.title}».")
-    }
-
     private suspend fun api(method: String, parameters: JSONObject): Any? = withContext(Dispatchers.IO) {
         val token = getWebAccessToken()
         val connection = URL("https://api.vk.ru/method/$method?v=5.207").openConnection() as HttpURLConnection
