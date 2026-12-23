@@ -836,7 +836,7 @@ class VkMusicApi(private val webView: WebView) {
                                     add(child, dimension, dimension)
                                 }
                                 key == "track_covers" -> child.split(',').forEach { add(it.trim(), width, height) }
-                                key in setOf("cover_url", "thumb", "image_url", "image") -> add(child, width, height)
+                                key in setOf("cover", "cover_url", "photo", "thumb", "image_url", "image") -> add(child, width, height)
                                 imageContext && key in setOf("url", "src") -> add(child, width, height)
                             }
                         } else if (child is JSONObject || child is JSONArray) {
