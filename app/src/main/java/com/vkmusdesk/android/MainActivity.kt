@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
     private var yandexQueueJob: Job? = null
     private lateinit var vkWebView: WebView
     private lateinit var vkApi: VkMusicApi
+    private var vkToken by mutableStateOf<String?>(null)
     private var vkConnected by mutableStateOf(false)
     private var vkAuthOpen by mutableStateOf(false)
     private var vkError by mutableStateOf("")
@@ -156,11 +157,24 @@ class MainActivity : ComponentActivity() {
             webViewClient = createAuthWebViewClient(this)
         }
         vkApi = VkMusicApi(vkWebView)
-        lifecycleScope.launch {
-            while (true) {
-                vkConnected = runCatching { vkApi.isReady() }.getOrDefault(false)
-                if (vkConnected) vkAuthOpen = false
-                delay(700)
+        vkToken = tokenStore.readVk()
+        vkToken?.let { savedToken ->
+            vkApi.setAccessToken(savedToken)
+            lifecycleScope.launch {
+                try {
+                    vkApi.userId()
+                    vkConnected = true
+                    vkError = ""
+                    // Warm the optional VK web session in the background. API
+                    // calls no longer depend on this page or its cookies.
+                    vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
+                } catch (_: Exception) {
+                    tokenStore.clearVk()
+                    vkToken = null
+                    vkApi.setAccessToken(null)
+                    vkConnected = false
+                    vkError = "Сохранённая авторизация VK недействительна. Войдите снова."
+                }
             }
         }
         yandexToken = tokenStore.read()
@@ -530,8 +544,38 @@ class MainActivity : ComponentActivity() {
         }
         vkError = ""
         vkAuthOpen = true
-        vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
+        saveVkToken(token)
         return true
+    }
+
+    private fun saveVkToken(token: String) {
+        tokenStore.writeVk(token)
+        vkToken = token
+        vkApi.setAccessToken(token)
+        vkConnected = false
+        vkLoading = true
+        vkError = "Проверяем авторизацию ВКонтакте…"
+        lifecycleScope.launch {
+            try {
+                vkApi.userId()
+                vkConnected = true
+                vkAuthOpen = false
+                vkError = ""
+                // Keep the WebView available for endpoints that still rely on
+                // VK's page-side stream resolver; API authentication is token based.
+                vkWebView.post { vkWebView.loadUrl("https://vk.com/audio") }
+            } catch (error: Exception) {
+                tokenStore.clearVk()
+                vkToken = null
+                vkApi.setAccessToken(null)
+                vkConnected = false
+                vkAuthOpen = false
+                vkError = error.message?.takeIf { it.isNotBlank() }
+                    ?: "VK отклонил токен авторизации. Повторите вход."
+            } finally {
+                vkLoading = false
+            }
+        }
     }
 
     private fun openExternalWebUri(uri: Uri) {
