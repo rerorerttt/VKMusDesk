@@ -200,16 +200,57 @@ class VkMusicApi(private val webView: WebView) {
         return normalized.isNotEmpty() && normalized.all { text.contains(it) }
     }
 
-    suspend fun saveTrack(track: VkTrack) {
-        api("audio.add", JSONObject()
+    // Match the Windows client: audio.add returns the identity of the copy
+    // created in the current user's library. Do not infer success from a later
+    // library refresh, which can be paged or temporarily stale.
+    suspend fun saveTrack(track: VkTrack): String {
+        val response = api("audio.add", JSONObject()
             .put("owner_id", track.ownerId.toLong())
             .put("audio_id", track.id.toLong()))
+        var item = when (response) {
+            is JSONObject -> response.optJSONArray("items")?.optJSONObject(0)
+            is JSONArray -> response.optJSONObject(0)
+            else -> null
+        }
+        val savedId = item?.optString("new_audio_id").orEmpty().ifBlank {
+            item?.optString("id").orEmpty()
+        }.ifBlank {
+            when (response) {
+                is JSONObject -> response.optString("id")
+                is JSONArray -> response.opt(0)?.toString().orEmpty()
+                else -> response?.toString().orEmpty()
+            }
+        }
+        val savedOwner = item?.optString("new_owner_id").orEmpty()
+            .ifBlank { userId() }
+        require(savedId.toLongOrNull() != null && savedOwner.toLongOrNull() != null) {
+            "VK не вернул ID сохранённой копии трека: ${response?.toString()?.take(240).orEmpty()}"
+        }
+        return "${savedOwner}_${savedId}"
     }
 
-    suspend fun deleteTrack(track: VkTrack) {
-        api("audio.delete", JSONObject()
-            .put("owner_id", track.ownerId.toLong())
-            .put("audio_id", track.id.toLong()))
+    // The desktop implementation passes the exact saved-copy identity returned
+    // by audio.add to audio.delete and validates VK's deletion response.
+    suspend fun deleteTrack(savedCopyIdentity: String) {
+        val parts = savedCopyIdentity.split('_')
+        val ownerText = if (parts.size == 2) parts[0] else userId()
+        val audioText = if (parts.size == 2) parts[1] else savedCopyIdentity
+        val ownerId = ownerText.toLongOrNull() ?: error("Некорректный ID владельца сохранённой копии.")
+        val audioId = audioText.toLongOrNull() ?: error("Некорректный ID сохранённой копии.")
+        val response = api("audio.delete", JSONObject()
+            .put("owner_id", ownerId)
+            .put("audio_id", audioId))
+        if (response == true) return
+        if (response is JSONObject) {
+            val deleted = response.optJSONArray("audio_ids")
+            if (deleted != null) {
+                val expected = "${ownerId}_${audioId}"
+                for (i in 0 until deleted.length()) {
+                    if (deleted.opt(i)?.toString() == expected) return
+                }
+            }
+        }
+        error("VK не подтвердил удаление копии ${ownerId}_${audioId}: ${response?.toString()?.take(240).orEmpty()}")
     }
 
     suspend fun followPlaylist(playlist: VkPlaylist) {
