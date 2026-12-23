@@ -1485,7 +1485,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                             }
                             IconButton(onClick = {
                                 val current = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
-                                controller?.repeatMode = if (current == C.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else C.REPEAT_MODE_OFF
+                                controller?.repeatMode = if (current == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
                             }) {
                                 Icon(Icons.Default.Repeat, contentDescription = "Повтор", tint = Color.White)
                             }
