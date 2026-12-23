@@ -144,7 +144,13 @@ class VkMusicApi(private val webView: WebView) {
             val text = "${item.title} ${item.artist}".lowercase()
             val terms = normalized.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
             if (terms.isNotEmpty() && terms.all { text.contains(it) }) {
-                output.putIfAbsent("${item.ownerId}_${item.id}", item)
+                val key = "${item.ownerId}_${item.id}"
+                val previous = output[key]
+                output[key] = when {
+                    previous == null -> item
+                    item.isAlbum && !previous.isAlbum -> previous.copy(isAlbum = true)
+                    else -> previous
+                }
             }
         }
         return output.values.toList()
