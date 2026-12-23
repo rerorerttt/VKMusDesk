@@ -239,7 +239,7 @@ class VkMusicApi(private val webView: WebView) {
         // Mirror the Windows player: refresh the stream through the authenticated
         // VK web player first, because audio.getById can return stale CDN URLs.
         val reloaded = reloadAudio(track)
-        if (reloaded.isNotBlank()) return reloaded
+        if (reloaded.isNotBlank()) return decodeStreamUrl(reloaded)
 
         val result = runCatching {
             api("audio.getById", JSONObject().put("audios", audioId))
@@ -247,9 +247,9 @@ class VkMusicApi(private val webView: WebView) {
         val resolved = parseTracks(result).firstOrNull {
             it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
         }
-        if (!resolved?.streamUrl.isNullOrBlank()) return resolved!!.streamUrl
+        if (!resolved?.streamUrl.isNullOrBlank()) return decodeStreamUrl(resolved!!.streamUrl)
 
-        return track.streamUrl.takeIf { it.startsWith("https://") }
+        return track.streamUrl.takeIf { it.startsWith("https://") }?.let { decodeStreamUrl(it) }
             ?: error("VK не вернул прямую ссылку на аудиопоток для «${track.artist} — ${track.title}».")
     }
 
@@ -421,6 +421,101 @@ class VkMusicApi(private val webView: WebView) {
             delay(100)
         }
         return ""
+    }
+
+    // VK can return protected CDN URLs with a ?extra= payload. Decode them
+    // exactly like the Windows client before handing the URL to Media3.
+    private suspend fun decodeStreamUrl(encodedUrl: String): String {
+        if (!encodedUrl.contains("?extra=")) return encodedUrl
+        val user = userId().toLongOrNull()
+            ?: error("VK не вернул ID пользователя для декодирования аудиоссылки.")
+        val marker = encodedUrl.indexOf("?extra=")
+        val payload = encodedUrl.substring(marker + 7).split('#', limit = 2)
+        require(payload.size == 2) { "Некорректная защищённая ссылка VK." }
+        var result = decodeBase64Like(payload[0])
+        val operations = decodeBase64Like(payload[1]).split('\t').asReversed()
+        for (operation in operations) {
+            val parts = operation.split('\u000b', limit = 2)
+            val command = parts[0]
+            val argument = parts.getOrNull(1).orEmpty()
+            result = when (command) {
+                "v" -> result.reversed()
+                "r" -> rotate(result, argument.toInt())
+                "x" -> xor(result, argument)
+                "s" -> shuffle(result, argument.toInt())
+                "i" -> shuffle(result, argument.toInt() xor user.toInt())
+                else -> error("Неизвестная операция декодирования ссылки VK: $command")
+            }
+        }
+        require(result.startsWith("https://") || result.startsWith("http://")) {
+            "VK вернул некорректную расшифрованную ссылку."
+        }
+        return result
+    }
+
+    private fun decodeBase64Like(value: String): String {
+        val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN0PQRSTUVWXYZO123456789+/="
+        val output = StringBuilder()
+        var index = 0
+        var accumulator = 0
+        for (symbol in value) {
+            val symbolIndex = alphabet.indexOf(symbol)
+            if (symbolIndex < 0) continue
+            if (index % 4 != 0) {
+                index++
+                accumulator = (accumulator shl 6) + symbolIndex
+                output.append((0xff and (accumulator shr ((-2 * index) and 6))).toChar())
+            } else {
+                accumulator = symbolIndex
+                index++
+            }
+        }
+        return output.toString()
+    }
+
+    private fun rotate(value: String, offset: Int): String {
+        val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN0PQRSTUVWXYZO123456789+/="
+        val doubled = alphabet + alphabet
+        return buildString(value.length) {
+            for (character in value) {
+                val index = doubled.indexOf(character)
+                if (index < 0) append(character) else {
+                    var shifted = (index - offset) % doubled.length
+                    if (shifted < 0) shifted += doubled.length
+                    append(doubled[shifted])
+                }
+            }
+        }
+    }
+
+    private fun xor(value: String, argument: String): String {
+        require(argument.isNotEmpty()) { "VK XOR operation has no key." }
+        val key = argument[0]
+        return buildString(value.length) {
+            for (character in value) append((character.code xor key.code).toChar())
+        }
+    }
+
+    private fun shuffle(value: String, seed: Int): String {
+        val length = value.length
+        if (length == 0) return value
+        val order = IntArray(length)
+        var state = seed
+        var n = 0
+        for (a in length - 1 downTo 0) {
+            state = ((length * (a + 1)) xor (state + a)) % length
+            if (state < 0) state += length
+            order[n++] = state
+        }
+        order.reverse()
+        val chars = value.toCharArray()
+        for (a in 1 until length) {
+            val index = order[length - 1 - a]
+            val temporary = chars[index]
+            chars[index] = chars[a]
+            chars[a] = temporary
+        }
+        return String(chars)
     }
 
     private suspend fun evaluate(script: String): String? =
