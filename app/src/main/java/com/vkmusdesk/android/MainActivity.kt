@@ -646,22 +646,33 @@ class MainActivity : ComponentActivity() {
             try {
                 val wasSaved = vkSavedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
                 if (wasSaved) vkApi.deletePlaylist(playlist) else vkApi.followPlaylist(playlist)
-                // VK API success is authoritative here. Collection listings can
-                // lag behind follow/unfollow operations, so don't turn a
-                // successful server mutation into a false error.
+
+                // Apply the confirmed server mutation immediately. A subsequent
+                // library read may briefly return stale data, so it must not
+                // reverse a successful follow/unfollow operation.
+                if (wasSaved) {
+                    vkSavedPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                    if (vkShowingCollection) vkPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                } else {
+                    if (vkSavedPlaylists.none { it.id == playlist.id && it.ownerId == playlist.ownerId })
+                        vkSavedPlaylists.add(0, playlist)
+                    if (vkShowingCollection && vkPlaylists.none { it.id == playlist.id && it.ownerId == playlist.ownerId })
+                        vkPlaylists.add(0, playlist)
+                }
+
                 val refreshed = runCatching { vkApi.getMyPlaylists() }.getOrNull()
                 if (refreshed != null) {
-                    vkSavedPlaylists.clear()
-                    vkSavedPlaylists.addAll(refreshed)
-                    if (vkShowingCollection) {
-                        vkPlaylists.clear()
-                        vkPlaylists.addAll(refreshed)
+                    val serverHasTarget = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                    if (serverHasTarget == !wasSaved) {
+                        vkSavedPlaylists.clear()
+                        vkSavedPlaylists.addAll(refreshed)
+                        if (vkShowingCollection) {
+                            vkPlaylists.clear()
+                            vkPlaylists.addAll(refreshed)
+                        }
                     }
-                } else if (wasSaved) {
-                    vkSavedPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                } else {
-                    vkSavedPlaylists.add(playlist)
                 }
+                vkError = ""
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось обновить библиотеку VK."
             }
