@@ -1864,6 +1864,17 @@ private fun VkMusicPanel(
                         value = query, onValueChange = { query = it },
                         modifier = Modifier.weight(1f).heightIn(max = 54.dp),
                         singleLine = true,
+                        shape = RoundedCornerShape(28.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xFF2D2D2D),
+                            unfocusedContainerColor = Color(0xFF2D2D2D),
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = Color.White
+                        ),
                         placeholder = { Text("Поиск музыки", color = Color(0xFF8C8C8C)) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Поиск", tint = Color(0xFFBDBDBD)) },
                         trailingIcon = {
@@ -1883,12 +1894,9 @@ private fun VkMusicPanel(
                     listOf("Мои треки", "Мои альбомы", "Треки", "Альбомы", "Плейлисты", "Исполнители").forEach { category ->
                         val selected = searchCategory == category
                         Surface(
-                            color = if (selected) Color(0xFF343434) else Color(0xFF171717),
+                            color = if (selected) Color(0xFFF2F2F2) else Color(0xFF252525),
                             shape = RoundedCornerShape(20.dp),
-                            border = androidx.compose.foundation.BorderStroke(
-                                if (selected) 1.dp else 0.dp,
-                                if (selected) Color(0xFFE0E0E0) else Color.Transparent
-                            ),
+                            border = androidx.compose.foundation.BorderStroke(0.dp, Color.Transparent),
                             modifier = Modifier.clickable {
                                 searchCategory = category
                                 if (query.isNotBlank()) {
@@ -1901,7 +1909,7 @@ private fun VkMusicPanel(
                             }
                         ) {
                             Text(category, Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                                color = Color.White, fontSize = 12.sp)
+                                color = if (selected) Color.Black else Color.White, fontSize = 12.sp)
                         }
                     }
                 }
