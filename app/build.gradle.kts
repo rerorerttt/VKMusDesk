@@ -10,8 +10,8 @@ android {
         applicationId = "com.vkmusdesk.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 270
-        versionName = "0.2.70-android"
+        versionCode = 271
+        versionName = "0.2.71-android"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -35,6 +35,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
+    // LGPL FFmpeg decoder extension, built for the exact Media3 version above.
+    implementation("io.put:media3-ffmpeg-decoder:1.11.1+2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("com.google.guava:guava:33.7.2-android")
