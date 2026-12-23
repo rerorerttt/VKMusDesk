@@ -51,6 +51,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.core.graphics.drawable.toBitmap
 import coil.ImageLoader
 import coil.request.ImageRequest
+import coil.request.CachePolicy
 import okhttp3.Headers
 import coil.request.SuccessResult
 import androidx.palette.graphics.Palette
@@ -553,7 +554,9 @@ class MainActivity : ComponentActivity() {
         vkCategorySearchJob?.cancel()
         val generation = ++vkSearchGeneration
         vkSearchTracks.clear()
+        vkSearchArtists.clear()
         vkSearchPlaylists.clear()
+        vkSearchOpenedPlaylist = null
         vkOpenedPlaylist = null
         vkError = ""
         vkLoading = true
@@ -1570,6 +1573,7 @@ private fun ArtworkImage(
     contentScale: ContentScale = ContentScale.Crop
 ) {
     val context = LocalContext.current
+    var imageFailed by remember(url) { mutableStateOf(false) }
     val request = remember(url, context) {
         ImageRequest.Builder(context)
             .data(url.takeIf {
@@ -1583,16 +1587,21 @@ private fun ArtworkImage(
                     .add("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
                     .build()
             )
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .networkCachePolicy(CachePolicy.ENABLED)
             .crossfade(false)
             .build()
     }
     Box(modifier.background(Color(0xFF202020)).clip(RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFF555555), modifier = Modifier.size(26.dp))
-        AsyncImage(
+        if (!imageFailed) AsyncImage(
             model = request,
             contentDescription = null,
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)),
-            contentScale = contentScale
+            contentScale = contentScale,
+            onError = { imageFailed = true },
+            onSuccess = { imageFailed = false }
         )
     }
 }
