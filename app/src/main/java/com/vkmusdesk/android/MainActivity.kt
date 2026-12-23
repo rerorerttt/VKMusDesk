@@ -578,8 +578,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sameVkTrack(first: VkTrack, second: VkTrack): Boolean =
-        first.id == second.id &&
-            first.title.trim().equals(second.title.trim(), ignoreCase = true) &&
+        first.title.trim().equals(second.title.trim(), ignoreCase = true) &&
             first.artist.trim().equals(second.artist.trim(), ignoreCase = true)
 
     private suspend fun refreshVkSavedTracks(): List<VkTrack> {
@@ -1498,6 +1497,7 @@ private fun VkMusicPanel(
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
     var pendingPlaylistRemoval by remember { mutableStateOf<VkPlaylist?>(null) }
+    var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
     LaunchedEffect(connected, initialSearch) {
         if (connected) onLoadPlaylists()
     }
@@ -1723,7 +1723,7 @@ private fun VkMusicPanel(
             }
         }
         selectedActionTrack?.let { track ->
-            val saved = savedTracks.any { it.id == track.id && it.title.trim().equals(track.title.trim(), true) && it.artist.trim().equals(track.artist.trim(), true) }
+            val saved = savedTracks.any { it.title.trim().equals(track.title.trim(), true) && it.artist.trim().equals(track.artist.trim(), true) }
             TrackActionsSheet(
                 title = track.title, artist = track.artist, saved = saved,
                 onPlay = { selectedActionTrack = null; onPlay(track) },
