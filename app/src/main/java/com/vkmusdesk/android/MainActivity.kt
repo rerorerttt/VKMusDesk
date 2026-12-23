@@ -1303,7 +1303,7 @@ private fun VkMusicPanel(
                             Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ArtworkImage(url = track.coverUrl, modifier = Modifier.size(44.dp), contentScale = ContentScale.Crop)
+                            ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
