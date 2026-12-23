@@ -76,13 +76,94 @@ class VkMusicApi(private val webView: WebView) {
 
     suspend fun searchTracks(query: String, ownOnly: Boolean = false): List<VkTrack> {
         require(query.isNotBlank()) { "Введите название трека или исполнителя." }
-        val parameters = JSONObject()
-            .put("q", query.trim())
-            .put("search_own", if (ownOnly) 1 else 0)
-            .put("auto_complete", 1)
-            .put("count", 100)
-            .put("offset", 0)
-        return parseTracks(api("audio.search", parameters))
+        val normalized = query.trim()
+        if (ownOnly) {
+            val parameters = JSONObject()
+                .put("q", normalized).put("search_own", 1)
+                .put("auto_complete", 1).put("count", 100).put("offset", 0)
+            return parseTracks(api("audio.search", parameters))
+                .filter { matchesQuery(it, normalized) }
+        }
+
+        // Match the Windows client: search the native VK music catalog, load all
+        // announced sections, then follow each section/block cursor once.
+        return runCatching {
+            val root = api("catalog.getAudioSearch", JSONObject()
+                .put("query", normalized).put("need_blocks", 1).put("extended", 1))
+            val catalog = (root as? JSONObject)?.optJSONObject("catalog") ?: root as? JSONObject
+            val sectionIds = LinkedHashSet<String>()
+            fun addSection(value: Any?) {
+                when (value) {
+                    is String -> if (value.isNotBlank()) sectionIds.add(value)
+                    is JSONObject -> {
+                        val id = value.optString("id").ifBlank { value.optString("section_id") }
+                        if (id.isNotBlank()) sectionIds.add(id)
+                    }
+                }
+            }
+            if (catalog != null) {
+                addSection(catalog.opt("default_section"))
+                addSection(catalog.opt("pinned_section"))
+                catalog.optJSONArray("sections")?.let { sections ->
+                    for (i in 0 until sections.length()) addSection(sections.opt(i))
+                }
+            }
+
+            val pages = mutableListOf<Any?>(root)
+            for (sectionId in sectionIds) {
+                val page = api("catalog.getSection", JSONObject()
+                    .put("section_id", sectionId).put("extended", 1).put("need_blocks", 1))
+                pages.add(page)
+            }
+
+            data class CursorRequest(val kind: String, val id: String, val cursor: String)
+            val cursors = LinkedHashSet<CursorRequest>()
+            for (page in pages.drop(1)) {
+                val body = page as? JSONObject ?: continue
+                val section = body.optJSONObject("section") ?: continue
+                val sectionId = section.optString("id").ifBlank { section.optString("section_id") }
+                val next = section.optString("next_from")
+                if (sectionId.isNotBlank() && next.isNotBlank()) cursors.add(CursorRequest("section", sectionId, next))
+                section.optJSONArray("blocks")?.let { blocks ->
+                    for (i in 0 until blocks.length()) {
+                        val block = blocks.optJSONObject(i) ?: continue
+                        val id = block.optString("id").ifBlank { block.optString("block_id") }
+                        val cursor = block.optString("next_from")
+                        if (id.isNotBlank() && cursor.isNotBlank()) cursors.add(CursorRequest("block", id, cursor))
+                    }
+                }
+            }
+            for (request in cursors) {
+                val page = if (request.kind == "section") {
+                    api("catalog.getSection", JSONObject().put("section_id", request.id)
+                        .put("start_from", request.cursor).put("extended", 1).put("need_blocks", 1))
+                } else {
+                    api("catalog.getBlockItems", JSONObject().put("block_id", request.id)
+                        .put("start_from", request.cursor).put("extended", 1))
+                }
+                pages.add(page)
+            }
+
+            val output = LinkedHashMap<String, VkTrack>()
+            pages.forEach { page ->
+                parseTracks(page).filter { matchesQuery(it, normalized) }.forEach { track ->
+                    output.putIfAbsent(track.ownerId + "_" + track.id, track)
+                }
+            }
+            output.values.toList()
+        }.getOrElse {
+            // Keep a compatibility fallback for VK sessions where catalog methods
+            // are unavailable; never leave search empty solely due to catalog errors.
+            val parameters = JSONObject().put("q", normalized).put("search_own", 0)
+                .put("auto_complete", 1).put("count", 100).put("offset", 0)
+            parseTracks(api("audio.search", parameters)).filter { matchesQuery(it, normalized) }
+        }
+    }
+
+    private fun matchesQuery(track: VkTrack, query: String): Boolean {
+        val normalized = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val text = (track.title + " " + track.artist).lowercase()
+        return normalized.isNotEmpty() && normalized.all { text.contains(it) }
     }
 
     suspend fun getMyTracks(offset: Int = 0, count: Int = 200): List<VkTrack> {
@@ -131,8 +212,11 @@ class VkMusicApi(private val webView: WebView) {
             append(track.ownerId).append('_').append(track.id)
             if (track.accessKey.isNotBlank()) append('_').append(track.accessKey)
         }
-        // Prefer the VK web-session API. The WebView reload endpoint is a fallback
-        // for stream URLs that are not returned by audio.getById.
+        // Mirror the Windows player: refresh the stream through the authenticated
+        // VK web player first, because audio.getById can return stale CDN URLs.
+        val reloaded = reloadAudio(track)
+        if (reloaded.isNotBlank()) return reloaded
+
         val result = runCatching {
             api("audio.getById", JSONObject().put("audios", audioId))
         }.getOrNull()
@@ -140,9 +224,6 @@ class VkMusicApi(private val webView: WebView) {
             it.id == track.id && it.ownerId == track.ownerId && it.streamUrl.startsWith("https://")
         }
         if (!resolved?.streamUrl.isNullOrBlank()) return resolved!!.streamUrl
-
-        val reloaded = reloadAudio(track)
-        if (reloaded.isNotBlank()) return reloaded
 
         return track.streamUrl.takeIf { it.startsWith("https://") }
             ?: error("VK не вернул прямую ссылку на аудиопоток для «${track.artist} — ${track.title}».")
