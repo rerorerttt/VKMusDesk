@@ -1656,7 +1656,8 @@ private fun VkMusicPanel(
     fun submitSearch(category: String = searchCategory) {
         keyboardController?.hide()
         if (query.isBlank()) return
-        selectedArtist = null
+        if (selectedArtist != null && !query.equals(selectedArtist, true)) selectedArtist = null
+        if (selectedArtist != null && query.equals(selectedArtist, true) && category in setOf("Треки", "Альбомы")) return
         if (category in setOf("Мои треки", "Мои альбомы", "Альбомы", "Плейлисты", "Исполнители"))
             onSearchCategory(query, category)
         else onSearch(query)
@@ -1753,8 +1754,10 @@ private fun VkMusicPanel(
                                 searchCategory = category
                                 if (query.isNotBlank()) {
                                     keyboardController?.hide()
-                                    selectedArtist = null
-                                    if (category == "Треки") onSearch(query) else onSearchCategory(query, category)
+                                    if (selectedArtist != null && !query.equals(selectedArtist, true)) selectedArtist = null
+                                    if (selectedArtist != null && query.equals(selectedArtist, true) && category in setOf("Треки", "Альбомы")) {
+                                        // Keep the artist-specific result set already loaded for this selection.
+                                    } else if (category == "Треки") onSearch(query) else onSearchCategory(query, category)
                                 }
                             }
                         ) {
