@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
         }
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
-            configureDesktopAuthWebView(this)
+            configureAuthWebView(this)
             webViewClient = createAuthWebViewClient(this)
         }
         vkApi = VkMusicApi(vkWebView)
@@ -368,9 +368,10 @@ class MainActivity : ComponentActivity() {
         return MediaItem.Builder().setUri(streamUrl).setMediaMetadata(metadata).build()
     }
 
-    private fun configureDesktopAuthWebView(webView: WebView) {
+    private fun configureAuthWebView(webView: WebView) {
         webView.settings.apply {
-            userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+            // Keep Android WebView's native mobile User-Agent. Forcing a Windows
+            // desktop UA breaks VK's phone/code confirmation and responsive forms.
             useWideViewPort = true
             loadWithOverviewMode = true
             javaScriptEnabled = true
@@ -382,7 +383,8 @@ class MainActivity : ComponentActivity() {
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
             allowContentAccess = true
-            allowFileAccess = true
+            allowFileAccess = false
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
         webView.isFocusable = true
         webView.isFocusableInTouchMode = true
@@ -422,46 +424,46 @@ class MainActivity : ComponentActivity() {
                 isUserGesture: Boolean,
                 resultMsg: android.os.Message?
             ): Boolean {
-                val parent = view ?: return false
                 val message = resultMsg ?: return false
-
-                // A target=_blank authentication page must be rendered as a real,
-                // attached WebView. Forwarding its URL to the parent loses popup
-                // document state and breaks phone/code verification forms.
                 val popup = WebView(this@MainActivity)
-                configureDesktopAuthWebView(popup)
-                popup.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
-                        val uri = request?.url ?: return false
-                        if (uri.scheme == "http" || uri.scheme == "https") return false
-                        openExternalWebUri(uri)
-                        return true
-                    }
-
-                    override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    }
-                }
+                configureAuthWebView(popup)
+                // A popup can itself redirect to the VK OAuth callback or open
+                // another page. Give it the same navigation and OAuth handling.
+                popup.webViewClient = createAuthWebViewClient(popup)
 
                 val popupDialog = android.app.Dialog(this@MainActivity)
-                popupDialog.setContentView(popup)
+                popupDialog.setContentView(
+                    popup,
+                    android.view.ViewGroup.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
                 popupDialog.setCancelable(true)
+                popupWebViews.add(popup)
+                popupDialogs[popup] = popupDialog
                 popupDialog.setOnDismissListener {
                     popupDialogs.remove(popup)
                     popupWebViews.remove(popup)
+                    (popup.parent as? android.view.ViewGroup)?.removeView(popup)
                     runCatching { popup.stopLoading(); popup.destroy() }
                 }
-                popupWebViews.add(popup)
-                popupDialogs[popup] = popupDialog
 
-                val transport = message.obj as? WebView.WebViewTransport ?: run {
+                val transport = message.obj as? WebView.WebViewTransport
+                if (transport == null) {
                     popupDialog.dismiss()
+                    popupDialogs.remove(popup)
+                    popupWebViews.remove(popup)
+                    runCatching { popup.destroy() }
                     return false
                 }
                 transport.webView = popup
 
-                popupDialog.window?.setBackgroundDrawableResource(android.R.color.white)
+                // Show and size the real popup before releasing the WebView
+                // transport. This prevents zero-sized/never-attached popup pages.
                 popupDialog.show()
                 popupDialog.window?.apply {
+                    setBackgroundDrawableResource(android.R.color.white)
                     setLayout(
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -470,13 +472,18 @@ class MainActivity : ComponentActivity() {
                     decorView.isFocusableInTouchMode = true
                     decorView.requestFocus()
                 }
+                popup.requestFocus()
                 message.sendToTarget()
                 return true
             }
 
             override fun onCloseWindow(window: WebView?) {
-                window?.let { popup ->
-                    popupDialogs.remove(popup)?.dismiss()
+                val popup = window ?: return
+                val dialog = popupDialogs[popup]
+                if (dialog?.isShowing == true) {
+                    dialog.dismiss()
+                } else {
+                    popupDialogs.remove(popup)
                     popupWebViews.remove(popup)
                     (popup.parent as? android.view.ViewGroup)?.removeView(popup)
                     runCatching { popup.stopLoading(); popup.destroy() }
@@ -508,11 +515,15 @@ class MainActivity : ComponentActivity() {
         if (uri.host != "oauth.vk.com" || uri.path != "/blank.html") return false
         val fragment = uri.fragment.orEmpty()
         if (fragment.isBlank()) return false
-        val params = Uri.parse("https://local.invalid/?$fragment")
-        val token = params.getQueryParameter("access_token")
-        val error = params.getQueryParameter("error")
+        // VK normally returns an implicit-flow token in the URL fragment.
+        // Some intermediate pages/providers expose error details in the query.
+        val parameterSources = listOfNotNull(uri.encodedFragment, uri.encodedQuery)
+            .map { Uri.parse("https://local.invalid/?$it") }
+        val token = parameterSources.firstNotNullOfOrNull { it.getQueryParameter("access_token") }
+        val error = parameterSources.firstNotNullOfOrNull { it.getQueryParameter("error") }
+        val errorDescription = parameterSources.firstNotNullOfOrNull { it.getQueryParameter("error_description") }
         if (token.isNullOrBlank() || !token.startsWith("vk1")) {
-            vkError = error ?: params.getQueryParameter("error_description")
+            vkError = errorDescription ?: error
                 ?: "ВКонтакте не завершил авторизацию. Повторите вход."
             vkAuthOpen = false
             return true
