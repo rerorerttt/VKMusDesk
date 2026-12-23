@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -1847,48 +1848,44 @@ private fun VkMusicPanel(
                     }
                 }
             } else {
-                if (openedPlaylist != null) {
-                    ArtworkImage(url = openedPlaylist.coverUrl, modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                    Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                    if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
-                    val playlistOwned = currentUserId.isNotBlank() && openedPlaylist.ownerId == currentUserId
-                    val playlistSaved = playlistOwned ||
-                        savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { tracks.firstOrNull()?.let(onPlay) },
-                            enabled = tracks.isNotEmpty() && !loading,
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести альбом",
-                                tint = Color.White, modifier = Modifier.size(34.dp))
-                        }
-                        IconButton(
-                            onClick = { onTogglePlaylist(openedPlaylist) },
-                            enabled = !loading
-                        ) {
-                            Icon(
-                                if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = when {
-                                    playlistSaved -> "Удалить из библиотеки"
-                                    else -> "Сохранить в библиотеку"
-                                },
-                                tint = if (playlistSaved) Color(0xFFFF6B7A) else Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    state = rememberLazyListState()
+                ) {
+                    if (openedPlaylist != null) {
+                        item(key = "opened-playlist-header") {
+                            ArtworkImage(url = openedPlaylist.coverUrl,
+                                modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp),
+                                contentScale = ContentScale.Fit)
+                            Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 8.dp))
+                            if (openedPlaylist.artist.isNotBlank())
+                                Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
+                            val playlistOwned = currentUserId.isNotBlank() && openedPlaylist.ownerId == currentUserId
+                            val playlistSaved = playlistOwned ||
+                                savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { tracks.firstOrNull()?.let(onPlay) },
+                                    enabled = tracks.isNotEmpty() && !loading, modifier = Modifier.size(52.dp)) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести альбом",
+                                        tint = Color.White, modifier = Modifier.size(34.dp))
+                                }
+                                IconButton(onClick = { onTogglePlaylist(openedPlaylist) }, enabled = !loading) {
+                                    Icon(if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                        contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                        tint = if (playlistSaved) Color(0xFFFF6B7A) else Color.White,
+                                        modifier = Modifier.size(28.dp))
+                                }
+                            }
+                            Divider(color = Color(0xFF292C33))
                         }
                     }
-                }
-                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(tracks) { _, track ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    items(tracks, key = { "${it.ownerId}:${it.id}" }) { track ->
+                        Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                             ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
