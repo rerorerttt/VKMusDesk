@@ -316,7 +316,16 @@ class VkMusicApi(private val webView: WebView) {
     // Load the first page immediately. Fetching up to 10,000 tracks serially
     // blocked the library screen and delayed first paint; pagination is handled
     // separately so the list stays responsive.
-    suspend fun getAllMyTracks(): List<VkTrack> = getMyTracks(0, 200)
+    suspend fun getAllMyTracks(): List<VkTrack> {
+        val output = LinkedHashMap<String, VkTrack>()
+        val pageSize = 200
+        repeat(500) { page ->
+            val batch = getMyTracks(page * pageSize, pageSize)
+            batch.forEach { output.putIfAbsent("${it.ownerId}_${it.id}", it) }
+            if (batch.size < pageSize) return output.values.toList()
+        }
+        error("Проверка библиотеки VK остановлена: превышен безопасный предел в 100 000 треков.")
+    }
 
     suspend fun getMyPlaylists(offset: Int = 0, count: Int = 200, filters: String = ""): List<VkPlaylist> {
         val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
