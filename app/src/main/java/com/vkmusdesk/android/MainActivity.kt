@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.core.graphics.drawable.toBitmap
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -1709,11 +1711,27 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             val background = dominantColor
-            Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(background, background.copy(red = (background.red * 0.72f).coerceIn(0f, 1f),
-                    green = (background.green * 0.72f).coerceIn(0f, 1f),
-                    blue = (background.blue * 0.72f).coerceIn(0f, 1f))))
-            )) {
+            Box(Modifier.fillMaxSize()
+                .pointerInput(showPlayer) {
+                    var dragDistance = 0f
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, amount -> dragDistance += amount },
+                        onDragEnd = {
+                            if (dragDistance > 90f) {
+                                showPlayer = false
+                                onNavigate("Overview")
+                            }
+                            dragDistance = 0f
+                        },
+                        onDragCancel = { dragDistance = 0f }
+                    )
+                }
+                .background(
+                    Brush.verticalGradient(listOf(background, background.copy(red = (background.red * 0.72f).coerceIn(0f, 1f),
+                        green = (background.green * 0.72f).coerceIn(0f, 1f),
+                        blue = (background.blue * 0.72f).coerceIn(0f, 1f))))
+                )
+            ) {
                 Column(
                     Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp),
                     verticalArrangement = Arrangement.SpaceBetween
@@ -1818,7 +1836,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { onNavigate("Обзор") }) { Icon(Icons.Default.Explore, contentDescription = "Обзор", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = { showPlayer = false; onNavigate("Overview") }) { Icon(Icons.Default.Explore, contentDescription = "Обзор", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                         IconButton(onClick = { onNavigate("Журнал") }) { Icon(Icons.Default.MenuBook, contentDescription = "Журнал", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                         IconButton(onClick = { showInfo = true }) { Icon(Icons.Default.Info, contentDescription = "Информация", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                         IconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, contentDescription = "Очередь", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
@@ -1904,7 +1922,14 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         2 -> Icons.Default.LibraryMusic
                         else -> Icons.Default.Search
                     }
-                    Column(Modifier.weight(1f).clickable { onNavigate(if (label == "Библиотека") "Library" else if (label == "Поиск") "Search" else if (label == "Журнал") "History" else label) }.padding(vertical = 5.dp),
+                    Column(Modifier.weight(1f).clickable {
+                        when (label) {
+                            "Обзор" -> if (controller != null && controller.mediaItemCount > 0) showPlayer = true else onNavigate("Overview")
+                            "Библиотека" -> onNavigate("Library")
+                            "Поиск" -> onNavigate("Search")
+                            "Журнал" -> onNavigate("History")
+                        }
+                    }.padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
                         Text(label, color = Color(0xFFBDBDBD), fontSize = 10.sp, maxLines = 1)
