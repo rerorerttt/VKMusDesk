@@ -63,7 +63,9 @@ val copyQobuzFonts by tasks.registering(Copy::class) {
         include("qobuz_sans_regular.ttf", "qobuz_sans_medium.ttf", "qobuz_sans_bold.ttf",
             "qobuz_sans_light.ttf", "qobuz_sans_semi_bold.ttf", "qobuz_sans_ultra_bold.ttf",
             "qobuz_sans_regular_italic.ttf", "qobuz_sans_medium_italic.ttf",
-            "qobuz_sans_bold_italic.ttf", "qobuz_sans_semi_bold_italic.ttf")
+            "qobuz_sans_bold_italic.ttf", "qobuz_sans_semi_bold_italic.ttf",
+            "qobuz_sans_light_italic.ttf", "qobuz_sans_ultra_bold_italic.ttf",
+            "playfair_display_regular.ttf", "playfair_display_bold.ttf", "playfair_display_italic.ttf")
         rename { it.lowercase() }
     }
     into(layout.buildDirectory.dir("generated/qobuz-font-res/font"))
