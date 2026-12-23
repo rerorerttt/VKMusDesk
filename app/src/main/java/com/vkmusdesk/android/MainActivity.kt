@@ -1494,7 +1494,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var favorite by remember { mutableStateOf(false) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
-    var hiResAudio by remember { mutableStateOf(false) }
+    var isSeeking by remember { mutableStateOf(false) }
     var dominantColor by remember { mutableStateOf(Color(0xFF292929)) }
     val context = LocalContext.current
 
@@ -1502,8 +1502,9 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
         while (true) {
             if (controller != null) {
                 duration = controller.duration.coerceAtLeast(0L)
-                position = controller.currentPosition.coerceAtLeast(0L)
+                if (!isSeeking) position = controller.currentPosition.coerceAtLeast(0L)
                 isPlaying = controller.isPlaying
+                repeatMode = controller.repeatMode
                 title = controller.mediaMetadata.title?.toString().orEmpty()
                 artist = controller.mediaMetadata.artist?.toString().orEmpty()
                 album = controller.mediaMetadata.albumTitle?.toString().orEmpty()
@@ -1514,7 +1515,6 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                 audioInfo = if (audioFormat == null) "" else {
                     val mime = audioFormat.sampleMimeType.orEmpty()
                     val lossless = mime in setOf("audio/flac", "audio/alac", "audio/raw", "audio/true-hd", "audio/vnd.dts.hd")
-                    hiResAudio = lossless && audioFormat.sampleRate > 48_000
                     val codec = when (mime) {
                         "audio/flac" -> "FLAC"
                         "audio/mpeg" -> "MP3"
@@ -1599,13 +1599,6 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                                         Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (hiResAudio) {
-                                            Surface(color = Color(0xFFFFD86B), shape = RoundedCornerShape(4.dp)) {
-                                                Text("Hi-Res", Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
-                                                    color = Color(0xFF241D0C), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                            Spacer(Modifier.width(9.dp))
-                                        }
                                         Text(audioInfo, color = Color.White, fontSize = 13.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
@@ -1632,8 +1625,8 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         }
                         Slider(
                             value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
-                            onValueChange = { position = it.toLong() },
-                            onValueChangeFinished = { controller?.seekTo(position) },
+                            onValueChange = { isSeeking = true; position = it.toLong() },
+                            onValueChangeFinished = { controller?.seekTo(position); isSeeking = false },
                             valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
                             modifier = Modifier.fillMaxWidth().height(22.dp),
                             colors = androidx.compose.material3.SliderDefaults.colors(
