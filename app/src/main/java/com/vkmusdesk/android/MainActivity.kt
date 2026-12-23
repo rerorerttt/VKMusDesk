@@ -2464,7 +2464,7 @@ private fun PersistentPlayerBar(
                         onDragEnd = {
                             if (dragDistance > 90f) {
                                 showPlayer = false
-                                onNavigate("Overview")
+                                onNavigate("Library")
                             }
                             dragDistance = 0f
                         },
@@ -2586,7 +2586,7 @@ private fun PersistentPlayerBar(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { showPlayer = false; onNavigate("Overview") }) { Icon(Icons.Default.Explore, contentDescription = "Обзор", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = { showPlayer = false; onNavigate("Library") }) { Icon(Icons.Default.LibraryMusic, contentDescription = "Моя музыка", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                         IconButton(onClick = { onNavigate("Журнал") }) { Icon(Icons.Default.MenuBook, contentDescription = "Журнал", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                         IconButton(onClick = { showInfo = true }) { Icon(Icons.Default.Info, contentDescription = "Информация", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
                         IconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, contentDescription = "Очередь", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
