@@ -671,7 +671,7 @@ class MainActivity : ComponentActivity() {
         vkSearchTracks.clear()
         vkSearchPlaylists.clear()
         vkSearchArtists.clear()
-        lifecycleScope.launch {
+        vkCategorySearchJob = lifecycleScope.launch {
             try {
                 val (artistTracks, albums) = coroutineScope {
                     val trackRequest = async {
