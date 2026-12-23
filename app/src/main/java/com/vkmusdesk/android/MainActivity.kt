@@ -49,7 +49,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.core.graphics.drawable.toBitmap
+import coil.Coil
 import coil.ImageLoader
+import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import coil.request.CachePolicy
 import okhttp3.Headers
@@ -120,6 +123,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,6 +195,9 @@ class MainActivity : ComponentActivity() {
     private var vkShowingCollection = false
     private var vkOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
     private var vkQueueJob: Job? = null
+    private var vkMyTracksNextOffset = 0
+    private var vkMyTracksHasMore = true
+    private var vkMyTracksPageLoading = false
     private var activeVkTrack: VkTrack? = null
     private var vkRetryingAfterError = false
     private val yandexTracks = mutableStateListOf<YandexTrack>()
@@ -201,6 +208,17 @@ class MainActivity : ComponentActivity() {
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // One process-wide image pipeline: bounded memory LRU, no image writes to disk.
+        Coil.setImageLoader(
+            ImageLoader.Builder(applicationContext)
+                .memoryCache {
+                    MemoryCache.Builder()
+                        .maxSizePercent(applicationContext, 0.10)
+                        .build()
+                }
+                .diskCache(null)
+                .build()
+        )
         tokenStore = SecureTokenStore(this)
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
         webFilePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -355,6 +373,7 @@ class MainActivity : ComponentActivity() {
                 onToggleVkPlaylist = { toggleVkPlaylist(it) },
                 vkOpenedPlaylist = vkOpenedPlaylist,
                 onLoadVkMyTracks = { loadVkMyTracks() },
+                onLoadMoreVkTracks = { loadMoreVkMyTracks() },
                 onLoadVkPlaylists = { loadVkPlaylists() },
                 onOpenVkPlaylist = { openVkPlaylist(it) },
                 onBackVkPlaylist = { vkOpenedPlaylist = null }
@@ -458,15 +477,65 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 vkUserId = vkApi.userId()
-                val tracks = vkApi.loadMissingTrackCovers(vkApi.getAllMyTracks())
+                vkMyTracksNextOffset = 0
+                vkMyTracksHasMore = true
+                vkMyTracksPageLoading = false
+                val tracks = vkApi.getMyTracks(offset = 0, count = 200)
                 vkTracks.clear()
                 vkTracks.addAll(tracks)
                 vkSavedTracks.clear()
                 vkSavedTracks.addAll(tracks)
+                vkMyTracksNextOffset = tracks.size
+                vkMyTracksHasMore = tracks.size == 200
+                hydrateVkCoversInBackground(tracks, vkTracks)
                 if (tracks.isEmpty()) vkError = "В вашей музыкальной библиотеке VK нет треков."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось загрузить музыку VK."
             } finally { vkLoading = false }
+        }
+    }
+
+    private fun loadMoreVkMyTracks() {
+        if (!vkConnected || !vkShowingMyTracks || !vkMyTracksHasMore || vkMyTracksPageLoading) return
+        vkMyTracksPageLoading = true
+        lifecycleScope.launch {
+            try {
+                val offset = vkMyTracksNextOffset
+                val page = vkApi.getMyTracks(offset = offset, count = 200)
+                if (page.isEmpty()) {
+                    vkMyTracksHasMore = false
+                    return@launch
+                }
+                val known = vkTracks.asSequence().map { "${it.ownerId}:${it.id}" }.toHashSet()
+                val unique = page.filter { "${it.ownerId}:${it.id}" !in known }
+                vkTracks.addAll(unique)
+                vkSavedTracks.addAll(unique)
+                vkMyTracksNextOffset = offset + page.size
+                vkMyTracksHasMore = page.size == 200
+                hydrateVkCoversInBackground(unique, vkTracks)
+            } catch (error: Exception) {
+                if (error !is kotlinx.coroutines.CancellationException)
+                    vkError = error.message ?: "Не удалось загрузить следующую страницу треков VK."
+            } finally {
+                vkMyTracksPageLoading = false
+            }
+        }
+    }
+
+    private fun hydrateVkCoversInBackground(tracks: List<VkTrack>, destination: MutableList<VkTrack>) {
+        val missing = tracks.filter { it.coverUrl.isBlank() }
+        if (missing.isEmpty()) return
+        lifecycleScope.launch {
+            val resolved = runCatching { vkApi.loadMissingTrackCovers(missing) }.getOrNull() ?: return@launch
+            val byKey = resolved.asSequence()
+                .filter { it.coverUrl.isNotBlank() }
+                .associateBy { "${it.ownerId}:${it.id}" }
+            for (index in destination.indices) {
+                val current = destination[index]
+                if (current.coverUrl.isNotBlank()) continue
+                val cover = byKey["${current.ownerId}:${current.id}"]?.coverUrl.orEmpty()
+                if (cover.isNotBlank()) destination[index] = current.copy(coverUrl = cover)
+            }
         }
     }
 
@@ -482,7 +551,7 @@ class MainActivity : ComponentActivity() {
                 vkUserId = vkApi.userId()
                 val (playlists, savedTracks) = coroutineScope {
                     val playlistRequest = async { vkApi.getMyPlaylists() }
-                    val trackRequest = async { vkApi.loadMissingTrackCovers(vkApi.getAllMyTracks()) }
+                    val trackRequest = async { vkApi.getMyTracks(offset = 0, count = 200) }
                     playlistRequest.await() to trackRequest.await()
                 }
                 vkPlaylists.clear()
@@ -491,6 +560,7 @@ class MainActivity : ComponentActivity() {
                 vkSavedPlaylists.addAll(playlists)
                 vkSavedTracks.clear()
                 vkSavedTracks.addAll(savedTracks)
+                hydrateVkCoversInBackground(savedTracks, vkSavedTracks)
                 if (playlists.isEmpty()) vkError = "VK не вернул альбомы и плейлисты."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось загрузить альбомы и плейлисты VK."
@@ -505,11 +575,13 @@ class MainActivity : ComponentActivity() {
         vkSearchOpenedPlaylist = playlist
         lifecycleScope.launch {
             try {
-                val loaded = vkApi.loadMissingTrackCovers(vkApi.getPlaylistTracks(playlist))
+                val loaded = vkApi.getPlaylistTracks(playlist)
                 val cover = playlist.coverUrl.ifBlank { loaded.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty() }
                 vkSearchOpenedPlaylist = playlist.copy(coverUrl = cover)
                 vkSearchAlbumTracks.clear()
-                vkSearchAlbumTracks.addAll(loaded.map { if (it.coverUrl.isBlank()) it.copy(coverUrl = cover) else it })
+                val displayed = loaded.map { if (it.coverUrl.isBlank()) it.copy(coverUrl = cover) else it }
+                vkSearchAlbumTracks.addAll(displayed)
+                hydrateVkCoversInBackground(loaded, vkSearchAlbumTracks)
                 if (loaded.isEmpty()) vkError = "В этом альбоме или плейлисте нет доступных треков."
             } catch (error: Exception) { vkError = error.message ?: "Не удалось открыть результат поиска VK." }
             finally { vkLoading = false }
@@ -523,7 +595,7 @@ class MainActivity : ComponentActivity() {
         vkError = ""
         lifecycleScope.launch {
             try {
-                val loadedTracks = vkApi.loadMissingTrackCovers(vkApi.getPlaylistTracks(playlist))
+                val loadedTracks = vkApi.getPlaylistTracks(playlist)
                 val resolvedCover = playlist.coverUrl.ifBlank {
                     loadedTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
                 }
@@ -534,6 +606,7 @@ class MainActivity : ComponentActivity() {
                 vkTracks.clear()
                 vkTracks.addAll(tracks)
                 vkOpenedPlaylist = openedItem
+                hydrateVkCoversInBackground(loadedTracks, vkTracks)
                 if (tracks.isEmpty()) vkError = "В этом плейлисте нет доступных треков."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось открыть плейлист VK."
@@ -563,10 +636,11 @@ class MainActivity : ComponentActivity() {
         vkSearchJob = lifecycleScope.launch {
             try {
                 // First paint is driven by one short first-page request only.
-                val results = vkApi.loadMissingTrackCovers(vkApi.searchTracks(normalized).take(500))
+                val results = vkApi.searchTracks(normalized).take(500)
                 if (generation != vkSearchGeneration) return@launch
                 vkSearchTracks.clear()
                 vkSearchTracks.addAll(results)
+                hydrateVkCoversInBackground(results, vkSearchTracks)
                 if (results.isEmpty()) vkError = "Треки не найдены. Откройте другие категории для поиска альбомов и плейлистов."
             } catch (error: Exception) {
                 if (error !is kotlinx.coroutines.CancellationException && generation == vkSearchGeneration)
@@ -585,11 +659,12 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val (artistTracks, albums) = coroutineScope {
-                    val trackRequest = async { vkApi.loadMissingTrackCovers(vkApi.searchTracks(artist.name).filter { it.artist.contains(artist.name, true) }) }
+                    val trackRequest = async { vkApi.searchTracks(artist.name).filter { it.artist.contains(artist.name, true) } }
                     val albumRequest = async { vkApi.getAlbumsByArtist(artist) }
                     trackRequest.await() to albumRequest.await()
                 }
                 vkSearchTracks.addAll(artistTracks); vkSearchPlaylists.addAll(albums)
+                hydrateVkCoversInBackground(artistTracks, vkSearchTracks)
                 if (artistTracks.isEmpty() && albums.isEmpty()) vkError = "Для исполнителя не найдены треки или альбомы."
             } catch (error: Exception) { vkError = error.message ?: "Не удалось загрузить каталог исполнителя." }
             finally { vkLoading = false }
@@ -615,9 +690,10 @@ class MainActivity : ComponentActivity() {
                         if (generation == vkCategoryGeneration) { vkSearchArtists.clear(); vkSearchArtists.addAll(results); if (results.isEmpty()) vkError = "Исполнители не найдены." }
                     }
                     "Мои треки" -> {
-                        val results = vkApi.loadMissingTrackCovers(vkApi.searchTracks(normalized, ownOnly = true).take(500))
+                        val results = vkApi.searchTracks(normalized, ownOnly = true).take(500)
                         if (generation == vkCategoryGeneration) {
                             vkSearchTracks.clear(); vkSearchTracks.addAll(results)
+                            hydrateVkCoversInBackground(results, vkSearchTracks)
                             if (results.isEmpty()) vkError = "В моих треках совпадений нет."
                         }
                     }
@@ -1361,6 +1437,7 @@ private fun MusDeskApp(
     onToggleVkPlaylist: (VkPlaylist) -> Unit,
     vkOpenedPlaylist: VkPlaylist?,
     onLoadVkMyTracks: () -> Unit,
+    onLoadMoreVkTracks: () -> Unit,
     onLoadVkPlaylists: () -> Unit,
     onOpenVkPlaylist: (VkPlaylist) -> Unit,
     onBackVkPlaylist: () -> Unit
@@ -1530,6 +1607,7 @@ private fun MusDeskApp(
                                     onTogglePlaylist = onToggleVkPlaylist,
                                     openedPlaylist = vkOpenedPlaylist,
                                     onLoadMyTracks = onLoadVkMyTracks,
+                                    onLoadMoreTracks = onLoadMoreVkTracks,
                                     onLoadPlaylists = onLoadVkPlaylists,
                                     onOpenPlaylist = onOpenVkPlaylist,
                                     onBackPlaylist = onBackVkPlaylist,
@@ -1590,7 +1668,7 @@ private fun ArtworkImage(
                     .build()
             )
             .memoryCachePolicy(CachePolicy.ENABLED)
-            .diskCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.DISABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .crossfade(false)
             .build()
@@ -1639,6 +1717,7 @@ private fun VkMusicPanel(
     onTogglePlaylist: (VkPlaylist) -> Unit,
     openedPlaylist: VkPlaylist?,
     onLoadMyTracks: () -> Unit,
+    onLoadMoreTracks: () -> Unit,
     onLoadPlaylists: () -> Unit,
     onOpenPlaylist: (VkPlaylist) -> Unit,
     onBackPlaylist: () -> Unit,
@@ -1652,6 +1731,16 @@ private fun VkMusicPanel(
     var selectedArtist by remember { mutableStateOf<String?>(null) }
     var collectionGrid by remember { mutableStateOf(true) }
     var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
+    val trackListState = rememberLazyListState()
+    LaunchedEffect(section, openedPlaylist) {
+        snapshotFlow {
+            (trackListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) to tracks.size
+        }.collect { (lastVisible, total) ->
+            if (section == "Моя музыка" && openedPlaylist == null && total > 0 && lastVisible >= total - 12) {
+                onLoadMoreTracks()
+            }
+        }
+    }
     fun submitSearch(category: String = searchCategory) {
         keyboardController?.hide()
         if (query.isBlank()) return
@@ -1795,7 +1884,7 @@ private fun VkMusicPanel(
                             }
                         }
                     }
-                    items(searchAlbumTracks, key = { "${it.ownerId}:${it.id}" }) { track ->
+                    items(searchAlbumTracks, key = { "${it.ownerId}:${it.id}" }, contentType = { "track" }) { track ->
                         Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
@@ -1812,7 +1901,7 @@ private fun VkMusicPanel(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
-                    items(visible, key = { "${it.ownerId}:${it.id}" }) { playlist ->
+                    items(visible, key = { "${it.ownerId}:${it.id}" }, contentType = { "collection" }) { playlist ->
                         Column(Modifier.fillMaxWidth().clickable { onOpenSearchPlaylist(playlist) }) {
                             Box {
                                 ArtworkImage(url = playlist.coverUrl,
@@ -1830,7 +1919,7 @@ private fun VkMusicPanel(
                 }
             } else if (section == "Поиск" && searchCategory == "Исполнители") {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(searchArtists, key = { it.id }) { artist ->
+                    items(searchArtists, key = { it.id }, contentType = { "artist" }) { artist ->
                         val artistName = artist.name
                         Row(Modifier.fillMaxWidth().clickable { selectedArtist = artistName; query = artistName; onSelectSearchArtist(artist); searchCategory = "Треки" }
                             .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1852,7 +1941,7 @@ private fun VkMusicPanel(
                     }
                 }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(visibleTracks, key = { "${it.ownerId}:${it.id}" }) { track ->
+                    items(visibleTracks, key = { "${it.ownerId}:${it.id}" }, contentType = { "track" }) { track ->
                         Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
@@ -1872,7 +1961,7 @@ private fun VkMusicPanel(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(visible, key = { "${it.ownerId}:${it.id}" }) { playlist ->
+                    items(visible, key = { "${it.ownerId}:${it.id}" }, contentType = { "collection" }) { playlist ->
                         Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
                             Box {
                                 ArtworkImage(url = playlist.coverUrl,
@@ -1893,7 +1982,7 @@ private fun VkMusicPanel(
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
-                    state = rememberLazyListState()
+                    state = trackListState
                 ) {
                     if (openedPlaylist != null) {
                         item(key = "opened-playlist-header") {
@@ -1925,7 +2014,7 @@ private fun VkMusicPanel(
                             Divider(color = Color(0xFF292C33))
                         }
                     }
-                    items(tracks, key = { "${it.ownerId}:${it.id}" }) { track ->
+                    items(tracks, key = { "${it.ownerId}:${it.id}" }, contentType = { "track" }) { track ->
                         Row(Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             ArtworkImage(url = track.coverUrl, modifier = Modifier.size(50.dp), contentScale = ContentScale.Crop)
@@ -2290,7 +2379,7 @@ private fun PersistentPlayerBar(
     LaunchedEffect(artworkUri) {
         val uri = artworkUri ?: return@LaunchedEffect
         val request = ImageRequest.Builder(context).data(uri).allowHardware(false).build()
-        val result = runCatching { ImageLoader(context).execute(request) }.getOrNull()
+        val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
         if (result is SuccessResult) {
             val bitmap = result.drawable.toBitmap()
             val palette = Palette.from(bitmap).generate()
