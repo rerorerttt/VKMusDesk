@@ -120,6 +120,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -213,7 +214,7 @@ class MainActivity : ComponentActivity() {
             ImageLoader.Builder(applicationContext)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(0.10)
+                        .maxSizePercent(0.15)
                         .build()
                 }
                 .diskCache(null)
@@ -530,11 +531,16 @@ class MainActivity : ComponentActivity() {
             val byKey = resolved.asSequence()
                 .filter { it.coverUrl.isNotBlank() }
                 .associateBy { "${it.ownerId}:${it.id}" }
-            for (index in destination.indices) {
-                val current = destination[index]
-                if (current.coverUrl.isNotBlank()) continue
-                val cover = byKey["${current.ownerId}:${current.id}"]?.coverUrl.orEmpty()
-                if (cover.isNotBlank()) destination[index] = current.copy(coverUrl = cover)
+            // Apply all cover updates as one Compose snapshot. Updating the
+            // mutable list item-by-item was invalidating the track list repeatedly
+            // while the user was scrolling.
+            Snapshot.withMutableSnapshot {
+                for (index in destination.indices) {
+                    val current = destination[index]
+                    if (current.coverUrl.isNotBlank()) continue
+                    val cover = byKey["${current.ownerId}:${current.id}"]?.coverUrl.orEmpty()
+                    if (cover.isNotBlank()) destination[index] = current.copy(coverUrl = cover)
+                }
             }
         }
     }
@@ -679,7 +685,10 @@ class MainActivity : ComponentActivity() {
         vkSearchOpenedPlaylist = null
         vkCategorySearchJob?.cancel()
         val generation = ++vkCategoryGeneration
+        vkSearchTracks.clear()
+        vkSearchArtists.clear()
         vkSearchPlaylists.clear()
+        vkSearchAlbumTracks.clear()
         vkCategorySearchJob = lifecycleScope.launch {
             vkLoading = true
             vkError = ""
@@ -690,15 +699,15 @@ class MainActivity : ComponentActivity() {
                         if (generation == vkCategoryGeneration) { vkSearchArtists.clear(); vkSearchArtists.addAll(results); if (results.isEmpty()) vkError = "Исполнители не найдены." }
                     }
                     "Мои треки" -> {
-                        val results = vkApi.searchTracks(normalized, ownOnly = true).take(500)
+                        val results = vkApi.searchMyTracks(normalized, count = 1000)
                         if (generation == vkCategoryGeneration) {
                             vkSearchTracks.clear(); vkSearchTracks.addAll(results)
                             hydrateVkCoversInBackground(results, vkSearchTracks)
-                            if (results.isEmpty()) vkError = "В моих треках совпадений нет."
+                            if (results.isEmpty()) vkError = "В моей музыкальной библиотеке совпадений нет."
                         }
                     }
                     "Мои альбомы" -> {
-                        val results = vkSavedPlaylists.filter { (it.title + " " + it.artist).contains(normalized, true) }
+                        val results = vkApi.searchMyPlaylistsAndAlbums(normalized)
                         if (generation == vkCategoryGeneration) {
                             vkSearchPlaylists.clear(); vkSearchPlaylists.addAll(results)
                             if (results.isEmpty()) vkError = "В моей библиотеке альбомов и плейлистов совпадений нет."
@@ -1747,8 +1756,10 @@ private fun VkMusicPanel(
             onSearchCategory(query, category)
         else onSearch(query)
     }
-    LaunchedEffect(connected, initialSearch) {
-        if (connected) onLoadPlaylists()
+    LaunchedEffect(connected, initialSearch, section) {
+        // Do not preload the entire collection while the user is in Search.
+        // This was competing with search and cover requests on the UI thread/network.
+        if (connected && section == "Коллекция") onLoadPlaylists()
     }
     Column(Modifier.fillMaxWidth()) {
         if (!connected) {
@@ -1782,6 +1793,7 @@ private fun VkMusicPanel(
             }
         }
         if (connected) {
+            if (section != "Поиск") {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1810,17 +1822,24 @@ private fun VkMusicPanel(
                     ) { Text(tab, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp) }
                 }
             }
+            }
             if (section == "Поиск") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.OutlinedTextField(
                         value = query, onValueChange = { query = it },
-                        modifier = Modifier.weight(1f), singleLine = true,
+                        modifier = Modifier.weight(1f).heightIn(max = 54.dp),
+                        singleLine = true,
+                        placeholder = { Text("Поиск музыки", color = Color(0xFF8C8C8C)) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Поиск", tint = Color(0xFFBDBDBD)) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                Text("×", color = Color(0xFFBDBDBD), fontSize = 22.sp,
+                                    modifier = Modifier.clickable { query = "" }.padding(horizontal = 10.dp))
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-                        label = { Text("Трек, альбом, плейлист или артист") }
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() })
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = { submitSearch() }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
                 }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 4.dp),
