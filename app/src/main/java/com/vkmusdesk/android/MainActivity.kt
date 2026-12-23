@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
     private var vkOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
     private var vkQueueJob: Job? = null
     private var activeVkTrack: VkTrack? = null
+    private val vkPlaybackTracks = mutableMapOf<String, VkTrack>()
     private var vkRetryingAfterError = false
     private val yandexTracks = mutableStateListOf<YandexTrack>()
     private val yandexSavedTracks = mutableStateListOf<YandexTrack>()
@@ -402,7 +403,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val mediaId = mediaItem?.mediaId.orEmpty()
-                        val nextTrack = vkTracks.firstOrNull {
+                        val nextTrack = vkPlaybackTracks[mediaId] ?: vkTracks.firstOrNull {
                             "${it.ownerId}_${it.id}" == mediaId
                         }
                         if (nextTrack != null) {
@@ -734,6 +735,9 @@ class MainActivity : ComponentActivity() {
             try {
                 activeVkTrack = track
                 vkRetryingAfterError = false
+                queue.take(31).forEach { queued ->
+                    vkPlaybackTracks["${queued.ownerId}_${queued.id}"] = queued
+                }
                 val stream = vkApi.resolve(track)
                 player.setMediaItem(createVkMediaItem(track, stream))
                 player.prepare()
@@ -741,6 +745,7 @@ class MainActivity : ComponentActivity() {
                 vkLoading = false
                 for (nextTrack in queue.drop(1).take(30)) {
                     val nextStream = vkApi.resolve(nextTrack)
+                    vkPlaybackTracks["${nextTrack.ownerId}_${nextTrack.id}"] = nextTrack
                     player.addMediaItem(createVkMediaItem(nextTrack, nextStream))
                 }
             } catch (error: Exception) {
