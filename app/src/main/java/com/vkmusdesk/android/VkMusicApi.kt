@@ -263,6 +263,15 @@ class VkMusicApi(private val webView: WebView) {
         return parseTracks(api("audio.get", parameters))
     }
 
+    suspend fun getMyTrackById(audioId: String): VkTrack? {
+        val ownerId = userId()
+        val result = api("audio.get", JSONObject()
+            .put("owner_id", ownerId.toLong())
+            .put("audio_ids", audioId)
+            .put("count", 1))
+        return parseTracks(result).firstOrNull { it.id == audioId && it.ownerId == ownerId }
+    }
+
     // Load the first page immediately. Fetching up to 10,000 tracks serially
     // blocked the library screen and delayed first paint; pagination is handled
     // separately so the list stays responsive.
