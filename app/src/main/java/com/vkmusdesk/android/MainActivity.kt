@@ -800,6 +800,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun playYandexTrack(track: YandexTrack) {
+        activeVkTrack = null
         val api = yandexApi
         val player = mediaController
         if (api == null || player == null) {
@@ -849,6 +850,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun playLocalTrack(index: Int) {
+        activeVkTrack = null
         val player = mediaController ?: run { pendingPlayIndex = index; return }
         if (index !in localTracks.indices) return
         val items = localTracks.map { track ->
