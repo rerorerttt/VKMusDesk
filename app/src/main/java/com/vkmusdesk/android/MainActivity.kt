@@ -1321,7 +1321,6 @@ private fun MusDeskApp(
         Font(R.font.qobuz_sans_bold_italic, FontWeight.Bold, FontStyle.Italic),
         Font(R.font.qobuz_sans_ultra_bold_italic, FontWeight.ExtraBold, FontStyle.Italic)
     )
-    val qobuzEditorial = FontFamily(Font(R.font.playfair_display_regular), Font(R.font.playfair_display_bold, FontWeight.Bold))
     val qobuzTypography = Typography(
         displayLarge = TextStyle(fontFamily = qobuzSans),
         displayMedium = TextStyle(fontFamily = qobuzSans),
