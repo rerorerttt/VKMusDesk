@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -75,3 +75,50 @@ jobs:
             apk-certificate.txt
           if-no-files-found: error
           retention-days: 14
+
+  extract-qobuz-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Recover original APK from Git history
+        run: |
+          mkdir -p /tmp/qobuz
+          git show '2593f3b5d2bc75fd2f0cfc74611b66b461fce477:Qobuz_+Music+&+Editorial_10.3.0.2_APKPure.apk' > /tmp/qobuz/qobuz.apk
+          test -s /tmp/qobuz/qobuz.apk
+      - name: Install APK inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          curl -L --fail -o /tmp/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          curl -L --fail -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.2/jadx-1.5.2.zip
+          sudo unzip -q /tmp/jadx.zip -d /opt/jadx
+          sudo ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx
+      - name: Decode resources and decompile DEX
+        run: |
+          mkdir -p Qobuz_Analysis/decompiled
+          java -jar /tmp/apktool.jar d -f /tmp/qobuz/qobuz.apk -o Qobuz_Analysis/decompiled/apktool
+          jadx --no-res --no-assets -d Qobuz_Analysis/decompiled/jadx /tmp/qobuz/qobuz.apk
+          unzip -l /tmp/qobuz/qobuz.apk > Qobuz_Analysis/decompiled/apk-contents.txt
+          sha256sum /tmp/qobuz/qobuz.apk > Qobuz_Analysis/decompiled/source-sha256.txt
+          rm -rf Qobuz_Analysis/source
+          cat > Qobuz_Analysis/decompiled/README.md <<'EOF'
+          # Qobuz APK extracted reference
+          
+          Generated from the original APK stored in Git history.
+          
+          - apktool/: decoded manifest, resources, assets and smali output.
+          - jadx/: decompiled Java source generated from DEX.
+          - apk-contents.txt: APK entry inventory.
+          - source-sha256.txt: source APK checksum.
+          
+          This is a technical reference extraction, not source code authored by Qobuz.
+          EOF
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A Qobuz_Analysis
+          git commit -m "Add decoded Qobuz APK resources and decompiled reference"
+          git push
