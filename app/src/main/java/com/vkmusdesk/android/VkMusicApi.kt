@@ -865,7 +865,8 @@ class VkMusicApi(private val webView: WebView) {
                     val owner = node.optString("owner_id")
                     val title = node.optString("title")
                     if (id.toLongOrNull() != null && owner.toLongOrNull() != null && title.isNotBlank() &&
-                        (node.has("count") || node.has("access_key") || node.has("is_album") || node.has("type"))) {
+                        (node.has("count") || node.has("access_key") || node.has("is_album") || node.has("type") ||
+                            node.has("photo") || node.has("cover_url") || node.has("track_count"))) {
                         val type = node.optString("type").lowercase()
                         val isAlbum = node.optBoolean("is_album") || type.contains("album") || node.has("album_id")
                         val photo = node.optJSONObject("photo")
