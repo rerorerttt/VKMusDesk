@@ -36,6 +36,5 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("com.google.guava:guava:33.7.2-android")
-    implementation("com.petersamokhin.vksdk.android:auth:1.2.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
