@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -97,7 +98,7 @@ class MainActivity : ComponentActivity() {
     private var pendingWebFileChooser: ValueCallback<Array<Uri>>? = null
     private var webFilePickerLauncher: androidx.activity.result.ActivityResultLauncher<Intent>? = null
     private val popupWebViews = mutableSetOf<WebView>()
-    private val popupDialogs = mutableMapOf<WebView, android.app.Dialog>()
+    private var vkPopupWebView by mutableStateOf<WebView?>(null)
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
     private var yandexAuthOpen by mutableStateOf(false)
     private var yandexAuthJob: Job? = null
@@ -233,6 +234,7 @@ class MainActivity : ComponentActivity() {
                 vkError = vkError,
                 vkLoading = vkLoading,
                 vkWebView = vkWebView,
+                vkPopupWebView = vkPopupWebView,
                 vkAuthOpen = vkAuthOpen,
                 onVkLogin = { openVkLogin() },
                 onCloseVkAuth = { vkAuthOpen = false; vkLoading = false; vkAuthCheckInProgress = false; vkWebView.stopLoading(); closeAuthPopups() },
@@ -400,7 +402,9 @@ class MainActivity : ComponentActivity() {
         webView.isFocusableInTouchMode = true
         webView.setBackgroundColor(android.graphics.Color.WHITE)
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        // VK's phone confirmation is cross-origin; allow its own login/challenge cookies.
+        // Navigation remains restricted to HTTPS VK-owned hosts below.
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 view: WebView?,
@@ -435,69 +439,37 @@ class MainActivity : ComponentActivity() {
                 resultMsg: android.os.Message?
             ): Boolean {
                 val message = resultMsg ?: return false
-                val popup = WebView(this@MainActivity)
-                configureAuthWebView(popup)
-                // A popup can itself redirect to the VK OAuth callback or open
-                // another page. Give it the same navigation and OAuth handling.
-                popup.webViewClient = createAuthWebViewClient(popup)
-
-                val popupDialog = android.app.Dialog(this@MainActivity)
-                popupDialog.setContentView(
-                    popup,
-                    android.view.ViewGroup.LayoutParams(
-                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-                popupDialog.setCancelable(true)
-                popupWebViews.add(popup)
-                popupDialogs[popup] = popupDialog
-                popupDialog.setOnDismissListener {
-                    popupDialogs.remove(popup)
-                    popupWebViews.remove(popup)
-                    (popup.parent as? android.view.ViewGroup)?.removeView(popup)
-                    runCatching { popup.stopLoading(); popup.destroy() }
+                val popup = WebView(this@MainActivity).apply {
+                    configureAuthWebView(this)
+                    webViewClient = createAuthWebViewClient(this)
+                    setBackgroundColor(android.graphics.Color.WHITE)
+                    isFocusable = true
+                    isFocusableInTouchMode = true
                 }
-
                 val transport = message.obj as? WebView.WebViewTransport
                 if (transport == null) {
-                    popupDialog.dismiss()
-                    popupDialogs.remove(popup)
-                    popupWebViews.remove(popup)
-                    runCatching { popup.destroy() }
+                    popup.destroy()
                     return false
                 }
-                transport.webView = popup
-
-                // Show and size the real popup before releasing the WebView
-                // transport. This prevents zero-sized/never-attached popup pages.
-                popupDialog.show()
-                popupDialog.window?.apply {
-                    setBackgroundDrawableResource(android.R.color.white)
-                    setLayout(
-                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                    decorView.isFocusableInTouchMode = true
-                    decorView.requestFocus()
+                // Render the VK challenge popup inside the same Compose auth window.
+                // A separate native Dialog was leaving the SMS/code step as a black surface.
+                popupWebViews.add(popup)
+                vkPopupWebView?.let { previous ->
+                    popupWebViews.remove(previous)
+                    runCatching { previous.stopLoading(); previous.destroy() }
                 }
-                popup.requestFocus()
+                vkPopupWebView = popup
+                transport.webView = popup
                 message.sendToTarget()
                 return true
             }
 
             override fun onCloseWindow(window: WebView?) {
                 val popup = window ?: return
-                val dialog = popupDialogs[popup]
-                if (dialog?.isShowing == true) {
-                    dialog.dismiss()
-                } else {
-                    popupDialogs.remove(popup)
-                    popupWebViews.remove(popup)
-                    (popup.parent as? android.view.ViewGroup)?.removeView(popup)
-                    runCatching { popup.stopLoading(); popup.destroy() }
-                }
+                popupWebViews.remove(popup)
+                if (vkPopupWebView === popup) vkPopupWebView = null
+                (popup.parent as? android.view.ViewGroup)?.removeView(popup)
+                runCatching { popup.stopLoading(); popup.destroy() }
             }
         }
     }
@@ -582,6 +554,8 @@ class MainActivity : ComponentActivity() {
                 tokenStore.writeVkCookies(remixSid, pCookie)
                 vkConnected = true
                 vkAuthOpen = false
+                CookieManager.getInstance().setAcceptThirdPartyCookies(vkWebView, false)
+                popupWebViews.forEach { CookieManager.getInstance().setAcceptThirdPartyCookies(it, false) }
                 vkError = ""
                 closeAuthPopups()
                 CookieManager.getInstance().flush()
@@ -597,9 +571,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun closeAuthPopups() {
-        popupDialogs.values.toList().forEach { dialog ->
-            runCatching { if (dialog.isShowing) dialog.dismiss() }
+        popupWebViews.toList().forEach { popup ->
+            popupWebViews.remove(popup)
+            (popup.parent as? android.view.ViewGroup)?.removeView(popup)
+            runCatching { popup.stopLoading(); popup.destroy() }
         }
+        vkPopupWebView = null
     }
 
     private fun openVkLogin() {
@@ -994,6 +971,7 @@ private fun VkMusicPanel(
     error: String,
     loading: Boolean,
     webView: WebView,
+    popupWebView: WebView?,
     authOpen: Boolean,
     onOpenAuth: () -> Unit,
     onCloseAuth: () -> Unit,
@@ -1045,7 +1023,13 @@ private fun VkMusicPanel(
                             }
                         }
                     }
-                    AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
+                    key(popupWebView) {
+                        if (popupWebView != null) {
+                            AndroidView(factory = { popupWebView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
+                        } else {
+                            AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
+                        }
+                    }
                 }
             }
         }
