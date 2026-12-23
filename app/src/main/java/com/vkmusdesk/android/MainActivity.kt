@@ -493,6 +493,8 @@ class MainActivity : ComponentActivity() {
     private fun openVkPlaylist(playlist: VkPlaylist) {
         vkShowingMyTracks = false
         vkShowingCollection = true
+        vkOpenedPlaylist = playlist
+        vkTracks.clear()
         vkLoading = true
         vkError = ""
         lifecycleScope.launch {
@@ -1294,7 +1296,7 @@ private fun MusDeskApp(
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var screen by remember { mutableStateOf("Overview") }
+    var screen by remember { mutableStateOf("Library") }
     var searchRequest by remember { mutableStateOf(0) }
     var provider by remember { mutableStateOf("VK") }
     fun openSearch() {
@@ -1302,7 +1304,7 @@ private fun MusDeskApp(
         screen = "Search"
     }
     LaunchedEffect(vkConnected, screen) {
-        if (vkConnected && screen == "Overview") {
+        if (vkConnected && screen == "Library") {
             onLoadVkMyTracks()
             onLoadVkPlaylists()
         }
@@ -1359,7 +1361,7 @@ private fun MusDeskApp(
                     Column(Modifier.padding(20.dp)) {
                         Text("LIBRARY", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
                         Spacer(Modifier.height(16.dp))
-                        listOf("Overview", "Search", "Library", "History", "Downloads", "Settings").forEach { item ->
+                        listOf("Search", "Library", "History", "Downloads", "Settings").forEach { item ->
                             NavigationDrawerItem(
                                 label = { Text(item) }, selected = screen == item,
                                 onClick = { if (item == "Search") openSearch() else screen = item; scope.launch { drawerState.close() } }
@@ -1388,7 +1390,7 @@ private fun MusDeskApp(
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp).animateContentSize()) {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
+                        Modifier.fillMaxWidth().height(if (screen == "Search") 0.dp else 50.dp).padding(top = 8.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1766,7 +1768,7 @@ private fun VkMusicPanel(
     LaunchedEffect(connected, initialSearch) {
         if (connected) onLoadPlaylists()
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxSize()) {
         if (!connected) {
             Button(
                 onClick = onOpenAuth,
@@ -1798,7 +1800,7 @@ private fun VkMusicPanel(
             }
         }
         if (connected) {
-            Row(
+            if (section != "Поиск") Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -1836,16 +1838,43 @@ private fun VkMusicPanel(
                 }
             }
             if (section == "Поиск") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = query, onValueChange = { query = it },
-                        modifier = Modifier.weight(1f), singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-                        label = { Text("Трек, альбом, плейлист или артист") }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = { submitSearch() }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+                Surface(
+                    color = Color(0xFF1B1B1B),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = null,
+                            tint = Color(0xFF8F8F8F), modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(9.dp))
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+                            decorationBox = { inner ->
+                                Box {
+                                    if (query.isEmpty()) Text("Поиск музыки", color = Color(0xFF777777), fontSize = 14.sp)
+                                    inner()
+                                }
+                            }
+                        )
+                        IconButton(
+                            onClick = { submitSearch() },
+                            enabled = query.isNotBlank() && !loading,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowForward, contentDescription = "Искать",
+                                tint = if (query.isNotBlank() && !loading) Color.White else Color(0xFF555555),
+                                modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 4.dp),
@@ -2104,7 +2133,7 @@ private fun YandexMusicPanel(
     var section by remember { mutableStateOf("Поиск") }
     var collectionFilter by remember { mutableStateOf("Альбомы") }
     var selectedActionTrack by remember { mutableStateOf<YandexTrack?>(null) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Яндекс Музыка", fontWeight = FontWeight.SemiBold)
@@ -2641,26 +2670,21 @@ private fun PersistentPlayerBar(
             }
             Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp), horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically) {
-                listOf("Discover", "Search", "Library").forEachIndexed { index, label ->
+                listOf("Поиск", "Моя музыка", "История").forEachIndexed { index, label ->
                     val icon = when (index) {
-                        0 -> painterResource(R.drawable.ic_action_discover_half_filled)
-                        1 -> painterResource(R.drawable.ic_action_search_filled)
-                        else -> painterResource(R.drawable.ic_auto_nav_library)
+                        0 -> Icons.Default.Search
+                        1 -> Icons.Default.LibraryMusic
+                        else -> Icons.Default.MenuBook
                     }
-                    val selected = when (index) {
-                        0 -> currentScreen == "Overview"
-                        1 -> currentScreen == "Search"
-                        else -> currentScreen == "Library"
+                    val destination = when (index) {
+                        0 -> "Search"
+                        1 -> "Library"
+                        else -> "History"
                     }
-                    Column(Modifier.weight(1f).clickable {
-                        when (label) {
-                            "Discover" -> onNavigate("Overview")
-                            "Library" -> onNavigate("Library")
-                            "Search" -> onNavigate("Search")
-                        }
-                    }.padding(vertical = 7.dp),
+                    val selected = currentScreen == destination
+                    Column(Modifier.weight(1f).clickable { onNavigate(destination) }.padding(vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(painter = icon, contentDescription = label,
+                        Icon(icon, contentDescription = label,
                             tint = if (selected) Color.White else Color(0xFF777777),
                             modifier = Modifier.size(22.dp))
                         Text(label, color = if (selected) Color.White else Color(0xFF777777),
