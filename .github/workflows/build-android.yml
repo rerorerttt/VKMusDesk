@@ -99,7 +99,7 @@ jobs:
         run: |
           mkdir -p Qobuz_Analysis/decompiled
           java -jar /tmp/apktool.jar d -f /tmp/qobuz/qobuz.apk -o Qobuz_Analysis/decompiled/apktool
-          jadx --no-res --no-assets -d Qobuz_Analysis/decompiled/jadx /tmp/qobuz/qobuz.apk
+          jadx -d Qobuz_Analysis/decompiled/jadx /tmp/qobuz/qobuz.apk
           unzip -l /tmp/qobuz/qobuz.apk > Qobuz_Analysis/decompiled/apk-contents.txt
           sha256sum /tmp/qobuz/qobuz.apk > Qobuz_Analysis/decompiled/source-sha256.txt
           rm -rf Qobuz_Analysis/source
