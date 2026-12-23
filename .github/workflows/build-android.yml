@@ -78,6 +78,7 @@ jobs:
           retention-days: 14
 
   extract-qobuz-reference:
+    if: github.ref != 'refs/heads/MusDesk-0.00277-Android-Qobuz-Search-Scroll-Covers'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
