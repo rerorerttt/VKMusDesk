@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import coil.compose.AsyncImage
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Pause
@@ -850,14 +851,15 @@ private fun MusDeskApp(
     var provider by remember { mutableStateOf("VK") }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = Color(0xFF8EA8FF),
-        secondary = Color(0xFF9BAACB),
-        background = Color(0xFF101114),
-        surface = Color(0xFF191B20),
-        surfaceVariant = Color(0xFF252831)
+        primary = Color(0xFFE0E0E0),
+        secondary = Color(0xFFB0B0B0),
+        background = Color.Black,
+        surface = Color(0xFF101010),
+        surfaceVariant = Color(0xFF202020)
     )) {
         ModalNavigationDrawer(
             drawerState = drawerState,
+            gesturesEnabled = false,
             drawerContent = {
                 Surface(
                     modifier = Modifier.fillMaxSize(0.84f),
@@ -865,7 +867,7 @@ private fun MusDeskApp(
                     shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
                 ) {
                     Column(Modifier.padding(20.dp)) {
-                        Text("VKMusDesk", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                        Text("МУЗЫКА", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
                         Spacer(Modifier.height(20.dp))
                         listOf("Музыка", "Моя музыка", "Альбомы", "Плейлисты", "История", "Поиск", "Загрузки", "Настройки").forEach { item ->
                             NavigationDrawerItem(
@@ -889,15 +891,14 @@ private fun MusDeskApp(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(screen, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                            Text("VKMusDesk · Android", color = Color(0xFF9297A3), fontSize = 12.sp)
+                            Text(screen, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                         }
                         IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("VK", "Яндекс").forEach { name ->
                             Surface(
-                                color = if (provider == name) Color(0xFF303A54) else Color(0xFF1B1E24),
+                                color = if (provider == name) Color(0xFF454545) else Color(0xFF202020),
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.clickable { provider = name }
                             ) { Text(name, Modifier.padding(horizontal = 18.dp, vertical = 9.dp), color = Color.White) }
@@ -1008,7 +1009,7 @@ private fun VkMusicPanel(
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("VK Музыка", fontWeight = FontWeight.SemiBold)
+                
                 Text(if (connected) "Аккаунт VK подключён" else "Войдите в VK ниже",
                     color = Color(0xFF9DA4B2), fontSize = 12.sp)
             }
