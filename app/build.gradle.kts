@@ -7,11 +7,11 @@ android {
     namespace = "com.vkmusdesk.android"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.vkmusdesk.android"
+        applicationId = "com.vkmusdesk.android.next"
         minSdk = 26
         targetSdk = 35
-        versionCode = 277
-        versionName = "0.2.77-android"
+        versionCode = 278
+        versionName = "0.2.78-android"
     }
     signingConfigs {
         getByName("debug") {
