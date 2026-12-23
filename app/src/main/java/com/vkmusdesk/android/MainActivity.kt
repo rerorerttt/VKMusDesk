@@ -311,6 +311,20 @@ class MainActivity : ComponentActivity() {
                 val connectedController = future.get()
                 mediaController = connectedController
                 connectedController.addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val mediaId = mediaItem?.mediaId.orEmpty()
+                        val nextTrack = vkTracks.firstOrNull {
+                            "${it.ownerId}_${it.id}" == mediaId
+                        }
+                        if (nextTrack != null) {
+                            activeVkTrack = nextTrack
+                            vkRetryingAfterError = false
+                        } else if (mediaId.isBlank()) {
+                            activeVkTrack = null
+                            vkRetryingAfterError = false
+                        }
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
                         val failedTrack = activeVkTrack ?: return
                         if (vkRetryingAfterError) return
@@ -445,7 +459,11 @@ class MainActivity : ComponentActivity() {
             .setArtist(track.artist)
             .setArtworkUri(track.coverUrl.takeIf { it.startsWith("https://") }?.let(Uri::parse))
             .build()
-        return MediaItem.Builder().setUri(streamUrl).setMediaMetadata(metadata).build()
+        return MediaItem.Builder()
+            .setMediaId("${track.ownerId}_${track.id}")
+            .setUri(streamUrl)
+            .setMediaMetadata(metadata)
+            .build()
     }
 
     private fun configureAuthWebView(webView: WebView) {
