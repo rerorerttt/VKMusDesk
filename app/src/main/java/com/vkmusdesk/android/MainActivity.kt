@@ -593,15 +593,22 @@ class MainActivity : ComponentActivity() {
                 val existing = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
                     ?: vkApi.getAllMyTracks().firstOrNull { sameVkTrack(it, track) }
                 if (existing != null) {
-                    if (vkSavedTracks.none { sameVkTrack(it, existing) }) vkSavedTracks.add(0, existing)
+                    if (vkSavedTracks.none { it.id == existing.id && it.ownerId == existing.ownerId })
+                        vkSavedTracks.add(0, existing)
                     vkError = ""
                     return@launch
                 }
+
                 val savedIdentity = vkApi.saveTrack(track)
-                val identityParts = savedIdentity.split('_')
-                val savedCopy = track.copy(ownerId = identityParts[0], id = identityParts[1])
-                vkSavedTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
+                val identityParts = savedIdentity.split('_', limit = 2)
+                check(identityParts.size == 2) { "VK вернул некорректный ID сохранённой копии." }
+                val savedCopy = runCatching { vkApi.getMyTrackById(identityParts[1]) }.getOrNull()
+                    ?: track.copy(ownerId = identityParts[0], id = identityParts[1])
+                vkSavedTracks.removeAll {
+                    sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId)
+                }
                 vkSavedTracks.add(0, savedCopy)
+                vkError = ""
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось сохранить трек VK."
             }
@@ -616,11 +623,28 @@ class MainActivity : ComponentActivity() {
                     ?: vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
                     ?: vkApi.getAllMyTracks().firstOrNull { sameVkTrack(it, track) }
                     ?: error("Сохранённая копия трека не найдена в вашей библиотеке VK.")
-                vkApi.deleteTrack("${savedCopy.ownerId}_${savedCopy.id}")
+                val identity = "${savedCopy.ownerId}_${savedCopy.id}"
+                vkApi.deleteTrack(identity)
+
+                // VK can briefly return a stale read immediately after deletion.
+                // Verify by the exact saved-copy ID and retry once before changing UI.
+                var stillSaved = vkApi.getMyTrackById(savedCopy.id)
+                if (stillSaved != null) {
+                    delay(350)
+                    vkApi.deleteTrack(identity)
+                    stillSaved = vkApi.getMyTrackById(savedCopy.id)
+                }
+                check(stillSaved == null) { "VK не подтвердил удаление трека из вашей библиотеки." }
+
                 vkSavedTracks.removeAll { it.id == savedCopy.id && it.ownerId == savedCopy.ownerId }
                 if (vkShowingMyTracks) {
-                    vkTracks.removeAll { it.id == savedCopy.id && it.ownerId == savedCopy.ownerId }
+                    val refreshed = vkApi.getAllMyTracks()
+                    vkTracks.clear()
+                    vkTracks.addAll(refreshed)
+                    vkSavedTracks.clear()
+                    vkSavedTracks.addAll(refreshed)
                 }
+                vkError = ""
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось удалить трек VK."
             }
@@ -1699,13 +1723,17 @@ private fun VkMusicPanel(
                     Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
                     val playlistSaved = savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
-                    if (openedPlaylist.isAlbum) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            IconButton(onClick = { onTogglePlaylist(openedPlaylist) }) {
-                                Icon(if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                    tint = Color.White, modifier = Modifier.size(27.dp))
-                            }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        IconButton(
+                            onClick = { onTogglePlaylist(openedPlaylist) },
+                            enabled = !loading
+                        ) {
+                            Icon(
+                                if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                tint = if (playlistSaved) Color(0xFFFF6B7A) else Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
                         }
                     }
                 }
