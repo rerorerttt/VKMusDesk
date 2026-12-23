@@ -392,18 +392,35 @@ class VkMusicApi(private val webView: WebView) {
     suspend fun getMyPlaylists(offset: Int = 0, count: Int = 100, filters: String = "all"): List<VkPlaylist> {
         val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
         val pageSize = count.coerceIn(1, 100)
+
+        suspend fun load(filter: String): List<VkPlaylist> {
+            val output = LinkedHashMap<String, VkPlaylist>()
+            var currentOffset = offset.coerceAtLeast(0)
+            repeat(20) {
+                val parameters = JSONObject()
+                    .put("owner_id", ownerId)
+                    .put("count", pageSize)
+                    .put("offset", currentOffset)
+                if (filter in setOf("all", "owned", "followed", "albums")) parameters.put("filters", filter)
+                val page = parsePlaylists(api("audio.getPlaylists", parameters))
+                page.forEach { output.putIfAbsent("${it.ownerId}:${it.id}", it) }
+                if (page.size < pageSize) return output.values.toList()
+                currentOffset += pageSize
+            }
+            return output.values.toList()
+        }
+
         val output = LinkedHashMap<String, VkPlaylist>()
-        var currentOffset = offset.coerceAtLeast(0)
-        repeat(20) {
-            val parameters = JSONObject()
-                .put("owner_id", ownerId)
-                .put("count", pageSize)
-                .put("offset", currentOffset)
-            if (filters in setOf("all", "owned", "followed", "albums")) parameters.put("filters", filters)
-            val page = parsePlaylists(api("audio.getPlaylists", parameters))
-            page.forEach { output.putIfAbsent("${it.ownerId}:${it.id}", it) }
-            if (page.size < pageSize) return output.values.toList()
-            currentOffset += pageSize
+        load(filters).forEach { item ->
+            output["${item.ownerId}:${item.id}"] = if (filters == "albums") item.copy(isAlbum = true) else item
+        }
+        // VK may omit album objects from the generic "all" result on some
+        // account/token combinations. Fetch the album filter separately so
+        // opening a saved album always uses album_id rather than playlist_id.
+        if (filters == "all") {
+            load("albums").forEach { item ->
+                output["${item.ownerId}:${item.id}"] = item.copy(isAlbum = true)
+            }
         }
         return output.values.toList()
     }
