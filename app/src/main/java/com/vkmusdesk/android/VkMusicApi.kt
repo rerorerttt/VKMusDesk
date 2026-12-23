@@ -136,7 +136,7 @@ class VkMusicApi(private val webView: WebView) {
         val normalized = query.trim()
         val sources = coroutineScope {
             listOf("owned", "followed", "albums").map { filter ->
-                async { getMyPlaylists(offset = 0, count = 100, filters = filter) }
+                async { getMyPlaylists(offset = 0, count = 100, filters = filter, maxPages = 50) }
             }.awaitAll()
         }
         val output = LinkedHashMap<String, VkPlaylist>()
@@ -531,14 +531,19 @@ class VkMusicApi(private val webView: WebView) {
         error("Проверка библиотеки VK остановлена: превышен безопасный предел в 100 000 треков.")
     }
 
-    suspend fun getMyPlaylists(offset: Int = 0, count: Int = 100, filters: String = "all"): List<VkPlaylist> {
+    suspend fun getMyPlaylists(
+        offset: Int = 0,
+        count: Int = 100,
+        filters: String = "all",
+        maxPages: Int = 20
+    ): List<VkPlaylist> {
         val ownerId = userId().toLongOrNull() ?: error("VK не вернул корректный ID пользователя.")
         val pageSize = count.coerceIn(1, 100)
 
         suspend fun load(filter: String): List<VkPlaylist> {
             val output = LinkedHashMap<String, VkPlaylist>()
             var currentOffset = offset.coerceAtLeast(0)
-            repeat(50) {
+            repeat(maxPages.coerceIn(1, 50)) {
                 val parameters = JSONObject()
                     .put("owner_id", ownerId)
                     .put("count", pageSize)
