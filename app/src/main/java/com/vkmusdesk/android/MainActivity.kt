@@ -1526,10 +1526,10 @@ private fun VkMusicPanel(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
                     items(visible) { playlist ->
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().clickable { section = "Коллекция"; onOpenPlaylist(playlist) }) {
                             Box {
                                 ArtworkImage(url = playlist.coverUrl,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable { section = "Коллекция"; onOpenPlaylist(playlist) },
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                                     contentScale = ContentScale.Crop)
                                 IconButton(onClick = {
                                     val saved = savedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
@@ -1573,10 +1573,10 @@ private fun VkMusicPanel(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)) {
                     items(visible) { playlist ->
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
                             Box {
                                 ArtworkImage(url = playlist.coverUrl,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable { onOpenPlaylist(playlist) },
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                                     contentScale = ContentScale.Crop)
                                 IconButton(onClick = { pendingPlaylistRemoval = playlist }, modifier = Modifier.align(Alignment.TopEnd)) {
                                     Icon(Icons.Default.Favorite, contentDescription = "Удалить из библиотеки", tint = Color.White)
