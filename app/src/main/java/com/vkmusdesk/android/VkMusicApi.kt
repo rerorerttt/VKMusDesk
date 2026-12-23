@@ -152,6 +152,7 @@ class VkMusicApi(private val webView: WebView) {
             }
             output.values.toList()
         }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             // Keep a compatibility fallback for VK sessions where catalog methods
             // are unavailable; never leave search empty solely due to catalog errors.
             val parameters = JSONObject().put("q", normalized).put("search_own", 0)
