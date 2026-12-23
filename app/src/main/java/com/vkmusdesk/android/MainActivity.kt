@@ -55,6 +55,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -884,8 +887,8 @@ private fun MusDeskApp(
             gesturesEnabled = false,
             drawerContent = {
                 Surface(
-                    modifier = Modifier.fillMaxSize(0.84f),
-                    color = Color(0xFF17191E),
+                    modifier = Modifier.fillMaxSize(0.82f),
+                    color = Color(0xFF111111),
                     shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
                 ) {
                     Column(Modifier.padding(20.dp)) {
@@ -902,31 +905,31 @@ private fun MusDeskApp(
             }
         ) {
             Scaffold(
-                containerColor = Color(0xFF101114),
+                containerColor = Color.Black,
                 contentWindowInsets = WindowInsets.navigationBars,
                 bottomBar = { PersistentPlayerBar(controller, onMenu = { scope.launch { drawerState.open() } }) }
             ) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+                Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
+                        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(screen, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                            Text(screen, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
                         }
                         IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("VK", "Яндекс").forEach { name ->
                             Surface(
-                                color = if (provider == name) Color(0xFF454545) else Color(0xFF202020),
+                                color = if (provider == name) Color(0xFFF0F0F0) else Color(0xFF202020),
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.clickable { provider = name }
-                            ) { Text(name, Modifier.padding(horizontal = 18.dp, vertical = 9.dp), color = Color.White) }
+                            ) { Text(name, Modifier.padding(horizontal = 18.dp, vertical = 9.dp), color = if (provider == name) Color.Black else Color.White) }
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
                     when (screen) {
                         "Музыка", "Моя музыка", "Поиск" -> {
                             if (provider == "Яндекс") {
@@ -974,7 +977,7 @@ private fun MusDeskApp(
                             }
                             Spacer(Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Локальные аудиофайлы", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("Файлы", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 Text("${tracks.size}", color = Color(0xFF9BAACB))
                             }
                             if (tracks.isEmpty()) {
@@ -1032,8 +1035,7 @@ private fun VkMusicPanel(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 
-                Text(if (connected) "Аккаунт VK подключён" else "Войдите в VK ниже",
-                    color = Color(0xFF9DA4B2), fontSize = 12.sp)
+                
             }
         }
         if (!connected) {
@@ -1078,14 +1080,14 @@ private fun VkMusicPanel(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Поиск", "Моя музыка", "Коллекция").forEach { tab ->
                     Surface(
-                        color = if (section == tab) Color(0xFF303A54) else Color(0xFF1B1E24),
+                        color = if (section == tab) Color(0xFFF0F0F0) else Color(0xFF202020),
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.clickable {
                             section = tab
                             if (tab == "Моя музыка") onLoadMyTracks()
                             if (tab == "Коллекция") onLoadPlaylists()
                         }
-                    ) { Text(tab, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White, fontSize = 12.sp) }
+                    ) { Text(tab, Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = if (section == tab) Color.Black else Color.White, fontSize = 13.sp) }
                 }
             }
             if (section == "Поиск") {
@@ -1108,10 +1110,10 @@ private fun VkMusicPanel(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Плейлисты", "Альбомы").forEach { tab ->
                             Surface(
-                                color = if (filter == tab) Color(0xFF303A54) else Color(0xFF1B1E24),
+                                color = if (filter == tab) Color(0xFFF0F0F0) else Color(0xFF202020),
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.clickable { filter = tab }
-                            ) { Text(tab, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = Color.White, fontSize = 12.sp) }
+                            ) { Text(tab, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = if (filter == tab) Color.Black else Color.White, fontSize = 13.sp) }
                         }
                     }
                 }
@@ -1126,7 +1128,7 @@ private fun VkMusicPanel(
                             Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsyncImage(model = playlist.coverUrl, contentDescription = null, modifier = Modifier.size(58.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            AsyncImage(model = playlist.coverUrl, contentDescription = null, modifier = Modifier.size(if (playlist.isAlbum) 68.dp else 58.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1140,7 +1142,7 @@ private fun VkMusicPanel(
                 }
             } else {
                 if (openedPlaylist != null) {
-                    AsyncImage(model = openedPlaylist.coverUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                    AsyncImage(model = openedPlaylist.coverUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                     Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
                 }
@@ -1150,7 +1152,7 @@ private fun VkMusicPanel(
                             Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsyncImage(model = track.coverUrl, contentDescription = null, modifier = Modifier.size(42.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            AsyncImage(model = track.coverUrl, contentDescription = null, modifier = Modifier.size(44.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
