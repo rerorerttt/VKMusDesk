@@ -1873,7 +1873,7 @@ private fun VkMusicPanel(
                 if (openedPlaylist != null) {
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBackPlaylist) { Icon(Icons.Default.ArrowBack, contentDescription = "Назад", tint = Color.White) }
-                        Text(openedPlaylist.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
