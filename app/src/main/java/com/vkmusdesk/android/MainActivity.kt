@@ -659,41 +659,57 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleVkPlaylist(playlist: VkPlaylist) {
-        if (!vkConnected) return
+        if (!vkConnected || playlist.ownerId == vkUserId) return
         lifecycleScope.launch {
             try {
                 val wasSaved = vkSavedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                // VK uses followPlaylist as a toggle for followed playlists.
-                // deletePlaylist is destructive for playlists owned by the user.
+                val shouldBeSaved = !wasSaved
+                // followPlaylist adds a foreign album/playlist and toggles the
+                // subscription off when called again. deletePlaylist would
+                // delete a playlist owned by the user.
                 vkApi.followPlaylist(playlist)
 
-                // Apply the confirmed server mutation immediately. A subsequent
-                // library read may briefly return stale data, so it must not
-                // reverse a successful follow/unfollow operation.
-                if (wasSaved) {
-                    vkSavedPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                    if (vkShowingCollection) vkPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                } else {
+                if (shouldBeSaved) {
                     if (vkSavedPlaylists.none { it.id == playlist.id && it.ownerId == playlist.ownerId })
                         vkSavedPlaylists.add(0, playlist)
-                    if (vkShowingCollection && vkPlaylists.none { it.id == playlist.id && it.ownerId == playlist.ownerId })
-                        vkPlaylists.add(0, playlist)
+                } else {
+                    vkSavedPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
                 }
 
-                val refreshed = runCatching { vkApi.getMyPlaylists() }.getOrNull()
-                if (refreshed != null) {
-                    val serverHasTarget = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                    if (serverHasTarget == !wasSaved) {
-                        vkSavedPlaylists.clear()
-                        vkSavedPlaylists.addAll(refreshed)
-                        if (vkShowingCollection) {
-                            vkPlaylists.clear()
-                            vkPlaylists.addAll(refreshed)
-                        }
+                var refreshed = vkApi.getMyPlaylists()
+                var serverHasTarget = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                if (serverHasTarget != shouldBeSaved) {
+                    delay(400)
+                    refreshed = vkApi.getMyPlaylists()
+                    serverHasTarget = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                }
+                if (serverHasTarget != shouldBeSaved) {
+                    vkSavedPlaylists.clear()
+                    vkSavedPlaylists.addAll(refreshed)
+                    if (vkShowingCollection) {
+                        vkPlaylists.clear()
+                        vkPlaylists.addAll(refreshed)
                     }
+                    error("VK не подтвердил изменение альбома или плейлиста.")
+                }
+
+                vkSavedPlaylists.clear()
+                vkSavedPlaylists.addAll(refreshed)
+                if (vkShowingCollection) {
+                    vkPlaylists.clear()
+                    vkPlaylists.addAll(refreshed)
                 }
                 vkError = ""
             } catch (error: Exception) {
+                val refreshed = runCatching { vkApi.getMyPlaylists() }.getOrNull()
+                if (refreshed != null) {
+                    vkSavedPlaylists.clear()
+                    vkSavedPlaylists.addAll(refreshed)
+                    if (vkShowingCollection) {
+                        vkPlaylists.clear()
+                        vkPlaylists.addAll(refreshed)
+                    }
+                }
                 vkError = error.message ?: "Не удалось обновить библиотеку VK."
             }
         }
@@ -1738,15 +1754,33 @@ private fun VkMusicPanel(
                     ArtworkImage(url = openedPlaylist.coverUrl, modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                     Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
-                    val playlistSaved = savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    val playlistOwned = currentUserId.isNotBlank() && openedPlaylist.ownerId == currentUserId
+                    val playlistSaved = playlistOwned ||
+                        savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { tracks.firstOrNull()?.let(onPlay) },
+                            enabled = tracks.isNotEmpty() && !loading,
+                            modifier = Modifier.size(52.dp)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести альбом",
+                                tint = Color.White, modifier = Modifier.size(34.dp))
+                        }
                         IconButton(
                             onClick = { onTogglePlaylist(openedPlaylist) },
-                            enabled = !loading
+                            enabled = !loading && !playlistOwned
                         ) {
                             Icon(
                                 if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                contentDescription = when {
+                                    playlistOwned -> "Уже находится в вашей библиотеке"
+                                    playlistSaved -> "Удалить из библиотеки"
+                                    else -> "Сохранить в библиотеку"
+                                },
                                 tint = if (playlistSaved) Color(0xFFFF6B7A) else Color.White,
                                 modifier = Modifier.size(28.dp)
                             )
