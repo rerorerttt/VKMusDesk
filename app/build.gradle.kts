@@ -84,7 +84,7 @@ val copyQobuzUiAssets by tasks.registering(Copy::class) {
             "drawable*/ic_general_*", "drawable*/ic_social_*",
             "drawable*/ic_alert_*", "drawable*/ic_arrow_*",
             "drawable*/ic_display_*", "drawable*/ic_device_*",
-            "drawable*/img_award_*", "drawable*/placeholder_*",
+            "drawable*/placeholder_*",
             "drawable*/hi_res.*")
     }
     into(layout.buildDirectory.dir("generated/qobuz-ui-res"))
