@@ -121,14 +121,15 @@ class VkMusicApi(private val webView: WebView) {
             val visited = HashSet<String>()
             fun enqueueCursors(page: Any?) {
                 val body = page as? JSONObject ?: return
-                val section = body.optJSONObject("section") ?: return
+                val section = body.optJSONObject("section") ?: body
                 val sectionId = section.optString("id").ifBlank { section.optString("section_id") }
                 val next = section.optString("next_from")
-                if (sectionId.isNotBlank() && next.isNotBlank()) {
+                if (sectionId.isNotBlank() && next.isNotBlank() && section.optJSONArray("blocks") != null) {
                     val key = "section:$sectionId:$next"
                     if (visited.add(key)) pending.addLast(CursorRequest("section", sectionId, next))
                 }
-                section.optJSONArray("blocks")?.let { blocks ->
+                val blocks = section.optJSONArray("blocks")
+                if (blocks != null) {
                     for (i in 0 until blocks.length()) {
                         val block = blocks.optJSONObject(i) ?: continue
                         val id = block.optString("id").ifBlank { block.optString("block_id") }
@@ -137,6 +138,14 @@ class VkMusicApi(private val webView: WebView) {
                             val key = "block:$id:$cursor"
                             if (visited.add(key)) pending.addLast(CursorRequest("block", id, cursor))
                         }
+                    }
+                } else {
+                    val block = body.optJSONObject("block") ?: body
+                    val id = block.optString("id").ifBlank { block.optString("block_id") }
+                    val cursor = block.optString("next_from")
+                    if (id.isNotBlank() && cursor.isNotBlank()) {
+                        val key = "block:$id:$cursor"
+                        if (visited.add(key)) pending.addLast(CursorRequest("block", id, cursor))
                     }
                 }
             }
