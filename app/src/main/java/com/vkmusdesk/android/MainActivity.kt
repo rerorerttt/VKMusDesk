@@ -100,7 +100,6 @@ class MainActivity : ComponentActivity() {
     private var yandexAuthOpen by mutableStateOf(false)
     private lateinit var tokenStore: SecureTokenStore
     private var yandexToken by mutableStateOf<String?>(null)
-    private var yandexTokenInput by mutableStateOf("")
     private var yandexApi: YandexMusicApi? = null
     private var yandexAccount by mutableStateOf("")
     private var yandexError by mutableStateOf("")
@@ -593,7 +592,6 @@ class MainActivity : ComponentActivity() {
     private fun openYandexLogin() {
         yandexError = ""
         yandexAuthOpen = true
-        yandexTokenInput = ""
         val authUrl = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d&force_confirm=yes"
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
@@ -613,7 +611,6 @@ class MainActivity : ComponentActivity() {
             return
         }
         saveYandexToken(token)
-        yandexTokenInput = ""
     }
 
     private fun saveYandexToken(token: String) {
@@ -1106,6 +1103,7 @@ private fun YandexMusicPanel(
     onPlay: (YandexTrack) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var tokenInput by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("Поиск") }
     var collectionFilter by remember { mutableStateOf("Альбомы") }
     Column(Modifier.fillMaxWidth()) {
@@ -1125,8 +1123,8 @@ private fun YandexMusicPanel(
                 color = Color(0xFF9DA4B2), fontSize = 12.sp
             )
             androidx.compose.material3.OutlinedTextField(
-                value = yandexTokenInput,
-                onValueChange = { yandexTokenInput = it },
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Ссылка после входа или OAuth-токен") },
                 placeholder = { Text("https://music.yandex.ru/#access_token=…") },
@@ -1134,8 +1132,8 @@ private fun YandexMusicPanel(
                 maxLines = 3
             )
             Button(
-                onClick = { onCompleteLogin(yandexTokenInput) },
-                enabled = yandexTokenInput.isNotBlank(),
+                onClick = { onCompleteLogin(tokenInput) },
+                enabled = tokenInput.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Подключить Яндекс Музыку") }
             return
