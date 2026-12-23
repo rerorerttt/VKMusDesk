@@ -1516,6 +1516,13 @@ private fun VkMusicPanel(
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
     var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
+    fun submitSearch() {
+        keyboardController?.hide()
+        if (query.isBlank()) return
+        if (searchCategory == "Альбомы" || searchCategory == "Плейлисты")
+            onSearchCategory(query, searchCategory)
+        else onSearch(query)
+    }
     LaunchedEffect(connected, initialSearch) {
         if (connected) onLoadPlaylists()
     }
@@ -1576,8 +1583,7 @@ private fun VkMusicPanel(
                             if (section == "Поиск") {
                                 searchCategory = tab
                                 if (query.isNotBlank()) {
-                                    keyboardController?.hide()
-                                    if (tab == "Треки") onSearch(query) else onSearchCategory(query, "Альбомы")
+                                    submitSearch()
                                 }
                             } else if (tab == "Треки") {
                                 section = "Моя музыка"; onLoadMyTracks()
@@ -1594,14 +1600,11 @@ private fun VkMusicPanel(
                         value = query, onValueChange = { query = it },
                         modifier = Modifier.weight(1f), singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            keyboardController?.hide()
-                            if (query.isNotBlank()) onSearch(query)
-                        }),
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                         label = { Text("Трек, альбом, плейлист или артист") }
                     )
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { keyboardController?.hide(); onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+                    Button(onClick = { submitSearch() }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
                 }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 4.dp),
@@ -1616,7 +1619,14 @@ private fun VkMusicPanel(
                                 if (selected) 1.dp else 0.dp,
                                 if (selected) Color(0xFFE0E0E0) else Color.Transparent
                             ),
-                            modifier = Modifier.clickable { searchCategory = category; onSearchCategory(query, category) }
+                            modifier = Modifier.clickable {
+                                searchCategory = category
+                                if (query.isNotBlank()) {
+                                    keyboardController?.hide()
+                                    if (category == "Треки" || category == "Исполнители") onSearch(query)
+                                    else onSearchCategory(query, category)
+                                }
+                            }
                         ) {
                             Text(category, Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
                                 color = Color.White, fontSize = 12.sp)
