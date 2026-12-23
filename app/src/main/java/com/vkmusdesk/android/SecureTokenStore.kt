@@ -9,6 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
 
 class SecureTokenStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("secure_auth", Context.MODE_PRIVATE)
@@ -19,9 +20,27 @@ class SecureTokenStore(context: Context) {
     fun write(token: String) = writeToken("yandex_token", token)
     fun clear() = clearToken("yandex_token")
 
-    fun readVk(): String? = readToken("vk_token")
-    fun writeVk(token: String) = writeToken("vk_token", token)
-    fun clearVk() = clearToken("vk_token")
+    fun readVkCookies(): Pair<String, String>? = runCatching {
+        val raw = readToken("vk_cookies") ?: return null
+        val json = JSONObject(raw)
+        val remixSid = json.optString("remixsid")
+        val p = json.optString("p")
+        if (remixSid.isBlank() || p.isBlank()) null else remixSid to p
+    }.getOrNull()
+
+    fun writeVkCookies(remixSid: String, p: String) {
+        require(remixSid.isNotBlank() && p.isNotBlank())
+        writeToken(
+            "vk_cookies",
+            JSONObject().put("remixsid", remixSid).put("p", p).toString()
+        )
+        clearToken("vk_token")
+    }
+
+    fun clearVk() {
+        clearToken("vk_token")
+        clearToken("vk_cookies")
+    }
 
     private fun readToken(storageKey: String): String? = runCatching {
         val encoded = prefs.getString(storageKey, null) ?: return null
