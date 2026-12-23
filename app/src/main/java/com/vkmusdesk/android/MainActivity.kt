@@ -31,6 +31,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Favorite
@@ -611,7 +615,6 @@ class MainActivity : ComponentActivity() {
                 // Refresh is best-effort only: the desktop client trusts the
                 // exact new_owner_id/new_audio_id returned by audio.add.
                 runCatching { refreshVkSavedTracks() }
-                vkError = "Трек сохранён в библиотеке VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось сохранить трек VK."
             }
@@ -631,7 +634,6 @@ class MainActivity : ComponentActivity() {
                     vkTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
                 }
                 runCatching { refreshVkSavedTracks() }
-                vkError = "Трек удалён из библиотеки VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось удалить трек VK."
             }
@@ -660,7 +662,6 @@ class MainActivity : ComponentActivity() {
                 } else {
                     vkSavedPlaylists.add(playlist)
                 }
-                vkError = if (wasSaved) "Удалено из вашей библиотеки VK." else "Добавлено в вашу библиотеку VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось обновить библиотеку VK."
             }
@@ -1451,18 +1452,22 @@ private fun ArtworkImage(
             .headers(
                 Headers.Builder()
                     .add("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+                    .add("Referer", if (url.contains("yandex", true)) "https://music.yandex.ru/" else "https://vk.com/")
                     .add("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
                     .build()
             )
             .crossfade(false)
             .build()
     }
-    AsyncImage(
-        model = request,
-        contentDescription = null,
-        modifier = modifier.clip(RoundedCornerShape(7.dp)),
-        contentScale = contentScale
-    )
+    Box(modifier.background(Color(0xFF202020)).clip(RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFF555555), modifier = Modifier.size(26.dp))
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)),
+            contentScale = contentScale
+        )
+    }
 }
 
 @Composable
@@ -1494,10 +1499,10 @@ private fun VkMusicPanel(
     initialSearch: Boolean
 ) {
     var query by remember { mutableStateOf("") }
+    val keyboardController = LocalSoftwareKeyboardController.current
     var section by remember(initialSearch) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
-    var pendingPlaylistRemoval by remember { mutableStateOf<VkPlaylist?>(null) }
     var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
     LaunchedEffect(connected, initialSearch) {
         if (connected) onLoadPlaylists()
@@ -1541,28 +1546,13 @@ private fun VkMusicPanel(
                 }
             }
         }
-        if (pendingPlaylistRemoval != null) {
-            val pending = pendingPlaylistRemoval!!
-            AlertDialog(
-                onDismissRequest = { pendingPlaylistRemoval = null },
-                title = { Text("Удалить из библиотеки?") },
-                text = { Text(if (pending.ownerId == currentUserId) "Это ваш собственный плейлист. Удаление сердечком может удалить его из VK полностью." else "Альбом или плейлист будет удалён из вашей библиотеки VK.") },
-                confirmButton = { TextButton(onClick = { onTogglePlaylist(pending); pendingPlaylistRemoval = null }) { Text("Удалить") } },
-                dismissButton = { TextButton(onClick = { pendingPlaylistRemoval = null }) { Text("Отмена") } },
-                containerColor = Color(0xFF181818), titleContentColor = Color.White, textContentColor = Color(0xFFBDBDBD)
-            )
-        }
         if (connected) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Альбомы", "Треки", "Поиск").forEach { tab ->
-                    val selected = when (tab) {
-                        "Треки" -> section == "Моя музыка"
-                        "Поиск" -> section == "Поиск"
-                        else -> section == "Коллекция"
-                    }
+                listOf("Треки", "Альбомы").forEach { tab ->
+                    val selected = if (section == "Поиск") searchCategory == tab else if (tab == "Треки") section == "Моя музыка" else section == "Коллекция"
                     Surface(
                         color = Color(0xFF202020),
                         shape = RoundedCornerShape(22.dp),
@@ -1571,10 +1561,16 @@ private fun VkMusicPanel(
                             if (selected) Color(0xFFD7B36A) else Color.Transparent
                         ),
                         modifier = Modifier.clickable {
-                            when (tab) {
-                                "Треки" -> { section = "Моя музыка"; onLoadMyTracks() }
-                                "Поиск" -> section = "Поиск"
-                                else -> { section = "Коллекция"; onLoadPlaylists() }
+                            if (section == "Поиск") {
+                                searchCategory = tab
+                                if (query.isNotBlank()) {
+                                    keyboardController?.hide()
+                                    if (tab == "Треки") onSearch(query) else onSearchCategory(query, "Альбомы")
+                                }
+                            } else if (tab == "Треки") {
+                                section = "Моя музыка"; onLoadMyTracks()
+                            } else {
+                                section = "Коллекция"; onLoadPlaylists()
                             }
                         }
                     ) { Text(tab, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp) }
@@ -1585,10 +1581,15 @@ private fun VkMusicPanel(
                     androidx.compose.material3.OutlinedTextField(
                         value = query, onValueChange = { query = it },
                         modifier = Modifier.weight(1f), singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            keyboardController?.hide()
+                            if (query.isNotBlank()) onSearch(query)
+                        }),
                         label = { Text("Трек, альбом, плейлист или артист") }
                     )
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+                    Button(onClick = { keyboardController?.hide(); onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
                 }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 4.dp),
@@ -1692,9 +1693,7 @@ private fun VkMusicPanel(
                     val playlistSaved = savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
                     if (openedPlaylist.isAlbum) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            IconButton(onClick = {
-                                if (playlistSaved) pendingPlaylistRemoval = openedPlaylist else onTogglePlaylist(openedPlaylist)
-                            }) {
+                            IconButton(onClick = { onTogglePlaylist(openedPlaylist) }) {
                                 Icon(if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                     contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
                                     tint = Color.White, modifier = Modifier.size(27.dp))
@@ -1761,6 +1760,7 @@ private fun YandexMusicPanel(
     onPlay: (YandexTrack) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val keyboardController = LocalSoftwareKeyboardController.current
     var section by remember { mutableStateOf("Поиск") }
     var collectionFilter by remember { mutableStateOf("Альбомы") }
     var selectedActionTrack by remember { mutableStateOf<YandexTrack?>(null) }
@@ -1812,10 +1812,15 @@ private fun YandexMusicPanel(
                 androidx.compose.material3.OutlinedTextField(
                     value = query, onValueChange = { query = it },
                     modifier = Modifier.weight(1f), singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        keyboardController?.hide()
+                        if (query.isNotBlank()) onSearch(query)
+                    }),
                     label = { Text("Трек или исполнитель") }
                 )
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+                Button(onClick = { keyboardController?.hide(); onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
             }
         } else if (section == "Коллекция") {
             if (openedCollection != null) {
@@ -2134,6 +2139,15 @@ private fun PersistentPlayerBar(
                                     color = Color.White.copy(alpha = 0.72f), fontSize = 17.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            IconButton(onClick = {
+                                when {
+                                    currentVkTrack != null -> if (currentVkTrackSaved) onDeleteVkTrack(currentVkTrack) else onSaveVkTrack(currentVkTrack)
+                                    currentYandexTrack != null -> onToggleYandexTrack(currentYandexTrack)
+                                }
+                            }, enabled = currentVkTrack != null || currentYandexTrack != null) {
+                                Icon(if (currentVkTrackSaved || currentYandexTrackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = "Сохранить в библиотеку", tint = Color.White)
+                            }
                             IconButton(onClick = { showQueue = true }) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "Дополнительно", tint = Color.White)
                             }
@@ -2252,6 +2266,15 @@ private fun PersistentPlayerBar(
                                 Text(artist.ifBlank { " " },
                                     color = Color(0xFFAAAAAA), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        }
+                        IconButton(onClick = {
+                            when {
+                                currentVkTrack != null -> if (currentVkTrackSaved) onDeleteVkTrack(currentVkTrack) else onSaveVkTrack(currentVkTrack)
+                                currentYandexTrack != null -> onToggleYandexTrack(currentYandexTrack)
+                            }
+                        }, enabled = currentVkTrack != null || currentYandexTrack != null) {
+                            Icon(if (currentVkTrackSaved || currentYandexTrackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Сохранить в библиотеку", tint = Color.White, modifier = Modifier.size(25.dp))
                         }
                         IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
                             Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
