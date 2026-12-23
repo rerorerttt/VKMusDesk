@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.weight
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.toArgb
@@ -1385,7 +1384,6 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                 ?: palette.darkMutedSwatch?.rgb
                 ?: palette.dominantSwatch?.rgb
             if (rgb != null) dominantColor = Color(rgb)
-            bitmap.recycle()
         }
     }
 
