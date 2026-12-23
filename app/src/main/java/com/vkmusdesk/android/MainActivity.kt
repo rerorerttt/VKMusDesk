@@ -93,6 +93,8 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
@@ -1630,14 +1632,7 @@ private fun VkMusicPanel(
                                 ArtworkImage(url = playlist.coverUrl,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                                     contentScale = ContentScale.Crop)
-                                IconButton(onClick = {
-                                    val saved = savedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                                    if (saved) pendingPlaylistRemoval = playlist else onTogglePlaylist(playlist)
-                                }, modifier = Modifier.align(Alignment.TopEnd)) {
-                                    val saved = savedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                                    Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                        contentDescription = if (saved) "Удалить из библиотеки" else "Сохранить в библиотеку", tint = Color.White)
-                                }
+
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1677,9 +1672,7 @@ private fun VkMusicPanel(
                                 ArtworkImage(url = playlist.coverUrl,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                                     contentScale = ContentScale.Crop)
-                                IconButton(onClick = { pendingPlaylistRemoval = playlist }, modifier = Modifier.align(Alignment.TopEnd)) {
-                                    Icon(Icons.Default.Favorite, contentDescription = "Удалить из библиотеки", tint = Color.White)
-                                }
+
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1696,13 +1689,15 @@ private fun VkMusicPanel(
                     Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
                     val playlistSaved = savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        IconButton(onClick = {
-                            if (playlistSaved) pendingPlaylistRemoval = openedPlaylist else onTogglePlaylist(openedPlaylist)
-                        }) {
-                            Icon(if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                tint = Color.White, modifier = Modifier.size(27.dp))
+                    if (openedPlaylist.isAlbum) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            IconButton(onClick = {
+                                if (playlistSaved) pendingPlaylistRemoval = openedPlaylist else onTogglePlaylist(openedPlaylist)
+                            }) {
+                                Icon(if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                    tint = Color.White, modifier = Modifier.size(27.dp))
+                            }
                         }
                     }
                 }
@@ -1718,23 +1713,23 @@ private fun VkMusicPanel(
                                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
                             }
-                            val trackSaved = savedTracks.any { saved ->
-                                saved.id == track.id && saved.title.trim().equals(track.title.trim(), true) &&
-                                    saved.artist.trim().equals(track.artist.trim(), true)
+                            IconButton(onClick = { selectedActionTrack = track }, modifier = Modifier.size(42.dp)) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Команды трека", tint = Color(0xFFE0E0E0))
                             }
-                            IconButton(onClick = {
-                                if (trackSaved) onDeleteTrack(track) else onSaveTrack(track)
-                            }, modifier = Modifier.size(38.dp)) {
-                                Icon(if (trackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = if (trackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                    tint = Color(0xFFE0E0E0))
-                            }
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
                         }
                         Divider(color = Color(0xFF292C33))
                     }
                 }
             }
+        }
+        selectedActionTrack?.let { track ->
+            val saved = savedTracks.any { it.id == track.id && it.title.trim().equals(track.title.trim(), true) && it.artist.trim().equals(track.artist.trim(), true) }
+            TrackActionsSheet(
+                title = track.title, artist = track.artist, saved = saved,
+                onPlay = { selectedActionTrack = null; onPlay(track) },
+                onToggleLike = { selectedActionTrack = null; if (saved) onDeleteTrack(track) else onSaveTrack(track) },
+                onDismiss = { selectedActionTrack = null }
+            )
         }
     }
 }
@@ -1767,6 +1762,7 @@ private fun YandexMusicPanel(
     var query by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("Поиск") }
     var collectionFilter by remember { mutableStateOf("Альбомы") }
+    var selectedActionTrack by remember { mutableStateOf<YandexTrack?>(null) }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1859,11 +1855,7 @@ private fun YandexMusicPanel(
                                 color = Color(0xFF9297A3), fontSize = 12.sp)
                         }
                         Text(item.trackCount.toString(), color = Color(0xFF9297A3), fontSize = 11.sp)
-                        IconButton(onClick = { onToggleCollection(item) }) {
-                            Icon(if (item.isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (item.isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                tint = Color.White)
-                        }
+
                     }
                     Divider(color = Color(0xFF292C33))
                 }
@@ -1873,11 +1865,13 @@ private fun YandexMusicPanel(
                 ArtworkImage(url = openedCollection.coverUrl, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = ContentScale.Fit)
                 Text(openedCollection.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                 if (openedCollection.artist.isNotBlank()) Text(openedCollection.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconButton(onClick = { onToggleCollection(openedCollection) }) {
-                        Icon(if (openedCollection.isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = if (openedCollection.isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                            tint = Color.White, modifier = Modifier.size(27.dp))
+                if (openedCollection.isAlbum) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        IconButton(onClick = { onToggleCollection(openedCollection) }) {
+                            Icon(if (openedCollection.isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (openedCollection.isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                tint = Color.White, modifier = Modifier.size(27.dp))
+                        }
                     }
                 }
             }
@@ -1893,16 +1887,53 @@ private fun YandexMusicPanel(
                             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
                         }
-                        val trackSaved = savedTracks.any { it.id == track.id && it.albumId == track.albumId }
-                        IconButton(onClick = { onToggleTrack(track) }, modifier = Modifier.size(38.dp)) {
-                            Icon(if (trackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (trackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                tint = Color(0xFFE0E0E0))
+                        IconButton(onClick = { selectedActionTrack = track }, modifier = Modifier.size(42.dp)) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Команды трека", tint = Color(0xFFE0E0E0))
                         }
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
                     }
                     Divider(color = Color(0xFF292C33))
                 }
+            }
+        }
+        selectedActionTrack?.let { track ->
+            val saved = savedTracks.any { it.id == track.id && it.albumId == track.albumId }
+            TrackActionsSheet(
+                title = track.title, artist = track.artist, saved = saved,
+                onPlay = { selectedActionTrack = null; onPlay(track) },
+                onToggleLike = { selectedActionTrack = null; onToggleTrack(track) },
+                onDismiss = { selectedActionTrack = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackActionsSheet(
+    title: String,
+    artist: String,
+    saved: Boolean,
+    onPlay: () -> Unit,
+    onToggleLike: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+        containerColor = Color(0xFF171717),
+        contentColor = Color.White
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(artist, color = Color(0xFF9B9B9B), fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp, bottom = 18.dp))
+            Row(Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+                Text("Воспроизвести", modifier = Modifier.padding(start = 16.dp), fontSize = 15.sp)
+            }
+            Divider(color = Color(0xFF303030))
+            Row(Modifier.fillMaxWidth().clickable(onClick = onToggleLike).padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = null, tint = Color.White)
+                Text(if (saved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                    modifier = Modifier.padding(start = 16.dp), fontSize = 15.sp)
             }
         }
     }
