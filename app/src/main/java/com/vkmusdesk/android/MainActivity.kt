@@ -19,6 +19,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.weight
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.ui.graphics.Brush
+import androidx.core.graphics.drawable.toBitmap
+import coil.ImageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import androidx.palette.graphics.Palette
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -1308,9 +1330,17 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
-    var title by remember { mutableStateOf("Выберите трек") }
+    var title by remember { mutableStateOf("") }
+    var artist by remember { mutableStateOf("") }
+    var album by remember { mutableStateOf("") }
     var audioInfo by remember { mutableStateOf("") }
-    var showArtwork by remember { mutableStateOf(false) }
+    var artworkUri by remember { mutableStateOf<Uri?>(null) }
+    var showPlayer by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var favorite by remember { mutableStateOf(false) }
+    var dominantColor by remember { mutableStateOf(Color(0xFF292929)) }
+    val context = LocalContext.current
 
     LaunchedEffect(controller) {
         while (true) {
@@ -1318,57 +1348,236 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                 duration = controller.duration.coerceAtLeast(0L)
                 position = controller.currentPosition.coerceAtLeast(0L)
                 isPlaying = controller.isPlaying
-                title = controller.mediaMetadata.title?.toString() ?: "Выберите трек"
+                title = controller.mediaMetadata.title?.toString().orEmpty()
+                artist = controller.mediaMetadata.artist?.toString().orEmpty()
+                album = controller.mediaMetadata.albumTitle?.toString().orEmpty()
+                artworkUri = controller.mediaMetadata.artworkUri
                 val audioFormat = controller.currentTracks.groups
                     .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
                     ?.getTrackFormat(0)
                 audioInfo = if (audioFormat == null) "" else {
                     val codec = audioFormat.sampleMimeType?.substringAfter('/')?.uppercase().orEmpty()
                     val rate = if (audioFormat.sampleRate > 0) "${audioFormat.sampleRate / 1000.0} kHz" else ""
-                    val channels = when (audioFormat.channelCount) {
-                        1 -> "mono"
-                        2 -> "stereo"
-                        in 3..8 -> "${audioFormat.channelCount} ch"
+                    val depth = when (audioFormat.pcmEncoding) {
+                        C.ENCODING_PCM_8BIT -> "8 bit"
+                        C.ENCODING_PCM_16BIT -> "16 bit"
+                        C.ENCODING_PCM_24BIT -> "24 bit"
+                        C.ENCODING_PCM_32BIT -> "32 bit"
+                        C.ENCODING_PCM_FLOAT -> "32 bit float"
                         else -> ""
                     }
                     val bitrate = if (audioFormat.bitrate > 0) "${audioFormat.bitrate / 1000} kbps" else ""
-                    listOf(codec, rate, channels, bitrate).filter { it.isNotBlank() }.joinToString(" · ")
+                    listOf(codec, depth, rate, bitrate).filter { it.isNotBlank() }.joinToString(" / ")
                 }
             }
-            delay(200)
+            delay(250)
         }
     }
 
-    if (showArtwork) {
-        Dialog(onDismissRequest = { showArtwork = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(color = Color.Black, modifier = Modifier.fillMaxSize().clickable { showArtwork = false }) {
-                val artwork = controller?.mediaMetadata?.artworkUri
-                if (artwork != null) AsyncImage(model = artwork, contentDescription = null, modifier = Modifier.fillMaxWidth().padding(24.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+    LaunchedEffect(artworkUri) {
+        val uri = artworkUri ?: return@LaunchedEffect
+        val request = ImageRequest.Builder(context).data(uri).allowHardware(false).build()
+        val result = runCatching { ImageLoader(context).execute(request) }.getOrNull()
+        if (result is SuccessResult) {
+            val bitmap = result.drawable.toBitmap()
+            val palette = Palette.from(bitmap).generate()
+            val rgb = palette.darkVibrantSwatch?.rgb
+                ?: palette.darkMutedSwatch?.rgb
+                ?: palette.dominantSwatch?.rgb
+            if (rgb != null) dominantColor = Color(rgb)
+            bitmap.recycle()
+        }
+    }
+
+    if (showPlayer) {
+        Dialog(
+            onDismissRequest = { showPlayer = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            val background = dominantColor
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(background, background.copy(red = (background.red * 0.72f).coerceIn(0f, 1f),
+                    green = (background.green * 0.72f).coerceIn(0f, 1f),
+                    blue = (background.blue * 0.72f).coerceIn(0f, 1f))))
+            )) {
+                Column(
+                    Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Surface(color = Color.White.copy(alpha = 0.32f), shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.width(64.dp).height(5.dp)) {}
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        val artSize = maxWidth.coerceAtMost(maxHeight * 0.88f)
+                        AsyncImage(
+                            model = artworkUri,
+                            contentDescription = "Обложка альбома. Нажмите, чтобы закрыть",
+                            modifier = Modifier.size(artSize).clickable { showPlayer = false },
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Surface(color = Color.White.copy(alpha = 0.13f), shape = RoundedCornerShape(24.dp)) {
+                                Text(audioInfo.ifBlank { "Параметры аудио недоступны" },
+                                    Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    color = Color.White, fontSize = 13.sp, maxLines = 1)
+                            }
+                            IconButton(onClick = { showInfo = true }) {
+                                Icon(Icons.Default.Info, contentDescription = "Информация об аудио", tint = Color.White)
+                            }
+                        }
+                        Spacer(Modifier.height(28.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { showInfo = true }) {
+                                Text(title.ifBlank { " " }, color = Color.White, fontSize = 22.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(artist, album).filter { it.isNotBlank() }.joinToString(" • "),
+                                    color = Color.White.copy(alpha = 0.72f), fontSize = 17.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { favorite = !favorite }) {
+                                Icon(Icons.Default.Favorite, contentDescription = "Избранное",
+                                    tint = if (favorite) Color.White else Color.White.copy(alpha = 0.55f))
+                            }
+                            IconButton(onClick = { showQueue = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Дополнительно", tint = Color.White)
+                            }
+                        }
+                        Slider(
+                            value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
+                            onValueChange = { position = it.toLong() },
+                            onValueChangeFinished = { controller?.seekTo(position) },
+                            valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                            colors = androidx.compose.material3.SliderDefaults.colors(
+                                thumbColor = Color.White, activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                            )
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(formatPlayerTime(position), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                            Text("-${formatPlayerTime((duration - position).coerceAtLeast(0L))}",
+                                color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(28.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { controller?.shuffleModeEnabled = !(controller?.shuffleModeEnabled ?: false) }) {
+                                Icon(Icons.Default.Shuffle, contentDescription = "Перемешать", tint = Color.White)
+                            }
+                            IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+                                Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек", tint = Color.White, modifier = Modifier.size(38.dp))
+                            }
+                            IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() },
+                                modifier = Modifier.size(76.dp)) {
+                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = "Воспроизведение", tint = Color.White, modifier = Modifier.size(64.dp))
+                            }
+                            IconButton(onClick = { controller?.seekToNextMediaItem() }) {
+                                Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек", tint = Color.White, modifier = Modifier.size(38.dp))
+                            }
+                            IconButton(onClick = {
+                                val current = controller?.repeatMode ?: C.REPEAT_MODE_OFF
+                                controller?.repeatMode = if (current == C.REPEAT_MODE_OFF) C.REPEAT_MODE_ALL else C.REPEAT_MODE_OFF
+                            }) {
+                                Icon(Icons.Default.Repeat, contentDescription = "Повтор", tint = Color.White)
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onMenu) { Icon(Icons.Default.LibraryMusic, contentDescription = "Музыка", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, contentDescription = "Очередь", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = { showInfo = true }) { Icon(Icons.Default.Info, contentDescription = "Информация", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                        IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, contentDescription = "Меню", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(27.dp)) }
+                    }
+                }
             }
         }
     }
+
+    if (showInfo) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text("Аудиопоток") },
+            text = { Text(audioInfo.ifBlank { "Параметры аудио пока не определены декодером." }) },
+            confirmButton = { Button(onClick = { showInfo = false }) { Text("Закрыть") } },
+            containerColor = Color(0xFF181818),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFBDBDBD)
+        )
+    }
+    if (showQueue) {
+        val queueText = if (controller == null || controller.mediaItemCount == 0) "Очередь пуста" else
+            (0 until controller.mediaItemCount).joinToString("\n") { index ->
+                val item = controller.getMediaItemAt(index)
+                "${index + 1}. ${item.mediaMetadata.title ?: item.mediaId}"
+            }
+        AlertDialog(
+            onDismissRequest = { showQueue = false },
+            title = { Text("Очередь воспроизведения") },
+            text = { Text(queueText, maxLines = 12, overflow = TextOverflow.Ellipsis) },
+            confirmButton = { Button(onClick = { showQueue = false }) { Text("Закрыть") } },
+            containerColor = Color(0xFF181818),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFBDBDBD)
+        )
+    }
+
     Surface(color = Color(0xFF080808), shadowElevation = 12.dp) {
-        Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onMenu, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Default.Menu, contentDescription = "Открыть меню")
+                IconButton(onClick = onMenu, modifier = Modifier.size(42.dp)) {
+                    Icon(Icons.Default.Menu, contentDescription = "Открыть меню", tint = Color.White)
                 }
-                Column(Modifier.weight(1f).padding(start = 4.dp).clickable { showArtwork = true }) {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    if (audioInfo.isNotBlank()) Text(audioInfo, color = Color(0xFF9297A3), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.weight(1f).clickable { showPlayer = true }, verticalAlignment = Alignment.CenterVertically) {
+                    if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = null,
+                        modifier = Modifier.size(40.dp), contentScale = ContentScale.Crop)
+                    Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                        Text(title.ifBlank { "Выберите трек" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text(listOf(artist, audioInfo).filter { it.isNotBlank() }.joinToString(" · "),
+                            color = Color(0xFFAAAAAA), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек") }
+                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек", tint = Color.White)
+                }
                 IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
-                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Воспроизведение")
+                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = "Воспроизведение", tint = Color.White)
                 }
-                IconButton(onClick = { controller?.seekToNextMediaItem() }) { Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек") }
+                IconButton(onClick = { controller?.seekToNextMediaItem() }) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек", tint = Color.White)
+                }
             }
             Slider(
                 value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
-                onValueChange = { position = it.toLong(); controller?.seekTo(position) },
+                onValueChange = { position = it.toLong() },
+                onValueChangeFinished = { controller?.seekTo(position) },
                 valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                modifier = Modifier.fillMaxWidth().height(22.dp)
+                modifier = Modifier.fillMaxWidth().height(18.dp),
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = Color.White, activeTrackColor = Color.White,
+                    inactiveTrackColor = Color(0xFF555555)
+                )
             )
         }
     }
+}
+
+private fun formatPlayerTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    return "%02d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
 }
