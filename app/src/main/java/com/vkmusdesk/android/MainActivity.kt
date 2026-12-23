@@ -1135,8 +1135,7 @@ private fun VkMusicPanel(
 ) {
     var query by remember { mutableStateOf("") }
     var section by remember(initialSearch) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
-    var filter by remember { mutableStateOf("Плейлисты") }
-    var collectionGrid by remember { mutableStateOf(false) }
+    var collectionGrid by remember { mutableStateOf(true) }
     LaunchedEffect(connected, initialSearch) {
         if (connected && !initialSearch) onLoadPlaylists()
     }
@@ -1184,11 +1183,11 @@ private fun VkMusicPanel(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Плейлисты", "Треки", "Альбомы", "Поиск").forEach { tab ->
+                listOf("Альбомы", "Треки", "Поиск").forEach { tab ->
                     val selected = when (tab) {
                         "Треки" -> section == "Моя музыка"
                         "Поиск" -> section == "Поиск"
-                        else -> section == "Коллекция" && filter == tab
+                        else -> section == "Коллекция"
                     }
                     Surface(
                         color = Color(0xFF202020),
@@ -1201,7 +1200,7 @@ private fun VkMusicPanel(
                             when (tab) {
                                 "Треки" -> { section = "Моя музыка"; onLoadMyTracks() }
                                 "Поиск" -> section = "Поиск"
-                                else -> { section = "Коллекция"; filter = tab; onLoadPlaylists() }
+                                else -> { section = "Коллекция"; onLoadPlaylists() }
                             }
                         }
                     ) { Text(tab, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp) }
@@ -1228,66 +1227,26 @@ private fun VkMusicPanel(
             if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
             if (section == "Коллекция" && openedPlaylist == null) {
-                val visible = playlists.filter { it.isAlbum == (filter == "Альбомы") }
-                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.background(Color(0xFF242424), RoundedCornerShape(22.dp)).padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = if (!collectionGrid) Color.White else Color.Transparent,
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier.size(width = 48.dp, height = 36.dp).clickable { collectionGrid = false }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.ViewList, contentDescription = "Список",
-                                    tint = if (!collectionGrid) Color.Black else Color.White, modifier = Modifier.size(21.dp))
-                            }
-                        }
-                        Surface(
-                            color = if (collectionGrid) Color.White else Color.Transparent,
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier.size(width = 48.dp, height = 36.dp).clickable { collectionGrid = true }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.GridView, contentDescription = "Сетка",
-                                    tint = if (collectionGrid) Color.Black else Color.White, modifier = Modifier.size(21.dp))
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Divider(Modifier.height(24.dp).width(1.dp), color = Color(0xFF343434))
-                    Spacer(Modifier.width(14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Недавно добавлено", color = Color.White, fontSize = 14.sp)
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Сортировка", tint = Color.White)
-                    }
-                }
-                if (collectionGrid) {
-                    LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.fillMaxWidth().weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(visible) { playlist ->
-                            Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
-                                ArtworkImage(url = playlist.coverUrl, modifier = Modifier.fillMaxWidth().aspectRatio(1f), contentScale = ContentScale.Crop)
-                                Spacer(Modifier.height(7.dp))
-                                Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                                Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Альбом" else "Плейлист" }, color = Color(0xFF929292), fontSize = 12.sp, maxLines = 1)
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        itemsIndexed(visible) { _, playlist ->
-                            Row(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ArtworkImage(url = playlist.coverUrl, modifier = Modifier.size(if (playlist.isAlbum) 68.dp else 58.dp), contentScale = ContentScale.Crop)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Альбом" else "Плейлист" }, color = Color(0xFF9297A3), fontSize = 12.sp)
-                                }
-                                Text(playlist.trackCount.toString(), color = Color(0xFF9297A3), fontSize = 11.sp)
-                            }
-                            Divider(color = Color(0xFF292C33))
+                // Qobuz-style collection: albums and playlists share one large-cover grid.
+                val visible = playlists
+                Text("Недавно добавлено", color = Color(0xFFB8B8B8), fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 10.dp))
+                LazyVerticalGrid(columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)) {
+                    items(visible) { playlist ->
+                        Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
+                            ArtworkImage(url = playlist.coverUrl,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                                contentScale = ContentScale.Crop)
+                            Spacer(Modifier.height(8.dp))
+                            Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                color = Color(0xFFF2F2F2))
+                            Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Альбом" else "Плейлист" },
+                                color = Color(0xFF929292), fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
