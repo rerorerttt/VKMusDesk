@@ -490,12 +490,17 @@ class MainActivity : ComponentActivity() {
         vkError = ""
         lifecycleScope.launch {
             try {
-                val tracks = vkApi.getPlaylistTracks(playlist).map { track ->
-                    if (track.coverUrl.isBlank()) track.copy(coverUrl = playlist.coverUrl) else track
+                val loadedTracks = vkApi.getPlaylistTracks(playlist)
+                val resolvedCover = playlist.coverUrl.ifBlank {
+                    loadedTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+                }
+                val openedItem = playlist.copy(coverUrl = resolvedCover)
+                val tracks = loadedTracks.map { track ->
+                    if (track.coverUrl.isBlank()) track.copy(coverUrl = resolvedCover) else track
                 }
                 vkTracks.clear()
                 vkTracks.addAll(tracks)
-                vkOpenedPlaylist = playlist
+                vkOpenedPlaylist = openedItem
                 if (tracks.isEmpty()) vkError = "В этом плейлисте нет доступных треков."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось открыть плейлист VK."
@@ -630,8 +635,10 @@ class MainActivity : ComponentActivity() {
                 // Verify by the exact saved-copy ID and retry once before changing UI.
                 var stillSaved = vkApi.getMyTrackById(savedCopy.id)
                 if (stillSaved != null) {
-                    delay(350)
-                    vkApi.deleteTrack(identity)
+                    delay(500)
+                    // The second delete may return "not found" if the first
+                    // request succeeded but the read endpoint was briefly stale.
+                    runCatching { vkApi.deleteTrack(identity) }
                     stillSaved = vkApi.getMyTrackById(savedCopy.id)
                 }
                 check(stillSaved == null) { "VK не подтвердил удаление трека из вашей библиотеки." }
