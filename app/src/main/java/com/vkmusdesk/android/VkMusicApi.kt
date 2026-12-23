@@ -927,9 +927,10 @@ class VkMusicApi(private val webView: WebView) {
                         val artist = node.opt(4).toString()
                         if (id.toLongOrNull() != null && owner.toLongOrNull() != null &&
                             title.isNotBlank() && artist.isNotBlank()) {
-                            val album = node.optJSONObject(7) ?: node.optJSONObject(8)
+                            val album = node.opt(7) ?: node.opt(8)
                             val cover = findCoverUrl(album, rootImageContext = true)
                                 .ifBlank { findCoverUrl(node.opt(14), rootImageContext = true) }
+                                .ifBlank { findCoverUrl(node.opt(15), rootImageContext = true) }
                                 .ifBlank { findCoverUrl(node) }
                             val track = VkTrack(id, owner, title, artist, node.optDouble(5, 0.0),
                                 cover, "", url)
@@ -947,8 +948,12 @@ class VkMusicApi(private val webView: WebView) {
                     if (id.toLongOrNull() != null && owner.toLongOrNull() != null &&
                         title.isNotBlank() && artist.isNotBlank() &&
                         (node.has("duration") || node.has("url"))) {
-                        val album = node.optJSONObject("album")
-                        val cover = findCoverUrl(album, rootImageContext = true).ifBlank { findCoverUrl(node) }
+                        val album = node.opt("album")
+                        val cover = findCoverUrl(album, rootImageContext = true)
+                            .ifBlank { findCoverUrl(node.opt("track_covers"), rootImageContext = true) }
+                            .ifBlank { findCoverUrl(node.opt("thumb"), rootImageContext = true) }
+                            .ifBlank { findCoverUrl(node.opt("photo"), rootImageContext = true) }
+                            .ifBlank { findCoverUrl(node) }
                         val track = VkTrack(
                             id, owner, title, artist, node.optDouble("duration", 0.0),
                             cover, node.optString("access_key"), node.optString("url")
