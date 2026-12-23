@@ -1382,6 +1382,7 @@ private fun MusDeskApp(
                 contentWindowInsets = WindowInsets.navigationBars,
                 bottomBar = { PersistentPlayerBar(controller, vkConnected, vkSavedTracks, onSaveVkTrack, onDeleteVkTrack,
                     yandexTokenPresent, yandexSavedTracks, onToggleYandexTrack,
+                    currentScreen = screen,
                     onMenu = { scope.launch { drawerState.open() } }, onNavigate = { if (it == "Search") openSearch() else screen = it }) }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp).animateContentSize()) {
@@ -2247,6 +2248,7 @@ private fun PersistentPlayerBar(
     yandexConnected: Boolean,
     savedYandexTracks: List<YandexTrack>,
     onToggleYandexTrack: (YandexTrack) -> Unit,
+    currentScreen: String,
     onMenu: () -> Unit,
     onNavigate: (String) -> Unit
 ) {
@@ -2571,22 +2573,34 @@ private fun PersistentPlayerBar(
             }
             Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp), horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically) {
-                listOf("Обзор", "Поиск", "Моя музыка").forEachIndexed { index, label ->
+                listOf("Discover", "Search", "Library").forEachIndexed { index, label ->
                     val icon = when (index) {
                         0 -> Icons.Default.Explore
                         1 -> Icons.Default.Search
                         else -> Icons.Default.LibraryMusic
                     }
+                    val selected = when (index) {
+                        0 -> currentScreen == "Overview"
+                        1 -> currentScreen == "Search"
+                        else -> currentScreen == "Library"
+                    }
                     Column(Modifier.weight(1f).clickable {
                         when (label) {
-                            "Обзор" -> onNavigate("Overview")
-                            "Моя музыка" -> onNavigate("Library")
-                            "Поиск" -> onNavigate("Search")
+                            "Discover" -> onNavigate("Overview")
+                            "Library" -> onNavigate("Library")
+                            "Search" -> onNavigate("Search")
                         }
                     }.padding(vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
-                        Text(label, color = Color(0xFFBDBDBD), fontSize = 10.sp, maxLines = 1)
+                        Icon(icon, contentDescription = label,
+                            tint = if (selected) Color.White else Color(0xFF777777),
+                            modifier = Modifier.size(22.dp))
+                        Text(label, color = if (selected) Color.White else Color(0xFF777777),
+                            fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1)
+                        Spacer(Modifier.height(3.dp))
+                        Box(Modifier.width(if (selected) 18.dp else 0.dp).height(2.dp)
+                            .background(Color.White, RoundedCornerShape(2.dp)))
                     }
                 }
             }
