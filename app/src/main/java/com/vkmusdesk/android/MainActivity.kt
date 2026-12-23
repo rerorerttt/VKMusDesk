@@ -458,7 +458,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 vkUserId = vkApi.userId()
-                val tracks = vkApi.getAllMyTracks()
+                val tracks = vkApi.loadMissingTrackCovers(vkApi.getAllMyTracks())
                 vkTracks.clear()
                 vkTracks.addAll(tracks)
                 vkSavedTracks.clear()
@@ -482,7 +482,7 @@ class MainActivity : ComponentActivity() {
                 vkUserId = vkApi.userId()
                 val (playlists, savedTracks) = coroutineScope {
                     val playlistRequest = async { vkApi.getMyPlaylists() }
-                    val trackRequest = async { vkApi.getAllMyTracks() }
+                    val trackRequest = async { vkApi.loadMissingTrackCovers(vkApi.getAllMyTracks()) }
                     playlistRequest.await() to trackRequest.await()
                 }
                 vkPlaylists.clear()
@@ -501,10 +501,11 @@ class MainActivity : ComponentActivity() {
     private fun openVkSearchPlaylist(playlist: VkPlaylist) {
         vkLoading = true
         vkError = ""
+        vkSearchAlbumTracks.clear()
         vkSearchOpenedPlaylist = playlist
         lifecycleScope.launch {
             try {
-                val loaded = vkApi.getPlaylistTracks(playlist)
+                val loaded = vkApi.loadMissingTrackCovers(vkApi.getPlaylistTracks(playlist))
                 val cover = playlist.coverUrl.ifBlank { loaded.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty() }
                 vkSearchOpenedPlaylist = playlist.copy(coverUrl = cover)
                 vkSearchAlbumTracks.clear()
@@ -522,7 +523,7 @@ class MainActivity : ComponentActivity() {
         vkError = ""
         lifecycleScope.launch {
             try {
-                val loadedTracks = vkApi.getPlaylistTracks(playlist)
+                val loadedTracks = vkApi.loadMissingTrackCovers(vkApi.getPlaylistTracks(playlist))
                 val resolvedCover = playlist.coverUrl.ifBlank {
                     loadedTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
                 }
@@ -563,7 +564,7 @@ class MainActivity : ComponentActivity() {
         vkSearchJob = lifecycleScope.launch {
             try {
                 // First paint is driven by one short first-page request only.
-                val results = vkApi.searchTracks(normalized).take(500)
+                val results = vkApi.loadMissingTrackCovers(vkApi.searchTracks(normalized).take(500))
                 if (generation != vkSearchGeneration) return@launch
                 vkSearchTracks.clear()
                 vkSearchTracks.addAll(results)
@@ -585,7 +586,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val (artistTracks, albums) = coroutineScope {
-                    val trackRequest = async { vkApi.searchTracks(artist.name).filter { it.artist.contains(artist.name, true) } }
+                    val trackRequest = async { vkApi.loadMissingTrackCovers(vkApi.searchTracks(artist.name).filter { it.artist.contains(artist.name, true) }) }
                     val albumRequest = async { vkApi.getAlbumsByArtist(artist) }
                     trackRequest.await() to albumRequest.await()
                 }
@@ -615,7 +616,7 @@ class MainActivity : ComponentActivity() {
                         if (generation == vkCategoryGeneration) { vkSearchArtists.clear(); vkSearchArtists.addAll(results); if (results.isEmpty()) vkError = "Исполнители не найдены." }
                     }
                     "Мои треки" -> {
-                        val results = vkApi.searchTracks(normalized, ownOnly = true).take(500)
+                        val results = vkApi.loadMissingTrackCovers(vkApi.searchTracks(normalized, ownOnly = true).take(500))
                         if (generation == vkCategoryGeneration) {
                             vkSearchTracks.clear(); vkSearchTracks.addAll(results)
                             if (results.isEmpty()) vkError = "В моих треках совпадений нет."
