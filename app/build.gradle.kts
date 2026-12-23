@@ -27,6 +27,7 @@ android {
         }
     }
     sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/qobuz-font-res"))
+    sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/qobuz-ui-res"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -71,3 +72,20 @@ val copyQobuzFonts by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("generated/qobuz-font-res/font"))
 }
 tasks.named("preBuild").configure { dependsOn(copyQobuzFonts) }
+
+
+val copyQobuzUiAssets by tasks.registering(Copy::class) {
+    from(rootProject.file("Qobuz_Analysis/decompiled/apktool/res/drawable")) {
+        include("ic_action_*.xml", "ic_auto_*.xml", "ic_library_*.xml",
+            "ic_player_*.xml", "ic_general_*.xml", "ic_social_*.xml",
+            "ic_alert_*.xml", "ic_arrow_*.xml", "ic_display_*.xml",
+            "ic_device_*.xml")
+    }
+    into(layout.buildDirectory.dir("generated/qobuz-ui-res/drawable"))
+    from(rootProject.file("Qobuz_Analysis/decompiled/apktool/res/drawable-anydpi-v24")) {
+        include("ic_action_discover_half_filled.xml", "ic_action_search_filled.xml",
+            "ic_auto_nav_library.xml", "ic_player_queue.xml")
+    }
+    into(layout.buildDirectory.dir("generated/qobuz-ui-res/drawable"))
+}
+tasks.named("preBuild").configure { dependsOn(copyQobuzUiAssets) }
