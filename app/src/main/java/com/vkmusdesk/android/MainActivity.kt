@@ -86,6 +86,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Pause
@@ -1800,7 +1801,7 @@ private fun VkMusicPanel(
             }
         }
         if (connected) {
-            if (section != "Поиск") Row(
+            if (section != "Поиск" && openedPlaylist == null) Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -1906,8 +1907,7 @@ private fun VkMusicPanel(
             } else if (section == "Коллекция") {
                 if (openedPlaylist != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBackPlaylist) { Icon(Icons.Default.Menu, contentDescription = "Назад") }
-                        Text(openedPlaylist.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = onBackPlaylist) { Icon(Icons.Default.ArrowBack, contentDescription = "Назад") }
                     }
                 }
             }
@@ -2070,7 +2070,7 @@ private fun VkMusicPanel(
                         }
                     }
                 }
-                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(tracks) { _, track ->
                         Row(
                             Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
@@ -2214,7 +2214,7 @@ private fun YandexMusicPanel(
         if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
         if (section == "Коллекция" && openedCollection == null) {
             val visibleItems = collection.filter { it.isAlbum == (collectionFilter == "Альбомы") }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(visibleItems) { _, item ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onOpenCollection(item) }.padding(vertical = 7.dp),
@@ -2259,7 +2259,7 @@ private fun YandexMusicPanel(
                     }
                 }
             }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(tracks) { _, track ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
