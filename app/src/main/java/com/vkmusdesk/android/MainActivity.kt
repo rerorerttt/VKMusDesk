@@ -1191,8 +1191,12 @@ private fun VkMusicPanel(
                         else -> section == "Коллекция" && filter == tab
                     }
                     Surface(
-                        color = if (selected) Color(0xFFF0F0F0) else Color(0xFF202020),
+                        color = Color(0xFF202020),
                         shape = RoundedCornerShape(22.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            if (selected) 1.dp else 0.dp,
+                            if (selected) Color(0xFFD7B36A) else Color.Transparent
+                        ),
                         modifier = Modifier.clickable {
                             when (tab) {
                                 "Треки" -> { section = "Моя музыка"; onLoadMyTracks() }
@@ -1200,7 +1204,7 @@ private fun VkMusicPanel(
                                 else -> { section = "Коллекция"; filter = tab; onLoadPlaylists() }
                             }
                         }
-                    ) { Text(tab, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = if (selected) Color.Black else Color.White, fontSize = 13.sp) }
+                    ) { Text(tab, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp) }
                 }
             }
             if (section == "Поиск") {
@@ -1225,13 +1229,39 @@ private fun VkMusicPanel(
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
             if (section == "Коллекция" && openedPlaylist == null) {
                 val visible = playlists.filter { it.isAlbum == (filter == "Альбомы") }
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (collectionGrid) "Сетка" else "Список", color = Color(0xFFBDBDBD), modifier = Modifier.weight(1f), fontSize = 13.sp)
-                    TextButton(onClick = { collectionGrid = !collectionGrid }) {
-                        Icon(if (collectionGrid) Icons.Default.ViewList else Icons.Default.GridView, contentDescription = null)
+                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.background(Color(0xFF242424), RoundedCornerShape(22.dp)).padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = if (!collectionGrid) Color.White else Color.Transparent,
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.size(width = 48.dp, height = 36.dp).clickable { collectionGrid = false }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.ViewList, contentDescription = "Список",
+                                    tint = if (!collectionGrid) Color.Black else Color.White, modifier = Modifier.size(21.dp))
+                            }
+                        }
+                        Surface(
+                            color = if (collectionGrid) Color.White else Color.Transparent,
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.size(width = 48.dp, height = 36.dp).clickable { collectionGrid = true }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.GridView, contentDescription = "Сетка",
+                                    tint = if (collectionGrid) Color.Black else Color.White, modifier = Modifier.size(21.dp))
+                            }
+                        }
                     }
-                    Text("Недавно добавлено", color = Color.White, fontSize = 13.sp)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Сортировка", tint = Color.White)
+                    Spacer(Modifier.width(14.dp))
+                    Divider(Modifier.height(24.dp).width(1.dp), color = Color(0xFF343434))
+                    Spacer(Modifier.width(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Недавно добавлено", color = Color.White, fontSize = 14.sp)
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Сортировка", tint = Color.White)
+                    }
                 }
                 if (collectionGrid) {
                     LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.fillMaxWidth().weight(1f),
