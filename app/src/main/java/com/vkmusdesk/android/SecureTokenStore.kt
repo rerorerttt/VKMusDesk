@@ -58,7 +58,11 @@ class SecureTokenStore(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString(storageKey, Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)).apply()
+        check(
+            prefs.edit()
+                .putString(storageKey, Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP))
+                .commit()
+        ) { "Не удалось сохранить защищённую сессию на устройстве." }
     }
 
     private fun clearToken(storageKey: String) {
