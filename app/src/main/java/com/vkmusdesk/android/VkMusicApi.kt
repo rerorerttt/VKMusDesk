@@ -28,6 +28,8 @@ data class VkTrack(
     val streamUrl: String
 )
 
+data class VkArtist(val id: String, val name: String, val photoUrl: String = "", val context: String = "")
+
 data class VkPlaylist(
     val id: String,
     val ownerId: String,
@@ -263,6 +265,45 @@ class VkMusicApi(private val webView: WebView) {
         api("audio.deletePlaylist", JSONObject()
             .put("owner_id", playlist.ownerId.toLong())
             .put("playlist_id", playlist.id.toLong()))
+    }
+
+    suspend fun searchArtists(query: String, count: Int = 50): List<VkArtist> {
+        require(query.isNotBlank()) { "Введите имя исполнителя." }
+        val response = api("audio.searchArtists", JSONObject().put("q", query.trim()).put("count", count.coerceIn(1, 50)))
+        val output = LinkedHashMap<String, VkArtist>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                is JSONObject -> {
+                    val id = node.optString("id").ifBlank { node.optString("artist_id") }
+                    val name = node.optString("name").ifBlank { node.optString("title").ifBlank { node.optString("artist") } }
+                    if (id.isNotBlank() && name.isNotBlank()) {
+                        val artist = VkArtist(id, name, findCoverUrl(node, rootImageContext = true), node.optString("context"))
+                        output.putIfAbsent(id, artist)
+                        return
+                    }
+                    val keys = node.keys(); while (keys.hasNext()) walk(node.opt(keys.next()))
+                }
+            }
+        }
+        walk(response)
+        return output.values.take(count.coerceIn(1, 50))
+    }
+
+    suspend fun getAlbumsByArtist(artist: VkArtist, count: Int = 500): List<VkPlaylist> {
+        val output = LinkedHashMap<String, VkPlaylist>()
+        var offset = 0
+        val target = count.coerceIn(1, 500)
+        while (offset < target) {
+            val pageSize = minOf(100, target - offset)
+            val response = api("audio.getAlbumsByArtist", JSONObject().put("artist_id", artist.id.toLong())
+                .put("count", pageSize).put("offset", offset))
+            val page = parsePlaylists(response).filter { it.isAlbum }
+            page.forEach { output.putIfAbsent("${it.ownerId}:${it.id}", it.copy(artist = artist.name, isAlbum = true)) }
+            if (page.size < pageSize) break
+            offset += pageSize
+        }
+        return output.values.toList()
     }
 
     suspend fun searchPlaylists(query: String, count: Int = 1000): List<VkPlaylist> {
