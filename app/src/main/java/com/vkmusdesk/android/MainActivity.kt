@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.core.graphics.drawable.toBitmap
 import coil.ImageLoader
 import coil.request.ImageRequest
+import coil.request.Headers
 import coil.request.SuccessResult
 import androidx.palette.graphics.Palette
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1064,6 +1065,33 @@ private fun MusDeskApp(
 }
 
 @Composable
+private fun ArtworkImage(
+    url: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    val context = LocalContext.current
+    val request = remember(url, context) {
+        ImageRequest.Builder(context)
+            .data(url.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) })
+            .httpHeaders(
+                Headers.Builder()
+                    .add("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+                    .add("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                    .build()
+            )
+            .crossfade(false)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        modifier = modifier.clip(RoundedCornerShape(7.dp)),
+        contentScale = contentScale
+    )
+}
+
+@Composable
 private fun VkMusicPanel(
     connected: Boolean,
     tracks: List<VkTrack>,
@@ -1202,7 +1230,7 @@ private fun VkMusicPanel(
                         verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(visible) { playlist ->
                             Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
-                                AsyncImage(model = playlist.coverUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(1f), contentScale = ContentScale.Crop)
+                                ArtworkImage(url = playlist.coverUrl, modifier = Modifier.fillMaxWidth().aspectRatio(1f), contentScale = ContentScale.Crop)
                                 Spacer(Modifier.height(7.dp))
                                 Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                                 Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Альбом" else "Плейлист" }, color = Color(0xFF929292), fontSize = 12.sp, maxLines = 1)
@@ -1213,7 +1241,7 @@ private fun VkMusicPanel(
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         itemsIndexed(visible) { _, playlist ->
                             Row(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                AsyncImage(model = playlist.coverUrl, contentDescription = null, modifier = Modifier.size(if (playlist.isAlbum) 68.dp else 58.dp), contentScale = ContentScale.Crop)
+                                ArtworkImage(url = playlist.coverUrl, modifier = Modifier.size(if (playlist.isAlbum) 68.dp else 58.dp), contentScale = ContentScale.Crop)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(playlist.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1227,7 +1255,7 @@ private fun VkMusicPanel(
                 }
             } else {
                 if (openedPlaylist != null) {
-                    AsyncImage(model = openedPlaylist.coverUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                    ArtworkImage(url = openedPlaylist.coverUrl, modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                     Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
                 }
@@ -1237,7 +1265,7 @@ private fun VkMusicPanel(
                             Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsyncImage(model = track.coverUrl, contentDescription = null, modifier = Modifier.size(44.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            ArtworkImage(url = track.coverUrl, modifier = Modifier.size(44.dp), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1362,7 +1390,7 @@ private fun YandexMusicPanel(
                         Modifier.fillMaxWidth().clickable { onOpenCollection(item) }.padding(vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AsyncImage(model = item.coverUrl, contentDescription = null, modifier = Modifier.size(58.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        ArtworkImage(url = item.coverUrl, modifier = Modifier.size(58.dp), contentScale = ContentScale.Crop)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1376,7 +1404,7 @@ private fun YandexMusicPanel(
             }
         } else {
             if (openedCollection != null) {
-                AsyncImage(model = openedCollection.coverUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                ArtworkImage(url = openedCollection.coverUrl, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = ContentScale.Fit)
                 Text(openedCollection.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                 if (openedCollection.artist.isNotBlank()) Text(openedCollection.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
             }
@@ -1386,7 +1414,7 @@ private fun YandexMusicPanel(
                         Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AsyncImage(model = track.coverUrl, contentDescription = null, modifier = Modifier.size(42.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        ArtworkImage(url = track.coverUrl, modifier = Modifier.size(42.dp), contentScale = ContentScale.Crop)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
