@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -985,7 +986,7 @@ private fun MusDeskApp(
                             Spacer(Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Файлы", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                Text("${tracks.size}", color = Color(0xFF9BAACB))
+                                Text("${tracks.size}", color = Color(0xFFAAAAAA))
                             }
                             if (tracks.isEmpty()) {
                                 Text("Добавьте аудиофайл через +. Фоновое воспроизведение обслуживает Android MediaSession.", color = Color(0xFF9A9EAA), modifier = Modifier.padding(top = 12.dp))
@@ -1252,14 +1253,14 @@ private fun YandexMusicPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Поиск", "Мне нравится", "Коллекция").forEach { tab ->
                 Surface(
-                    color = if (section == tab) Color(0xFF303A54) else Color(0xFF1B1E24),
+                    color = if (section == tab) Color(0xFFF0F0F0) else Color(0xFF202020),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.clickable {
                         section = tab
                         if (tab == "Мне нравится") onLoadMyTracks()
                         if (tab == "Коллекция") onLoadCollection()
                     }
-                ) { Text(tab, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White, fontSize = 12.sp) }
+                ) { Text(tab, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = if (section == tab) Color.Black else Color.White, fontSize = 12.sp) }
             }
         }
         if (section == "Поиск") {
@@ -1285,10 +1286,10 @@ private fun YandexMusicPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Альбомы", "Плейлисты").forEach { filter ->
                         Surface(
-                            color = if (collectionFilter == filter) Color(0xFF303A54) else Color(0xFF1B1E24),
+                            color = if (collectionFilter == filter) Color(0xFFF0F0F0) else Color(0xFF202020),
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.clickable { collectionFilter = filter }
-                        ) { Text(filter, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = Color.White, fontSize = 12.sp) }
+                        ) { Text(filter, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = if (collectionFilter == filter) Color.Black else Color.White, fontSize = 12.sp) }
                     }
                 }
             }
@@ -1344,7 +1345,7 @@ private fun YandexMusicPanel(
 
 @Composable
 private fun ProviderNotice(title: String, message: String) {
-    Surface(Modifier.fillMaxWidth(), color = Color(0xFF191D26), shape = RoundedCornerShape(16.dp)) {
+    Surface(Modifier.fillMaxWidth(), color = Color(0xFF171717), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
@@ -1440,7 +1441,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         AsyncImage(
                             model = artworkUri,
                             contentDescription = "Обложка альбома. Нажмите, чтобы закрыть",
-                            modifier = Modifier.size(artSize).clickable { showPlayer = false },
+                            modifier = Modifier.size(artSize).clip(RoundedCornerShape(18.dp)).clickable { showPlayer = false },
                             contentScale = ContentScale.Crop
                         )
                     }
