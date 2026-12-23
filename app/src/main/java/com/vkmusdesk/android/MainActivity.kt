@@ -925,7 +925,7 @@ private fun MusDeskApp(
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var screen by remember { mutableStateOf("Музыка") }
+    var screen by remember { mutableStateOf("Library") }
     var provider by remember { mutableStateOf("VK") }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -945,12 +945,21 @@ private fun MusDeskApp(
                     shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
                 ) {
                     Column(Modifier.padding(20.dp)) {
-                        Text("МУЗЫКА", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
-                        Spacer(Modifier.height(20.dp))
-                        listOf("Музыка", "Моя музыка", "Альбомы", "Плейлисты", "История", "Поиск", "Загрузки", "Настройки").forEach { item ->
+                        Text("LIBRARY", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
+                        Spacer(Modifier.height(16.dp))
+                        listOf("Library", "Search", "History", "Downloads", "Settings").forEach { item ->
                             NavigationDrawerItem(
                                 label = { Text(item) }, selected = screen == item,
                                 onClick = { screen = item; scope.launch { drawerState.close() } }
+                            )
+                        }
+                        Spacer(Modifier.height(22.dp))
+                        Text("MUSIC SERVICES", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
+                        Spacer(Modifier.height(8.dp))
+                        listOf("VK", "Яндекс").forEach { service ->
+                            NavigationDrawerItem(
+                                label = { Text(service) }, selected = provider == service,
+                                onClick = { provider = service; screen = "Library"; scope.launch { drawerState.close() } }
                             )
                         }
                     }
@@ -969,22 +978,16 @@ private fun MusDeskApp(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(screen, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (screen == "Search") "Search" else screen, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("VK", "Яндекс").forEach { name ->
-                            Surface(
-                                color = if (provider == name) Color(0xFFF0F0F0) else Color(0xFF202020),
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.clickable { provider = name }
-                            ) { Text(name, Modifier.padding(horizontal = 18.dp, vertical = 9.dp), color = if (provider == name) Color.Black else Color.White) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
+                            IconButton(onClick = { screen = "Search" }) { Icon(Icons.Default.Search, contentDescription = "Search") }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                     when (screen) {
-                        "Музыка", "Моя музыка", "Поиск" -> {
+                        "Library", "Search", "Музыка", "Моя музыка", "Поиск" -> {
                             if (provider == "Яндекс") {
                                 YandexMusicPanel(
                                     connected = yandexTokenPresent,
@@ -1025,7 +1028,8 @@ private fun MusDeskApp(
                                     onLoadMyTracks = onLoadVkMyTracks,
                                     onLoadPlaylists = onLoadVkPlaylists,
                                     onOpenPlaylist = onOpenVkPlaylist,
-                                    onBackPlaylist = onBackVkPlaylist
+                                    onBackPlaylist = onBackVkPlaylist,
+                                    initialSearch = screen == "Search"
                                 )
                             }
                             Spacer(Modifier.height(12.dp))
@@ -1079,10 +1083,11 @@ private fun VkMusicPanel(
     onLoadMyTracks: () -> Unit,
     onLoadPlaylists: () -> Unit,
     onOpenPlaylist: (VkPlaylist) -> Unit,
-    onBackPlaylist: () -> Unit
+    onBackPlaylist: () -> Unit,
+    initialSearch: Boolean
 ) {
     var query by remember { mutableStateOf("") }
-    var section by remember { mutableStateOf("Поиск") }
+    var section by remember(initialSearch) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
     var filter by remember { mutableStateOf("Плейлисты") }
     var collectionGrid by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
@@ -1132,16 +1137,23 @@ private fun VkMusicPanel(
         }
         if (connected) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Поиск", "Моя музыка", "Коллекция").forEach { tab ->
+                listOf("Плейлисты", "Треки", "Альбомы", "Поиск").forEach { tab ->
+                    val selected = when (tab) {
+                        "Треки" -> section == "Моя музыка"
+                        "Поиск" -> section == "Поиск"
+                        else -> section == "Коллекция" && filter == tab
+                    }
                     Surface(
-                        color = if (section == tab) Color(0xFFF0F0F0) else Color(0xFF202020),
-                        shape = RoundedCornerShape(18.dp),
+                        color = if (selected) Color(0xFFF0F0F0) else Color(0xFF202020),
+                        shape = RoundedCornerShape(22.dp),
                         modifier = Modifier.clickable {
-                            section = tab
-                            if (tab == "Моя музыка") onLoadMyTracks()
-                            if (tab == "Коллекция") onLoadPlaylists()
+                            when (tab) {
+                                "Треки" -> { section = "Моя музыка"; onLoadMyTracks() }
+                                "Поиск" -> section = "Поиск"
+                                else -> { section = "Коллекция"; filter = tab; onLoadPlaylists() }
+                            }
                         }
-                    ) { Text(tab, Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = if (section == tab) Color.Black else Color.White, fontSize = 13.sp) }
+                    ) { Text(tab, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = if (selected) Color.Black else Color.White, fontSize = 13.sp) }
                 }
             }
             if (section == "Поиск") {
@@ -1653,7 +1665,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         2 -> Icons.Default.LibraryMusic
                         else -> Icons.Default.Search
                     }
-                    Column(Modifier.weight(1f).clickable { onNavigate(if (label == "Библиотека") "Моя музыка" else label) }.padding(vertical = 5.dp),
+                    Column(Modifier.weight(1f).clickable { onNavigate(if (label == "Библиотека") "Library" else if (label == "Поиск") "Search" else label) }.padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
                         Text(label, color = Color(0xFFBDBDBD), fontSize = 10.sp, maxLines = 1)
