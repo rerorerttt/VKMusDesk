@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
             ImageLoader.Builder(applicationContext)
                 .memoryCache {
                     MemoryCache.Builder()
-                        .maxSizePercent(applicationContext, 0.10)
+                        .maxSizePercent(0.10)
                         .build()
                 }
                 .diskCache(null)
