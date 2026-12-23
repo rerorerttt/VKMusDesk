@@ -440,7 +440,6 @@ class MainActivity : ComponentActivity() {
                     return false
                 }
                 transport.webView = popup
-                message.sendToTarget()
 
                 popupDialog.window?.setBackgroundDrawableResource(android.R.color.white)
                 popupDialog.show()
@@ -448,6 +447,7 @@ class MainActivity : ComponentActivity() {
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT
                 )
+                message.sendToTarget()
                 return true
             }
 
