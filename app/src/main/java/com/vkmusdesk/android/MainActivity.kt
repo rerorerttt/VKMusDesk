@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.core.graphics.drawable.toBitmap
 import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import okhttp3.Headers
 import coil.request.SuccessResult
@@ -85,6 +86,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Pause
@@ -200,6 +202,13 @@ class MainActivity : ComponentActivity() {
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         tokenStore = SecureTokenStore(this)
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
         webFilePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -729,7 +738,7 @@ class MainActivity : ComponentActivity() {
                 player.prepare()
                 player.play()
                 vkLoading = false
-                for (nextTrack in queue.drop(1).take(1)) {
+                for (nextTrack in queue.drop(1).take(30)) {
                     val nextStream = vkApi.resolve(nextTrack)
                     player.addMediaItem(createVkMediaItem(nextTrack, nextStream))
                 }
@@ -1375,8 +1384,10 @@ private fun MusDeskApp(
                     yandexTokenPresent, yandexSavedTracks, onToggleYandexTrack,
                     onMenu = { scope.launch { drawerState.open() } }, onNavigate = { if (it == "Search") openSearch() else screen = it }) }
             ) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp).animateContentSize()) {
-                    Row(
+                Column(Modifier.fillMaxSize().padding(padding)
+                    .then(if (openedPlaylist == null) Modifier.padding(horizontal = 18.dp) else Modifier)
+                    .animateContentSize()) {
+                    if (openedPlaylist == null) Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -1684,6 +1695,7 @@ private fun ArtworkImage(
     contentScale: ContentScale = ContentScale.Crop
 ) {
     val context = LocalContext.current
+    val imageLoader = context.imageLoader
     val request = remember(url, context) {
         ImageRequest.Builder(context)
             .data(url.takeIf {
@@ -1700,10 +1712,11 @@ private fun ArtworkImage(
             .crossfade(false)
             .build()
     }
-    Box(modifier.background(Color(0xFF202020)).clip(RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+    Box(modifier.background(Color.Black).clip(RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFF555555), modifier = Modifier.size(26.dp))
         AsyncImage(
             model = request,
+            imageLoader = imageLoader,
             contentDescription = null,
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)),
             contentScale = contentScale
@@ -1787,7 +1800,7 @@ private fun VkMusicPanel(
                 }
             }
         }
-        if (connected) {
+        if (connected && openedPlaylist == null) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1857,8 +1870,8 @@ private fun VkMusicPanel(
                 }
             } else if (section == "Коллекция") {
                 if (openedPlaylist != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBackPlaylist) { Icon(Icons.Default.Menu, contentDescription = "Назад") }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBackPlaylist) { Icon(Icons.Default.ArrowBack, contentDescription = "Назад", tint = Color.White) }
                         Text(openedPlaylist.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -1965,8 +1978,8 @@ private fun VkMusicPanel(
                         }
                     }
                 }
-                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(tracks) { _, track ->
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    itemsIndexed(tracks, key = { _, track -> "${track.ownerId}:${track.id}" }, contentType = { _, _ -> "vk-track" }) { _, track ->
                         Row(
                             Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -2333,7 +2346,7 @@ private fun PersistentPlayerBar(
     LaunchedEffect(artworkUri) {
         val uri = artworkUri ?: return@LaunchedEffect
         val request = ImageRequest.Builder(context).data(uri).allowHardware(false).build()
-        val result = runCatching { ImageLoader(context).execute(request) }.getOrNull()
+        val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
         if (result is SuccessResult) {
             val bitmap = result.drawable.toBitmap()
             val palette = Palette.from(bitmap).generate()
