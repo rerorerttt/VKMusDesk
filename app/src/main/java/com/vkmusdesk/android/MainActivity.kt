@@ -124,6 +124,8 @@ import androidx.media3.session.SessionToken
 import androidx.lifecycle.lifecycleScope
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -415,19 +417,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var vkSearchJob: Job? = null
+
     private fun searchVk(query: String) {
         if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
-        vkLoading = true
-        vkError = ""
-        lifecycleScope.launch {
+        val normalized = query.trim()
+        if (normalized.isBlank()) return
+        vkSearchJob?.cancel()
+        vkSearchJob = lifecycleScope.launch {
+            vkLoading = true
+            vkError = ""
             try {
-                val results = vkApi.searchTracks(query)
+                // Fetch the first page of each category concurrently. Do not walk
+                // hundreds of pages before showing the first useful results.
+                val (tracks, albums, playlists) = coroutineScope {
+                    val tracksTask = async { vkApi.searchTracks(normalized) }
+                    val albumsTask = async { vkApi.searchAlbums(normalized, count = 100) }
+                    val playlistsTask = async { vkApi.searchPlaylists(normalized, count = 100) }
+                    Triple(tracksTask.await(), albumsTask.await(), playlistsTask.await())
+                }
                 vkTracks.clear()
-                vkTracks.addAll(results)
-                if (results.isEmpty()) vkError = "VK не вернул треки по этому запросу."
+                vkTracks.addAll(tracks)
+                val unique = LinkedHashMap<String, VkPlaylist>()
+                (albums + playlists).forEach { unique.putIfAbsent("${it.ownerId}:${it.id}", it) }
+                vkPlaylists.clear()
+                vkPlaylists.addAll(unique.values)
+                if (tracks.isEmpty() && unique.isEmpty()) vkError = "По этому запросу ничего не найдено."
             } catch (error: Exception) {
-                vkError = error.message ?: "Ошибка поиска VK Музыки."
-            } finally { vkLoading = false }
+                if (error !is kotlinx.coroutines.CancellationException) {
+                    vkError = error.message ?: "Ошибка поиска VK Музыки."
+                }
+            } finally {
+                if (vkSearchJob?.isActive != true) vkLoading = false
+            }
         }
     }
 
@@ -1136,6 +1158,7 @@ private fun VkMusicPanel(
 ) {
     var query by remember { mutableStateOf("") }
     var section by remember(initialSearch) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
+    var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
     LaunchedEffect(connected, initialSearch) {
         if (connected && !initialSearch) onLoadPlaylists()
@@ -1212,10 +1235,30 @@ private fun VkMusicPanel(
                     androidx.compose.material3.OutlinedTextField(
                         value = query, onValueChange = { query = it },
                         modifier = Modifier.weight(1f), singleLine = true,
-                        label = { Text("Трек или исполнитель") }
+                        label = { Text("Трек, альбом, плейлист или артист") }
                     )
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !loading) { Text("Найти") }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf("Треки", "Альбомы", "Плейлисты", "Исполнители").forEach { category ->
+                        val selected = searchCategory == category
+                        Surface(
+                            color = if (selected) Color(0xFF343434) else Color(0xFF171717),
+                            shape = RoundedCornerShape(20.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (selected) 1.dp else 0.dp,
+                                if (selected) Color(0xFFE0E0E0) else Color.Transparent
+                            ),
+                            modifier = Modifier.clickable { searchCategory = category }
+                        ) {
+                            Text(category, Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                color = Color.White, fontSize = 12.sp)
+                        }
+                    }
                 }
             } else if (section == "Коллекция") {
                 if (openedPlaylist != null) {
@@ -1227,7 +1270,41 @@ private fun VkMusicPanel(
             }
             if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
-            if (section == "Коллекция" && openedPlaylist == null) {
+            if (section == "Поиск" && searchCategory in setOf("Альбомы", "Плейлисты")) {
+                val visible = playlists.filter { if (searchCategory == "Альбомы") it.isAlbum else !it.isAlbum }
+                LazyVerticalGrid(columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
+                    items(visible) { playlist ->
+                        Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
+                            ArtworkImage(url = playlist.coverUrl,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                                contentScale = ContentScale.Crop)
+                            Spacer(Modifier.height(8.dp))
+                            Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color(0xFFF2F2F2))
+                            Text(playlist.artist.ifBlank { if (playlist.isAlbum) "Альбом" else "Плейлист" },
+                                color = Color(0xFF929292), fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+                }
+            } else if (section == "Поиск" && searchCategory == "Исполнители") {
+                val artists = tracks.map { it.artist.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    items(artists) { artistName ->
+                        Row(Modifier.fillMaxWidth().clickable { query = artistName; searchCategory = "Треки"; onSearch(artistName) }
+                            .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Explore, contentDescription = null, tint = Color(0xFFBDBDBD))
+                            Spacer(Modifier.width(12.dp))
+                            Text(artistName, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Открыть артиста", tint = Color(0xFF929292))
+                        }
+                        Divider(color = Color(0xFF292C33))
+                    }
+                }
+            } else if (section == "Коллекция" && openedPlaylist == null) {
                 // Qobuz-style collection: albums and playlists share one large-cover grid.
                 val visible = playlists
                 Text("Недавно добавлено", color = Color(0xFFB8B8B8), fontSize = 13.sp,
