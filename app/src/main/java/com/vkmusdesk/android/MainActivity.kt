@@ -558,7 +558,6 @@ class MainActivity : ComponentActivity() {
         vkSearchArtists.clear()
         vkSearchPlaylists.clear()
         vkSearchOpenedPlaylist = null
-        vkOpenedPlaylist = null
         vkError = ""
         vkLoading = true
         vkSearchJob = lifecycleScope.launch {
