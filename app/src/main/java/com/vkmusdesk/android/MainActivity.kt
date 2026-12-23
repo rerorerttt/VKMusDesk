@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -2642,9 +2643,9 @@ private fun PersistentPlayerBar(
                 verticalAlignment = Alignment.CenterVertically) {
                 listOf("Discover", "Search", "Library").forEachIndexed { index, label ->
                     val icon = when (index) {
-                        0 -> Icons.Default.Explore
-                        1 -> Icons.Default.Search
-                        else -> Icons.Default.LibraryMusic
+                        0 -> painterResource(R.drawable.ic_action_discover_half_filled)
+                        1 -> painterResource(R.drawable.ic_action_search_filled)
+                        else -> painterResource(R.drawable.ic_auto_nav_library)
                     }
                     val selected = when (index) {
                         0 -> currentScreen == "Overview"
@@ -2659,7 +2660,7 @@ private fun PersistentPlayerBar(
                         }
                     }.padding(vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(icon, contentDescription = label,
+                        Icon(painter = icon, contentDescription = label,
                             tint = if (selected) Color.White else Color(0xFF777777),
                             modifier = Modifier.size(22.dp))
                         Text(label, color = if (selected) Color.White else Color(0xFF777777),
