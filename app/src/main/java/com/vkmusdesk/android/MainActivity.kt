@@ -18,7 +18,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import com.yandex.authsdk.YandexAuthException
 import com.yandex.authsdk.YandexAuthLoginOptions
-import com.yandex.authsdk.LoginType
 import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthSdk
 import androidx.compose.foundation.clickable
@@ -616,7 +615,7 @@ class MainActivity : ComponentActivity() {
         yandexError = ""
         yandexAuthOpen = true
         try {
-            val intent = yandexAuthSdk.createLoginIntent(YandexAuthLoginOptions.Builder().setLoginType(LoginType.BROWSER).build())
+            val intent = yandexAuthSdk.createLoginIntent(YandexAuthLoginOptions.Builder().build())
             yandexAuthLauncher.launch(intent)
         } catch (error: Exception) {
             yandexAuthOpen = false
