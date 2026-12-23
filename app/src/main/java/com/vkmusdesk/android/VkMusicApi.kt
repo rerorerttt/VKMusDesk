@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -38,11 +40,18 @@ data class VkPlaylist(
 )
 
 class VkMusicApi(private val webView: WebView, initialAccessToken: String? = null) {
-    @Volatile private var accessToken: String? = initialAccessToken
+    @Volatile private var remixSid: String? = null
+    @Volatile private var pCookie: String? = null
+    @Volatile private var webAccessToken: String? = null
+    @Volatile private var webTokenExpiresAt: Long = 0L
     @Volatile private var cachedUserId: String? = null
+    private val tokenMutex = Mutex()
 
-    fun setAccessToken(token: String?) {
-        accessToken = token?.takeIf { it.isNotBlank() }
+    fun setWebCookies(remixSid: String?, p: String?) {
+        this.remixSid = remixSid?.takeIf { it.isNotBlank() }
+        this.pCookie = p?.takeIf { it.isNotBlank() }
+        webAccessToken = null
+        webTokenExpiresAt = 0L
         cachedUserId = null
     }
 
