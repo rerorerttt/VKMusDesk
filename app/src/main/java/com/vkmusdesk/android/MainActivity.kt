@@ -601,10 +601,11 @@ class MainActivity : ComponentActivity() {
         if (!vkConnected) return
         lifecycleScope.launch {
             try {
-                val existing = vkApi.getMyTrackById(track.id)
-                if (existing != null && sameVkTrack(existing, track)) {
+                val existing = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
+                    ?: vkApi.getMyTrackById(track.id)?.takeIf { sameVkTrack(it, track) }
+                if (existing != null) {
                     if (vkSavedTracks.none { sameVkTrack(it, existing) }) vkSavedTracks.add(0, existing)
-                    vkError = "Трек уже находится в вашей библиотеке VK."
+                    vkError = ""
                     return@launch
                 }
                 val savedIdentity = vkApi.saveTrack(track)
