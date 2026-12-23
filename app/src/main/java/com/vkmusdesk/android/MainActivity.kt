@@ -1196,7 +1196,8 @@ private fun MusDeskApp(
             Scaffold(
                 containerColor = Color.Black,
                 contentWindowInsets = WindowInsets.navigationBars,
-                bottomBar = { PersistentPlayerBar(controller, onMenu = { scope.launch { drawerState.open() } }, onNavigate = { screen = it }) }
+                bottomBar = { PersistentPlayerBar(controller, vkConnected, vkSavedTracks, onSaveVkTrack, onDeleteVkTrack,
+                    onMenu = { scope.launch { drawerState.open() } }, onNavigate = { screen = it }) }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp).animateContentSize()) {
                     Row(
@@ -1800,7 +1801,15 @@ private fun ProviderNotice(title: String, message: String) {
 }
 
 @Composable
-private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit, onNavigate: (String) -> Unit) {
+private fun PersistentPlayerBar(
+    controller: MediaController?,
+    vkConnected: Boolean,
+    savedVkTracks: List<VkTrack>,
+    onSaveVkTrack: (VkTrack) -> Unit,
+    onDeleteVkTrack: (VkTrack) -> Unit,
+    onMenu: () -> Unit,
+    onNavigate: (String) -> Unit
+) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -1812,7 +1821,17 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var showPlayer by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
-    var favorite by remember { mutableStateOf(false) }
+    val currentVkTrack = run {
+        val mediaId = controller?.currentMediaItem?.mediaId.orEmpty()
+        val parts = mediaId.split("_", limit = 2)
+        if (!vkConnected || parts.size != 2 || parts[0].toLongOrNull() == null || parts[1].toLongOrNull() == null || title.isBlank()) null
+        else VkTrack(parts[1], parts[0], title, artist, duration / 1000.0, artworkUri?.toString().orEmpty(), "",
+            controller.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty())
+    }
+    val currentVkTrackSaved = currentVkTrack != null && savedVkTracks.any { saved ->
+        saved.id == currentVkTrack.id && saved.title.trim().equals(currentVkTrack.title.trim(), true) &&
+            saved.artist.trim().equals(currentVkTrack.artist.trim(), true)
+    }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
     var isSeeking by remember { mutableStateOf(false) }
@@ -1952,9 +1971,12 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                                     color = Color.White.copy(alpha = 0.72f), fontSize = 17.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton(onClick = { favorite = !favorite }) {
-                                Icon(Icons.Default.Favorite, contentDescription = "Избранное",
-                                    tint = if (favorite) Color.White else Color.White.copy(alpha = 0.55f))
+                            IconButton(onClick = {
+                                currentVkTrack?.let { if (currentVkTrackSaved) onDeleteVkTrack(it) else onSaveVkTrack(it) }
+                            }, enabled = currentVkTrack != null) {
+                                Icon(if (currentVkTrackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = if (currentVkTrackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                    tint = if (currentVkTrack != null) Color.White else Color.White.copy(alpha = 0.35f))
                             }
                             IconButton(onClick = { showQueue = true }) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "Дополнительно", tint = Color.White)
@@ -2075,9 +2097,12 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                                     color = Color(0xFFAAAAAA), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        IconButton(onClick = { favorite = !favorite }) {
-                            Icon(Icons.Default.Favorite, contentDescription = "Избранное",
-                                tint = if (favorite) Color.White else Color(0xFF8C8C8C))
+                        IconButton(onClick = {
+                            currentVkTrack?.let { if (currentVkTrackSaved) onDeleteVkTrack(it) else onSaveVkTrack(it) }
+                        }, enabled = currentVkTrack != null) {
+                            Icon(if (currentVkTrackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (currentVkTrackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                tint = if (currentVkTrack != null) Color.White else Color(0xFF555555))
                         }
                         IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
                             Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
