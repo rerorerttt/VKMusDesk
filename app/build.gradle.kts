@@ -75,17 +75,18 @@ tasks.named("preBuild").configure { dependsOn(copyQobuzFonts) }
 
 
 val copyQobuzUiAssets by tasks.registering(Copy::class) {
-    from(rootProject.file("Qobuz_Analysis/decompiled/apktool/res/drawable")) {
-        include("ic_action_*.xml", "ic_auto_*.xml", "ic_library_*.xml",
-            "ic_player_*.xml", "ic_general_*.xml", "ic_social_*.xml",
-            "ic_alert_*.xml", "ic_arrow_*.xml", "ic_display_*.xml",
-            "ic_device_*.xml")
+    // Preserve Android density qualifiers from the reference APK. The old task
+    // copied only vector XMLs into one drawable folder, silently dropping the
+    // original density-specific artwork and icon variants used by Qobuz screens.
+    from(rootProject.file("Qobuz_Analysis/decompiled/apktool/res")) {
+        include("drawable*/ic_action_*", "drawable*/ic_auto_*",
+            "drawable*/ic_library_*", "drawable*/ic_player_*",
+            "drawable*/ic_general_*", "drawable*/ic_social_*",
+            "drawable*/ic_alert_*", "drawable*/ic_arrow_*",
+            "drawable*/ic_display_*", "drawable*/ic_device_*",
+            "drawable*/img_award_*", "drawable*/placeholder_*",
+            "drawable*/hi_res.*")
     }
-    into(layout.buildDirectory.dir("generated/qobuz-ui-res/drawable"))
-    from(rootProject.file("Qobuz_Analysis/decompiled/apktool/res/drawable-anydpi-v24")) {
-        include("ic_action_discover_half_filled.xml", "ic_action_search_filled.xml",
-            "ic_auto_nav_library.xml", "ic_player_queue.xml")
-    }
-    into(layout.buildDirectory.dir("generated/qobuz-ui-res/drawable"))
+    into(layout.buildDirectory.dir("generated/qobuz-ui-res"))
 }
 tasks.named("preBuild").configure { dependsOn(copyQobuzUiAssets) }
