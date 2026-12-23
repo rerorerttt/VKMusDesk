@@ -528,7 +528,7 @@ class MainActivity : ComponentActivity() {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         if (uri.host != "oauth.vk.com" || uri.path != "/blank.html") return false
         val fragment = uri.fragment.orEmpty()
-        if (fragment.isBlank()) return false
+        if (fragment.isBlank() && uri.encodedQuery.isNullOrBlank()) return false
         // VK normally returns an implicit-flow token in the URL fragment.
         // Some intermediate pages/providers expose error details in the query.
         val parameterSources = listOfNotNull(uri.encodedFragment, uri.encodedQuery)
