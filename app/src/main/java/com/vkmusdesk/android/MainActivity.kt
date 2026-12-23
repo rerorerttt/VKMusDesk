@@ -1291,7 +1291,7 @@ private fun MusDeskApp(
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var screen by remember { mutableStateOf("Library") }
+    var screen by remember { mutableStateOf("Overview") }
     var searchRequest by remember { mutableStateOf(0) }
     var provider by remember { mutableStateOf("VK") }
     fun openSearch() {
@@ -1341,7 +1341,7 @@ private fun MusDeskApp(
                     Column(Modifier.padding(20.dp)) {
                         Text("LIBRARY", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF9A9A9A))
                         Spacer(Modifier.height(16.dp))
-                        listOf("Library", "Search", "History", "Downloads", "Settings").forEach { item ->
+                        listOf("Overview", "Search", "Library", "History", "Downloads", "Settings").forEach { item ->
                             NavigationDrawerItem(
                                 label = { Text(item) }, selected = screen == item,
                                 onClick = { if (item == "Search") openSearch() else screen = item; scope.launch { drawerState.close() } }
@@ -1380,7 +1380,8 @@ private fun MusDeskApp(
                             Text(
                                 when (screen) {
                                     "Search" -> "Поиск"
-                                    "Library" -> "Библиотека"
+                                    "Library" -> "Моя музыка"
+                                    "Overview" -> "Обзор"
                                     "History" -> "История"
                                     "Downloads" -> "Загрузки"
                                     "Settings" -> "Настройки"
@@ -1397,6 +1398,17 @@ private fun MusDeskApp(
                         }
                     }
                     when (screen) {
+                        "Overview" -> {
+                            QobuzDiscoverHome(
+                                connected = vkConnected,
+                                savedTracks = vkSavedTracks,
+                                savedPlaylists = vkSavedPlaylists,
+                                onOpenLibrary = { screen = "Library" },
+                                onOpenSearch = { openSearch() },
+                                onPlayTrack = onPlayVkTrack,
+                                onOpenPlaylist = { onOpenVkPlaylist(it); screen = "Library" }
+                            )
+                        }
                         "History" -> {
                             if (history.isEmpty()) {
                                 Text("История прослушивания пока пуста.", color = Color(0xFF929292),
