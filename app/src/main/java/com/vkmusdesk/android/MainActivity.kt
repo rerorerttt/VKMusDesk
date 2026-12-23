@@ -1391,9 +1391,9 @@ private fun MusDeskApp(
                     onMenu = { scope.launch { drawerState.open() } }, onNavigate = { if (it == "Search") openSearch() else screen = it }) }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)
-                    .then(if (openedPlaylist == null) Modifier.padding(horizontal = 18.dp) else Modifier)
+                    .then(if (vkOpenedPlaylist == null) Modifier.padding(horizontal = 18.dp) else Modifier)
                     .animateContentSize()) {
-                    if (openedPlaylist == null && screen !in setOf("Search", "Library", "Музыка", "Моя музыка", "Поиск")) Row(
+                    if (vkOpenedPlaylist == null && screen !in setOf("Search", "Library", "Музыка", "Моя музыка", "Поиск")) Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
