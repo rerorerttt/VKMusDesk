@@ -169,7 +169,12 @@ class MainActivity : ComponentActivity() {
     private var vkLoading by mutableStateOf(false)
     private var vkAuthCheckInProgress = false
     private val vkTracks = mutableStateListOf<VkTrack>()
+    private val vkSavedTracks = mutableStateListOf<VkTrack>()
     private val vkPlaylists = mutableStateListOf<VkPlaylist>()
+    private val vkSavedPlaylists = mutableStateListOf<VkPlaylist>()
+    private var vkUserId by mutableStateOf("")
+    private var vkShowingMyTracks = false
+    private var vkShowingCollection = false
     private var vkOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
     private var vkQueueJob: Job? = null
     private var activeVkTrack: VkTrack? = null
@@ -302,6 +307,7 @@ class MainActivity : ComponentActivity() {
                 onBackYandexCollection = { yandexOpenedCollection = null },
                 vkConnected = vkConnected,
                 vkTracks = vkTracks,
+                vkSavedTracks = vkSavedTracks,
                 vkError = vkError,
                 vkLoading = vkLoading,
                 vkWebView = vkWebView,
@@ -315,6 +321,9 @@ class MainActivity : ComponentActivity() {
                 onSaveVkTrack = { saveVkTrack(it) },
                 onDeleteVkTrack = { deleteVkTrack(it) },
                 vkPlaylists = vkPlaylists,
+                vkSavedPlaylists = vkSavedPlaylists,
+                vkUserId = vkUserId,
+                onToggleVkPlaylist = { toggleVkPlaylist(it) },
                 vkOpenedPlaylist = vkOpenedPlaylist,
                 onLoadVkMyTracks = { loadVkMyTracks() },
                 onLoadVkPlaylists = { loadVkPlaylists() },
@@ -414,12 +423,17 @@ class MainActivity : ComponentActivity() {
         if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
         vkLoading = true
         vkError = ""
+        vkShowingMyTracks = true
+        vkShowingCollection = false
         vkOpenedPlaylist = null
         lifecycleScope.launch {
             try {
+                vkUserId = vkApi.userId()
                 val tracks = vkApi.getAllMyTracks()
                 vkTracks.clear()
                 vkTracks.addAll(tracks)
+                vkSavedTracks.clear()
+                vkSavedTracks.addAll(tracks)
                 if (tracks.isEmpty()) vkError = "В вашей музыкальной библиотеке VK нет треков."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось загрузить музыку VK."
@@ -431,12 +445,17 @@ class MainActivity : ComponentActivity() {
         if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
         vkLoading = true
         vkError = ""
+        vkShowingMyTracks = false
+        vkShowingCollection = true
         vkOpenedPlaylist = null
         lifecycleScope.launch {
             try {
+                vkUserId = vkApi.userId()
                 val playlists = vkApi.getMyPlaylists()
                 vkPlaylists.clear()
                 vkPlaylists.addAll(playlists)
+                vkSavedPlaylists.clear()
+                vkSavedPlaylists.addAll(playlists)
                 if (playlists.isEmpty()) vkError = "VK не вернул альбомы и плейлисты."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось загрузить альбомы и плейлисты VK."
@@ -445,6 +464,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openVkPlaylist(playlist: VkPlaylist) {
+        vkShowingMyTracks = false
+        vkShowingCollection = true
         vkLoading = true
         vkError = ""
         lifecycleScope.launch {
@@ -469,6 +490,8 @@ class MainActivity : ComponentActivity() {
         if (!vkConnected) { vkError = "Войдите в VK в окне авторизации."; return }
         val normalized = query.trim()
         if (normalized.isBlank()) return
+        vkShowingMyTracks = false
+        vkShowingCollection = false
         vkSearchJob?.cancel()
         vkCategoryGeneration++
         vkCategorySearchJob?.cancel()
@@ -500,6 +523,8 @@ class MainActivity : ComponentActivity() {
     private fun loadVkSearchCategory(query: String, category: String) {
         val normalized = query.trim()
         if (normalized.isBlank() || category !in setOf("Альбомы", "Плейлисты")) return
+        vkShowingMyTracks = false
+        vkShowingCollection = false
         vkCategorySearchJob?.cancel()
         val generation = ++vkCategoryGeneration
         vkPlaylists.clear()
@@ -537,12 +562,32 @@ class MainActivity : ComponentActivity() {
         player.play()
     }
 
+    private fun sameVkTrack(first: VkTrack, second: VkTrack): Boolean =
+        first.id == second.id &&
+            first.title.trim().equals(second.title.trim(), ignoreCase = true) &&
+            first.artist.trim().equals(second.artist.trim(), ignoreCase = true)
+
+    private suspend fun refreshVkSavedTracks(): List<VkTrack> {
+        val refreshed = vkApi.getAllMyTracks()
+        vkSavedTracks.clear()
+        vkSavedTracks.addAll(refreshed)
+        if (vkShowingMyTracks) {
+            vkTracks.clear()
+            vkTracks.addAll(refreshed)
+        }
+        return refreshed
+    }
+
     private fun saveVkTrack(track: VkTrack) {
         if (!vkConnected) return
         lifecycleScope.launch {
             try {
                 vkApi.saveTrack(track)
-                vkError = "Трек добавлен в вашу библиотеку VK."
+                val refreshed = refreshVkSavedTracks()
+                if (refreshed.none { sameVkTrack(it, track) }) {
+                    error("VK принял запрос, но трек не появился в вашей библиотеке. Обновление не подтверждено.")
+                }
+                vkError = "Трек сохранён в библиотеке VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось сохранить трек VK."
             }
@@ -553,11 +598,41 @@ class MainActivity : ComponentActivity() {
         if (!vkConnected) return
         lifecycleScope.launch {
             try {
-                vkApi.deleteTrack(track)
-                vkTracks.removeAll { it.id == track.id && it.ownerId == track.ownerId }
+                val savedCopy = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
+                    ?: vkApi.getAllMyTracks().firstOrNull { sameVkTrack(it, track) }
+                    ?: error("Сохранённая копия трека не найдена в вашей библиотеке VK.")
+                vkApi.deleteTrack(savedCopy)
+                val refreshed = refreshVkSavedTracks()
+                if (refreshed.any { sameVkTrack(it, track) }) {
+                    error("VK не подтвердил удаление трека из библиотеки.")
+                }
                 vkError = "Трек удалён из библиотеки VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось удалить трек VK."
+            }
+        }
+    }
+
+    private fun toggleVkPlaylist(playlist: VkPlaylist) {
+        if (!vkConnected) return
+        lifecycleScope.launch {
+            try {
+                val wasSaved = vkSavedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                if (wasSaved) vkApi.deletePlaylist(playlist) else vkApi.followPlaylist(playlist)
+                val refreshed = vkApi.getMyPlaylists()
+                val isSavedNow = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                if (isSavedNow == wasSaved) {
+                    error(if (wasSaved) "VK не подтвердил удаление из библиотеки." else "VK не подтвердил сохранение в библиотеку.")
+                }
+                vkSavedPlaylists.clear()
+                vkSavedPlaylists.addAll(refreshed)
+                if (vkShowingCollection) {
+                    vkPlaylists.clear()
+                    vkPlaylists.addAll(refreshed)
+                }
+                vkError = if (isSavedNow) "Добавлено в вашу библиотеку VK." else "Удалено из вашей библиотеки VK."
+            } catch (error: Exception) {
+                vkError = error.message ?: "Не удалось обновить библиотеку VK."
             }
         }
     }
@@ -1046,6 +1121,7 @@ private fun MusDeskApp(
     onPlayYandexTrack: (YandexTrack) -> Unit,
     vkConnected: Boolean,
     vkTracks: List<VkTrack>,
+    vkSavedTracks: List<VkTrack>,
     vkError: String,
     vkLoading: Boolean,
     vkWebView: WebView,
@@ -1059,6 +1135,9 @@ private fun MusDeskApp(
     onSaveVkTrack: (VkTrack) -> Unit,
     onDeleteVkTrack: (VkTrack) -> Unit,
     vkPlaylists: List<VkPlaylist>,
+    vkSavedPlaylists: List<VkPlaylist>,
+    vkUserId: String,
+    onToggleVkPlaylist: (VkPlaylist) -> Unit,
     vkOpenedPlaylist: VkPlaylist?,
     onLoadVkMyTracks: () -> Unit,
     onLoadVkPlaylists: () -> Unit,
@@ -1193,6 +1272,7 @@ private fun MusDeskApp(
                                 VkMusicPanel(
                                     connected = vkConnected,
                                     tracks = vkTracks,
+                                    savedTracks = vkSavedTracks,
                                     error = vkError,
                                     loading = vkLoading,
                                     webView = vkWebView,
@@ -1206,6 +1286,9 @@ private fun MusDeskApp(
                                     onSaveTrack = onSaveVkTrack,
                                     onDeleteTrack = onDeleteVkTrack,
                                     playlists = vkPlaylists,
+                                    savedPlaylists = vkSavedPlaylists,
+                                    currentUserId = vkUserId,
+                                    onTogglePlaylist = onToggleVkPlaylist,
                                     openedPlaylist = vkOpenedPlaylist,
                                     onLoadMyTracks = onLoadVkMyTracks,
                                     onLoadPlaylists = onLoadVkPlaylists,
@@ -1279,6 +1362,7 @@ private fun ArtworkImage(
 private fun VkMusicPanel(
     connected: Boolean,
     tracks: List<VkTrack>,
+    savedTracks: List<VkTrack>,
     error: String,
     loading: Boolean,
     webView: WebView,
@@ -1292,6 +1376,9 @@ private fun VkMusicPanel(
     onSaveTrack: (VkTrack) -> Unit,
     onDeleteTrack: (VkTrack) -> Unit,
     playlists: List<VkPlaylist>,
+    savedPlaylists: List<VkPlaylist>,
+    currentUserId: String,
+    onTogglePlaylist: (VkPlaylist) -> Unit,
     openedPlaylist: VkPlaylist?,
     onLoadMyTracks: () -> Unit,
     onLoadPlaylists: () -> Unit,
@@ -1303,6 +1390,7 @@ private fun VkMusicPanel(
     var section by remember(initialSearch) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
+    var pendingPlaylistRemoval by remember { mutableStateOf<VkPlaylist?>(null) }
     LaunchedEffect(connected, initialSearch) {
         if (connected && !initialSearch) onLoadPlaylists()
     }
@@ -1344,6 +1432,17 @@ private fun VkMusicPanel(
                     )
                 }
             }
+        }
+        if (pendingPlaylistRemoval != null) {
+            val pending = pendingPlaylistRemoval!!
+            AlertDialog(
+                onDismissRequest = { pendingPlaylistRemoval = null },
+                title = { Text("Удалить из библиотеки?") },
+                text = { Text(if (pending.ownerId == currentUserId) "Это ваш собственный плейлист. Удаление сердечком может удалить его из VK полностью." else "Альбом или плейлист будет удалён из вашей библиотеки VK.") },
+                confirmButton = { TextButton(onClick = { onTogglePlaylist(pending); pendingPlaylistRemoval = null }) { Text("Удалить") } },
+                dismissButton = { TextButton(onClick = { pendingPlaylistRemoval = null }) { Text("Отмена") } },
+                containerColor = Color(0xFF181818), titleContentColor = Color.White, textContentColor = Color(0xFFBDBDBD)
+            )
         }
         if (connected) {
             Row(
@@ -1421,10 +1520,20 @@ private fun VkMusicPanel(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
                     items(visible) { playlist ->
-                        Column(Modifier.fillMaxWidth().clickable { section = "Коллекция"; onOpenPlaylist(playlist) }) {
-                            ArtworkImage(url = playlist.coverUrl,
-                                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                                contentScale = ContentScale.Crop)
+                        Column(Modifier.fillMaxWidth()) {
+                            Box {
+                                ArtworkImage(url = playlist.coverUrl,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable { section = "Коллекция"; onOpenPlaylist(playlist) },
+                                    contentScale = ContentScale.Crop)
+                                IconButton(onClick = {
+                                    val saved = savedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                                    if (saved) pendingPlaylistRemoval = playlist else onTogglePlaylist(playlist)
+                                }, modifier = Modifier.align(Alignment.TopEnd)) {
+                                    val saved = savedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                                    Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                        contentDescription = if (saved) "Удалить из библиотеки" else "Сохранить в библиотеку", tint = Color.White)
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color(0xFFF2F2F2))
@@ -1458,10 +1567,15 @@ private fun VkMusicPanel(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)) {
                     items(visible) { playlist ->
-                        Column(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }) {
-                            ArtworkImage(url = playlist.coverUrl,
-                                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                                contentScale = ContentScale.Crop)
+                        Column(Modifier.fillMaxWidth()) {
+                            Box {
+                                ArtworkImage(url = playlist.coverUrl,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable { onOpenPlaylist(playlist) },
+                                    contentScale = ContentScale.Crop)
+                                IconButton(onClick = { pendingPlaylistRemoval = playlist }, modifier = Modifier.align(Alignment.TopEnd)) {
+                                    Icon(Icons.Default.Favorite, contentDescription = "Удалить из библиотеки", tint = Color.White)
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
@@ -1476,6 +1590,16 @@ private fun VkMusicPanel(
                     ArtworkImage(url = openedPlaylist.coverUrl, modifier = Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                     Text(openedPlaylist.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     if (openedPlaylist.artist.isNotBlank()) Text(openedPlaylist.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
+                    val playlistSaved = savedPlaylists.any { it.id == openedPlaylist.id && it.ownerId == openedPlaylist.ownerId }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        IconButton(onClick = {
+                            if (playlistSaved) pendingPlaylistRemoval = openedPlaylist else onTogglePlaylist(openedPlaylist)
+                        }) {
+                            Icon(if (playlistSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (playlistSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                tint = Color.White, modifier = Modifier.size(27.dp))
+                        }
+                    }
                 }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(tracks) { _, track ->
@@ -1489,14 +1613,16 @@ private fun VkMusicPanel(
                                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
                             }
+                            val trackSaved = savedTracks.any { saved ->
+                                saved.id == track.id && saved.title.trim().equals(track.title.trim(), true) &&
+                                    saved.artist.trim().equals(track.artist.trim(), true)
+                            }
                             IconButton(onClick = {
-                                if (section == "Моя музыка") onDeleteTrack(track) else onSaveTrack(track)
+                                if (trackSaved) onDeleteTrack(track) else onSaveTrack(track)
                             }, modifier = Modifier.size(38.dp)) {
-                                Icon(
-                                    if (section == "Моя музыка") Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = if (section == "Моя музыка") "Удалить из библиотеки" else "Сохранить в библиотеку",
-                                    tint = Color(0xFFE0E0E0)
-                                )
+                                Icon(if (trackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = if (trackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                    tint = Color(0xFFE0E0E0))
                             }
                             Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
                         }
