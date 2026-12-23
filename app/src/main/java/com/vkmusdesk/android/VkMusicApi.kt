@@ -163,7 +163,7 @@ class VkMusicApi(private val webView: WebView) {
             val fields = parameters.keys().asSequence().mapNotNull { key ->
                 val value = parameters.opt(key)
                 if (value == null || value === JSONObject.NULL) null
-                else "\${URLEncoder.encode(key, "UTF-8")}=\${URLEncoder.encode(value.toString(), "UTF-8")}"
+                else "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value.toString(), "UTF-8")}"
             }.toMutableList()
             fields += "access_token=" + URLEncoder.encode(token, "UTF-8")
             fields += "client_id=" + WEB_APP_ID
@@ -175,7 +175,7 @@ class VkMusicApi(private val webView: WebView) {
             val status = connection.responseCode
             val responseStream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            check(status in 200..299) { "VK вернул HTTP $status: \${body.take(240)}" }
+            check(status in 200..299) { "VK вернул HTTP $status: ${body.take(240)}" }
 
             val root = JSONObject(body)
             val apiError = root.optJSONObject("error")
