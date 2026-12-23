@@ -168,10 +168,10 @@ class VkMusicApi(private val webView: WebView, initialAccessToken: String? = nul
             check(status in 200..299) { "VK вернул HTTP $status: ${body.take(240)}" }
 
             val root = JSONObject(body)
-            val error = root.optJSONObject("error")
-            if (error != null) {
-                val code = error.optInt("error_code")
-                val message = error.optString("error_msg", "Неизвестная ошибка API")
+            val apiError = root.optJSONObject("error")
+            if (apiError != null) {
+                val code = apiError.optInt("error_code")
+                val message = apiError.optString("error_msg", "Неизвестная ошибка API")
                 error("VK API $method ($code): $message")
             }
             val executeError = root.optJSONArray("execute_errors")?.optJSONObject(0)
