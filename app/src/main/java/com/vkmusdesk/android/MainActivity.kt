@@ -1310,6 +1310,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var isPlaying by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("Выберите трек") }
     var audioInfo by remember { mutableStateOf("") }
+    var showArtwork by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller) {
         while (true) {
@@ -1338,16 +1339,23 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
         }
     }
 
-    Surface(color = Color(0xFF1B1D22), shadowElevation = 12.dp) {
+    if (showArtwork) {
+        Dialog(onDismissRequest = { showArtwork = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(color = Color.Black, modifier = Modifier.fillMaxSize().clickable { showArtwork = false }) {
+                val artwork = controller?.mediaMetadata?.artworkUri
+                if (artwork != null) AsyncImage(model = artwork, contentDescription = null, modifier = Modifier.fillMaxWidth().padding(24.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            }
+        }
+    }
+    Surface(color = Color(0xFF080808), shadowElevation = 12.dp) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onMenu, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Default.Menu, contentDescription = "Открыть меню")
                 }
-                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                Column(Modifier.weight(1f).padding(start = 4.dp).clickable { showArtwork = true }) {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(audioInfo.ifBlank { if (controller == null) "Подключение плеера…" else "VKMusDesk" },
-                        color = Color(0xFF9297A3), fontSize = 11.sp)
+                    if (audioInfo.isNotBlank()) Text(audioInfo, color = Color(0xFF9297A3), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { controller?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек") }
                 IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }) {
