@@ -182,6 +182,7 @@ class MainActivity : ComponentActivity() {
     private val yandexTracks = mutableStateListOf<YandexTrack>()
     private val yandexSavedTracks = mutableStateListOf<YandexTrack>()
     private var yandexShowingMyTracks = false
+    private var yandexLikesGeneration = 0
     private val yandexCollection = mutableStateListOf<YandexCollectionItem>()
     private var yandexOpenedCollection by mutableStateOf<YandexCollectionItem?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -979,6 +980,7 @@ class MainActivity : ComponentActivity() {
 
     private fun loadYandexMyTracks() {
         yandexShowingMyTracks = true
+        val generation = ++yandexLikesGeneration
         val api = yandexApi
         if (api == null) { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
         yandexLoading = true
@@ -987,10 +989,12 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val tracks = api.getMyTracks()
-                yandexSavedTracks.clear()
-                yandexSavedTracks.addAll(tracks)
-                yandexTracks.clear()
-                yandexTracks.addAll(tracks)
+                if (generation == yandexLikesGeneration) {
+                    yandexSavedTracks.clear()
+                    yandexSavedTracks.addAll(tracks)
+                    yandexTracks.clear()
+                    yandexTracks.addAll(tracks)
+                }
                 if (tracks.isEmpty()) yandexError = "В «Мне нравится» пока нет треков."
             } catch (error: Exception) {
                 yandexError = handleYandexFailure(error, "Не удалось загрузить «Мне нравится».")
@@ -1047,10 +1051,13 @@ class MainActivity : ComponentActivity() {
                 val results = api.searchTracks(query)
                 yandexTracks.clear()
                 yandexTracks.addAll(results)
+                val likesGeneration = yandexLikesGeneration
                 lifecycleScope.launch {
                     runCatching { api.getMyTracks() }.onSuccess { liked ->
-                        yandexSavedTracks.clear()
-                        yandexSavedTracks.addAll(liked)
+                        if (likesGeneration == yandexLikesGeneration) {
+                            yandexSavedTracks.clear()
+                            yandexSavedTracks.addAll(liked)
+                        }
                     }
                 }
                 if (results.isEmpty()) yandexError = "По этому запросу ничего не найдено."
@@ -1065,11 +1072,13 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleYandexTrack(track: YandexTrack) {
         val api = yandexApi ?: run { yandexError = "Сначала войдите в аккаунт Яндекса."; return }
+        val generation = ++yandexLikesGeneration
         lifecycleScope.launch {
             try {
                 val wasSaved = yandexSavedTracks.any { sameYandexTrack(it, track) }
                 api.setTrackLiked(track, !wasSaved)
                 val refreshed = api.getMyTracks()
+                if (generation != yandexLikesGeneration) return@launch
                 yandexSavedTracks.clear()
                 yandexSavedTracks.addAll(refreshed)
                 if (yandexShowingMyTracks) {
