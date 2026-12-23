@@ -3,6 +3,9 @@ package com.vkmusdesk.android
 import android.os.SystemClock
 import android.webkit.WebView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -86,16 +89,71 @@ class VkMusicApi(private val webView: WebView) {
         return parseTracks(result)
     }
 
+    suspend fun searchMyTracks(query: String, count: Int = 1000): List<VkTrack> {
+        require(query.isNotBlank()) { "Введите название трека или исполнителя." }
+        val target = count.coerceIn(1, 1000)
+        val output = LinkedHashMap<String, VkTrack>()
+        try {
+            // Same contract as the desktop client: search_own=1 and paginate
+            // the complete personal result set, not just the first 100 rows.
+            var offset = 0
+            val pageSize = 200
+            while (offset < 10_000 && output.size < target) {
+                val page = parseTracks(api("audio.search", JSONObject()
+                    .put("q", query.trim())
+                    .put("search_own", 1)
+                    .put("auto_complete", 1)
+                    .put("count", pageSize)
+                    .put("offset", offset)))
+                page.filter { matchesQuery(it, query) }.forEach {
+                    output.putIfAbsent("${it.ownerId}_${it.id}", it)
+                }
+                if (page.size < pageSize) break
+                offset += pageSize
+            }
+            return output.values.take(target)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            // Compatibility fallback identical in meaning to the PC version:
+            // search the user's actual audio.get library, never the public catalog.
+            output.clear()
+            var offset = 0
+            val pageSize = 200
+            while (offset < 10_000 && output.size < target) {
+                val page = getMyTracks(offset, pageSize)
+                page.filter { matchesQuery(it, query) }.forEach {
+                    output.putIfAbsent("${it.ownerId}_${it.id}", it)
+                }
+                if (page.size < pageSize) break
+                offset += pageSize
+            }
+            return output.values.take(target)
+        }
+    }
+
+    suspend fun searchMyPlaylistsAndAlbums(query: String): List<VkPlaylist> {
+        require(query.isNotBlank()) { "Введите название альбома или плейлиста." }
+        val normalized = query.trim()
+        val sources = coroutineScope {
+            listOf("owned", "followed", "albums").map { filter ->
+                async { getMyPlaylists(offset = 0, count = 100, filters = filter) }
+            }.awaitAll()
+        }
+        val output = LinkedHashMap<String, VkPlaylist>()
+        sources.flatten().forEach { item ->
+            val text = "${item.title} ${item.artist}".lowercase()
+            val terms = normalized.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (terms.isNotEmpty() && terms.all { text.contains(it) }) {
+                output.putIfAbsent("${item.ownerId}_${item.id}", item)
+            }
+        }
+        return output.values.toList()
+    }
+
     suspend fun searchTracks(query: String, ownOnly: Boolean = false): List<VkTrack> {
         require(query.isNotBlank()) { "Введите название трека или исполнителя." }
         val normalized = query.trim()
-        if (ownOnly) {
-            val parameters = JSONObject()
-                .put("q", normalized).put("search_own", 1)
-                .put("auto_complete", 1).put("count", 100).put("offset", 0)
-            return parseTracks(api("audio.search", parameters))
-                .filter { matchesQuery(it, normalized) }
-        }
+        if (ownOnly) return searchMyTracks(normalized, count = 1000)
 
         // Match the Windows client: search the native VK music catalog, load all
         // announced sections, then follow each section/block cursor once.
@@ -459,7 +517,7 @@ class VkMusicApi(private val webView: WebView) {
         suspend fun load(filter: String): List<VkPlaylist> {
             val output = LinkedHashMap<String, VkPlaylist>()
             var currentOffset = offset.coerceAtLeast(0)
-            repeat(20) {
+            repeat(50) {
                 val parameters = JSONObject()
                     .put("owner_id", ownerId)
                     .put("count", pageSize)
