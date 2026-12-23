@@ -601,12 +601,14 @@ class MainActivity : ComponentActivity() {
                     vkError = "Трек уже находится в вашей библиотеке VK."
                     return@launch
                 }
-                vkApi.saveTrack(track)
-                val refreshed = refreshVkSavedTracks()
-                val confirmed = refreshed.firstOrNull { sameVkTrack(it, track) }
-                    ?: vkApi.getMyTrackById(track.id)?.takeIf { sameVkTrack(it, track) }
-                    ?: error("VK принял запрос, но трек не появился в вашей библиотеке. Сохранение не подтверждено.")
-                if (vkSavedTracks.none { sameVkTrack(it, confirmed) }) vkSavedTracks.add(0, confirmed)
+                val savedIdentity = vkApi.saveTrack(track)
+                val identityParts = savedIdentity.split('_')
+                val savedCopy = track.copy(ownerId = identityParts[0], id = identityParts[1])
+                vkSavedTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
+                vkSavedTracks.add(0, savedCopy)
+                // Refresh is best-effort only: the desktop client trusts the
+                // exact new_owner_id/new_audio_id returned by audio.add.
+                runCatching { refreshVkSavedTracks() }
                 vkError = "Трек сохранён в библиотеке VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось сохранить трек VK."
@@ -621,12 +623,12 @@ class MainActivity : ComponentActivity() {
                 val savedCopy = vkSavedTracks.firstOrNull { sameVkTrack(it, track) }
                     ?: vkApi.getMyTrackById(track.id)?.takeIf { sameVkTrack(it, track) }
                     ?: error("Сохранённая копия трека не найдена в вашей библиотеке VK.")
-                vkApi.deleteTrack(savedCopy)
-                if (vkApi.getMyTrackById(track.id)?.let { sameVkTrack(it, track) } == true) {
-                    error("VK не подтвердил удаление трека из библиотеки.")
+                vkApi.deleteTrack("${savedCopy.ownerId}_${savedCopy.id}")
+                vkSavedTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
+                if (vkShowingMyTracks) {
+                    vkTracks.removeAll { sameVkTrack(it, track) || (it.id == savedCopy.id && it.ownerId == savedCopy.ownerId) }
                 }
-                refreshVkSavedTracks()
-                vkSavedTracks.removeAll { sameVkTrack(it, track) }
+                runCatching { refreshVkSavedTracks() }
                 vkError = "Трек удалён из библиотеки VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось удалить трек VK."
@@ -640,18 +642,23 @@ class MainActivity : ComponentActivity() {
             try {
                 val wasSaved = vkSavedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
                 if (wasSaved) vkApi.deletePlaylist(playlist) else vkApi.followPlaylist(playlist)
-                val refreshed = vkApi.getMyPlaylists()
-                val isSavedNow = refreshed.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                if (isSavedNow == wasSaved) {
-                    error(if (wasSaved) "VK не подтвердил удаление из библиотеки." else "VK не подтвердил сохранение в библиотеку.")
+                // VK API success is authoritative here. Collection listings can
+                // lag behind follow/unfollow operations, so don't turn a
+                // successful server mutation into a false error.
+                val refreshed = runCatching { vkApi.getMyPlaylists() }.getOrNull()
+                if (refreshed != null) {
+                    vkSavedPlaylists.clear()
+                    vkSavedPlaylists.addAll(refreshed)
+                    if (vkShowingCollection) {
+                        vkPlaylists.clear()
+                        vkPlaylists.addAll(refreshed)
+                    }
+                } else if (wasSaved) {
+                    vkSavedPlaylists.removeAll { it.id == playlist.id && it.ownerId == playlist.ownerId }
+                } else {
+                    vkSavedPlaylists.add(playlist)
                 }
-                vkSavedPlaylists.clear()
-                vkSavedPlaylists.addAll(refreshed)
-                if (vkShowingCollection) {
-                    vkPlaylists.clear()
-                    vkPlaylists.addAll(refreshed)
-                }
-                vkError = if (isSavedNow) "Добавлено в вашу библиотеку VK." else "Удалено из вашей библиотеки VK."
+                vkError = if (wasSaved) "Удалено из вашей библиотеки VK." else "Добавлено в вашу библиотеку VK."
             } catch (error: Exception) {
                 vkError = error.message ?: "Не удалось обновить библиотеку VK."
             }
