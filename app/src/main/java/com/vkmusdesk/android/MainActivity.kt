@@ -140,7 +140,12 @@ class MainActivity : ComponentActivity() {
             webViewClient = createAuthWebViewClient(this)
         }
         vkApi = VkMusicApi(vkWebView)
-        tokenStore.readVkCookies()?.let { (remixSid, pCookie) ->
+        val savedVkCookies = tokenStore.readVkCookies()
+        if (savedVkCookies == null) {
+            // Remove legacy third-party OAuth tokens; this build no longer uses them.
+            tokenStore.clearVk()
+        }
+        savedVkCookies?.let { (remixSid, pCookie) ->
             vkApi.setWebCookies(remixSid, pCookie)
             CookieManager.getInstance().setCookie("https://vk.ru", "remixsid=$remixSid; Path=/; Secure; HttpOnly")
             CookieManager.getInstance().setCookie("https://vk.com", "remixsid=$remixSid; Path=/; Secure; HttpOnly")
@@ -1029,9 +1034,16 @@ private fun VkMusicPanel(
                         Text("Вход в VK", Modifier.weight(1f), color = Color.Black, fontWeight = FontWeight.SemiBold)
                         IconButton(onClick = onCloseAuth) { Text("✕", color = Color.Black) }
                     }
+                    if (loading) {
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                     if (error.isNotBlank()) {
-                        Text(error, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            color = Color(0xFF9B1C1C), fontSize = 12.sp)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Text(error, color = Color(0xFF9B1C1C), fontSize = 12.sp)
+                            Button(onClick = { webView.reload() }, modifier = Modifier.padding(top = 4.dp)) {
+                                Text("Повторить")
+                            }
+                        }
                     }
                     AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
                 }
