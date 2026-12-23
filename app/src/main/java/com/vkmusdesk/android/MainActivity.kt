@@ -15,11 +15,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
+import com.petersamokhin.vksdk.android.auth.VkAuth
+import com.petersamokhin.vksdk.android.auth.model.VkAuthResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
-import com.yandex.authsdk.YandexAuthException
-import com.yandex.authsdk.YandexAuthLoginOptions
-import com.yandex.authsdk.YandexAuthOptions
-import com.yandex.authsdk.YandexAuthSdk
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Arrangement
@@ -103,8 +103,10 @@ class MainActivity : ComponentActivity() {
     private val popupDialogs = mutableMapOf<WebView, android.app.Dialog>()
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
     private var yandexAuthOpen by mutableStateOf(false)
-    private lateinit var yandexAuthSdk: YandexAuthSdk
-    private lateinit var yandexAuthLauncher: ActivityResultLauncher<Intent>
+    private var yandexAuthJob: Job? = null
+    private var yandexAuthCode by mutableStateOf("")
+    private var yandexVerificationUrl by mutableStateOf("")
+    private lateinit var vkAuthLauncher: ActivityResultLauncher<Intent>
     private lateinit var tokenStore: SecureTokenStore
     private var yandexToken by mutableStateOf<String?>(null)
     private var yandexApi: YandexMusicApi? = null
@@ -136,21 +138,29 @@ class MainActivity : ComponentActivity() {
             val selected = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
             callback?.onReceiveValue(selected)
         }
-        yandexAuthSdk = YandexAuthSdk(this, YandexAuthOptions(this, true))
-        yandexAuthLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            yandexAuthOpen = false
-            try {
-                val authToken = yandexAuthSdk.extractToken(result.resultCode, result.data)
-                if (authToken?.value.isNullOrBlank()) {
-                    yandexError = "Яндекс не вернул токен авторизации. Повторите вход."
-                } else {
-                    saveYandexToken(authToken!!.value)
+        vkAuthLauncher = VkAuth.register(this) { result ->
+            result.fold(
+                onSuccess = { authResult ->
+                    when (authResult) {
+                        is VkAuthResult.AccessToken -> saveVkToken(authResult.accessToken)
+                        is VkAuthResult.Error -> {
+                            vkAuthOpen = false
+                            vkError = authResult.description
+                                ?: authResult.exception?.message
+                                ?: authResult.error
+                                ?: "Вход VK отменён или не завершён."
+                        }
+                        is VkAuthResult.Code -> {
+                            vkAuthOpen = false
+                            vkError = "VK вернул код вместо токена. Повторите вход."
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    vkAuthOpen = false
+                    vkError = error.message ?: "Не удалось завершить вход VK."
                 }
-            } catch (error: YandexAuthException) {
-                yandexError = error.message ?: "Не удалось завершить авторизацию Яндекса. Повторите вход."
-            } catch (error: Exception) {
-                yandexError = error.message ?: "Ошибка авторизации Яндекса."
-            }
+            )
         }
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
@@ -215,6 +225,9 @@ class MainActivity : ComponentActivity() {
                 yandexLoading = yandexLoading,
                 onYandexLogin = { openYandexLogin() },
                 yandexAuthOpen = yandexAuthOpen,
+                yandexAuthCode = yandexAuthCode,
+                yandexVerificationUrl = yandexVerificationUrl,
+                onOpenYandexAuthUrl = { openYandexVerificationPage() },
                 onYandexLogout = {
                     tokenStore.clear()
                     yandexToken = null
@@ -224,6 +237,9 @@ class MainActivity : ComponentActivity() {
                     yandexCollection.clear()
                     yandexOpenedCollection = null
                     yandexQueueJob?.cancel()
+                    yandexAuthJob?.cancel()
+                    yandexAuthCode = ""
+                    yandexVerificationUrl = ""
                     yandexError = ""
                 },
                 onYandexSearch = { searchYandex(it) },
@@ -601,25 +617,58 @@ class MainActivity : ComponentActivity() {
 
     private fun openVkLogin() {
         vkError = ""
-        vkWebView.stopLoading()
-        vkWebView.clearFocus()
-        vkAuthOpen = true
-        vkWebView.loadUrl(
-            "https://oauth.vk.com/authorize?client_id=2685278&scope=65544" +
-                "&redirect_uri=https://oauth.vk.com/blank.html&display=page" +
-                "&response_type=token&revoke=1"
-        )
+        vkAuthOpen = false
+        try {
+            val params = VkAuth.AuthParams(
+                clientId = 2685278, // public Kate Mobile client used by established open-source VK music clients
+                responseType = VkAuth.ResponseType.AccessToken,
+                scopes = listOf(VkAuth.Scope.Audio, VkAuth.Scope.Offline),
+                redirectUri = VkAuth.VK_REDIRECT_URI_DEFAULT,
+                display = VkAuth.Display.Mobile,
+                revoke = true,
+                apiVersion = "5.199"
+            )
+            // Use the SDK-owned auth Activity, not an embedded WebView. It handles
+            // mobile VK forms, popup navigation, and result parsing itself.
+            VkAuth.login(this, vkAuthLauncher, params, VkAuth.AuthMode.RequireWebView)
+        } catch (error: Exception) {
+            vkAuthOpen = false
+            vkError = error.message ?: "Не удалось открыть авторизацию VK."
+        }
     }
 
     private fun openYandexLogin() {
+        yandexAuthJob?.cancel()
         yandexError = ""
         yandexAuthOpen = true
+        yandexAuthCode = ""
+        yandexVerificationUrl = ""
+        yandexAuthJob = lifecycleScope.launch {
+            try {
+                val code = withContext(Dispatchers.IO) { YandexDeviceAuth.requestCode() }
+                yandexAuthCode = code.userCode
+                yandexVerificationUrl = code.verificationUrl
+                openYandexVerificationPage()
+                val token = YandexDeviceAuth.awaitToken(code)
+                saveYandexToken(token)
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Не удалось завершить вход в Яндекс."
+            } finally {
+                yandexAuthOpen = false
+                yandexAuthJob = null
+            }
+        }
+    }
+
+    private fun openYandexVerificationPage() {
+        val url = yandexVerificationUrl
+        if (url.isBlank()) return
+        val uri = Uri.parse(url)
         try {
-            val intent = yandexAuthSdk.createLoginIntent(YandexAuthLoginOptions.Builder().build())
-            yandexAuthLauncher.launch(intent)
-        } catch (error: Exception) {
-            yandexAuthOpen = false
-            yandexError = error.message ?: "Не удалось открыть авторизацию Яндекса."
+            startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage("com.android.chrome"))
+        } catch (_: Exception) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            catch (error: Exception) { yandexError = error.message ?: "Не удалось открыть страницу Яндекса." }
         }
     }
 
@@ -792,6 +841,9 @@ private fun MusDeskApp(
     yandexTokenPresent: Boolean,
     yandexAccount: String,
     yandexAuthOpen: Boolean,
+    yandexAuthCode: String,
+    yandexVerificationUrl: String,
+    onOpenYandexAuthUrl: () -> Unit,
     yandexTracks: List<YandexTrack>,
     yandexError: String,
     yandexLoading: Boolean,
@@ -889,6 +941,9 @@ private fun MusDeskApp(
                                     connected = yandexTokenPresent,
                                     account = yandexAccount,
                                     authOpen = yandexAuthOpen,
+                                    authCode = yandexAuthCode,
+                                    verificationUrl = yandexVerificationUrl,
+                                    onOpenAuthUrl = onOpenYandexAuthUrl,
                                     tracks = yandexTracks,
                                     error = yandexError,
                                     loading = yandexLoading,
@@ -1095,6 +1150,9 @@ private fun YandexMusicPanel(
     connected: Boolean,
     account: String,
     authOpen: Boolean,
+    authCode: String,
+    verificationUrl: String,
+    onOpenAuthUrl: () -> Unit,
     tracks: List<YandexTrack>,
     error: String,
     loading: Boolean,
@@ -1123,11 +1181,22 @@ private fun YandexMusicPanel(
             else Button(onClick = onLogin) { Text("Войти") }
         }
         if (!connected) {
-            Text(
-                if (authOpen) "Ожидаем подтверждения входа Яндексом…"
-                else "Нажмите «Войти». Яндекс откроет собственное окно авторизации, после подтверждения приложение подключится автоматически.",
-                color = Color(0xFF9DA4B2), fontSize = 12.sp
-            )
+            if (authOpen && authCode.isNotBlank()) {
+                Text("В Chrome откроется Яндекс. Войдите в аккаунт и подтвердите вход кодом:", color = Color(0xFF9DA4B2), fontSize = 12.sp)
+                Text(authCode, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(vertical = 8.dp))
+                Button(onClick = onOpenAuthUrl, modifier = Modifier.fillMaxWidth()) {
+                    Text("Открыть страницу Яндекса")
+                }
+                Text("Приложение само получит токен после подтверждения. Ничего копировать сюда не нужно.",
+                    color = Color(0xFF9DA4B2), fontSize = 12.sp)
+            } else {
+                Text(
+                    if (authOpen) "Получаем код входа Яндекса…"
+                    else "Вход откроется в Chrome. Пароль вводится только на сайте Яндекса.",
+                    color = Color(0xFF9DA4B2), fontSize = 12.sp
+                )
+            }
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
             return
         }
