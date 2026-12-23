@@ -719,11 +719,17 @@ class VkMusicApi(private val webView: WebView) {
         var order = 0
 
         fun add(url: String?, width: Long = 0, height: Long = 0) {
-            if (url.isNullOrBlank() || !url.startsWith("https://", true)) return
+            if (url.isNullOrBlank()) return
+            val normalized = when {
+                url.startsWith("//") -> "https:$url"
+                url.startsWith("http://", true) -> "https://" + url.substringAfter("://")
+                url.startsWith("https://", true) -> url
+                else -> return
+            }
             val area = if (width > 0 && height > 0) width * height else 0L
-            val candidate = Candidate(url, area, order++)
-            val previous = candidates[url]
-            if (previous == null || candidate.area > previous.area) candidates[url] = candidate
+            val candidate = Candidate(normalized, area, order++)
+            val previous = candidates[normalized]
+            if (previous == null || candidate.area > previous.area) candidates[normalized] = candidate
         }
 
         fun walk(node: Any?, imageContext: Boolean = false) {
@@ -741,13 +747,14 @@ class VkMusicApi(private val webView: WebView) {
                     while (keys.hasNext()) {
                         val key = keys.next()
                         val child = node.opt(key)
-                        if (child is String && child.startsWith("https://", true)) {
+                        if (child is String && (child.startsWith("https://", true) ||
+                                child.startsWith("http://", true) || child.startsWith("//"))) {
                             when {
                                 key.startsWith("photo_", true) -> {
                                     val dimension = Regex("\\d+").find(key)?.value?.toLongOrNull() ?: 0L
                                     add(child, dimension, dimension)
                                 }
-                                key in setOf("cover_url", "thumb") -> add(child)
+                                key in setOf("cover_url", "thumb", "image_url", "image") -> add(child, width, height)
                                 imageContext && key in setOf("url", "src") -> add(child, width, height)
                             }
                         } else if (child is JSONObject || child is JSONArray) {
