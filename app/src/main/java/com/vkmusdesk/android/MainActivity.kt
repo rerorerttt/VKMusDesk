@@ -501,6 +501,7 @@ class MainActivity : ComponentActivity() {
         if (normalized.isBlank() || category !in setOf("Альбомы", "Плейлисты")) return
         vkCategorySearchJob?.cancel()
         val generation = ++vkCategoryGeneration
+        vkPlaylists.clear()
         vkCategorySearchJob = lifecycleScope.launch {
             vkLoading = true
             vkError = ""
