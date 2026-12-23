@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
         Coil.setImageLoader(
             ImageLoader.Builder(applicationContext)
                 .memoryCache {
-                    MemoryCache.Builder()
+                    MemoryCache.Builder(applicationContext)
                         .maxSizePercent(0.10)
                         .build()
                 }
