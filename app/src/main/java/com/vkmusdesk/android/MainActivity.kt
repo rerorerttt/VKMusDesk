@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -116,13 +118,7 @@ class MainActivity : ComponentActivity() {
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
         CookieManager.getInstance().setAcceptCookie(true)
         vkWebView = WebView(this).apply {
-            settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
-            settings.useWideViewPort = true
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            configureDesktopAuthWebView(this)
             webViewClient = WebViewClient()
         }
         vkApi = VkMusicApi(vkWebView)
@@ -340,22 +336,42 @@ class MainActivity : ComponentActivity() {
         return MediaItem.Builder().setUri(streamUrl).setMediaMetadata(metadata).build()
     }
 
+    private fun configureDesktopAuthWebView(webView: WebView) {
+        webView.settings.apply {
+            userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
+            builtInZoomControls = true
+            displayZoomControls = false
+            mediaPlaybackRequiresUserGesture = false
+            allowContentAccess = true
+            allowFileAccess = true
+        }
+        webView.isFocusable = true
+        webView.isFocusableInTouchMode = true
+        webView.setBackgroundColor(android.graphics.Color.WHITE)
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        webView.webChromeClient = WebChromeClient()
+    }
+
     private fun openVkLogin() {
         vkError = ""
         vkWebView.stopLoading()
-        vkWebView.loadUrl("https://vk.com/audio")
+        vkWebView.clearFocus()
+        vkWebView.loadUrl("https://vk.com/")
         vkAuthOpen = true
     }
 
     private fun openYandexLogin() {
         yandexError = ""
         val webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.javaScriptCanOpenWindowsAutomatically = true
-            settings.setSupportMultipleWindows(false)
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            configureDesktopAuthWebView(this)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     return request?.url?.toString()?.let(::captureYandexAuthResult) ?: false
@@ -378,19 +394,25 @@ class MainActivity : ComponentActivity() {
 
     private fun captureYandexAuthResult(url: String): Boolean {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        if (!uri.host.orEmpty().endsWith("yandex.ru") || !uri.path.orEmpty().contains("verification_code")) return false
+        val host = uri.host.orEmpty()
+        if (!(host.endsWith("yandex.ru") || host.endsWith("yandex.com")) ||
+            !uri.path.orEmpty().contains("verification_code")) return false
         val fragment = uri.fragment.orEmpty()
         if (fragment.isBlank()) return false
         val parameters = Uri.parse("https://local.invalid/?$fragment")
         val token = parameters.getQueryParameter("access_token")
         val error = parameters.getQueryParameter("error")
-        runOnUiThread {
-            if (!token.isNullOrBlank()) {
-                saveYandexToken(token)
-                yandexError = ""
-            } else {
-                yandexError = "Яндекс не выдал токен авторизации: " + error.orEmpty().ifBlank { "неизвестная ошибка" }
+        if (token.isNullOrBlank()) {
+            runOnUiThread {
+                yandexError = "Авторизация Яндекса не завершена: " +
+                    error.orEmpty().ifBlank { "не удалось получить токен" } +
+                    ". Вернитесь на страницу входа и повторите шаг."
             }
+            return false
+        }
+        runOnUiThread {
+            saveYandexToken(token)
+            yandexError = ""
             closeYandexAuth()
         }
         return true
@@ -779,14 +801,17 @@ private fun VkMusicPanel(
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Открыть вход VK") }
         }
-        if (authOpen) Dialog(onDismissRequest = onCloseAuth) {
-            Surface(color = Color(0xFF17191E), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Вход в VK", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        IconButton(onClick = onCloseAuth) { Text("✕") }
+        if (authOpen) Dialog(
+            onDismissRequest = onCloseAuth,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(color = Color.White, modifier = Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Вход в VK", Modifier.weight(1f), color = Color.Black, fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = onCloseAuth) { Text("✕", color = Color.Black) }
                     }
-                    AndroidView(factory = { webView }, modifier = Modifier.fillMaxWidth().height(560.dp))
+                    AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
                 }
             }
         }
@@ -910,14 +935,17 @@ private fun YandexMusicPanel(
         if (!connected) {
             Text("Откроется стандартная страница Яндекс ID. После подтверждения доступа приложение сохранит токен.",
                 color = Color(0xFF9DA4B2), fontSize = 12.sp)
-            if (authOpen && authWebView != null) Dialog(onDismissRequest = onCloseAuth) {
-                Surface(color = Color(0xFF17191E), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Вход в Яндекс", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            IconButton(onClick = onCloseAuth) { Text("✕") }
+            if (authOpen && authWebView != null) Dialog(
+                onDismissRequest = onCloseAuth,
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(color = Color.White, modifier = Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Вход в Яндекс", Modifier.weight(1f), color = Color.Black, fontWeight = FontWeight.SemiBold)
+                            IconButton(onClick = onCloseAuth) { Text("✕", color = Color.Black) }
                         }
-                        AndroidView(factory = { authWebView }, modifier = Modifier.fillMaxWidth().height(560.dp))
+                        AndroidView(factory = { authWebView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
                     }
                 }
             }
