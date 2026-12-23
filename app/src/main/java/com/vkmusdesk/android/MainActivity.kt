@@ -108,6 +108,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -123,6 +124,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1295,13 +1299,36 @@ private fun MusDeskApp(
         screen = "Search"
     }
 
+    val qobuzSans = FontFamily(
+        Font(R.font.qobuz_sans_regular, FontWeight.Normal),
+        Font(R.font.qobuz_sans_medium, FontWeight.Medium),
+        Font(R.font.qobuz_sans_semi_bold, FontWeight.SemiBold),
+        Font(R.font.qobuz_sans_bold, FontWeight.Bold)
+    )
+    val qobuzTypography = Typography(
+        displayLarge = TextStyle(fontFamily = qobuzSans),
+        displayMedium = TextStyle(fontFamily = qobuzSans),
+        displaySmall = TextStyle(fontFamily = qobuzSans),
+        headlineLarge = TextStyle(fontFamily = qobuzSans),
+        headlineMedium = TextStyle(fontFamily = qobuzSans),
+        headlineSmall = TextStyle(fontFamily = qobuzSans),
+        titleLarge = TextStyle(fontFamily = qobuzSans),
+        titleMedium = TextStyle(fontFamily = qobuzSans),
+        titleSmall = TextStyle(fontFamily = qobuzSans),
+        bodyLarge = TextStyle(fontFamily = qobuzSans),
+        bodyMedium = TextStyle(fontFamily = qobuzSans),
+        bodySmall = TextStyle(fontFamily = qobuzSans),
+        labelLarge = TextStyle(fontFamily = qobuzSans),
+        labelMedium = TextStyle(fontFamily = qobuzSans),
+        labelSmall = TextStyle(fontFamily = qobuzSans)
+    )
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Color(0xFFE0E0E0),
         secondary = Color(0xFFB0B0B0),
         background = Color.Black,
         surface = Color(0xFF101010),
         surfaceVariant = Color(0xFF202020)
-    )) {
+    ), typography = qobuzTypography) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = false,
