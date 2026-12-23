@@ -1493,7 +1493,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
     var showQueue by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(false) }
     var shuffleEnabled by remember { mutableStateOf(false) }
-    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
     var hiResAudio by remember { mutableStateOf(false) }
     var dominantColor by remember { mutableStateOf(Color(0xFF292929)) }
     val context = LocalContext.current
