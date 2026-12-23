@@ -1839,6 +1839,11 @@ private fun YandexMusicPanel(
                                 color = Color(0xFF9297A3), fontSize = 12.sp)
                         }
                         Text(item.trackCount.toString(), color = Color(0xFF9297A3), fontSize = 11.sp)
+                        IconButton(onClick = { onToggleCollection(item) }) {
+                            Icon(if (item.isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (item.isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                tint = Color.White)
+                        }
                     }
                     Divider(color = Color(0xFF292C33))
                 }
@@ -1848,6 +1853,13 @@ private fun YandexMusicPanel(
                 ArtworkImage(url = openedCollection.coverUrl, modifier = Modifier.fillMaxWidth().height(190.dp), contentScale = ContentScale.Fit)
                 Text(openedCollection.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                 if (openedCollection.artist.isNotBlank()) Text(openedCollection.artist, color = Color(0xFF9A9A9A), fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = { onToggleCollection(openedCollection) }) {
+                        Icon(if (openedCollection.isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = if (openedCollection.isSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                            tint = Color.White, modifier = Modifier.size(27.dp))
+                    }
+                }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(tracks) { _, track ->
@@ -1860,6 +1872,12 @@ private fun YandexMusicPanel(
                         Column(Modifier.weight(1f)) {
                             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, color = Color(0xFF9297A3), fontSize = 12.sp)
+                        }
+                        val trackSaved = savedTracks.any { it.id == track.id && it.albumId == track.albumId }
+                        IconButton(onClick = { onToggleTrack(track) }, modifier = Modifier.size(38.dp)) {
+                            Icon(if (trackSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (trackSaved) "Удалить из библиотеки" else "Сохранить в библиотеку",
+                                tint = Color(0xFFE0E0E0))
                         }
                         Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести")
                     }
