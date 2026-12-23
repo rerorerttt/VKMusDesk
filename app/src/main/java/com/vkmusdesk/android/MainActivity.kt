@@ -656,7 +656,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val wasSaved = vkSavedPlaylists.any { it.id == playlist.id && it.ownerId == playlist.ownerId }
-                if (wasSaved) vkApi.deletePlaylist(playlist) else vkApi.followPlaylist(playlist)
+                // VK uses followPlaylist as a toggle for followed playlists.
+                // deletePlaylist is destructive for playlists owned by the user.
+                vkApi.followPlaylist(playlist)
 
                 // Apply the confirmed server mutation immediately. A subsequent
                 // library read may briefly return stale data, so it must not
@@ -1272,7 +1274,12 @@ private fun MusDeskApp(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var screen by remember { mutableStateOf("Library") }
+    var searchRequest by remember { mutableStateOf(0) }
     var provider by remember { mutableStateOf("VK") }
+    fun openSearch() {
+        searchRequest += 1
+        screen = "Search"
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Color(0xFFE0E0E0),
@@ -1296,7 +1303,7 @@ private fun MusDeskApp(
                         listOf("Library", "Search", "History", "Downloads", "Settings").forEach { item ->
                             NavigationDrawerItem(
                                 label = { Text(item) }, selected = screen == item,
-                                onClick = { screen = item; scope.launch { drawerState.close() } }
+                                onClick = { if (item == "Search") openSearch() else screen = item; scope.launch { drawerState.close() } }
                             )
                         }
                         Spacer(Modifier.height(22.dp))
@@ -1317,7 +1324,7 @@ private fun MusDeskApp(
                 contentWindowInsets = WindowInsets.navigationBars,
                 bottomBar = { PersistentPlayerBar(controller, vkConnected, vkSavedTracks, onSaveVkTrack, onDeleteVkTrack,
                     yandexTokenPresent, yandexSavedTracks, onToggleYandexTrack,
-                    onMenu = { scope.launch { drawerState.open() } }, onNavigate = { screen = it }) }
+                    onMenu = { scope.launch { drawerState.open() } }, onNavigate = { if (it == "Search") openSearch() else screen = it }) }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp).animateContentSize()) {
                     Row(
@@ -1345,7 +1352,7 @@ private fun MusDeskApp(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = onImport) { Icon(Icons.Default.Add, contentDescription = "Добавить аудиофайл") }
-                            IconButton(onClick = { screen = "Search" }) { Icon(Icons.Default.Search, contentDescription = "Search") }
+                            IconButton(onClick = { openSearch() }) { Icon(Icons.Default.Search, contentDescription = "Search") }
                         }
                     }
                     when (screen) {
@@ -1424,7 +1431,8 @@ private fun MusDeskApp(
                                     onLoadPlaylists = onLoadVkPlaylists,
                                     onOpenPlaylist = onOpenVkPlaylist,
                                     onBackPlaylist = onBackVkPlaylist,
-                                    initialSearch = screen == "Search"
+                                    initialSearch = screen == "Search",
+                                    searchRequest = searchRequest
                                 )
                             }
                             if (tracks.isNotEmpty()) {
@@ -1518,11 +1526,12 @@ private fun VkMusicPanel(
     onLoadPlaylists: () -> Unit,
     onOpenPlaylist: (VkPlaylist) -> Unit,
     onBackPlaylist: () -> Unit,
-    initialSearch: Boolean
+    initialSearch: Boolean,
+    searchRequest: Int
 ) {
     var query by remember { mutableStateOf("") }
     val keyboardController = LocalSoftwareKeyboardController.current
-    var section by remember(initialSearch) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
+    var section by remember(initialSearch, searchRequest) { mutableStateOf(if (initialSearch) "Поиск" else "Коллекция") }
     var searchCategory by remember { mutableStateOf("Треки") }
     var collectionGrid by remember { mutableStateOf(true) }
     var selectedActionTrack by remember { mutableStateOf<VkTrack?>(null) }
