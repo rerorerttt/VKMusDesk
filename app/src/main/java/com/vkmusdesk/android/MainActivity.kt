@@ -1910,7 +1910,6 @@ private fun YandexMusicPanel(
             }
         }
         if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
-        if (error.isNotBlank()) Text(error, color = Color(0xFFFF9B8F), fontSize = 12.sp)
         if (section == "Коллекция" && openedCollection == null) {
             val visibleItems = collection.filter { it.isAlbum == (collectionFilter == "Альбомы") }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
