@@ -8,6 +8,7 @@ on:
       - MusDesk-0.00273-Android-VK-Playback-Covers
       - MusDesk-0.00274-Android-Qobuz-Search-Collection
       - MusDesk-0.00275-Android-Qobuz-Search-Library-Experience
+      - MusDesk-0.00276-Android-Qobuz-Track-Actions-Stable-Signing
     paths:
       - "android/**"
       - "app/**"
@@ -41,20 +42,31 @@ jobs:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            echo "HAS_STABLE_SIGNING=false" >> "$GITHUB_ENV"
-            echo "::warning::No persistent signing key configured. Build will be validated, but no installable artifact will be published."
+            echo "::error::ANDROID_DEBUG_KEYSTORE_BASE64 is missing. Refusing to build an APK with a temporary debug key."
+            exit 1
           else
             echo "HAS_STABLE_SIGNING=true" >> "$GITHUB_ENV"
             mkdir -p "$HOME/.android"
             printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
             chmod 600 "$HOME/.android/debug.keystore"
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey > signing-certificate.txt
+            grep -E "SHA256:" signing-certificate.txt | tee signing-fingerprint.txt
+            echo "HAS_STABLE_SIGNING=true" >> "$GITHUB_ENV"
           fi
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK uses the restored persistent certificate
+        run: |
+          apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee apk-certificate.txt
+          expected="$(grep "SHA256:" signing-fingerprint.txt | sed "s/.*SHA256: //")"
+          actual="$(grep "Signer #1 certificate SHA-256 digest:" apk-certificate.txt | sed "s/.*: //")"
+          test -n "$expected" && test "$expected" = "$actual"
       - uses: actions/upload-artifact@v4
-        if: env.HAS_STABLE_SIGNING == 'true'
         with:
           name: VKMusDesk-0.2.75-Android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            signing-fingerprint.txt
+            apk-certificate.txt
           if-no-files-found: error
           retention-days: 14
