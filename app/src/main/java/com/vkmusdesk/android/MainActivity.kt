@@ -1084,7 +1084,7 @@ private fun ArtworkImage(
                 it.startsWith("https://", true) || it.startsWith("http://", true) ||
                     it.startsWith("content://", true) || it.startsWith("file://", true)
             })
-            .httpHeaders(
+            .headers(
                 Headers.Builder()
                     .add("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
                     .add("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
