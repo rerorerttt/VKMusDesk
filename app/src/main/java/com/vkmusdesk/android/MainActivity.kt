@@ -470,6 +470,7 @@ class MainActivity : ComponentActivity() {
         val normalized = query.trim()
         if (normalized.isBlank()) return
         vkSearchJob?.cancel()
+        vkCategoryGeneration++
         vkCategorySearchJob?.cancel()
         val generation = ++vkSearchGeneration
         vkTracks.clear()
