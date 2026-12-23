@@ -130,12 +130,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class LocalTrack(val uri: Uri, val title: String)
-
+private data class HistoryTrack(val id: String, val title: String, val artist: String, val coverUrl: String, val streamUrl: String)
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController by mutableStateOf<MediaController?>(null)
     private val localTracks = mutableStateListOf<LocalTrack>()
+    private val playHistory = mutableStateListOf<HistoryTrack>()
     private var pendingPlayIndex = -1
     private var pendingWebFileChooser: ValueCallback<Array<Uri>>? = null
     private var webFilePickerLauncher: androidx.activity.result.ActivityResultLauncher<Intent>? = null
@@ -230,6 +231,16 @@ class MainActivity : ComponentActivity() {
             val parts = encoded.split("|", limit = 2)
             if (parts.size != 2) null else runCatching { LocalTrack(Uri.parse(Uri.decode(parts[0])), Uri.decode(parts[1])) }.getOrNull()
         })
+        runCatching {
+            val saved = JSONArray(preferences.getString("play_history", "[]"))
+            for (i in 0 until saved.length()) {
+                val item = saved.optJSONObject(i) ?: continue
+                playHistory.add(HistoryTrack(
+                    item.optString("id"), item.optString("title"), item.optString("artist"),
+                    item.optString("cover"), item.optString("stream")
+                ))
+            }
+        }
         setContent {
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -246,6 +257,7 @@ class MainActivity : ComponentActivity() {
             MusDeskApp(
                 controller = mediaController,
                 tracks = localTracks,
+                history = playHistory,
                 onImport = { picker.launch(arrayOf("audio/*")) },
                 onPlayTrack = { playLocalTrack(it) },
                 yandexTokenPresent = !yandexToken.isNullOrBlank(),
@@ -319,6 +331,28 @@ class MainActivity : ComponentActivity() {
                 mediaController = connectedController
                 connectedController.addListener(object : Player.Listener {
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        mediaItem?.let { item ->
+                            val metadata = item.mediaMetadata
+                            val uri = item.localConfiguration?.uri?.toString().orEmpty()
+                            val historyItem = HistoryTrack(
+                                item.mediaId,
+                                metadata.title?.toString().orEmpty(),
+                                metadata.artist?.toString().orEmpty(),
+                                metadata.artworkUri?.toString().orEmpty(),
+                                uri
+                            )
+                            if (historyItem.title.isNotBlank()) {
+                                playHistory.removeAll { it.id == historyItem.id && it.title == historyItem.title }
+                                playHistory.add(0, historyItem)
+                                while (playHistory.size > 100) playHistory.removeAt(playHistory.lastIndex)
+                                val json = JSONArray()
+                                playHistory.forEach { entry ->
+                                    json.put(JSONObject().put("id", entry.id).put("title", entry.title)
+                                        .put("artist", entry.artist).put("cover", entry.coverUrl).put("stream", entry.streamUrl))
+                                }
+                                preferences.edit().putString("play_history", json.toString()).apply()
+                            }
+                        }
                         val mediaId = mediaItem?.mediaId.orEmpty()
                         val nextTrack = vkTracks.firstOrNull {
                             "${it.ownerId}_${it.id}" == mediaId
@@ -941,6 +975,7 @@ class MainActivity : ComponentActivity() {
 private fun MusDeskApp(
     controller: MediaController?,
     tracks: List<LocalTrack>,
+    history: List<HistoryTrack>,
     onImport: () -> Unit,
     onPlayTrack: (Int) -> Unit,
     yandexTokenPresent: Boolean,
@@ -1060,6 +1095,28 @@ private fun MusDeskApp(
                         }
                     }
                     when (screen) {
+                        "History" -> {
+                            if (history.isEmpty()) {
+                                Text("История прослушивания пока пуста.", color = Color(0xFF929292),
+                                    modifier = Modifier.padding(top = 24.dp))
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    items(history) { item ->
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            if (item.coverUrl.isNotBlank()) ArtworkImage(item.coverUrl,
+                                                Modifier.size(48.dp), ContentScale.Crop)
+                                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                                Text(item.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(item.artist, color = Color(0xFF929292), fontSize = 12.sp,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        Divider(color = Color(0xFF292C33))
+                                    }
+                                }
+                            }
+                        }
                         "Library", "Search", "Музыка", "Моя музыка", "Поиск" -> {
                             if (provider == "Яндекс") {
                                 YandexMusicPanel(
@@ -1845,7 +1902,7 @@ private fun PersistentPlayerBar(controller: MediaController?, onMenu: () -> Unit
                         2 -> Icons.Default.LibraryMusic
                         else -> Icons.Default.Search
                     }
-                    Column(Modifier.weight(1f).clickable { onNavigate(if (label == "Библиотека") "Library" else if (label == "Поиск") "Search" else label) }.padding(vertical = 5.dp),
+                    Column(Modifier.weight(1f).clickable { onNavigate(if (label == "Библиотека") "Library" else if (label == "Поиск") "Search" else if (label == "Журнал") "History" else label) }.padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
                         Text(label, color = Color(0xFFBDBDBD), fontSize = 10.sp, maxLines = 1)
