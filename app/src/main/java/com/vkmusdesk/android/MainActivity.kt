@@ -178,6 +178,7 @@ class MainActivity : ComponentActivity() {
     private var vkAuthCheckInProgress = false
     private val vkTracks = mutableStateListOf<VkTrack>()
     private val vkSearchTracks = mutableStateListOf<VkTrack>()
+    private val vkSearchArtists = mutableStateListOf<VkArtist>()
     private val vkSearchPlaylists = mutableStateListOf<VkPlaylist>()
     private val vkSearchAlbumTracks = mutableStateListOf<VkTrack>()
     private var vkSearchOpenedPlaylist by mutableStateOf<VkPlaylist?>(null)
@@ -327,6 +328,7 @@ class MainActivity : ComponentActivity() {
                 vkConnected = vkConnected,
                 vkTracks = vkTracks,
                 vkSearchTracks = vkSearchTracks,
+                vkSearchArtists = vkSearchArtists,
                 vkSearchPlaylists = vkSearchPlaylists,
                 vkSearchAlbumTracks = vkSearchAlbumTracks,
                 vkSearchOpenedPlaylist = vkSearchOpenedPlaylist,
@@ -342,6 +344,7 @@ class MainActivity : ComponentActivity() {
                 onCloseVkAuth = { vkAuthOpen = false; vkLoading = false; vkAuthCheckInProgress = false; vkWebView.stopLoading(); closeAuthPopups() },
                 onVkSearch = { searchVk(it) },
                 onVkSearchCategory = { query, category -> loadVkSearchCategory(query, category) },
+                onSelectVkSearchArtist = { artist -> selectVkSearchArtist(artist) },
                 onPlayVkTrack = { playVkTrack(it) },
                 onSaveVkTrack = { saveVkTrack(it) },
                 onDeleteVkTrack = { deleteVkTrack(it) },
@@ -574,9 +577,25 @@ class MainActivity : ComponentActivity() {
     private var vkCategorySearchJob: Job? = null
     private var vkCategoryGeneration = 0
 
+    private fun selectVkSearchArtist(artist: VkArtist) {
+        vkLoading = true; vkError = ""; vkSearchTracks.clear(); vkSearchPlaylists.clear()
+        lifecycleScope.launch {
+            try {
+                val (artistTracks, albums) = coroutineScope {
+                    val trackRequest = async { vkApi.searchTracks(artist.name).filter { it.artist.equals(artist.name, true) } }
+                    val albumRequest = async { vkApi.getAlbumsByArtist(artist) }
+                    trackRequest.await() to albumRequest.await()
+                }
+                vkSearchTracks.addAll(artistTracks); vkSearchPlaylists.addAll(albums)
+                if (artistTracks.isEmpty() && albums.isEmpty()) vkError = "Для исполнителя не найдены треки или альбомы."
+            } catch (error: Exception) { vkError = error.message ?: "Не удалось загрузить каталог исполнителя." }
+            finally { vkLoading = false }
+        }
+    }
+
     private fun loadVkSearchCategory(query: String, category: String) {
         val normalized = query.trim()
-        if (normalized.isBlank() || category !in setOf("Мои треки", "Мои альбомы", "Альбомы", "Плейлисты")) return
+        if (normalized.isBlank() || category !in setOf("Мои треки", "Мои альбомы", "Альбомы", "Плейлисты", "Исполнители")) return
         vkShowingMyTracks = false
         vkShowingCollection = false
         vkCategorySearchJob?.cancel()
@@ -587,6 +606,10 @@ class MainActivity : ComponentActivity() {
             vkError = ""
             try {
                 when (category) {
+                    "Исполнители" -> {
+                        val results = vkApi.searchArtists(normalized)
+                        if (generation == vkCategoryGeneration) { vkSearchArtists.clear(); vkSearchArtists.addAll(results); if (results.isEmpty()) vkError = "Исполнители не найдены." }
+                    }
                     "Мои треки" -> {
                         val results = vkApi.searchTracks(normalized, ownOnly = true).take(500)
                         if (generation == vkCategoryGeneration) {
@@ -1308,6 +1331,7 @@ private fun MusDeskApp(
     vkConnected: Boolean,
     vkTracks: List<VkTrack>,
     vkSearchTracks: List<VkTrack>,
+    vkSearchArtists: List<VkArtist>,
     vkSearchPlaylists: List<VkPlaylist>,
     vkSearchAlbumTracks: List<VkTrack>,
     vkSearchOpenedPlaylist: VkPlaylist?,
@@ -1475,6 +1499,7 @@ private fun MusDeskApp(
                                     connected = vkConnected,
                                     tracks = vkTracks,
                                     searchTracks = vkSearchTracks,
+                                    searchArtists = vkSearchArtists,
                                     searchPlaylists = vkSearchPlaylists,
                                     searchAlbumTracks = vkSearchAlbumTracks,
                                     searchOpenedPlaylist = vkSearchOpenedPlaylist,
@@ -1490,6 +1515,7 @@ private fun MusDeskApp(
                                     onCloseAuth = onCloseVkAuth,
                                     onSearch = onVkSearch,
                                     onSearchCategory = onVkSearchCategory,
+                                    onSelectSearchArtist = onSelectVkSearchArtist,
                                     onPlay = onPlayVkTrack,
                                     onSaveTrack = onSaveVkTrack,
                                     onDeleteTrack = onDeleteVkTrack,
@@ -1576,6 +1602,7 @@ private fun VkMusicPanel(
     connected: Boolean,
     tracks: List<VkTrack>,
     searchTracks: List<VkTrack>,
+    searchArtists: List<VkArtist>,
     searchPlaylists: List<VkPlaylist>,
     searchAlbumTracks: List<VkTrack>,
     searchOpenedPlaylist: VkPlaylist?,
@@ -1591,6 +1618,7 @@ private fun VkMusicPanel(
     onCloseAuth: () -> Unit,
     onSearch: (String) -> Unit,
     onSearchCategory: (String, String) -> Unit,
+    onSelectSearchArtist: (VkArtist) -> Unit,
     onPlay: (VkTrack) -> Unit,
     onSaveTrack: (VkTrack) -> Unit,
     onDeleteTrack: (VkTrack) -> Unit,
@@ -1617,7 +1645,7 @@ private fun VkMusicPanel(
         keyboardController?.hide()
         if (query.isBlank()) return
         selectedArtist = null
-        if (category in setOf("Мои треки", "Мои альбомы", "Альбомы", "Плейлисты"))
+        if (category in setOf("Мои треки", "Мои альбомы", "Альбомы", "Плейлисты", "Исполнители"))
             onSearchCategory(query, category)
         else onSearch(query)
     }
@@ -1788,10 +1816,10 @@ private fun VkMusicPanel(
                     }
                 }
             } else if (section == "Поиск" && searchCategory == "Исполнители") {
-                val artists = searchTracks.map { it.artist.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(artists) { artistName ->
-                        Row(Modifier.fillMaxWidth().clickable { selectedArtist = artistName; searchCategory = "Треки" }
+                    items(searchArtists, key = { it.id }) { artist ->
+                        val artistName = artist.name
+                        Row(Modifier.fillMaxWidth().clickable { selectedArtist = artistName; query = artistName; onSelectSearchArtist(artist); searchCategory = "Треки" }
                             .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Explore, contentDescription = null, tint = Color(0xFFBDBDBD))
                             Spacer(Modifier.width(12.dp))
