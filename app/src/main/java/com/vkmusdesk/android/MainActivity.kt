@@ -18,6 +18,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import com.yandex.authsdk.YandexAuthException
 import com.yandex.authsdk.YandexAuthLoginOptions
+import com.yandex.authsdk.LoginType
 import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthSdk
 import androidx.compose.foundation.clickable
@@ -136,7 +137,7 @@ class MainActivity : ComponentActivity() {
             val selected = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
             callback?.onReceiveValue(selected)
         }
-        yandexAuthSdk = YandexAuthSdk(this, YandexAuthOptions(this, true, 0))
+        yandexAuthSdk = YandexAuthSdk(this, YandexAuthOptions(this, true))
         yandexAuthLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             yandexAuthOpen = false
             try {
@@ -615,7 +616,7 @@ class MainActivity : ComponentActivity() {
         yandexError = ""
         yandexAuthOpen = true
         try {
-            val intent = yandexAuthSdk.createLoginIntent(YandexAuthLoginOptions.Builder().build())
+            val intent = yandexAuthSdk.createLoginIntent(YandexAuthLoginOptions.Builder().setLoginType(LoginType.BROWSER).build())
             yandexAuthLauncher.launch(intent)
         } catch (error: Exception) {
             yandexAuthOpen = false
