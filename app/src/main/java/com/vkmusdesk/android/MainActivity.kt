@@ -14,6 +14,7 @@ import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.viewinterop.AndroidView
@@ -83,6 +84,10 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.yandex.authsdk.YandexAuthException
+import com.yandex.authsdk.YandexAuthLoginOptions
+import com.yandex.authsdk.YandexAuthOptions
+import com.yandex.authsdk.YandexAuthSdk
 
 private data class LocalTrack(val uri: Uri, val title: String)
 
@@ -97,7 +102,8 @@ class MainActivity : ComponentActivity() {
     private val popupDialogs = mutableMapOf<WebView, android.app.Dialog>()
     private val preferences by lazy { getSharedPreferences("musdesk_android", MODE_PRIVATE) }
     private var yandexAuthOpen by mutableStateOf(false)
-    private var yandexAuthWebView: WebView? = null
+    private lateinit var yandexAuthSdk: YandexAuthSdk
+    private lateinit var yandexAuthLauncher: ActivityResultLauncher<Intent>
     private lateinit var tokenStore: SecureTokenStore
     private var yandexToken by mutableStateOf<String?>(null)
     private var yandexApi: YandexMusicApi? = null
@@ -121,6 +127,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = SecureTokenStore(this)
+        yandexAuthSdk = YandexAuthSdk(this, YandexAuthOptions(this, true, 0))
+        yandexAuthLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            yandexAuthOpen = false
+            try {
+                val authToken = yandexAuthSdk.extractToken(result.resultCode, result.data)
+                if (authToken?.value.isNullOrBlank()) {
+                    yandexError = "Яндекс не вернул токен авторизации. Повторите вход."
+                } else {
+                    saveYandexToken(authToken!!.value)
+                }
+            } catch (error: YandexAuthException) {
+                yandexError = error.message ?: "Не удалось завершить авторизацию Яндекса. Повторите вход."
+            } catch (error: Exception) {
+                yandexError = error.message ?: "Ошибка авторизации Яндекса."
+            }
+        }
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
         webFilePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val callback = pendingWebFileChooser
@@ -178,8 +200,6 @@ class MainActivity : ComponentActivity() {
                 yandexLoading = yandexLoading,
                 onYandexLogin = { openYandexLogin() },
                 yandexAuthOpen = yandexAuthOpen,
-                yandexAuthWebView = yandexAuthWebView,
-                onCloseYandexAuth = { closeYandexAuth() },
                 onYandexLogout = {
                     tokenStore.clear()
                     yandexToken = null
@@ -469,11 +489,40 @@ class MainActivity : ComponentActivity() {
 
     private fun createAuthWebViewClient(owner: WebView): WebViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-            val uri = request?.url ?: return false
+            val url = request?.url?.toString() ?: return false
+            if (captureVkAuthResult(url)) return true
+            val uri = request.url
             if (uri.scheme == "http" || uri.scheme == "https") return false
             openExternalWebUri(uri)
             return true
         }
+
+        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            if (url != null && captureVkAuthResult(url)) view?.stopLoading()
+        }
+    }
+
+    // OAuth route used by the open-source FlutterVK Android client.
+    // Once VK confirms the account, keep the same WebView cookie context and
+    // open vk.com/audio for the existing music bridge.
+    private fun captureVkAuthResult(url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (uri.host != "oauth.vk.com" || uri.path != "/blank.html") return false
+        val fragment = uri.fragment.orEmpty()
+        if (fragment.isBlank()) return false
+        val params = Uri.parse("https://local.invalid/?$fragment")
+        val token = params.getQueryParameter("access_token")
+        val error = params.getQueryParameter("error")
+        if (token.isNullOrBlank() || !token.startsWith("vk1")) {
+            vkError = error ?: params.getQueryParameter("error_description")
+                ?: "ВКонтакте не завершил авторизацию. Повторите вход."
+            vkAuthOpen = false
+            return true
+        }
+        vkError = ""
+        vkAuthOpen = true
+        owner.post { owner.loadUrl("https://vk.com/audio") }
+        return true
     }
 
     private fun openExternalWebUri(uri: Uri) {
@@ -493,77 +542,25 @@ class MainActivity : ComponentActivity() {
         vkError = ""
         vkWebView.stopLoading()
         vkWebView.clearFocus()
-        vkWebView.loadUrl("https://vk.com/audio")
         vkAuthOpen = true
+        vkWebView.loadUrl(
+            "https://oauth.vk.com/authorize?client_id=2685278&scope=65544" +
+                "&redirect_uri=https://oauth.vk.com/blank.html&display=page" +
+                "&response_type=token&revoke=1"
+        )
     }
 
     private fun openYandexLogin() {
         yandexError = ""
-        val webView = WebView(this).apply {
-            configureDesktopAuthWebView(this)
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val url = request?.url?.toString() ?: return false
-                    if (captureYandexAuthResult(url)) return true
-                    val uri = request.url
-                    if (uri.scheme != "http" && uri.scheme != "https") {
-                        openExternalWebUri(uri)
-                        return true
-                    }
-                    return false
-                }
-                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    if (url != null && captureYandexAuthResult(url)) view?.stopLoading()
-                }
-            }
-        }
-        yandexAuthWebView = webView
         yandexAuthOpen = true
-        val authorizeUrl = Uri.parse("https://oauth.yandex.ru/authorize").buildUpon()
-            .appendQueryParameter("response_type", "token")
-            .appendQueryParameter("client_id", "23cabbbdc6cd418abb4b39c32c41195d")
-            .appendQueryParameter("redirect_uri", "https://oauth.yandex.ru/verification_code")
-            .appendQueryParameter("force_confirm", "yes")
-            .build()
-        webView.loadUrl(authorizeUrl.toString())
-    }
-
-    private fun captureYandexAuthResult(url: String): Boolean {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        val host = uri.host.orEmpty()
-        if (!(host.endsWith("yandex.ru") || host.endsWith("yandex.com")) ||
-            !uri.path.orEmpty().contains("verification_code")) return false
-        val fragment = uri.fragment.orEmpty()
-        if (fragment.isBlank()) return false
-        val parameters = Uri.parse("https://local.invalid/?$fragment")
-        val token = parameters.getQueryParameter("access_token")
-        val error = parameters.getQueryParameter("error")
-        if (token.isNullOrBlank()) {
-            runOnUiThread {
-                yandexError = "Авторизация Яндекса не завершена: " +
-                    error.orEmpty().ifBlank { "не удалось получить токен" } +
-                    ". Вернитесь на страницу входа и повторите шаг."
-            }
-            return false
+        try {
+            yandexAuthLauncher.launch(
+                yandexAuthSdk.createLoginIntent(YandexAuthLoginOptions.Builder().build())
+            )
+        } catch (error: Exception) {
+            yandexAuthOpen = false
+            yandexError = error.message ?: "Не удалось запустить защищённую авторизацию Яндекса."
         }
-        runOnUiThread {
-            saveYandexToken(token)
-            yandexError = ""
-            closeYandexAuth()
-        }
-        return true
-    }
-
-    private fun closeYandexAuth() {
-        yandexAuthOpen = false
-        yandexAuthWebView?.let { webView ->
-            webView.stopLoading()
-            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-            webView.destroy()
-        }
-        yandexAuthWebView = null
-        pendingWebFileChooser?.onReceiveValue(null)
-        pendingWebFileChooser = null
     }
 
     private fun saveYandexToken(token: String) {
@@ -734,8 +731,6 @@ private fun MusDeskApp(
     yandexTokenPresent: Boolean,
     yandexAccount: String,
     yandexAuthOpen: Boolean,
-    yandexAuthWebView: WebView?,
-    onCloseYandexAuth: () -> Unit,
     yandexTracks: List<YandexTrack>,
     yandexError: String,
     yandexLoading: Boolean,
@@ -833,8 +828,6 @@ private fun MusDeskApp(
                                     connected = yandexTokenPresent,
                                     account = yandexAccount,
                                     authOpen = yandexAuthOpen,
-                                    authWebView = yandexAuthWebView,
-                                    onCloseAuth = onCloseYandexAuth,
                                     tracks = yandexTracks,
                                     error = yandexError,
                                     loading = yandexLoading,
@@ -1041,8 +1034,6 @@ private fun YandexMusicPanel(
     connected: Boolean,
     account: String,
     authOpen: Boolean,
-    authWebView: WebView?,
-    onCloseAuth: () -> Unit,
     tracks: List<YandexTrack>,
     error: String,
     loading: Boolean,
@@ -1073,20 +1064,10 @@ private fun YandexMusicPanel(
         if (!connected) {
             Text("Откроется стандартная страница Яндекс ID. После подтверждения доступа приложение сохранит токен.",
                 color = Color(0xFF9DA4B2), fontSize = 12.sp)
-            if (authOpen && authWebView != null) Dialog(
-                onDismissRequest = onCloseAuth,
-                properties = DialogProperties(usePlatformDefaultWidth = false)
-            ) {
-                Surface(color = Color.White, modifier = Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Вход в Яндекс", Modifier.weight(1f), color = Color.Black, fontWeight = FontWeight.SemiBold)
-                            IconButton(onClick = onCloseAuth) { Text("✕", color = Color.Black) }
-                        }
-                        AndroidView(factory = { authWebView }, modifier = Modifier.weight(1f).fillMaxWidth(), update = { it.requestFocus() })
-                    }
-                }
-            }
+            if (authOpen) Text(
+                "Ожидается подтверждение входа в защищённом окне Яндекса…",
+                color = Color(0xFF9DA4B2), fontSize = 12.sp
+            )
             return
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
