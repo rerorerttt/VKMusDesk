@@ -465,6 +465,8 @@ internal sealed class MornyeNativeBackend
     private static async Task<NativeReply> CallNativeAsync(
         string method, byte[] arguments, CancellationToken cancellationToken, TimeSpan? timeout)
     {
+        var timer = Stopwatch.StartNew();
+        MornyeDiagnostics.Write("NATIVE_CALL_BEGIN", new { method, argument_bytes = arguments.Length });
         ulong id = unchecked((ulong)Interlocked.Increment(ref _nextCallId));
         var completion = new TaskCompletionSource<NativeReply>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!PendingCalls.TryAdd(id, completion))
@@ -476,21 +478,31 @@ internal sealed class MornyeNativeBackend
         {
             if (arguments.Length > 0) Marshal.Copy(arguments, 0, argsPointer, arguments.Length);
             NativeMethods.mornye_call(id, methodPointer, argsPointer, (nuint)arguments.Length, IntPtr.Zero, 0);
-            return await completion.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(90), cancellationToken);
+            NativeReply reply = await completion.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(90), cancellationToken);
+            MornyeDiagnostics.Write("NATIVE_CALL_COMPLETED", new { method, reply_kind = reply.Kind, response_bytes = reply.Payload.Length, elapsed_ms = timer.ElapsedMilliseconds });
+            return reply;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
+            MornyeDiagnostics.WriteException("NATIVE_CALL_CANCELLED", ex, new { method, elapsed_ms = timer.ElapsedMilliseconds });
             try { NativeMethods.mornye_cancel(id); } catch { }
             throw;
         }
-        catch (TimeoutException)
+        catch (TimeoutException ex)
         {
+            MornyeDiagnostics.WriteException("NATIVE_CALL_TIMEOUT", ex, new { method, elapsed_ms = timer.ElapsedMilliseconds });
             try { NativeMethods.mornye_cancel(id); } catch { }
             throw;
         }
         catch (DllNotFoundException ex)
         {
+            MornyeDiagnostics.WriteException("NATIVE_LIBRARY_MISSING", ex, new { method });
             throw new InvalidOperationException("Нативный движок Mornye не найден рядом с приложением.", ex);
+        }
+        catch (Exception ex)
+        {
+            MornyeDiagnostics.WriteException("NATIVE_CALL_FAILED", ex, new { method, elapsed_ms = timer.ElapsedMilliseconds });
+            throw;
         }
         finally
         {
