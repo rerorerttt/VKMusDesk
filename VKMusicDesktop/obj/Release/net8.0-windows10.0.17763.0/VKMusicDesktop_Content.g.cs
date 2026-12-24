@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------
 
 [assembly: System.Windows.Resources.AssemblyAssociatedContentFileAttribute("assets/mornye/qobuz-web.sflx")]
+[assembly: System.Windows.Resources.AssemblyAssociatedContentFileAttribute("native/mornye_desktop.dll")]
 [assembly: System.Windows.Resources.AssemblyAssociatedContentFileAttribute("spek.mo")]
 [assembly: System.Windows.Resources.AssemblyAssociatedContentFileAttribute("spek.mo")]
 [assembly: System.Windows.Resources.AssemblyAssociatedContentFileAttribute("wxstd-3.1.mo")]
