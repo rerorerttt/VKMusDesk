@@ -44,7 +44,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         string artistId, string artistName, string context = "", int count = 500,
         CancellationToken cancellationToken = default)
     {
-        JsonElement artist = await _backend.GetProviderMetadataAsync("artist", artistId, cancellationToken);
+        JsonElement artist = UnwrapResource(
+            await _backend.GetProviderMetadataAsync("artist", artistId, cancellationToken), "artist");
         JsonElement albums = FindCollection(artist, "albums", "releases", "items");
         if (albums.ValueKind != JsonValueKind.Array)
         {
@@ -61,7 +62,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         VkMusicPlaylist playlist, int offset = 0, int count = 200,
         CancellationToken cancellationToken = default)
     {
-        JsonElement album = await _backend.GetProviderMetadataAsync("album", playlist.Id, cancellationToken);
+        JsonElement album = UnwrapResource(
+            await _backend.GetProviderMetadataAsync("album", playlist.Id, cancellationToken), "album");
         JsonElement tracks = FindCollection(album, "tracks", "items");
         if (tracks.ValueKind != JsonValueKind.Array) return Array.Empty<VkMusicTrack>();
 
@@ -86,7 +88,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
     public override async Task<VkMusicTrack> ResolveTrackAsync(
         VkMusicTrack track, CancellationToken cancellationToken = default)
     {
-        JsonElement metadata = await _backend.GetProviderMetadataAsync("track", track.Id, cancellationToken);
+        JsonElement metadata = UnwrapResource(
+            await _backend.GetProviderMetadataAsync("track", track.Id, cancellationToken), "track");
         VkMusicTrack? resolved = MapTrack(metadata);
         if (resolved is null) return track;
         return resolved with
@@ -165,6 +168,12 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
     {
         string direct = MornyeNativeBackend.ReadString(item, "artists", "artist", "artist_name");
         if (direct.Length > 0) return direct;
+        if (item.TryGetProperty("artist", out JsonElement artistObject) &&
+            artistObject.ValueKind == JsonValueKind.Object)
+        {
+            string artistName = MornyeNativeBackend.ReadString(artistObject, "name", "title");
+            if (artistName.Length > 0) return artistName;
+        }
         if (!item.TryGetProperty("artists", out JsonElement artists) ||
             artists.ValueKind != JsonValueKind.Array) return "";
         return string.Join(", ", artists.EnumerateArray()
@@ -181,6 +190,22 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         string raw = MornyeNativeBackend.ReadString(item, "duration", "length");
         return double.TryParse(raw, System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out double seconds) ? seconds : 0;
+    }
+
+    private static JsonElement UnwrapResource(JsonElement root, string resourceName)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return root;
+        if (root.TryGetProperty(resourceName, out JsonElement resource) &&
+            resource.ValueKind == JsonValueKind.Object)
+            return resource;
+        if (root.TryGetProperty("data", out JsonElement data) && data.ValueKind == JsonValueKind.Object)
+        {
+            if (data.TryGetProperty(resourceName, out JsonElement nested) &&
+                nested.ValueKind == JsonValueKind.Object)
+                return nested;
+            return data;
+        }
+        return root;
     }
 
     private static JsonElement FindCollection(JsonElement root, params string[] names)
