@@ -313,6 +313,9 @@
                         <Button x:Name="YandexProviderButton" Content="Яндекс" Style="{StaticResource ToolButton}"
                                 Padding="12,5" Margin="3,1" Background="Transparent" Foreground="#BDBDBD"
                                 HorizontalContentAlignment="Left" Click="YandexProvider_Click"/>
+                        <Button x:Name="MornyeProviderButton" Content="Mornye" Style="{StaticResource ToolButton}"
+                                Padding="12,5" Margin="3,1" Background="Transparent" Foreground="#BDBDBD"
+                                HorizontalContentAlignment="Left" Click="MornyeProvider_Click"/>
                     </StackPanel>
 
                     <Button x:Name="MessagesButton" Content="✉    Сообщения" Style="{StaticResource NavButton}"
