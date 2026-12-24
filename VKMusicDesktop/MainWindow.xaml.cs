@@ -2473,6 +2473,11 @@ public partial class MainWindow : Window
             (_, _) => Task.CompletedTask,
             _playbackSeekController.Request,
             ApplyVkPlayerVolume,
+            prepareTrackStream: async track =>
+            {
+                await _mornyeMusicLibrary.ResolveStreamAsync(track);
+                return track;
+            },
             statusChanged: message => StatusText.Text = message,
             autoLoadOnLoaded: false,
             providerName: "Mornye",
