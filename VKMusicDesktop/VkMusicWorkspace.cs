@@ -2290,7 +2290,9 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 }
                 _playbackHistoryEntries.Reverse();
             }
-            else if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) && File.Exists(LegacyPlaybackHistoryPath))
+            else if (!string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) &&
+                !string.Equals(_providerName, "Mornye", StringComparison.Ordinal) &&
+                File.Exists(LegacyPlaybackHistoryPath))
             {
                 List<PlaybackHistoryEntry>? legacy =
                     JsonSerializer.Deserialize<List<PlaybackHistoryEntry>>(File.ReadAllText(LegacyPlaybackHistoryPath));
