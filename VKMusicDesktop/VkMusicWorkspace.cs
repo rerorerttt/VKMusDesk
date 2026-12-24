@@ -182,6 +182,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _playlistCatalogItems.Clear();
         _playlistRenderedCount = 0;
     }
+    private int _mornyeHoverStreamWarmupInProgress;
     private Task _trackRenderTask = Task.CompletedTask;
     private Task _playlistRenderTask = Task.CompletedTask;
     private readonly TextBlock _formatInfo = new();
@@ -1376,14 +1377,13 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private async Task ObserveHoveredTrackStreamAsync(VkMusicTrack track)
     {
-        // Each hovered row may start preparing its own stream. The library's
-        // per-track Lazy cache deduplicates repeat requests, while its bounded
-        // resolution gate prevents unlimited native requests.
-        if (_prepareTrackStream is null) return;
+        if (_prepareTrackStream is null ||
+            Interlocked.CompareExchange(ref _mornyeHoverStreamWarmupInProgress, 1, 0) != 0)
+            return;
         try { await _prepareTrackStream(track); }
         catch { /* Hover prefetch is optional; playback retries on demand. */ }
+        finally { Interlocked.Exchange(ref _mornyeHoverStreamWarmupInProgress, 0); }
     }
-
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
     {
