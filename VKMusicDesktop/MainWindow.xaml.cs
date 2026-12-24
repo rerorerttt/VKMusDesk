@@ -141,6 +141,7 @@ public partial class MainWindow : Window
 
     private long BeginAudioLatencyProbe(string action, double requestedValue)
     {
+        if (!AppLog.IsEnabled) return 0;
         long now = Stopwatch.GetTimestamp();
         long probeId = System.Threading.Interlocked.Increment(ref _audioLatencyProbeId);
         _audioLatencyProbeAction = action;
@@ -190,6 +191,7 @@ public partial class MainWindow : Window
 
     private void EndAudioLatencyProbeCommand(long probeId, string action, double requestedValue, long commandStart)
     {
+        if (!AppLog.IsEnabled) return;
         long elapsedTicks = Stopwatch.GetTimestamp() - commandStart;
         long playerTime = -1;
         long playerLength = -1;
@@ -237,6 +239,11 @@ public partial class MainWindow : Window
 
     private void SampleAudioLatencyProbe()
     {
+        if (!AppLog.IsEnabled)
+        {
+            _audioLatencyProbeUntilTimestamp = 0;
+            return;
+        }
         long now = Stopwatch.GetTimestamp();
         long until = _audioLatencyProbeUntilTimestamp;
         if (until == 0) return;
