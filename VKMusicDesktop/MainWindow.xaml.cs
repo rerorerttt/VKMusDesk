@@ -2446,7 +2446,7 @@ public partial class MainWindow : Window
         // Mornye is a standalone visual shell. Build it immediately with an empty
         // library adapter so its tab and VK-matching layout do not depend on WebView2,
         // VK authentication, or the VK music service being initialized.
-        IVkMusicLibraryService emptyMornyeLibrary = DispatchProxy.Create<IVkMusicLibraryService, EmptyVkMusicLibraryServiceProxy>();
+        IVkMusicLibraryService emptyMornyeLibrary = new EmptyVkMusicLibraryService();
         _mornyeMusicWorkspace = new VkMusicWorkspace(
             emptyMornyeLibrary,
             _ => Task.CompletedTask,
