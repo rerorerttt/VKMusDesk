@@ -442,6 +442,16 @@ internal sealed class MornyeNativeBackend
             NativeMethods.mornye_call(id, methodPointer, argsPointer, (nuint)arguments.Length, IntPtr.Zero, 0);
             return await completion.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(90), cancellationToken);
         }
+        catch (OperationCanceledException)
+        {
+            try { NativeMethods.mornye_cancel(id); } catch { }
+            throw;
+        }
+        catch (TimeoutException)
+        {
+            try { NativeMethods.mornye_cancel(id); } catch { }
+            throw;
+        }
         catch (DllNotFoundException ex)
         {
             throw new InvalidOperationException("Нативный движок Mornye не найден рядом с приложением.", ex);
