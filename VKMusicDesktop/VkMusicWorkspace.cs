@@ -1083,6 +1083,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         int generation = ++_renderGeneration;
         _content.Children.Clear();
         SetStatus(loading);
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+            MornyeDiagnostics.Write("UI_CATEGORY_OPENED", new { category = category.ToString(), generation });
         try
         {
             switch (category)
@@ -1104,6 +1106,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 case SearchCategory.AllTracks:
                 {
                     var tracks = await _library.SearchTracksAsync(query);
+                    if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+                        MornyeDiagnostics.Write("UI_CATEGORY_RENDER_TRACKS", new { result_count = tracks.Count });
                     if (generation != _renderGeneration) return;
                     ShowTracks(tracks, "Все треки: " + query);
                     break;
@@ -1121,6 +1125,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                         ? await _library.SearchAlbumsAsync(query)
                         : await _library.GetAlbumsByArtistAsync(_selectedSearchArtist.Id,
                             _selectedSearchArtist.Name, _selectedSearchArtist.Context);
+                    if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+                        MornyeDiagnostics.Write("UI_CATEGORY_RENDER_ALBUMS", new { result_count = items.Count, artist_filter_active = _selectedSearchArtist is not null });
                     if (generation != _renderGeneration) return;
                     string heading = _selectedSearchArtist is null
                         ? "Альбомы: " + query
@@ -1132,6 +1138,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }
         catch (Exception ex)
         {
+            if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+                MornyeDiagnostics.WriteException("UI_CATEGORY_FAILED", ex, new { category = category.ToString() });
             if (generation == _renderGeneration)
                 SetStatus(_providerName + ": " + ex.Message);
         }
