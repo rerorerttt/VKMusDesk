@@ -113,7 +113,10 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
             if (_streamCache.TryGetValue(key, out CachedStream? existing))
             {
                 if (DateTimeOffset.UtcNow - existing.CreatedUtc <= StreamCacheLifetime)
+                {
+                    MornyeDiagnostics.Write("STREAM_CACHE_HIT");
                     return AwaitCachedStreamAsync(key, existing, cancellationToken);
+                }
                 _streamCache.TryRemove(key, out _);
             }
 
@@ -123,6 +126,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
                     () => ResolveStreamCoreAsync(track),
                     LazyThreadSafetyMode.ExecutionAndPublication));
             CachedStream selected = _streamCache.GetOrAdd(key, candidate);
+            if (ReferenceEquals(selected, candidate))
+                MornyeDiagnostics.Write("STREAM_CACHE_MISS_RESOLUTION_STARTED");
             if (DateTimeOffset.UtcNow - selected.CreatedUtc > StreamCacheLifetime)
             {
                 _streamCache.TryRemove(key, out _);
@@ -162,14 +167,24 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
 
     private void PrewarmTrackStreams(IEnumerable<VkMusicTrack> tracks)
     {
-        foreach (VkMusicTrack track in tracks.Take(4))
+        VkMusicTrack[] candidates = tracks.Take(4).ToArray();
+        if (candidates.Length == 0) return;
+        MornyeDiagnostics.Write("STREAM_PREWARM_QUEUED", new { count = candidates.Length });
+        foreach (VkMusicTrack track in candidates)
             _ = PrewarmTrackStreamAsync(track);
     }
 
     private async Task PrewarmTrackStreamAsync(VkMusicTrack track)
     {
-        try { await ResolveStreamAsync(track); }
-        catch { }
+        try
+        {
+            await ResolveStreamAsync(track);
+            MornyeDiagnostics.Write("STREAM_PREWARM_READY");
+        }
+        catch (Exception ex)
+        {
+            MornyeDiagnostics.Write("STREAM_PREWARM_FAILED", new { exception_type = ex.GetType().FullName });
+        }
     }
 
     public override async Task<VkMusicTrack> ResolveTrackAsync(
