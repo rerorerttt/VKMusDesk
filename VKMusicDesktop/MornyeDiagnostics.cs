@@ -10,6 +10,7 @@ internal static class MornyeDiagnostics
 {
     public static void Write(string stage, object? details = null)
     {
+        if (!AppLog.IsEnabled) return;
         try
         {
             AppLog.Write("MORNYE_DIAGNOSTICS", JsonSerializer.Serialize(new
@@ -24,6 +25,7 @@ internal static class MornyeDiagnostics
 
     public static void WriteException(string stage, Exception exception, object? details = null)
     {
+        if (!AppLog.IsEnabled) return;
         Write(stage, new
         {
             details,
