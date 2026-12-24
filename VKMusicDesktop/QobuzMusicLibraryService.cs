@@ -16,28 +16,36 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         string query, int count = 6, CancellationToken cancellationToken = default)
     {
         var items = await _backend.SearchAsync(query, "track", count, cancellationToken);
-        return items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
+        VkMusicTrack[] mapped = items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
+        MornyeDiagnostics.Write("CATALOG_TRACK_PREVIEW_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
+        return mapped;
     }
 
     public override async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(
         string query, int count = 1000, CancellationToken cancellationToken = default, bool searchOwn = false)
     {
         var items = await _backend.SearchAsync(query, "track", Math.Min(count, 50), cancellationToken);
-        return items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
+        VkMusicTrack[] mapped = items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
+        MornyeDiagnostics.Write("CATALOG_TRACKS_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
+        return mapped;
     }
 
     public override async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(
         string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "")
     {
         var items = await _backend.SearchAsync(query, "album", Math.Min(count, 50), cancellationToken);
-        return items.Select(MapAlbum).Where(album => album is not null).Cast<VkMusicPlaylist>().ToArray();
+        VkMusicPlaylist[] mapped = items.Select(MapAlbum).Where(album => album is not null).Cast<VkMusicPlaylist>().ToArray();
+        MornyeDiagnostics.Write("CATALOG_ALBUMS_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
+        return mapped;
     }
 
     public override async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(
         string query, int count = 12, CancellationToken cancellationToken = default)
     {
         var items = await _backend.SearchAsync(query, "artist", Math.Min(count, 50), cancellationToken);
-        return items.Select(MapArtist).Where(artist => artist is not null).Cast<VkMusicArtist>().ToArray();
+        VkMusicArtist[] mapped = items.Select(MapArtist).Where(artist => artist is not null).Cast<VkMusicArtist>().ToArray();
+        MornyeDiagnostics.Write("CATALOG_ARTISTS_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
+        return mapped;
     }
 
     public override async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
