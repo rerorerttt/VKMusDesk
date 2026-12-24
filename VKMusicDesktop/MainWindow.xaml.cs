@@ -87,14 +87,19 @@ public partial class MainWindow : Window
     private ToolTip? _vkSeekPreviewToolTip;
     private double _vkWorkspaceGlobalScrollOffset;
     private double _yandexWorkspaceGlobalScrollOffset;
+    private double _mornyeWorkspaceGlobalScrollOffset;
     private double ActiveWorkspaceGlobalScrollOffset
     {
         get => string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-            ? _yandexWorkspaceGlobalScrollOffset : _vkWorkspaceGlobalScrollOffset;
+            ? _yandexWorkspaceGlobalScrollOffset
+            : string.Equals(_selectedMusicProvider, "mornye", StringComparison.OrdinalIgnoreCase)
+                ? _mornyeWorkspaceGlobalScrollOffset : _vkWorkspaceGlobalScrollOffset;
         set
         {
             if (string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase))
                 _yandexWorkspaceGlobalScrollOffset = value;
+            else if (string.Equals(_selectedMusicProvider, "mornye", StringComparison.OrdinalIgnoreCase))
+                _mornyeWorkspaceGlobalScrollOffset = value;
             else
                 _vkWorkspaceGlobalScrollOffset = value;
         }
@@ -106,11 +111,14 @@ public partial class MainWindow : Window
     private VkMusicTrack? _currentVkTrack;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
+    private VkMusicWorkspace? _mornyeMusicWorkspace;
     private string _selectedMusicProvider = "vk";
     private string _activePlaybackProvider = "vk";
     private IMusicWorkspaceSurface? ActiveMusicWorkspace =>
         string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-            ? _yandexMusicWorkspace : _vkMusicWorkspace;
+            ? _yandexMusicWorkspace
+            : string.Equals(_selectedMusicProvider, "mornye", StringComparison.OrdinalIgnoreCase)
+                ? _mornyeMusicWorkspace : _vkMusicWorkspace;
     private IMusicWorkspaceSurface? PlaybackOwnerWorkspace =>
         string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
             ? _yandexMusicWorkspace : _vkMusicWorkspace;
@@ -2864,6 +2872,33 @@ public partial class MainWindow : Window
                 ShowTrackSpectrogramAsync,
                 message => StatusText.Text = message,
                 commitSeek: _playbackSeekController!.Commit);
+
+            // Mornye is a visual-only copy of the VK workspace. It is created without
+            // auto-loading and made non-interactive; no VK API calls, authentication,
+            // playback, downloads, or provider actions are connected to this screen.
+            _mornyeMusicWorkspace = new VkMusicWorkspace(
+                _vkMusicLibrary,
+                _ => Task.CompletedTask,
+                () => { },
+                () => { },
+                () => { },
+                _ => Task.CompletedTask,
+                (_, _) => Task.CompletedTask,
+                _ => { },
+                _ => { },
+                autoLoadOnLoaded: false,
+                providerName: "Mornye",
+                embeddedProvider: false)
+            {
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Margin = new Thickness(0)
+            };
+            ContentHost.Children.Add(_mornyeMusicWorkspace);
+            Panel.SetZIndex(_mornyeMusicWorkspace, 12);
+
             _yandexMusicWorkspace.Visibility = Visibility.Collapsed;
             _yandexMusicWorkspace.HorizontalAlignment = HorizontalAlignment.Stretch;
             _yandexMusicWorkspace.VerticalAlignment = VerticalAlignment.Stretch;
@@ -2881,6 +2916,11 @@ public partial class MainWindow : Window
                 if (enabled) SetYouTubeFullscreen(true);
                 else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
             };
+            _mornyeMusicWorkspace.CoverFullScreenChanged += enabled =>
+            {
+                if (enabled) SetYouTubeFullscreen(true);
+                else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
+            };
             _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_yandexMusicWorkspace.Visibility != Visibility.Visible)
@@ -2889,6 +2929,11 @@ public partial class MainWindow : Window
             _yandexMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_yandexMusicWorkspace.Visibility == Visibility.Visible)
+                    UpdateMusicScrollMetrics(offset, maximum);
+            };
+            _mornyeMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
+            {
+                if (_mornyeMusicWorkspace.Visibility == Visibility.Visible)
                     UpdateMusicScrollMetrics(offset, maximum);
             };
             _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
@@ -3036,6 +3081,7 @@ public partial class MainWindow : Window
         PageViewport.RenderTransform = Transform.Identity;
         if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
         if (_yandexMusicWorkspace is not null) _yandexMusicWorkspace.RenderTransform = Transform.Identity;
+        if (_mornyeMusicWorkspace is not null) _mornyeMusicWorkspace.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = VuMeterHost.IsVisible
             ? new GridLength(VuMeterHost.Height) : GridLength.Auto;
         VuMeterHost.Clip = null;
@@ -3069,6 +3115,7 @@ public partial class MainWindow : Window
         {
             _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             _yandexMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            _mornyeMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             if (VuMeterHost.Parent is Panel oldParent && !ReferenceEquals(oldParent, PageViewport))
                 oldParent.Children.Remove(VuMeterHost);
             if (!PageViewport.Children.Contains(VuMeterHost))
@@ -3118,6 +3165,12 @@ public partial class MainWindow : Window
             bool showYandexWorkspace = section == 0 && string.Equals(_selectedMusicProvider, "yandex", StringComparison.OrdinalIgnoreCase);
             _yandexMusicWorkspace.Visibility = showYandexWorkspace ? Visibility.Visible : Visibility.Collapsed;
             Panel.SetZIndex(_yandexMusicWorkspace, showYandexWorkspace ? 11 : 0);
+        }
+        if (_mornyeMusicWorkspace is not null)
+        {
+            bool showMornyeWorkspace = section == 0 && string.Equals(_selectedMusicProvider, "mornye", StringComparison.OrdinalIgnoreCase);
+            _mornyeMusicWorkspace.Visibility = showMornyeWorkspace ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(_mornyeMusicWorkspace, showMornyeWorkspace ? 12 : 0);
         }
         if (section == 4)
         {
@@ -4663,7 +4716,7 @@ public partial class MainWindow : Window
         }
         finally { _updatingVkPlayerUi = false; }
         SaveLastPlaybackSnapshot();
-        foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace })
+        foreach (var workspace in new IMusicWorkspaceSurface?[] { _vkMusicWorkspace, _yandexMusicWorkspace, _mornyeMusicWorkspace })
         {
             if (workspace is null) continue;
             bool ownsPlayback = ReferenceEquals(workspace, _yandexMusicWorkspace)
@@ -4953,6 +5006,7 @@ public partial class MainWindow : Window
     private void Music_Click(object sender, RoutedEventArgs e) => VkTest_Click(sender, e);
 
     private void VkProvider_Click(object sender, RoutedEventArgs e) => SelectMusicProvider("vk");
+    private void MornyeProvider_Click(object sender, RoutedEventArgs e) => SelectMusicProvider("mornye");
     private async void YandexProvider_Click(object sender, RoutedEventArgs e)
     {
         SelectMusicProvider("yandex");
@@ -4973,16 +5027,20 @@ public partial class MainWindow : Window
     {
         bool isVk = string.Equals(provider, "vk", StringComparison.OrdinalIgnoreCase);
         bool isYandex = string.Equals(provider, "yandex", StringComparison.OrdinalIgnoreCase);
-        _selectedMusicProvider = isVk ? "vk" : "yandex";
+        bool isMornye = string.Equals(provider, "mornye", StringComparison.OrdinalIgnoreCase);
+        _selectedMusicProvider = isVk ? "vk" : isYandex ? "yandex" : "mornye";
         if (_vkMusicWorkspace is not null)
             _vkMusicWorkspace.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
         if (_yandexMusicWorkspace is not null)
             _yandexMusicWorkspace.Visibility = isYandex ? Visibility.Visible : Visibility.Collapsed;
+        if (_mornyeMusicWorkspace is not null)
+            _mornyeMusicWorkspace.Visibility = isMornye ? Visibility.Visible : Visibility.Collapsed;
         if (_activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace)
         {
             // Detach the VU meter from the previous provider before attaching it to the newly selected one.
             _vkMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             _yandexMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
+            _mornyeMusicWorkspace?.DetachVuMeterHost(VuMeterHost);
             activeWorkspace.AttachVuMeterHost(VuMeterHost);
             UpdateMusicScrollMetrics(activeWorkspace.VerticalOffset, activeWorkspace.ScrollableHeight);
         }
@@ -4990,6 +5048,8 @@ public partial class MainWindow : Window
         VkProviderButton.Foreground = new SolidColorBrush(isVk ? Colors.White : Color.FromRgb(189, 189, 189));
         YandexProviderButton.Background = new SolidColorBrush(isYandex ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
         YandexProviderButton.Foreground = new SolidColorBrush(isYandex ? Colors.White : Color.FromRgb(189, 189, 189));
+        MornyeProviderButton.Background = new SolidColorBrush(isMornye ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
+        MornyeProviderButton.Foreground = new SolidColorBrush(isMornye ? Colors.White : Color.FromRgb(189, 189, 189));
     }
 
     private async void Messages_Click(object sender, RoutedEventArgs e)
@@ -5250,6 +5310,7 @@ public partial class MainWindow : Window
         PageViewport.RenderTransform = Transform.Identity;
         if (_vkMusicWorkspace is not null) _vkMusicWorkspace.RenderTransform = Transform.Identity;
         if (_yandexMusicWorkspace is not null) _yandexMusicWorkspace.RenderTransform = Transform.Identity;
+        if (_mornyeMusicWorkspace is not null) _mornyeMusicWorkspace.RenderTransform = Transform.Identity;
         RootLayoutGrid.RowDefinitions[1].Height = GridLength.Auto;
         if (_activeSection > 4) return;
         if (VuMeterHost.Visibility == Visibility.Visible)
