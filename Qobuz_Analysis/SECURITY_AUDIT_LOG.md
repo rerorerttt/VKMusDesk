@@ -104,3 +104,15 @@
 - Влияние на контроль доступа: десериализаторы являются транспортным слоем и не обязаны быть точкой авторизации. Отсутствие проверки в них не доказывает уязвимость: контроль может выполняться сервером до формирования ответа и/или выше по цепочке приложения. Не установлено, что бесплатная сессия получает DASH-ответ либо что клиент принимает его без entitlement.
 - Статус: подтверждено для поведения адаптеров; гипотеза об ошибке контроля доступа не подтверждена.
 - Следующий шаг: продолжить восстановление сетевого клиента и call sites выше DTO; отдельно определить, как серверный отказ/ошибка eligibility преобразуется в результат плеера, не используя реальные платные медиаресурсы.
+
+
+### A-024 — структура preview-ограничений и перенос прав в доменную модель
+- Дата: 2026-12-24
+- Базовый коммит проверки: `c5feaaffe49278cd20b1b6a535bedfe19af14fab`
+- Файлы/классы/методы: `Qobuz_Analysis/decompiled/jadx/sources/com/qobuz/android/data/remote/mediafile/dto/PreviewMediaFilesDto.java`, `PreviewMediaFileDto.java`, `MediaFileRestrictionDto.java`, `Qobuz_Analysis/decompiled/jadx/sources/com/qobuz/android/data/remote/track/dto/content/RightsDto.java`, `Qobuz_Analysis/decompiled/jadx/sources/com/qobuz/android/domain/model/audio/AudioRightsDomain.java`, `Qobuz_Analysis/decompiled/jadx/sources/com/qobuz/android/domain/model/track/TrackDomain.java`.
+- Проверяемое утверждение: preview-ограничения и флаги прав либо теряются при преобразовании DTO в доменные объекты, либо доменная модель сама предоставляет разрешение на полный поток.
+- Наблюдение: `PreviewMediaFilesDto` содержит список `PreviewMediaFileDto` и отдельный список `MediaFileRestrictionDto`; каждый restriction содержит строковый `code`. Элемент preview содержит `formatId`, `duration`, `url` и `mimeType`. `RightsDto` содержит семь nullable Boolean-флагов. `AudioRightsDomain` сохраняет семь nullable Boolean значений в Parcelable-модели; `TrackDomain` содержит ссылку на `AudioRightsDomain`. Просмотренные конструкторы/модели не принимают решение о допуске к DASH и не показывают серверную политику.
+- Доказательство: поля и конструкторы перечисленных классов; в `MediaFileRestrictionDto` единственное поле — `code`; в `PreviewMediaFilesDto` явно присутствуют списки `preview` и `restrictions`; в `AudioRightsDomain` семь nullable Boolean полей.
+- Влияние на контроль доступа: подтверждено, что приложение различает preview-ответ и его restriction-коды, а также переносит права трека в доменную модель. Не установлено, где именно restriction-коды интерпретируются и где принимается решение о выдаче/воспроизведении DASH. Наличие доменного объекта с флагами не означает, что клиент может самостоятельно повысить права; дефект контроля доступа не подтверждён.
+- Статус: подтверждено для структуры DTO/domain-моделей; логика enforcement не установлена.
+- Следующий шаг: проследить преобразователь `RightsDto -> AudioRightsDomain` и потребителей `TrackDomain`/restriction-кодов, затем определить, влияет ли результат на UI בלבד или на реальный выбор источника; проверять обработку отказов только на тестовых/mock-ответах.
