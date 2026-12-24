@@ -4296,7 +4296,7 @@ public partial class MainWindow : Window
             {
                 if (yandexMusic)
                     YandexAsioDiagnostics.WriteException("UI_ASIO_START_FAILED", ex, new { generation });
-                VkTestLog("ASIO_DIRECT_PIPELINE_START_FAILED " + ex);
+                VkTestLog(mornyeMusic ? "ASIO_DIRECT_PIPELINE_START_FAILED" : "ASIO_DIRECT_PIPELINE_START_FAILED " + ex);
                 throw;
             }
         }
