@@ -4746,7 +4746,7 @@ public partial class MainWindow : Window
             else if (string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase))
             {
                 if (_mornyeMusicWorkspace is not null)
-                    opened = await _mornyeMusicWorkspace.OpenCurrentTrackAlbumAsync();
+                    opened = await _mornyeMusicWorkspace.OpenCurrentTrackAlbumAsync(_currentMornyeTrack);
             }
             else if (_vkMusicWorkspace is not null)
             {
