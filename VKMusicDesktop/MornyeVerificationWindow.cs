@@ -94,6 +94,16 @@ internal sealed class MornyeVerificationWindow : Window
             _browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
             _browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             _browser.CoreWebView2.NavigationStarting += Browser_NavigationStarting;
+            _browser.CoreWebView2.LaunchingExternalUriScheme += (_, e) =>
+            {
+                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out Uri? callbackUri) &&
+                    string.Equals(callbackUri.Scheme, "mornye", StringComparison.OrdinalIgnoreCase))
+                {
+                    e.Cancel = true;
+                    if (Interlocked.Exchange(ref _callbackProcessing, 1) == 0)
+                        _ = CompleteCallbackAsync(e.Uri);
+                }
+            };
             _browser.CoreWebView2.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
