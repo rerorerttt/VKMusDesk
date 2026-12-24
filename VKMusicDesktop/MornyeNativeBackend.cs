@@ -522,15 +522,18 @@ internal sealed class MornyeNativeBackend
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate void NativeCallbackDelegate(ulong id, int kind, IntPtr data, nuint length);
 
-        [DllImport(NativeLibraryName, EntryPoint = "mornye_init", CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(NativeLibraryName, EntryPoint = "mornye_init", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
         internal static extern void mornye_init(NativeCallbackDelegate callback, IntPtr configJson, nuint length);
 
-        [DllImport(NativeLibraryName, EntryPoint = "mornye_call", CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(NativeLibraryName, EntryPoint = "mornye_call", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
         internal static extern void mornye_call(ulong id, IntPtr method, IntPtr argsJson, nuint argsLength,
             IntPtr bytes, nuint bytesLength);
 
-        [DllImport(NativeLibraryName, EntryPoint = "mornye_free", CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(NativeLibraryName, EntryPoint = "mornye_free", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
         internal static extern void mornye_free(IntPtr data, nuint length);
+
+        [DllImport(NativeLibraryName, EntryPoint = "mornye_cancel", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void mornye_cancel(ulong id);
     }
 
     private sealed class MornyeBackendException : Exception
