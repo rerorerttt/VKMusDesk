@@ -217,9 +217,10 @@ internal sealed class MornyeNativeBackend
                     resource_id = StripQobuzPrefix(resourceId)
                 }, cancellationToken);
             }
-            catch when (attempt == 0 && await TryRunVerificationAsync(cancellationToken))
+            catch (Exception)
             {
-                continue;
+                if (attempt == 0 && await TryRunVerificationAsync(cancellationToken)) continue;
+                throw;
             }
 
             using JsonDocument document = JsonDocument.Parse(raw);
@@ -277,9 +278,10 @@ internal sealed class MornyeNativeBackend
                 raw = await CallStringAsync("downloadByStrategy", requestJson, cancellationToken,
                     TimeSpan.FromMinutes(2));
             }
-            catch when (attempt == 0 && await TryRunVerificationAsync(cancellationToken))
+            catch (Exception)
             {
-                continue;
+                if (attempt == 0 && await TryRunVerificationAsync(cancellationToken)) continue;
+                throw;
             }
 
             using JsonDocument document = JsonDocument.Parse(raw);
