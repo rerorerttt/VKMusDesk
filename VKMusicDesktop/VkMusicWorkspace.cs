@@ -4395,6 +4395,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             e.Handled = true;
             await TogglePlaylistSavedAsync(playlist);
         };
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+            savePlaylistButton.Visibility = Visibility.Collapsed;
         titleLine.Children.Add(savePlaylistButton);
         details.Children.Add(titleLine);
         if (!string.IsNullOrWhiteSpace(playlist.Description))
@@ -4430,6 +4432,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                 playlistDownload.IsEnabled = true;
             }
         };
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+            playlistDownload.Visibility = Visibility.Collapsed;
         playlistActions.Children.Add(playlistDownload);
         details.Children.Add(playlistActions);
         Grid.SetColumn(details, 1);
