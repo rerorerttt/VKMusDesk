@@ -4643,7 +4643,7 @@ public partial class MainWindow : Window
                 _currentMornyeStreamInfo = null;
                 _vkCurrentStreamUrl = "";
                 StatusText.Text = "Qobuz: " + ex.Message;
-                VkTestLog("MORNYE_QOBUZ_PLAYBACK_FAILED " + ex);
+                VkTestLog("MORNYE_QOBUZ_PLAYBACK_FAILED");
             }
             throw;
         }
