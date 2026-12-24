@@ -147,7 +147,7 @@ jobs:
           public static class MornyeNativeSmokeTest {
               [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
               public static extern IntPtr LoadLibrary(string fileName);
-              [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+              [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true, SetLastError = true)]
               public static extern IntPtr GetProcAddress(IntPtr module, string name);
           }
           "@
