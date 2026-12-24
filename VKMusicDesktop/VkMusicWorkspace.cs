@@ -687,6 +687,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         }
         _content.Children.Add(CreateSearchArtistFilterBlock(query));
         SetStatus("Ищем совпадения…");
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+            MornyeDiagnostics.Write("UI_SEARCH_VIEW_CREATED", new { generation, category_count = _searchPreviewHosts.Count });
         _ = LoadSearchPreviewsAsync(query, generation);
     }
 
@@ -759,6 +761,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             try
             {
                 var data = await GetSearchPreviewDataAsync(category, query, token);
+                if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+                    MornyeDiagnostics.Write("UI_SEARCH_CATEGORY_RESULT", new { category = category.ToString(), track_count = data.Tracks.Count, album_count = data.Playlists.Count });
                 if (token.IsCancellationRequested || generation != _searchPreviewGeneration ||
                     !_searchPreviewHosts.TryGetValue(category, out StackPanel? host)) return;
                 host.Children.Clear();
@@ -788,6 +792,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+                    MornyeDiagnostics.WriteException("UI_SEARCH_CATEGORY_FAILED", ex, new { category = category.ToString() });
                 if (generation == _searchPreviewGeneration &&
                     _searchPreviewHosts.TryGetValue(category, out StackPanel? host))
                 {
@@ -809,6 +815,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         try
         {
             IReadOnlyList<VkMusicArtist> artists = await _library.SearchArtistsAsync(query, 12, cancellationToken);
+            if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+                MornyeDiagnostics.Write("UI_SEARCH_ARTIST_RESULT", new { artist_count = artists.Count });
             if (cancellationToken.IsCancellationRequested || generation != _searchPreviewGeneration ||
                 !ReferenceEquals(host, _searchArtistHost)) return;
             host.Children.Clear();
@@ -3790,10 +3798,14 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         string query = _searchBox.Text.Trim();
         if (query.Length == 0)
         {
+            if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+                MornyeDiagnostics.Write("UI_SEARCH_REJECTED_EMPTY");
             SetStatus("Введите поисковый запрос.");
             return Task.CompletedTask;
         }
 
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+            MornyeDiagnostics.Write("UI_SEARCH_SUBMITTED", new { query_length = query.Length });
         ShowSearchCategories(query);
         return Task.CompletedTask;
     }
