@@ -212,7 +212,7 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
     {
         while (true)
         {
-            VkMusicTrack? track;
+            VkMusicTrack track;
             lock (_prewarmSync)
             {
                 if (_prewarmQueue.Count == 0)
