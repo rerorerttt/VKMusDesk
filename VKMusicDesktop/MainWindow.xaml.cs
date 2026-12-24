@@ -2572,6 +2572,10 @@ public partial class MainWindow : Window
         };
     }
 
+    private Task<bool> ShowMornyeVerificationAsync(string authUrl) =>
+        MornyeVerificationWindow.ShowAsync(this, authUrl, callbackUrl =>
+            _mornyeBackend?.HandleAuthCallbackAsync(callbackUrl) ?? Task.FromResult(false));
+
     private async Task EnsureWebView2RuntimeAsync()
     {
         try
