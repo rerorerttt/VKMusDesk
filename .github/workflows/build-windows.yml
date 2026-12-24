@@ -156,7 +156,7 @@ jobs:
           if ($handle -eq [IntPtr]::Zero) {
             throw "Windows could not load mornye_desktop.dll. Win32 error: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
           }
-          foreach ($symbol in @("mornye_init", "mornye_call", "mornye_free")) {
+          foreach ($symbol in @("mornye_init", "mornye_call", "mornye_free", "mornye_cancel")) {
             if ([MornyeNativeSmokeTest]::GetProcAddress($handle, $symbol) -eq [IntPtr]::Zero) {
               throw "Mornye native backend is missing export: $symbol"
             }
