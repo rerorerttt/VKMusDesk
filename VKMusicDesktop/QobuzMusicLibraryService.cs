@@ -7,18 +7,13 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
 {
     private readonly MornyeNativeBackend _backend;
     private sealed record CachedStream(
-        DateTimeOffset CreatedUtc, bool Background,
+        DateTimeOffset CreatedUtc,
         Lazy<Task<MornyeNativeBackend.StreamInfo>> Stream);
     private readonly ConcurrentDictionary<string, CachedStream> _streamCache = new(StringComparer.Ordinal);
     private static readonly TimeSpan StreamCacheLifetime = TimeSpan.FromMinutes(3);
-    // Keep one native slot exclusively for an explicit Play request. Background
-    // resolution may use two slots, but can never occupy the playback slot.
+    // Resolve only the track explicitly selected by the user. No speculative
+    // background requests are issued for search results or album contents.
     private readonly SemaphoreSlim _playbackResolutionGate = new(1, 1);
-    private readonly SemaphoreSlim _backgroundResolutionGate = new(2, 2);
-    private readonly object _prewarmSync = new();
-    private readonly Queue<VkMusicTrack> _prewarmQueue = new();
-    private readonly HashSet<string> _queuedPrewarmIds = new(StringComparer.Ordinal);
-    private int _prewarmWorkersRunning;
 
     public QobuzMusicLibraryService(MornyeNativeBackend backend)
     {
@@ -32,7 +27,6 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         var items = await _backend.SearchAsync(query, "track", count, cancellationToken);
         VkMusicTrack[] mapped = items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
         MornyeDiagnostics.Write("CATALOG_TRACK_PREVIEW_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
-        PrewarmTrackStreams(mapped);
         return mapped;
     }
 
@@ -42,7 +36,6 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         var items = await _backend.SearchAsync(query, "track", Math.Min(count, 50), cancellationToken);
         VkMusicTrack[] mapped = items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
         MornyeDiagnostics.Write("CATALOG_TRACKS_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
-        PrewarmTrackStreams(mapped);
         return mapped;
     }
 
@@ -107,16 +100,15 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
             .Skip(Math.Max(0, offset))
             .Take(Math.Clamp(count, 1, 500))
             .ToArray();
-        PrewarmTrackStreams(mapped);
         return mapped;
     }
 
     public Task<MornyeNativeBackend.StreamInfo> ResolveStreamAsync(
         VkMusicTrack track, CancellationToken cancellationToken = default) =>
-        ResolveStreamCachedAsync(track, background: false, cancellationToken);
+        ResolveStreamCachedAsync(track, cancellationToken);
 
     private Task<MornyeNativeBackend.StreamInfo> ResolveStreamCachedAsync(
-        VkMusicTrack track, bool background, CancellationToken cancellationToken)
+        VkMusicTrack track, CancellationToken cancellationToken)
     {
         string key = MornyeNativeBackend.StripQobuzPrefix(track.Id);
         if (key.Length == 0) throw new InvalidOperationException("У трека отсутствует ID Qobuz.");
@@ -127,25 +119,6 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
             {
                 if (DateTimeOffset.UtcNow - existing.CreatedUtc <= StreamCacheLifetime)
                 {
-                    // If the user presses Play while this exact track is still being
-                    // warmed in the background, replace the cache entry with a
-                    // foreground request. The old warmup may finish harmlessly, but
-                    // it must not make an explicit playback request wait behind it.
-                    if (!background && existing.Background &&
-                        existing.Stream.IsValueCreated && !existing.Stream.Value.IsCompleted)
-                    {
-                        var promoted = new CachedStream(
-                            DateTimeOffset.UtcNow, false,
-                            new Lazy<Task<MornyeNativeBackend.StreamInfo>>(
-                                () => ResolveStreamCoreAsync(track, background: false),
-                                LazyThreadSafetyMode.ExecutionAndPublication));
-                        if (_streamCache.TryUpdate(key, promoted, existing))
-                        {
-                            MornyeDiagnostics.Write("STREAM_PREWARM_PROMOTED_TO_PLAYBACK");
-                            return AwaitCachedStreamAsync(key, promoted, cancellationToken);
-                        }
-                        continue;
-                    }
                     MornyeDiagnostics.Write("STREAM_CACHE_HIT");
                     return AwaitCachedStreamAsync(key, existing, cancellationToken);
                 }
@@ -153,9 +126,9 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
             }
 
             var candidate = new CachedStream(
-                DateTimeOffset.UtcNow, background,
+                DateTimeOffset.UtcNow,
                 new Lazy<Task<MornyeNativeBackend.StreamInfo>>(
-                    () => ResolveStreamCoreAsync(track, background),
+                    () => ResolveStreamCoreAsync(track),
                     LazyThreadSafetyMode.ExecutionAndPublication));
             CachedStream selected = _streamCache.GetOrAdd(key, candidate);
             if (ReferenceEquals(selected, candidate))
@@ -184,76 +157,16 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         }
     }
 
-    private async Task<MornyeNativeBackend.StreamInfo> ResolveStreamCoreAsync(VkMusicTrack track, bool background)
+    private async Task<MornyeNativeBackend.StreamInfo> ResolveStreamCoreAsync(VkMusicTrack track)
     {
-        SemaphoreSlim gate = background ? _backgroundResolutionGate : _playbackResolutionGate;
-        await gate.WaitAsync();
+        await _playbackResolutionGate.WaitAsync();
         try
         {
             return await _backend.ResolveStreamAsync(track, CancellationToken.None);
         }
         finally
         {
-            gate.Release();
-        }
-    }
-
-    private void PrewarmTrackStreams(IEnumerable<VkMusicTrack> tracks)
-    {
-        // Queue the visible beginning of the list. Workers resolve sequentially
-        // in the background; a Play request for any not-yet-started item bypasses
-        // this queue and uses the reserved playback slot immediately.
-        int queued = 0;
-        lock (_prewarmSync)
-        {
-            foreach (VkMusicTrack track in tracks.Take(16))
-            {
-                string key = MornyeNativeBackend.StripQobuzPrefix(track.Id);
-                if (key.Length == 0 || _streamCache.ContainsKey(key) || !_queuedPrewarmIds.Add(key))
-                    continue;
-                _prewarmQueue.Enqueue(track);
-                queued++;
-            }
-            StartPrewarmWorkersLocked();
-        }
-        if (queued > 0)
-            MornyeDiagnostics.Write("STREAM_PREWARM_QUEUED", new { count = queued, workers = 2 });
-    }
-
-    private void StartPrewarmWorkersLocked()
-    {
-        while (_prewarmWorkersRunning < 2 && _prewarmQueue.Count > 0)
-        {
-            _prewarmWorkersRunning++;
-            _ = Task.Run(PrewarmWorkerAsync);
-        }
-    }
-
-    private async Task PrewarmWorkerAsync()
-    {
-        while (true)
-        {
-            VkMusicTrack track;
-            lock (_prewarmSync)
-            {
-                if (_prewarmQueue.Count == 0)
-                {
-                    _prewarmWorkersRunning--;
-                    return;
-                }
-                track = _prewarmQueue.Dequeue();
-                _queuedPrewarmIds.Remove(MornyeNativeBackend.StripQobuzPrefix(track.Id));
-            }
-
-            try
-            {
-                await ResolveStreamCachedAsync(track, background: true, CancellationToken.None);
-                MornyeDiagnostics.Write("STREAM_PREWARM_READY");
-            }
-            catch (Exception ex)
-            {
-                MornyeDiagnostics.Write("STREAM_PREWARM_FAILED", new { exception_type = ex.GetType().FullName });
-            }
+            _playbackResolutionGate.Release();
         }
     }
 
