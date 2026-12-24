@@ -79,11 +79,13 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
         lock (_listenerLock)
         {
             if (_listener is not null) return;
-            _shutdown = new CancellationTokenSource();
-            _listener = new TcpListener(IPAddress.Loopback, 0);
-            _listener.Start(32);
-            _port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _acceptLoop = Task.Run(() => AcceptLoopAsync(_listener, _shutdown.Token));
+            var shutdown = new CancellationTokenSource();
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start(32);
+            _shutdown = shutdown;
+            _listener = listener;
+            _port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            _acceptLoop = Task.Run(() => AcceptLoopAsync(listener, shutdown.Token));
         }
     }
 
