@@ -1363,4 +1363,4 @@ E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\Spek\z
 E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\Spek\zh_TW\spek.mo
 E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\Spek\zh_TW\wxstd-3.1.mo
 E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\Mornye\extensions\qobuz-web.sflx
-E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\Native\mornye_desktop.dll
+E:\GitHub\VKMusDesk\VKMusicDesktop\bin\Release\net8.0-windows10.0.17763.0\mornye_desktop.dll
