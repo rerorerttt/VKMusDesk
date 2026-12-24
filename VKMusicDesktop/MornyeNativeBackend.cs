@@ -13,7 +13,7 @@ internal sealed class MornyeNativeBackend
     private const string NativeLibraryName = "mornye_desktop.dll";
     private static readonly object NativeInitLock = new();
     private static readonly ConcurrentDictionary<ulong, TaskCompletionSource<NativeReply>> PendingCalls = new();
-    private static readonly NativeCallback Callback = NativeCallbackHandler;
+    private static readonly NativeMethods.NativeCallbackDelegate Callback = NativeCallbackHandler;
     private static bool _nativeInitialized;
     private static long _nextCallId = 1000;
 
@@ -176,9 +176,10 @@ internal sealed class MornyeNativeBackend
                     request_id = requestId
                 }, cancellationToken);
             }
-            catch when (attempt == 0 && await TryRunVerificationAsync(cancellationToken))
+            catch (Exception)
             {
-                continue;
+                if (attempt == 0 && await TryRunVerificationAsync(cancellationToken)) continue;
+                throw;
             }
 
             using JsonDocument document = JsonDocument.Parse(raw);
