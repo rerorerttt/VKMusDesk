@@ -41,9 +41,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            ~\\.cargo\\registry\\index
-            ~\\.cargo\\registry\\cache
-            ~\\.cargo\\git\\db
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             _mornye_source/Mornye-main/rust_backend/target
           key: cargo-${{ runner.os }}-x64-mornye-${{ hashFiles('_mornye_source/Mornye-main/rust_backend/rust-toolchain.toml') }}-${{ hashFiles('_mornye_source/Mornye-main/rust_backend/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-x64-mornye-
@@ -67,6 +67,7 @@ jobs:
         run: |
           $required = @(
             "VKMusicDesktop/Assets/VuFrames.zip",
+            "VKMusicDesktop/Assets/Mornye/qobuz-web.sflx",
             "Spek Проверка Музыки/spek.exe"
           )
           foreach ($path in $required) {
@@ -136,6 +137,31 @@ jobs:
           $version = [Runtime.InteropServices.Marshal]::PtrToStringAnsi([NativeLibVlcSmokeTest]::libvlc_get_version())
           if ([string]::IsNullOrWhiteSpace($version)) { throw "LibVLC returned an empty version." }
           Write-Host "Native LibVLC loaded successfully: $version"
+
+      - name: Verify Mornye native DLL exports
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class MornyeNativeSmokeTest {
+              [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+              public static extern IntPtr LoadLibrary(string fileName);
+              [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+              public static extern IntPtr GetProcAddress(IntPtr module, string name);
+          }
+          "@
+          $dll = (Resolve-Path "publish/mornye_desktop.dll").Path
+          $handle = [MornyeNativeSmokeTest]::LoadLibrary($dll)
+          if ($handle -eq [IntPtr]::Zero) {
+            throw "Windows could not load mornye_desktop.dll. Win32 error: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+          }
+          foreach ($symbol in @("mornye_init", "mornye_call", "mornye_free")) {
+            if ([MornyeNativeSmokeTest]::GetProcAddress($handle, $symbol) -eq [IntPtr]::Zero) {
+              throw "Mornye native backend is missing export: $symbol"
+            }
+          }
+          Write-Host "Mornye native backend loaded and all C ABI exports are present."
 
       - uses: actions/upload-artifact@v4
         with:
