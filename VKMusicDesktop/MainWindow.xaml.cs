@@ -4090,7 +4090,8 @@ public partial class MainWindow : Window
     private async Task StartVkTestPlaybackAsync(
         string url, long generation, bool yandexMusic = false, double yandexDurationSeconds = 0,
         string? yandexSourceCodec = null, int yandexSourceBitrate = 0,
-        double sourceDurationSeconds = 0, double startPositionSeconds = 0)
+        double sourceDurationSeconds = 0, double startPositionSeconds = 0,
+        bool mornyeMusic = false, string? mornyeSourceCodec = null)
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
@@ -4102,6 +4103,7 @@ public partial class MainWindow : Window
         }
         _vkCurrentPlaybackGeneration = generation;
         _vkCurrentPlaybackIsYandex = yandexMusic;
+        _vkCurrentPlaybackIsMornye = mornyeMusic;
         LoadAudioOutputSettings();
         VkTestLog($"AUDIO_SETTINGS_RELOADED mode={_audioOutputSettings.Mode} driver={_audioOutputSettings.AsioDriver}");
 
@@ -4142,7 +4144,8 @@ public partial class MainWindow : Window
                         : bitRate > 0 ? bitRate / 1000d : 0;
                     string codecText = yandexMusic && !string.IsNullOrWhiteSpace(yandexSourceCodec)
                         ? yandexSourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant()
-                        : codec;
+                        : mornyeMusic && !string.IsNullOrWhiteSpace(mornyeSourceCodec)
+                            ? mornyeSourceCodec.ToUpperInvariant() : codec;
                     string bitrateText = bitrateKbps > 0
                         ? "≈" + bitrateKbps.ToString("0", CultureInfo.CurrentCulture) + " кбит/с"
                         : "битрейт не определён";
@@ -4228,13 +4231,13 @@ public partial class MainWindow : Window
                     }));
                 };
 
-                string providerCode = yandexMusic ? "YANDEX" : "VK";
+                string providerCode = yandexMusic ? "YANDEX" : mornyeMusic ? "QOBUZ" : "VK";
                 string decoderName = "LibVLC-S16N";
                 VkTestLog($"ASIO_DIRECT_PIPELINE_START driver={_audioOutputSettings.AsioDriver} source={providerCode} decoder={decoderName} output=isolated_ASIO_host");
                 _vkTestAsioOutput.Start(url,
                     startSeconds: Math.Max(0, startPositionSeconds),
-                    referrer: yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/",
-                    sourceName: yandexMusic ? "Яндекс Музыка" : "VK",
+                    referrer: yandexMusic ? "https://music.yandex.ru/" : mornyeMusic ? "https://play.qobuz.com/" : "https://vk.com/",
+                    sourceName: yandexMusic ? "Яндекс Музыка" : mornyeMusic ? "Qobuz" : "VK",
                     useRangeSeek: false,
                     durationSeconds: yandexMusic ? yandexDurationSeconds : sourceDurationSeconds);
                 if (yandexMusic)
@@ -4287,12 +4290,11 @@ public partial class MainWindow : Window
                 EnsureVkTestMediaPlayer();
                 _vkTestMediaPlayer.Volume = (int)Math.Round(_vkPlaybackVolume * 100);
                 media = new Media(_vkTestLibVlc, new Uri(url));
-                media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : "https://vk.com/"));
-                // Keep VK's established buffering unchanged. For Yandex use a small
-                // network cache and VLC's low-delay decode path. Do not enable
-                // input-fast-seek: VLC documents that it trades seek precision for speed.
-                media.AddOption(":network-caching=" + (yandexMusic ? "50" : "800"));
-                if (yandexMusic)
+                media.AddOption(":http-referrer=" + (yandexMusic ? "https://music.yandex.ru/" : mornyeMusic ? "https://play.qobuz.com/" : "https://vk.com/"));
+                // Keep VK buffering unchanged. Catalog streams use a smaller cache and
+                // VLC's low-delay decode path; the Qobuz source remains a remote stream.
+                media.AddOption(":network-caching=" + (yandexMusic || mornyeMusic ? "50" : "800"));
+                if (yandexMusic || mornyeMusic)
                 {
                     media.AddOption(":low-delay");
                     media.AddOption(":clock-jitter=0");
@@ -4301,6 +4303,8 @@ public partial class MainWindow : Window
                     media.AddOption(":start-time=" + startPositionSeconds.ToString("0.###", CultureInfo.InvariantCulture));
                 if (yandexMusic)
                     VkTestLog("YANDEX_SYSTEM_BUFFERING networkCachingMs=50 lowDelay=true fastSeek=false clockJitter=0");
+                else if (mornyeMusic)
+                    VkTestLog("MORNYE_QOBUZ_STREAM_BUFFERING networkCachingMs=50 lowDelay=true fastSeek=false diskCache=false");
                 _vkTestMedia = media;
                 VkTestLog("PLAYBACK_STAGE libvlc_initialize_complete");
                 VkTestLog($"PLAYBACK_PATH_SELECTED mode={_vkTestPlayerOutputMode} playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer!)}");
@@ -4313,7 +4317,8 @@ public partial class MainWindow : Window
         finally { _standardPlayerGate.Release(); }
 
         _ = InspectVkTestMediaAsync(media ?? throw new InvalidOperationException("LibVLC не создал объект потока."), generation,
-            yandexMusic ? "Яндекс" : "VK", yandexMusic ? yandexSourceCodec : null,
+            yandexMusic ? "Яндекс" : mornyeMusic ? "Qobuz" : "VK",
+            yandexMusic ? yandexSourceCodec : mornyeMusic ? mornyeSourceCodec : null,
             yandexMusic ? yandexSourceBitrate : 0);
         _vkTestPaused = false;
         VkTestPlayPauseButton.Content = "Пауза";
@@ -4348,7 +4353,8 @@ public partial class MainWindow : Window
             }
             var audio = audioTracks[0];
 
-            string codec = string.Equals(providerName, "Яндекс", StringComparison.Ordinal) &&
+            string codec = (string.Equals(providerName, "Яндекс", StringComparison.Ordinal) ||
+                string.Equals(providerName, "Qobuz", StringComparison.Ordinal)) &&
                 !string.IsNullOrWhiteSpace(sourceCodec)
                     ? sourceCodec.Replace("-mp4", " (MP4)", StringComparison.OrdinalIgnoreCase).ToUpperInvariant()
                     : media.CodecDescription(TrackType.Audio, audio.Codec);
