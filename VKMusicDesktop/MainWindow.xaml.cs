@@ -2480,6 +2480,13 @@ public partial class MainWindow : Window
         };
         ContentHost.Children.Add(_mornyeMusicWorkspace);
         Panel.SetZIndex(_mornyeMusicWorkspace, 12);
+        MornyeDiagnostics.Write("WORKSPACE_CREATED", new
+        {
+            visible = _mornyeMusicWorkspace.Visibility == Visibility.Visible,
+            hit_test_enabled = _mornyeMusicWorkspace.IsHitTestVisible,
+            auto_load_on_loaded = false,
+            content_host_child_count = ContentHost.Children.Count
+        });
         _mornyeMusicWorkspace.AttachVuMeterHost(VuMeterHost);
         _mornyeMusicWorkspace.CoverFullScreenChanged += enabled =>
         {
@@ -2574,9 +2581,14 @@ public partial class MainWindow : Window
         };
     }
 
-    private Task<bool> ShowMornyeVerificationAsync(string authUrl) =>
-        MornyeVerificationWindow.ShowAsync(this, authUrl, callbackUrl =>
+    private async Task<bool> ShowMornyeVerificationAsync(string authUrl)
+    {
+        MornyeDiagnostics.Write("VERIFICATION_UI_SHOW_REQUESTED");
+        bool completed = await MornyeVerificationWindow.ShowAsync(this, authUrl, callbackUrl =>
             _mornyeBackend?.HandleAuthCallbackAsync(callbackUrl) ?? Task.FromResult(false));
+        MornyeDiagnostics.Write("VERIFICATION_UI_COMPLETED", new { completed });
+        return completed;
+    }
 
     private async Task EnsureWebView2RuntimeAsync()
     {
@@ -4581,7 +4593,9 @@ public partial class MainWindow : Window
         try
         {
             StatusText.Text = "Получение полного потока Qobuz…";
+            MornyeDiagnostics.Write("PLAYBACK_REQUESTED", new { duration_seconds = Math.Max(0, track.Duration) });
             MornyeNativeBackend.StreamInfo stream = await _mornyeBackend.ResolveStreamAsync(track);
+            MornyeDiagnostics.Write("PLAYBACK_STREAM_RESOLVED", new { header_count = stream.Headers.Count, bit_depth = stream.BitDepth, sample_rate = stream.SampleRate });
             if (generation != _vkPendingTrackGeneration) return;
 
             string localStreamUrl = await _mornyeStreamRelay.OpenAsync(
@@ -4600,6 +4614,7 @@ public partial class MainWindow : Window
                 return;
             }
 
+            MornyeDiagnostics.Write("PLAYBACK_RELAY_READY");
             await StartVkTestPlaybackAsync(
                 localStreamUrl,
                 generation,
@@ -4639,9 +4654,11 @@ public partial class MainWindow : Window
             UpdateVkPlayerUi();
             StatusText.Text = "Воспроизведение полного потока Qobuz без сохранения аудиофайла";
             LogActivity("MORNYE_QOBUZ_PLAYBACK_STARTED");
+            MornyeDiagnostics.Write("PLAYBACK_STARTED");
         }
         catch (Exception ex)
         {
+            MornyeDiagnostics.WriteException("PLAYBACK_FAILED", ex);
             await _mornyeStreamRelay.CloseAsync(mediaId);
             if (generation == _vkPendingTrackGeneration)
             {
@@ -5204,6 +5221,16 @@ public partial class MainWindow : Window
         bool isYandex = string.Equals(provider, "yandex", StringComparison.OrdinalIgnoreCase);
         bool isMornye = string.Equals(provider, "mornye", StringComparison.OrdinalIgnoreCase);
         _selectedMusicProvider = isVk ? "vk" : isYandex ? "yandex" : "mornye";
+        if (isMornye)
+            MornyeDiagnostics.Write("PROVIDER_SELECTED", new
+            {
+                active_section = _activeSection,
+                workspace_exists = _mornyeMusicWorkspace is not null,
+                workspace_visible = _mornyeMusicWorkspace?.Visibility == Visibility.Visible,
+                workspace_width = _mornyeMusicWorkspace?.ActualWidth ?? 0,
+                workspace_height = _mornyeMusicWorkspace?.ActualHeight ?? 0,
+                content_host_children = ContentHost.Children.Count
+            });
         if (_vkMusicWorkspace is not null)
         {
             _vkMusicWorkspace.Visibility = isVk && _activeSection == 0 ? Visibility.Visible : Visibility.Collapsed;
