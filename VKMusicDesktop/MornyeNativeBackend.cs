@@ -1,4 +1,5 @@
 using Microsoft.Web.WebView2.Wpf;
+using System.IO;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
