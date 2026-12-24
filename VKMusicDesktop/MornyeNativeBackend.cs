@@ -134,7 +134,7 @@ internal sealed class MornyeNativeBackend
                 app_support_dir = supportDirectory,
                 documents_dir = documentsDirectory,
                 temp_dir = temporaryDirectory,
-                app_version = "VKMusDesk-Mornye"
+                app_version = "5.5.5"
             };
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(config);
             IntPtr pointer = Marshal.AllocHGlobal(bytes.Length);
