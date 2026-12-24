@@ -3092,6 +3092,7 @@ public partial class MainWindow : Window
             _settingsScrollOffset = 0;
         _activeSection = section;
         MusicProvidersPanel.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
+        MornyeProviderButton.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (previousSection != section)
             LogActivity("SECTION_CHANGED");
         UpdateIdleModuleTracking(section);
