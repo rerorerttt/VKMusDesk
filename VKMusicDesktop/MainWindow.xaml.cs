@@ -5048,8 +5048,11 @@ public partial class MainWindow : Window
         VkProviderButton.Foreground = new SolidColorBrush(isVk ? Colors.White : Color.FromRgb(189, 189, 189));
         YandexProviderButton.Background = new SolidColorBrush(isYandex ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
         YandexProviderButton.Foreground = new SolidColorBrush(isYandex ? Colors.White : Color.FromRgb(189, 189, 189));
-        MornyeProviderButton.Background = new SolidColorBrush(isMornye ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
-        MornyeProviderButton.Foreground = new SolidColorBrush(isMornye ? Colors.White : Color.FromRgb(189, 189, 189));
+        if (FindName("MornyeProviderButton") is Button mornyeButton)
+        {
+            mornyeButton.Background = new SolidColorBrush(isMornye ? Color.FromRgb(41, 41, 41) : Colors.Transparent);
+            mornyeButton.Foreground = new SolidColorBrush(isMornye ? Colors.White : Color.FromRgb(189, 189, 189));
+        }
     }
 
     private async void Messages_Click(object sender, RoutedEventArgs e)
