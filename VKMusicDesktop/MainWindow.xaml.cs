@@ -2466,6 +2466,7 @@ public partial class MainWindow : Window
             (_, _) => Task.CompletedTask,
             _playbackSeekController.Request,
             ApplyVkPlayerVolume,
+            statusChanged: message => StatusText.Text = message,
             autoLoadOnLoaded: false,
             providerName: "Mornye",
             embeddedProvider: false,
