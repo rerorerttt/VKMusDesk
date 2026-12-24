@@ -27,9 +27,8 @@ internal static class AppLog
 
     public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
 
-    // During Mornye integration diagnostics, only Mornye events are allowed.
-    // Other diagnostic producers are gated before they allocate payloads or sample performance.
-    public static bool IsSourceEnabled(string source) => IsEnabled && IsAllowedSource(source);
+    // The sidebar switch is the single master switch for every diagnostic source.
+    public static bool IsSourceEnabled(string source) => IsEnabled;
 
     private static bool LoadEnabled()
     {
@@ -55,8 +54,6 @@ internal static class AppLog
         catch { }
     }
 
-    private static bool IsAllowedSource(string source) =>
-        string.Equals(source, "MORNYE_DIAGNOSTICS", StringComparison.Ordinal);
 
     // Redact private account/library/device data at the single file-writing boundary.
     // Structured diagnostic fields are kept only when they are not personal or secret.
@@ -130,8 +127,7 @@ internal static class AppLog
 
     public static void Write(string source, string details)
     {
-        // Keep only the end-to-end diagnostics needed to investigate playlist saving.
-        if (!IsEnabled || !IsAllowedSource(source)) return;
+        if (!IsEnabled) return;
         bool mutexAcquired = false;
         try
         {
@@ -141,7 +137,7 @@ internal static class AppLog
 
             lock (Sync)
             {
-                if (!IsEnabled || !IsAllowedSource(source)) return;
+                if (!IsEnabled) return;
                 string? directory = Path.GetDirectoryName(LogPath);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 if (File.Exists(LogPath) && new FileInfo(LogPath).Length >= MaxLogBytes)
@@ -185,25 +181,14 @@ internal static class AppLog
 /// </summary>
 internal static class AudioLatencyDiagnostics
 {
-    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> Queue = new();
-    private static readonly System.Threading.AutoResetEvent Signal = new(false);
-
-    static AudioLatencyDiagnostics()
-    {
-        var writer = new System.Threading.Thread(Drain)
-        {
-            IsBackground = true,
-            Name = "AudioLatencyLogWriter"
-        };
-        writer.Start();
-    }
-
+    // No permanent worker or sampling loop: diagnostics are written only on demand
+    // while the global logging switch is enabled.
     public static void Write(string eventName, object? details = null)
     {
-        if (!AppLog.IsSourceEnabled("AUDIO_LATENCY")) return;
+        if (!AppLog.IsEnabled) return;
         try
         {
-            Queue.Enqueue(JsonSerializer.Serialize(new
+            AppLog.Write("AUDIO_LATENCY", JsonSerializer.Serialize(new
             {
                 event_name = eventName,
                 timestamp_utc = DateTimeOffset.UtcNow,
@@ -211,19 +196,8 @@ internal static class AudioLatencyDiagnostics
                 caller_thread_id = Environment.CurrentManagedThreadId,
                 details
             }));
-            Signal.Set();
         }
         catch { }
-    }
-
-    private static void Drain()
-    {
-        while (true)
-        {
-            Signal.WaitOne(250);
-            while (Queue.TryDequeue(out string? entry))
-                AppLog.Write("AUDIO_LATENCY", entry);
-        }
     }
 }
 
@@ -281,7 +255,7 @@ internal static class PerformanceLog
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatusEx buffer);
 
-    public static bool IsEnabled => AppLog.IsSourceEnabled("PERFORMANCE");
+    public static bool IsEnabled => AppLog.IsEnabled;
 
     public static void SetEnabled(bool enabled)
     {
