@@ -1,10 +1,15 @@
 using System.Text.Json;
+using System.Collections.Concurrent;
 
 namespace VKMusicDesktop;
 
 internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
 {
     private readonly MornyeNativeBackend _backend;
+    private sealed record CachedStream(DateTimeOffset CreatedUtc, Lazy<Task<MornyeNativeBackend.StreamInfo>> Stream);
+    private readonly ConcurrentDictionary<string, CachedStream> _streamCache = new(StringComparer.Ordinal);
+    private static readonly TimeSpan StreamCacheLifetime = TimeSpan.FromMinutes(3);
+    private readonly SemaphoreSlim _streamResolutionGate = new(3, 3);
 
     public QobuzMusicLibraryService(MornyeNativeBackend backend)
     {
@@ -18,6 +23,7 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         var items = await _backend.SearchAsync(query, "track", count, cancellationToken);
         VkMusicTrack[] mapped = items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
         MornyeDiagnostics.Write("CATALOG_TRACK_PREVIEW_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
+        PrewarmTrackStreams(mapped);
         return mapped;
     }
 
@@ -27,6 +33,7 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         var items = await _backend.SearchAsync(query, "track", Math.Min(count, 50), cancellationToken);
         VkMusicTrack[] mapped = items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
         MornyeDiagnostics.Write("CATALOG_TRACKS_MAPPED", new { raw_count = items.Count, mapped_count = mapped.Length });
+        PrewarmTrackStreams(mapped);
         return mapped;
     }
 
@@ -75,7 +82,7 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         JsonElement tracks = FindCollection(album, "tracks", "items");
         if (tracks.ValueKind != JsonValueKind.Array) return Array.Empty<VkMusicTrack>();
 
-        return tracks.EnumerateArray()
+        VkMusicTrack[] mapped = tracks.EnumerateArray()
             .Select(MapTrack)
             .Where(track => track is not null)
             .Cast<VkMusicTrack>()
@@ -91,6 +98,78 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
             .Skip(Math.Max(0, offset))
             .Take(Math.Clamp(count, 1, 500))
             .ToArray();
+        PrewarmTrackStreams(mapped);
+        return mapped;
+    }
+
+    public Task<MornyeNativeBackend.StreamInfo> ResolveStreamAsync(
+        VkMusicTrack track, CancellationToken cancellationToken = default)
+    {
+        string key = MornyeNativeBackend.StripQobuzPrefix(track.Id);
+        if (key.Length == 0) throw new InvalidOperationException("У трека отсутствует ID Qobuz.");
+
+        while (true)
+        {
+            if (_streamCache.TryGetValue(key, out CachedStream? existing))
+            {
+                if (DateTimeOffset.UtcNow - existing.CreatedUtc <= StreamCacheLifetime)
+                    return AwaitCachedStreamAsync(key, existing, cancellationToken);
+                _streamCache.TryRemove(key, out _);
+            }
+
+            var candidate = new CachedStream(
+                DateTimeOffset.UtcNow,
+                new Lazy<Task<MornyeNativeBackend.StreamInfo>>(
+                    () => ResolveStreamCoreAsync(track),
+                    LazyThreadSafetyMode.ExecutionAndPublication));
+            CachedStream selected = _streamCache.GetOrAdd(key, candidate);
+            if (DateTimeOffset.UtcNow - selected.CreatedUtc > StreamCacheLifetime)
+            {
+                _streamCache.TryRemove(key, out _);
+                continue;
+            }
+            return AwaitCachedStreamAsync(key, selected, cancellationToken);
+        }
+    }
+
+    private async Task<MornyeNativeBackend.StreamInfo> AwaitCachedStreamAsync(
+        string key, CachedStream cached, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await cached.Stream.Value.WaitAsync(cancellationToken);
+        }
+        catch
+        {
+            if (_streamCache.TryGetValue(key, out CachedStream? current) && ReferenceEquals(current, cached))
+                _streamCache.TryRemove(key, out _);
+            throw;
+        }
+    }
+
+    private async Task<MornyeNativeBackend.StreamInfo> ResolveStreamCoreAsync(VkMusicTrack track)
+    {
+        await _streamResolutionGate.WaitAsync();
+        try
+        {
+            return await _backend.ResolveStreamAsync(track, CancellationToken.None);
+        }
+        finally
+        {
+            _streamResolutionGate.Release();
+        }
+    }
+
+    private void PrewarmTrackStreams(IEnumerable<VkMusicTrack> tracks)
+    {
+        foreach (VkMusicTrack track in tracks.Take(4))
+            _ = PrewarmTrackStreamAsync(track);
+    }
+
+    private async Task PrewarmTrackStreamAsync(VkMusicTrack track)
+    {
+        try { await ResolveStreamAsync(track); }
+        catch { }
     }
 
     public override async Task<VkMusicTrack> ResolveTrackAsync(
