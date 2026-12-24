@@ -4586,7 +4586,7 @@ public partial class MainWindow : Window
 
     private async Task PlayMornyeTrackAsync(VkMusicTrack track, double startPositionSeconds)
     {
-        if (_mornyeBackend is null || _mornyeStreamRelay is null)
+        if (_mornyeBackend is null || _mornyeMusicLibrary is null || _mornyeStreamRelay is null)
             throw new InvalidOperationException("Система Mornye не инициализирована.");
 
         string mediaId = "qobuz-web_" + MornyeNativeBackend.StripQobuzPrefix(track.Id);
@@ -4599,9 +4599,11 @@ public partial class MainWindow : Window
 
         try
         {
-            StatusText.Text = "Получение полного потока Qobuz…";
+            StatusText.Text = "Подключение к потоку Qobuz…";
             MornyeDiagnostics.Write("PLAYBACK_REQUESTED", new { duration_seconds = Math.Max(0, track.Duration) });
-            MornyeNativeBackend.StreamInfo stream = await _mornyeBackend.ResolveStreamAsync(track);
+            // Search results are pre-resolved in the background. A click reuses that
+            // signed stream URL instead of waiting for the extension to resolve it again.
+            MornyeNativeBackend.StreamInfo stream = await _mornyeMusicLibrary.ResolveStreamAsync(track);
             MornyeDiagnostics.Write("PLAYBACK_STREAM_RESOLVED", new { header_count = stream.Headers.Count, bit_depth = stream.BitDepth, sample_rate = stream.SampleRate });
             if (generation != _vkPendingTrackGeneration) return;
 
