@@ -1,0 +1,501 @@
+using Microsoft.Web.WebView2.Wpf;
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace VKMusicDesktop;
+
+internal sealed class MornyeNativeBackend
+{
+    private const string ExtensionId = "qobuz-web";
+    private const string NativeLibraryName = "mornye_desktop.dll";
+    private static readonly object NativeInitLock = new();
+    private static readonly ConcurrentDictionary<ulong, TaskCompletionSource<NativeReply>> PendingCalls = new();
+    private static readonly NativeCallback Callback = NativeCallbackHandler;
+    private static bool _nativeInitialized;
+    private static long _nextCallId = 1000;
+
+    private readonly string _baseDirectory;
+    private readonly Func<string, Task<bool>> _showVerification;
+    private readonly SemaphoreSlim _initializationGate = new(1, 1);
+    private Task? _initializationTask;
+    private string _supportDirectory = "";
+    private string _extensionsDirectory = "";
+    private string _dataDirectory = "";
+
+    internal sealed record StreamInfo(
+        Uri Url,
+        IReadOnlyDictionary<string, string> Headers,
+        int BitDepth,
+        int SampleRate);
+
+    private sealed record NativeReply(int Kind, byte[] Payload);
+
+    public MornyeNativeBackend(string baseDirectory, Func<string, Task<bool>> showVerification)
+    {
+        _baseDirectory = baseDirectory;
+        _showVerification = showVerification;
+    }
+
+    public Task EnsureInitializedAsync(CancellationToken cancellationToken = default)
+    {
+        lock (NativeInitLock)
+            return _initializationTask ??= InitializeCoreAsync(cancellationToken);
+    }
+
+    private async Task InitializeCoreAsync(CancellationToken cancellationToken)
+    {
+        await _initializationGate.WaitAsync(cancellationToken);
+        try
+        {
+            string root = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "VKMusDesk", "Mornye");
+            _supportDirectory = Path.Combine(root, "support");
+            _extensionsDirectory = Path.Combine(root, "extensions");
+            _dataDirectory = Path.Combine(root, "extension-data");
+            string documentsDirectory = Path.Combine(root, "documents");
+            string temporaryDirectory = Path.Combine(root, "temporary");
+            foreach (string directory in new[]
+            {
+                _supportDirectory, _extensionsDirectory, _dataDirectory,
+                documentsDirectory, temporaryDirectory
+            })
+                Directory.CreateDirectory(directory);
+
+            string bundledExtension = Path.Combine(_baseDirectory, "Mornye", "extensions", "qobuz-web.sflx");
+            if (!File.Exists(bundledExtension))
+                throw new FileNotFoundException("Не найден пакет расширения Qobuz в сборке Mornye.", bundledExtension);
+            string installedExtension = Path.Combine(_extensionsDirectory, "qobuz-web.sflx");
+            File.Copy(bundledExtension, installedExtension, overwrite: true);
+
+            InitializeNativeRuntime(_supportDirectory, documentsDirectory, temporaryDirectory);
+
+            string masterKey = LoadOrCreateMasterKey(Path.Combine(root, "master-key.bin"));
+            await CallValueAsync("initExtensionSystem", new
+            {
+                extensions_dir = _extensionsDirectory,
+                data_dir = _dataDirectory,
+                master_key = masterKey,
+                allowed_directories = Array.Empty<string>()
+            }, cancellationToken);
+
+            await CallValueAsync("loadExtensionsFromDir", new { dir_path = _extensionsDirectory }, cancellationToken);
+            string installedJson = await CallStringAsync("getInstalledExtensions", null, cancellationToken);
+            using JsonDocument installedDocument = JsonDocument.Parse(installedJson);
+            JsonElement extension = installedDocument.RootElement.ValueKind == JsonValueKind.Array
+                ? installedDocument.RootElement.EnumerateArray().FirstOrDefault(item =>
+                    string.Equals(ReadString(item, "id", "name"), ExtensionId, StringComparison.OrdinalIgnoreCase))
+                : default;
+            if (extension.ValueKind == JsonValueKind.Undefined)
+                throw new InvalidOperationException("Mornye не загрузил расширение Qobuz. Проверьте пакет qobuz-web.sflx.");
+
+            if (extension.TryGetProperty("enabled", out JsonElement enabled) && enabled.ValueKind == JsonValueKind.False)
+                await CallValueAsync("setExtensionEnabled", new { extension_id = ExtensionId, enabled = true }, cancellationToken);
+        }
+        finally
+        {
+            _initializationGate.Release();
+        }
+    }
+
+    private static string LoadOrCreateMasterKey(string path)
+    {
+        if (File.Exists(path))
+        {
+            try
+            {
+                byte[] protectedBytes = File.ReadAllBytes(path);
+                byte[] key = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
+                if (key.Length == 32) return Convert.ToBase64String(key);
+            }
+            catch
+            {
+                // A missing or invalid DPAPI value is replaced with a fresh local key.
+            }
+        }
+
+        byte[] newKey = RandomNumberGenerator.GetBytes(32);
+        byte[] encrypted = ProtectedData.Protect(newKey, null, DataProtectionScope.CurrentUser);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, encrypted);
+        return Convert.ToBase64String(newKey);
+    }
+
+    private static void InitializeNativeRuntime(string supportDirectory, string documentsDirectory, string temporaryDirectory)
+    {
+        lock (NativeInitLock)
+        {
+            if (_nativeInitialized) return;
+            var config = new
+            {
+                app_support_dir = supportDirectory,
+                documents_dir = documentsDirectory,
+                temp_dir = temporaryDirectory,
+                app_version = "VKMusDesk-Mornye"
+            };
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(config);
+            IntPtr pointer = Marshal.AllocHGlobal(bytes.Length);
+            try
+            {
+                Marshal.Copy(bytes, 0, pointer, bytes.Length);
+                NativeMethods.mornye_init(Callback, pointer, (nuint)bytes.Length);
+                _nativeInitialized = true;
+            }
+            catch (DllNotFoundException ex)
+            {
+                throw new InvalidOperationException(
+                    "Не найден нативный движок Mornye. Сборка должна содержать mornye_desktop.dll.", ex);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pointer);
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<JsonElement>> SearchAsync(
+        string query, string filter, int limit, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        string options = JsonSerializer.Serialize(new { filter, limit = Math.Clamp(limit, 1, 50) });
+        string requestId = "qobuz-search-" + Guid.NewGuid().ToString("N");
+
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            string raw;
+            try
+            {
+                raw = await CallStringAsync("customSearchWithExtension", new
+                {
+                    extension_id = ExtensionId,
+                    query,
+                    options,
+                    request_id = requestId
+                }, cancellationToken);
+            }
+            catch when (attempt == 0 && await TryRunVerificationAsync(cancellationToken))
+            {
+                continue;
+            }
+
+            using JsonDocument document = JsonDocument.Parse(raw);
+            if (IsVerificationFailure(document.RootElement))
+            {
+                if (attempt == 0 && await TryRunVerificationAsync(cancellationToken)) continue;
+                throw new InvalidOperationException(ReadString(document.RootElement, "error_message", "message", "error"));
+            }
+
+            if (document.RootElement.ValueKind == JsonValueKind.Array)
+                return document.RootElement.EnumerateArray().Select(item => item.Clone()).ToArray();
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("items", out JsonElement items) &&
+                items.ValueKind == JsonValueKind.Array)
+                return items.EnumerateArray().Select(item => item.Clone()).ToArray();
+            return Array.Empty<JsonElement>();
+        }
+
+        throw new InvalidOperationException("Qobuz не завершил проверку сессии.");
+    }
+
+    public async Task<JsonElement> GetProviderMetadataAsync(
+        string resourceType, string resourceId, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            string raw;
+            try
+            {
+                raw = await CallStringAsync("getProviderMetadata", new
+                {
+                    provider_id = ExtensionId,
+                    resource_type = resourceType,
+                    resource_id = StripQobuzPrefix(resourceId)
+                }, cancellationToken);
+            }
+            catch when (attempt == 0 && await TryRunVerificationAsync(cancellationToken))
+            {
+                continue;
+            }
+
+            using JsonDocument document = JsonDocument.Parse(raw);
+            if (IsVerificationFailure(document.RootElement))
+            {
+                if (attempt == 0 && await TryRunVerificationAsync(cancellationToken)) continue;
+                throw new InvalidOperationException(ReadString(document.RootElement, "error_message", "message", "error"));
+            }
+            return document.RootElement.Clone();
+        }
+        throw new InvalidOperationException("Qobuz не завершил проверку сессии.");
+    }
+
+    public async Task<StreamInfo> ResolveStreamAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        string trackId = StripQobuzPrefix(track.Id);
+        var request = new Dictionary<string, object?>
+        {
+            ["contract_version"] = 1,
+            ["service"] = ExtensionId,
+            ["download_provider"] = ExtensionId,
+            ["provider_track_id"] = trackId,
+            ["track_name"] = track.Title,
+            ["artist_name"] = track.Artist,
+            ["album_name"] = track.ContextTitle,
+            ["album_artist"] = track.Artist,
+            ["cover_url"] = track.CoverUrl,
+            ["output_dir"] = "",
+            ["filename_format"] = "{artist} - {title}",
+            ["quality"] = "HI_RES_LOSSLESS",
+            ["embed_metadata"] = false,
+            ["embed_lyrics"] = false,
+            ["track_number"] = 0,
+            ["disc_number"] = 0,
+            ["total_tracks"] = 1,
+            ["duration_ms"] = (long)Math.Max(0, track.Duration * 1000d),
+            ["source"] = ExtensionId,
+            ["qobuz_id"] = trackId,
+            ["use_extensions"] = true,
+            ["use_fallback"] = false,
+            ["stream_only"] = true,
+            ["storage_mode"] = "app",
+            ["output_ext"] = ".flac",
+            ["item_id"] = "mornye-stream-" + Guid.NewGuid().ToString("N"),
+            ["network_concurrency_limit"] = 3
+        };
+        string requestJson = JsonSerializer.Serialize(request);
+
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            string raw;
+            try
+            {
+                raw = await CallStringAsync("downloadByStrategy", requestJson, cancellationToken,
+                    TimeSpan.FromMinutes(2));
+            }
+            catch when (attempt == 0 && await TryRunVerificationAsync(cancellationToken))
+            {
+                continue;
+            }
+
+            using JsonDocument document = JsonDocument.Parse(raw);
+            JsonElement root = document.RootElement;
+            if (root.TryGetProperty("success", out JsonElement success) && success.ValueKind == JsonValueKind.True)
+            {
+                string streamUrl = ReadString(root, "stream_url");
+                if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out Uri? uri) ||
+                    !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Qobuz вернул некорректную ссылку на аудиопоток.");
+
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (root.TryGetProperty("stream_headers", out JsonElement headerObject) &&
+                    headerObject.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (JsonProperty property in headerObject.EnumerateObject())
+                    {
+                        string value = property.Value.ValueKind == JsonValueKind.String
+                            ? property.Value.GetString() ?? ""
+                            : property.Value.ToString();
+                        if (!string.IsNullOrWhiteSpace(property.Name) && !string.IsNullOrWhiteSpace(value))
+                            headers[property.Name] = value;
+                    }
+                }
+
+                return new StreamInfo(uri, headers,
+                    ReadInt(root, "bit_depth"), ReadInt(root, "sample_rate"));
+            }
+
+            if (IsVerificationFailure(root) && attempt == 0 &&
+                await TryRunVerificationAsync(cancellationToken))
+                continue;
+
+            string message = ReadString(root, "error_message", "error", "message");
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(message)
+                ? "Qobuz не смог получить полный аудиопоток."
+                : message);
+        }
+
+        throw new InvalidOperationException("Qobuz не завершил проверку сессии.");
+    }
+
+    public async Task<bool> HandleAuthCallbackAsync(string callbackUrl, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        JsonElement queued = await CallValueAsync("queueExtensionCallbackUrl", new { url = callbackUrl }, cancellationToken);
+        if (queued.ValueKind != JsonValueKind.True) return false;
+        await CallValueAsync("processPendingExtensionCallbacks", null, cancellationToken);
+        return true;
+    }
+
+    private async Task<bool> TryRunVerificationAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            JsonElement pending = await CallValueAsync("getExtensionPendingAuth",
+                new { extension_id = ExtensionId }, cancellationToken);
+            if (pending.ValueKind == JsonValueKind.String)
+            {
+                using JsonDocument nested = JsonDocument.Parse(pending.GetString() ?? "{}");
+                pending = nested.RootElement.Clone();
+            }
+            if (pending.ValueKind != JsonValueKind.Object) return false;
+            string authUrl = ReadString(pending, "auth_url", "verification_url", "url");
+            if (!Uri.TryCreate(authUrl, UriKind.Absolute, out Uri? uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                return false;
+            return await _showVerification(uri.ToString());
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsVerificationFailure(JsonElement root)
+    {
+        string type = ReadString(root, "error_type", "code", "error");
+        string message = ReadString(root, "error_message", "message");
+        return type.Contains("verification", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("verification required", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("captcha", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<string> CallStringAsync(
+        string method, object? arguments, CancellationToken cancellationToken,
+        TimeSpan? timeout = null)
+    {
+        JsonElement result = await CallValueAsync(method, arguments, cancellationToken, timeout);
+        return result.ValueKind == JsonValueKind.String ? result.GetString() ?? "" : result.GetRawText();
+    }
+
+    private async Task<JsonElement> CallValueAsync(
+        string method, object? arguments, CancellationToken cancellationToken,
+        TimeSpan? timeout = null)
+    {
+        byte[] args = JsonSerializer.SerializeToUtf8Bytes(arguments);
+        NativeReply reply = await CallNativeAsync(method, args, cancellationToken, timeout);
+        string json = Encoding.UTF8.GetString(reply.Payload);
+        if (reply.Kind == 1)
+        {
+            try
+            {
+                using JsonDocument error = JsonDocument.Parse(json);
+                string message = ReadString(error.RootElement, "message", "code");
+                string code = ReadString(error.RootElement, "code");
+                throw new MornyeBackendException(code, string.IsNullOrWhiteSpace(message) ? json : message);
+            }
+            catch (JsonException)
+            {
+                throw new MornyeBackendException("ERROR", json);
+            }
+        }
+        using JsonDocument document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task<NativeReply> CallNativeAsync(
+        string method, byte[] arguments, CancellationToken cancellationToken, TimeSpan? timeout)
+    {
+        ulong id = unchecked((ulong)Interlocked.Increment(ref _nextCallId));
+        var completion = new TaskCompletionSource<NativeReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!PendingCalls.TryAdd(id, completion))
+            throw new InvalidOperationException("Не удалось зарегистрировать вызов нативного движка.");
+
+        IntPtr methodPointer = Marshal.StringToHGlobalAnsi(method);
+        IntPtr argsPointer = Marshal.AllocHGlobal(Math.Max(1, arguments.Length));
+        try
+        {
+            if (arguments.Length > 0) Marshal.Copy(arguments, 0, argsPointer, arguments.Length);
+            NativeMethods.mornye_call(id, methodPointer, argsPointer, (nuint)arguments.Length, IntPtr.Zero, 0);
+            return await completion.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(90), cancellationToken);
+        }
+        catch (DllNotFoundException ex)
+        {
+            throw new InvalidOperationException("Нативный движок Mornye не найден рядом с приложением.", ex);
+        }
+        finally
+        {
+            PendingCalls.TryRemove(id, out _);
+            Marshal.FreeHGlobal(methodPointer);
+            Marshal.FreeHGlobal(argsPointer);
+        }
+    }
+
+    private static void NativeCallbackHandler(ulong id, int kind, IntPtr data, nuint length)
+    {
+        byte[] payload = Array.Empty<byte>();
+        try
+        {
+            if (data != IntPtr.Zero && length > 0 && length <= int.MaxValue)
+            {
+                payload = new byte[(int)length];
+                Marshal.Copy(data, payload, 0, payload.Length);
+            }
+        }
+        finally
+        {
+            if (data != IntPtr.Zero && length > 0)
+            {
+                try { NativeMethods.mornye_free(data, length); } catch { }
+            }
+        }
+
+        if (id == 0) return;
+        if (PendingCalls.TryRemove(id, out TaskCompletionSource<NativeReply>? completion))
+            completion.TrySetResult(new NativeReply(kind, payload));
+    }
+
+    internal static string StripQobuzPrefix(string value)
+    {
+        string result = (value ?? "").Trim();
+        foreach (string prefix in new[] { "qobuz-web:", "qobuz:" })
+            if (result.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return result[prefix.Length..];
+        return result;
+    }
+
+    internal static string ReadString(JsonElement element, params string[] names)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return "";
+        foreach (string name in names)
+        {
+            if (!element.TryGetProperty(name, out JsonElement value)) continue;
+            if (value.ValueKind == JsonValueKind.String) return value.GetString() ?? "";
+            if (value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+                return value.ToString();
+        }
+        return "";
+    }
+
+    internal static int ReadInt(JsonElement element, params string[] names)
+    {
+        string value = ReadString(element, names);
+        return int.TryParse(value, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out int parsed) ? parsed : 0;
+    }
+
+    private static class NativeMethods
+    {
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void NativeCallbackDelegate(ulong id, int kind, IntPtr data, nuint length);
+
+        [DllImport(NativeLibraryName, EntryPoint = "mornye_init", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void mornye_init(NativeCallbackDelegate callback, IntPtr configJson, nuint length);
+
+        [DllImport(NativeLibraryName, EntryPoint = "mornye_call", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void mornye_call(ulong id, IntPtr method, IntPtr argsJson, nuint argsLength,
+            IntPtr bytes, nuint bytesLength);
+
+        [DllImport(NativeLibraryName, EntryPoint = "mornye_free", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void mornye_free(IntPtr data, nuint length);
+    }
+
+    private sealed class MornyeBackendException : Exception
+    {
+        public MornyeBackendException(string code, string message) : base(message) => Code = code;
+        public string Code { get; }
+    }
+}
