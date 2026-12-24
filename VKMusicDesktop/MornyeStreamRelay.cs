@@ -191,7 +191,7 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
                 request.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
 
-            foreach (string headerName in new[] { "Range", "If-Range", "Accept", "User-Agent" })
+            foreach (string headerName in new[] { "Range", "If-Range", "Accept" })
             {
                 if (clientHeaders.TryGetValue(headerName, out string? value) &&
                     !string.IsNullOrWhiteSpace(value))
