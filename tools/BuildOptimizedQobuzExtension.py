@@ -21,7 +21,7 @@ replacements = [
         // Keep Zarz authorization, ticket refresh and transient retries intact,
         // but do not waste time probing lower audio tiers for network/auth failures.
         if (isVerificationRequiredError(e) || shouldRetryMetadataError(e) ||
-            /HTTP\\s+(401|403)\\b|unauthorized|forbidden|session.{0,20}(expired|invalid)/i.test(message)) {
+            /HTTP\s+(401|403)\b|unauthorized|forbidden|session.{0,20}(expired|invalid)/i.test(message)) {
           throw e;
         }"""
     ),
