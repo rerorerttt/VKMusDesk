@@ -2118,6 +2118,13 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         await OpenPlaylistAsync(context);
     }
 
+    public Task<bool> OpenCurrentTrackAlbumAsync(VkMusicTrack? track)
+    {
+        if (track is not null)
+            _currentPlaybackTrack = track;
+        return OpenCurrentTrackAlbumAsync();
+    }
+
     public async Task<bool> OpenCurrentTrackAlbumAsync()
     {
         // Use the active playback item, not the currently displayed catalog.
