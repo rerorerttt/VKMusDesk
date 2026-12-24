@@ -183,7 +183,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _playlistRenderedCount = 0;
     }
     private int _mornyeHoverStreamWarmupInProgress;
-    private int _mornyeHoverStreamWarmupInProgress;
     private Task _trackRenderTask = Task.CompletedTask;
     private Task _playlistRenderTask = Task.CompletedTask;
     private readonly TextBlock _formatInfo = new();
@@ -1386,15 +1385,6 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         finally { Interlocked.Exchange(ref _mornyeHoverStreamWarmupInProgress, 0); }
     }
 
-    private async Task ObserveHoveredTrackStreamAsync(VkMusicTrack track)
-    {
-        if (_prepareTrackStream is null ||
-            Interlocked.CompareExchange(ref _mornyeHoverStreamWarmupInProgress, 1, 0) != 0)
-            return;
-        try { await _prepareTrackStream(track); }
-        catch { /* Hover prefetch is optional; playback retries on demand. */ }
-        finally { Interlocked.Exchange(ref _mornyeHoverStreamWarmupInProgress, 0); }
-    }
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
     {
