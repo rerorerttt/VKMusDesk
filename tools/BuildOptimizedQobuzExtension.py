@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Build a safer, faster Qobuz resolver package for the pinned Mornye runtime."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+repo_root = Path(__file__).resolve().parents[1]
+extension_root = Path(sys.argv[1]).resolve()
+source = extension_root / "sources" / "qobuz-web"
+index_path = source / "index.js"
+
+code = index_path.read_text(encoding="utf-8")
+replacements = [
+    ("  maxDownloadAttempts: 5,", "  maxDownloadAttempts: 2,"),
+    ("  metadataAttempts: 3,", "  metadataAttempts: 2,"),
+    (
+        "        if (isVerificationRequiredError(e)) throw e;\n        var message = e && e.message ? e.message : String(e);",
+        """        var message = e && e.message ? e.message : String(e);
+        // Keep Zarz authorization, ticket refresh and transient retries intact,
+        // but do not waste time probing lower audio tiers for network/auth failures.
+        if (isVerificationRequiredError(e) || shouldRetryMetadataError(e) ||
+            /HTTP\\s+(401|403)\\b|unauthorized|forbidden|session.{0,20}(expired|invalid)/i.test(message)) {
+          throw e;
+        }"""
+    ),
+]
+for old, new in replacements:
+    count = code.count(old)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one occurrence of patch target, found {count}: {old[:80]!r}")
+    code = code.replace(old, new, 1)
+
+index_path.write_text(code, encoding="utf-8", newline="\n")
+
+# Use Mornye's own deterministic packager so the manifest, shared helpers and
+# archive layout remain compatible with the runtime.
+build_script = extension_root / "scripts" / "build_packages.py"
+subprocess.run([sys.executable, str(build_script), "qobuz-web"], cwd=extension_root, check=True)
+
+package_path = extension_root / "extensions" / "qobuz-web.sflx"
+destination = repo_root / "VKMusicDesktop" / "Assets" / "Mornye" / "qobuz-web.sflx"
+if not package_path.is_file():
+    raise SystemExit("Mornye packager did not create qobuz-web.sflx")
+shutil.copy2(package_path, destination)
+print(f"Optimized Qobuz extension package created: {destination}")
