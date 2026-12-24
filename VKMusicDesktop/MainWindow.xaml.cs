@@ -107,8 +107,13 @@ public partial class MainWindow : Window
     private bool _vkAutoAdvanceTriggered;
     private VkMusicLibraryService? _vkMusicLibrary;
     private YandexMusicLibraryService? _yandexMusicLibrary;
+    private QobuzMusicLibraryService? _mornyeMusicLibrary;
+    private MornyeNativeBackend? _mornyeBackend;
+    private MornyeStreamRelay? _mornyeStreamRelay;
+    private MornyeNativeBackend.StreamInfo? _currentMornyeStreamInfo;
     private VkMusicTrack? _currentYandexTrack;
     private VkMusicTrack? _currentVkTrack;
+    private VkMusicTrack? _currentMornyeTrack;
     private VkMusicWorkspace? _vkMusicWorkspace;
     private YandexMusicWorkspace? _yandexMusicWorkspace;
     private VkMusicWorkspace? _mornyeMusicWorkspace;
@@ -121,7 +126,9 @@ public partial class MainWindow : Window
                 ? _mornyeMusicWorkspace : _vkMusicWorkspace;
     private IMusicWorkspaceSurface? PlaybackOwnerWorkspace =>
         string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-            ? _yandexMusicWorkspace : _vkMusicWorkspace;
+            ? _yandexMusicWorkspace
+            : string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase)
+                ? _mornyeMusicWorkspace : _vkMusicWorkspace;
     private Task _asioStopTask = Task.CompletedTask;
     private Task _standardPlayerStopTask = Task.CompletedTask;
     private readonly SemaphoreSlim _standardPlayerGate = new(1, 1);
@@ -837,6 +844,7 @@ public partial class MainWindow : Window
     private VkAsioAudioOutput? _vkTestAsioOutput;
     private string _vkTestPlayerOutputMode = "";
     private bool _vkCurrentPlaybackIsYandex;
+    private bool _vkCurrentPlaybackIsMornye;
     private string _vkTestPlayerAsioDriver = "";
     private Media? _vkTestMedia;
     private bool _vkTestPaused;
@@ -2441,28 +2449,30 @@ public partial class MainWindow : Window
         InitializeComponent();
         _playbackSeekController = new PlaybackSeekController(Dispatcher, ApplyVkPlayerSeekAsync,
             exception => PlaybackOwnerWorkspace?.SetStatus("Ошибка перемотки: " + exception.Message),
-            () => _vkCurrentPlaybackIsYandex && _vkTestPlayerOutputMode != "asio");
+            () => (_vkCurrentPlaybackIsYandex || _vkCurrentPlaybackIsMornye) && _vkTestPlayerOutputMode != "asio");
 
-        // Mornye is a standalone visual shell. Build it immediately with an empty
-        // library adapter so its tab and VK-matching layout do not depend on WebView2,
-        // VK authentication, or the VK music service being initialized.
-        IVkMusicLibraryService emptyMornyeLibrary = new EmptyVkMusicLibraryService();
+        // Keep the VK-matched workspace, but connect it to the pinned Mornye Qobuz runtime.
+        // Backend initialization remains lazy and starts on the first search or playback request.
+        _mornyeBackend = new MornyeNativeBackend(AppContext.BaseDirectory, ShowMornyeVerificationAsync);
+        _mornyeMusicLibrary = new QobuzMusicLibraryService(_mornyeBackend);
+        _mornyeStreamRelay = new MornyeStreamRelay();
         _mornyeMusicWorkspace = new VkMusicWorkspace(
-            emptyMornyeLibrary,
-            _ => Task.CompletedTask,
-            () => { },
-            () => { },
+            _mornyeMusicLibrary,
+            PlayMornyeTrackAsync,
+            () => VkTestPlayPause_Click(this, new RoutedEventArgs()),
+            () => VkTestStop_Click(this, new RoutedEventArgs()),
             () => { },
             _ => Task.CompletedTask,
             (_, _) => Task.CompletedTask,
-            _ => { },
-            _ => { },
+            _playbackSeekController.Request,
+            ApplyVkPlayerVolume,
             autoLoadOnLoaded: false,
             providerName: "Mornye",
-            embeddedProvider: false)
+            embeddedProvider: false,
+            commitSeek: _playbackSeekController.Commit)
         {
             Visibility = Visibility.Collapsed,
-            IsHitTestVisible = false,
+            IsHitTestVisible = true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
             Margin = new Thickness(0)
@@ -2557,6 +2567,7 @@ public partial class MainWindow : Window
         {
             SaveLastPlaybackSnapshot(force: true);
             _yandexMusicWorkspace?.Dispose();
+            _ = _mornyeStreamRelay?.DisposeAsync();
             _playbackSeekController?.Dispose();
         };
     }
@@ -5044,8 +5055,7 @@ public partial class MainWindow : Window
         if (_mornyeMusicWorkspace is not null)
         {
             _mornyeMusicWorkspace.Visibility = isMornye && _activeSection == 0 ? Visibility.Visible : Visibility.Collapsed;
-            // Keep the copied workspace visual-only even after selecting its provider tab.
-            _mornyeMusicWorkspace.IsHitTestVisible = false;
+            _mornyeMusicWorkspace.IsHitTestVisible = true;
             Panel.SetZIndex(_mornyeMusicWorkspace, isMornye && _activeSection == 0 ? 12 : 0);
         }
         if (_activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace)
