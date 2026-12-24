@@ -108,7 +108,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private static readonly string PlaybackHistoryDirectory = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VKMusDesk");
     private string PlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
-        string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ? "playback-history-yandex.jsonl" : "playback-history.jsonl");
+        string.Equals(_providerName, "Яндекс", StringComparison.Ordinal) ? "playback-history-yandex.jsonl" :
+        string.Equals(_providerName, "Mornye", StringComparison.Ordinal) ? "playback-history-mornye.jsonl" : "playback-history.jsonl");
     private string LegacyPlaybackHistoryPath => System.IO.Path.Combine(PlaybackHistoryDirectory,
         "playback-history.json");
     private sealed record PlaybackHistoryEntry(VkMusicTrack Track, DateTime PlayedAt);
@@ -671,11 +672,19 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             Foreground = Brush("#F5F5F5"), Margin = new Thickness(0, 0, 0, 14)
         });
 
-        _content.Children.Add(CreateSearchCategoryBlock("Мои плейлисты и альбомы", SearchCategory.MyPlaylists, query));
-        _content.Children.Add(CreateSearchCategoryBlock("Мои треки", SearchCategory.MyTracks, query));
-        _content.Children.Add(CreateSearchCategoryBlock("Все треки", SearchCategory.AllTracks, query));
-        _content.Children.Add(CreateSearchCategoryBlock("Все плейлисты", SearchCategory.AllPlaylists, query));
-        _content.Children.Add(CreateSearchCategoryBlock("Альбомы", SearchCategory.Albums, query));
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+        {
+            _content.Children.Add(CreateSearchCategoryBlock("Все треки", SearchCategory.AllTracks, query));
+            _content.Children.Add(CreateSearchCategoryBlock("Альбомы", SearchCategory.Albums, query));
+        }
+        else
+        {
+            _content.Children.Add(CreateSearchCategoryBlock("Мои плейлисты и альбомы", SearchCategory.MyPlaylists, query));
+            _content.Children.Add(CreateSearchCategoryBlock("Мои треки", SearchCategory.MyTracks, query));
+            _content.Children.Add(CreateSearchCategoryBlock("Все треки", SearchCategory.AllTracks, query));
+            _content.Children.Add(CreateSearchCategoryBlock("Все плейлисты", SearchCategory.AllPlaylists, query));
+            _content.Children.Add(CreateSearchCategoryBlock("Альбомы", SearchCategory.Albums, query));
+        }
         _content.Children.Add(CreateSearchArtistFilterBlock(query));
         SetStatus("Ищем совпадения…");
         _ = LoadSearchPreviewsAsync(query, generation);
@@ -738,11 +747,13 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         var cancellation = new CancellationTokenSource();
         _searchPreviewCancellation = cancellation;
         CancellationToken token = cancellation.Token;
-        SearchCategory[] categories =
-        {
-            SearchCategory.MyPlaylists, SearchCategory.MyTracks, SearchCategory.AllTracks,
-            SearchCategory.AllPlaylists, SearchCategory.Albums
-        };
+        SearchCategory[] categories = string.Equals(_providerName, "Mornye", StringComparison.Ordinal)
+            ? new[] { SearchCategory.AllTracks, SearchCategory.Albums }
+            : new[]
+            {
+                SearchCategory.MyPlaylists, SearchCategory.MyTracks, SearchCategory.AllTracks,
+                SearchCategory.AllPlaylists, SearchCategory.Albums
+            };
         Task[] previewTasks = categories.Select(async category =>
         {
             try
@@ -2081,9 +2092,11 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private static VkMusicPlaylist? CreateTrackContextPlaylist(VkMusicTrack? track)
     {
-        if (track is null ||
-            !long.TryParse(track.ContextId, out _) ||
-            !long.TryParse(track.ContextOwnerId, out _))
+        if (track is null || string.IsNullOrWhiteSpace(track.ContextId))
+            return null;
+        bool qobuzContext = string.Equals(track.ContextOwnerId, "qobuz-web", StringComparison.Ordinal);
+        if (!qobuzContext &&
+            (!long.TryParse(track.ContextId, out _) || !long.TryParse(track.ContextOwnerId, out _)))
             return null;
 
         return new VkMusicPlaylist(
@@ -4096,6 +4109,15 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         saveButton.Margin = new Thickness(1, 0, 1, 0);
         actions.Children.Add(spectrumButton);
         actions.Children.Add(saveButton);
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+        {
+            // Qobuz in this workspace is stream-only. Do not expose file-download,
+            // VK-library save, or VK-only analysis actions.
+            downloadButton.Visibility = Visibility.Collapsed;
+            similarButton.Visibility = Visibility.Collapsed;
+            spectrumButton.Visibility = Visibility.Collapsed;
+            saveButton.Visibility = Visibility.Collapsed;
+        }
         Grid.SetColumn(actions, 2);
         row.Children.Add(actions);
 
