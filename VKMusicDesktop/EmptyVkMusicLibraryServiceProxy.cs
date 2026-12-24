@@ -8,6 +8,8 @@ namespace VKMusicDesktop;
 /// </summary>
 internal class EmptyVkMusicLibraryServiceProxy : DispatchProxy
 {
+    public EmptyVkMusicLibraryServiceProxy() { }
+
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         if (targetMethod is null)
