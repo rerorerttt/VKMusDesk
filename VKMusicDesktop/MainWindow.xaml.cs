@@ -2442,6 +2442,43 @@ public partial class MainWindow : Window
         _playbackSeekController = new PlaybackSeekController(Dispatcher, ApplyVkPlayerSeekAsync,
             exception => PlaybackOwnerWorkspace?.SetStatus("Ошибка перемотки: " + exception.Message),
             () => _vkCurrentPlaybackIsYandex && _vkTestPlayerOutputMode != "asio");
+
+        // Mornye is a standalone visual shell. Build it immediately with an empty
+        // library adapter so its tab and VK-matching layout do not depend on WebView2,
+        // VK authentication, or the VK music service being initialized.
+        IVkMusicLibraryService emptyMornyeLibrary = DispatchProxy.Create<IVkMusicLibraryService, EmptyVkMusicLibraryServiceProxy>();
+        _mornyeMusicWorkspace = new VkMusicWorkspace(
+            emptyMornyeLibrary,
+            _ => Task.CompletedTask,
+            () => { },
+            () => { },
+            () => { },
+            _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            _ => { },
+            _ => { },
+            autoLoadOnLoaded: false,
+            providerName: "Mornye",
+            embeddedProvider: false)
+        {
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Margin = new Thickness(0)
+        };
+        ContentHost.Children.Add(_mornyeMusicWorkspace);
+        Panel.SetZIndex(_mornyeMusicWorkspace, 12);
+        _mornyeMusicWorkspace.CoverFullScreenChanged += enabled =>
+        {
+            if (enabled) SetYouTubeFullscreen(true);
+            else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
+        };
+        _mornyeMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
+        {
+            if (_mornyeMusicWorkspace.Visibility == Visibility.Visible)
+                UpdateMusicScrollMetrics(offset, maximum);
+        };
         SettingsScrollContent.SizeChanged += (_, _) =>
         {
             if (_activeSection == 4 && VuMeterHost.Visibility == Visibility.Visible)
@@ -2873,32 +2910,6 @@ public partial class MainWindow : Window
                 message => StatusText.Text = message,
                 commitSeek: _playbackSeekController!.Commit);
 
-            // Mornye is a visual-only copy of the VK workspace. It is created without
-            // auto-loading and made non-interactive; no VK API calls, authentication,
-            // playback, downloads, or provider actions are connected to this screen.
-            _mornyeMusicWorkspace = new VkMusicWorkspace(
-                _vkMusicLibrary,
-                _ => Task.CompletedTask,
-                () => { },
-                () => { },
-                () => { },
-                _ => Task.CompletedTask,
-                (_, _) => Task.CompletedTask,
-                _ => { },
-                _ => { },
-                autoLoadOnLoaded: false,
-                providerName: "Mornye",
-                embeddedProvider: false)
-            {
-                Visibility = Visibility.Collapsed,
-                IsHitTestVisible = true,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch,
-                Margin = new Thickness(0)
-            };
-            ContentHost.Children.Add(_mornyeMusicWorkspace);
-            Panel.SetZIndex(_mornyeMusicWorkspace, 12);
-
             _yandexMusicWorkspace.Visibility = Visibility.Collapsed;
             _yandexMusicWorkspace.HorizontalAlignment = HorizontalAlignment.Stretch;
             _yandexMusicWorkspace.VerticalAlignment = VerticalAlignment.Stretch;
@@ -2916,11 +2927,6 @@ public partial class MainWindow : Window
                 if (enabled) SetYouTubeFullscreen(true);
                 else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
             };
-            _mornyeMusicWorkspace.CoverFullScreenChanged += enabled =>
-            {
-                if (enabled) SetYouTubeFullscreen(true);
-                else if (_youtubeFullscreen) SetYouTubeFullscreen(false);
-            };
             _vkMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_yandexMusicWorkspace.Visibility != Visibility.Visible)
@@ -2929,11 +2935,6 @@ public partial class MainWindow : Window
             _yandexMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
             {
                 if (_yandexMusicWorkspace.Visibility == Visibility.Visible)
-                    UpdateMusicScrollMetrics(offset, maximum);
-            };
-            _mornyeMusicWorkspace.ScrollMetricsChanged += (offset, maximum) =>
-            {
-                if (_mornyeMusicWorkspace.Visibility == Visibility.Visible)
                     UpdateMusicScrollMetrics(offset, maximum);
             };
             _vkMusicWorkspace.AttachVuMeterHost(VuMeterHost);
