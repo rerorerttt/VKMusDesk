@@ -2569,7 +2569,6 @@ public partial class MainWindow : Window
         {
             SaveLastPlaybackSnapshot(force: true);
             _yandexMusicWorkspace?.Dispose();
-            _mornyeMusicWorkspace?.Dispose();
             _ = _mornyeStreamRelay?.DisposeAsync();
             _playbackSeekController?.Dispose();
         };
