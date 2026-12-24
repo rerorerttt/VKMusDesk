@@ -2475,7 +2475,7 @@ public partial class MainWindow : Window
             ApplyVkPlayerVolume,
             prepareTrackStream: async track =>
             {
-                await _mornyeMusicLibrary.ResolveStreamAsync(track);
+                await _mornyeMusicLibrary!.ResolveStreamAsync(track);
                 return track;
             },
             statusChanged: message => StatusText.Text = message,
