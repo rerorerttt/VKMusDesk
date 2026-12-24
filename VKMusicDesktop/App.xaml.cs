@@ -27,6 +27,10 @@ internal static class AppLog
 
     public static bool IsEnabled => System.Threading.Volatile.Read(ref _enabled) != 0;
 
+    // During Mornye integration diagnostics, only Mornye events are allowed.
+    // Other diagnostic producers are gated before they allocate payloads or sample performance.
+    public static bool IsSourceEnabled(string source) => IsEnabled && IsAllowedSource(source);
+
     private static bool LoadEnabled()
     {
         try
@@ -52,11 +56,7 @@ internal static class AppLog
     }
 
     private static bool IsAllowedSource(string source) =>
-        source is "SIMILAR_PLAYLIST_DIAGNOSTICS" or "PLAYLIST_DIAGNOSTICS" or
-            "YANDEX_DIAGNOSTICS" or "YANDEX_ASIO" or "VK_ASIO" or "VK_TEST" or "PERFORMANCE" or
-            "APP_START" or "APP_PROCESS_EXIT" or "MORNYE_DIAGNOSTICS" or "FATAL_APPDOMAIN_UNHANDLED_EXCEPTION" or
-            "FATAL_DISPATCHER_UNHANDLED_EXCEPTION" or "UNOBSERVED_TASK_EXCEPTION" or
-            "FATAL_MAIN_WINDOW_CREATION" or "AUDIO_LATENCY";
+        string.Equals(source, "MORNYE_DIAGNOSTICS", StringComparison.Ordinal);
 
     // Redact private account/library/device data at the single file-writing boundary.
     // Structured diagnostic fields are kept only when they are not personal or secret.
@@ -200,7 +200,7 @@ internal static class AudioLatencyDiagnostics
 
     public static void Write(string eventName, object? details = null)
     {
-        if (!AppLog.IsEnabled) return;
+        if (!AppLog.IsSourceEnabled("AUDIO_LATENCY")) return;
         try
         {
             Queue.Enqueue(JsonSerializer.Serialize(new
@@ -231,7 +231,7 @@ internal static class YandexAsioDiagnostics
 {
     public static void Write(string eventName, object? details = null)
     {
-        if (!AppLog.IsEnabled) return;
+        if (!AppLog.IsSourceEnabled("YANDEX_ASIO")) return;
         try
         {
             AppLog.Write("YANDEX_ASIO", JsonSerializer.Serialize(new
@@ -281,7 +281,7 @@ internal static class PerformanceLog
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatusEx buffer);
 
-    public static bool IsEnabled => AppLog.IsEnabled;
+    public static bool IsEnabled => AppLog.IsSourceEnabled("PERFORMANCE");
 
     public static void SetEnabled(bool enabled)
     {
