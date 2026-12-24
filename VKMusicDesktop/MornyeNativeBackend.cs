@@ -304,7 +304,13 @@ internal sealed class MornyeNativeBackend
     public async Task<StreamInfo> ResolveStreamAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         var timer = Stopwatch.StartNew();
-        MornyeDiagnostics.Write("STREAM_RESOLUTION_BEGIN", new { duration_seconds = Math.Max(0, track.Duration) });
+        string preferredQuality = SelectPreferredQobuzQuality(track.Codec);
+        MornyeDiagnostics.Write("STREAM_RESOLUTION_BEGIN", new
+        {
+            duration_seconds = Math.Max(0, track.Duration),
+            requested_quality = preferredQuality,
+            catalog_quality = track.Codec
+        });
         await EnsureInitializedAsync(cancellationToken);
         string trackId = StripQobuzPrefix(track.Id);
         var request = new Dictionary<string, object?>
@@ -320,7 +326,7 @@ internal sealed class MornyeNativeBackend
             ["cover_url"] = track.CoverUrl,
             ["output_dir"] = "",
             ["filename_format"] = "{artist} - {title}",
-            ["quality"] = SelectPreferredQobuzQuality(track.Codec),
+            ["quality"] = preferredQuality,
             ["embed_metadata"] = false,
             ["embed_lyrics"] = false,
             ["track_number"] = 0,
