@@ -1,11 +1,11 @@
 namespace VKMusicDesktop;
 
 /// <summary>Empty, network-free library used only to render the Mornye visual shell.</summary>
-internal sealed class EmptyVkMusicLibraryService : IVkMusicLibraryService
+internal class EmptyVkMusicLibraryService : IVkMusicLibraryService
 {
-    public int SimilarPlaylistMaxTracks { get; set; } = 600;
+    public virtual int SimilarPlaylistMaxTracks { get; set; } = 600;
 
-    public Task<long> GetUserIdAsync(CancellationToken cancellationToken = default) => Task.FromResult(0L);
+    public virtual Task<long> GetUserIdAsync(CancellationToken cancellationToken = default) => Task.FromResult(0L);
     public Task<string> AddTrackToMyMusicAsync(VkMusicTrack track, CancellationToken cancellationToken = default) => Task.FromResult(string.Empty);
     public Task RemoveTrackFromMyMusicAsync(string savedCopyIdentity, CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task TogglePlaylistInMyMusicAsync(VkMusicPlaylist playlist, bool currentlySaved, CancellationToken cancellationToken = default) => Task.CompletedTask;
