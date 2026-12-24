@@ -3383,7 +3383,9 @@ public partial class MainWindow : Window
                 return;
 
             string provider = string.Equals(snapshot.Provider, "yandex", StringComparison.OrdinalIgnoreCase)
-                ? "yandex" : "vk";
+                ? "yandex"
+                : string.Equals(snapshot.Provider, "mornye", StringComparison.OrdinalIgnoreCase)
+                    ? "mornye" : "vk";
             VkMusicTrack track = savedTrack with { StreamUrl = "" };
             _restoredPlaybackSnapshot = new PlaybackSnapshot
             {
@@ -3396,9 +3398,11 @@ public partial class MainWindow : Window
             _activePlaybackProvider = provider;
             _currentYandexTrack = provider == "yandex" ? track : null;
             _currentVkTrack = provider == "vk" ? track : null;
+            _currentMornyeTrack = provider == "mornye" ? track : null;
+            _currentMornyeStreamInfo = null;
             _vkCurrentTrackId = provider == "yandex"
                 ? "yandex_" + track.Id + (string.IsNullOrWhiteSpace(track.ContextId) ? "" : "_" + track.ContextId)
-                : track.OwnerId + "_" + track.Id;
+                : provider == "mornye" ? "qobuz-web_" + track.Id : track.OwnerId + "_" + track.Id;
             _vkCurrentTrackTitle = track.Title;
             _vkCurrentTrackArtist = track.Artist;
             _vkCurrentTrackDurationSeconds = Math.Max(0, track.Duration);
@@ -3426,7 +3430,9 @@ public partial class MainWindow : Window
         try
         {
             VkMusicTrack? track = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-                ? _currentYandexTrack : _currentVkTrack;
+                ? _currentYandexTrack
+                : string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase)
+                    ? _currentMornyeTrack : _currentVkTrack;
             if (track is null && !string.IsNullOrWhiteSpace(_vkCurrentTrackId))
             {
                 string ownerId = "";
@@ -3458,7 +3464,9 @@ public partial class MainWindow : Window
                 var volumeSnapshot = hasPreviousTrack ? previous! : new PlaybackSnapshot
                 {
                     Provider = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-                        ? "yandex" : "vk",
+                        ? "yandex"
+                        : string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase)
+                            ? "mornye" : "vk",
                     FormatInfo = VkTestFormatInfo.Text ?? "",
                     OutputInfo = VkTestOutputInfo.Text ?? ""
                 };
@@ -3472,7 +3480,9 @@ public partial class MainWindow : Window
             var snapshot = new PlaybackSnapshot
             {
                 Provider = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-                    ? "yandex" : "vk",
+                    ? "yandex"
+                    : string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase)
+                        ? "mornye" : "vk",
                 Track = track is null ? null : track with { StreamUrl = "" },
                 PositionSeconds = track is null ? 0 : Math.Clamp(GetVkPlayerPositionSeconds(), 0,
                     Math.Max(0, _vkCurrentTrackDurationSeconds)),
@@ -3506,6 +3516,15 @@ public partial class MainWindow : Window
                 VkMusicTrack resolved = await _yandexMusicLibrary.ResolveDirectStreamAsync(savedTrack with { StreamUrl = "" });
                 await PlayYandexTrackAsync(resolved, resumePosition);
             }
+            else if (string.Equals(snapshot.Provider, "mornye", StringComparison.OrdinalIgnoreCase))
+            {
+                SelectMusicProvider("mornye");
+                if (_mornyeBackend is null || _mornyeMusicLibrary is null)
+                    throw new InvalidOperationException("Mornye ещё не инициализирован.");
+                await _mornyeBackend.EnsureInitializedAsync();
+                VkMusicTrack resolved = await _mornyeMusicLibrary.ResolveTrackAsync(savedTrack with { StreamUrl = "" });
+                await PlayMornyeTrackAsync(resolved, resumePosition);
+            }
             else
             {
                 SelectMusicProvider("vk");
@@ -3529,9 +3548,12 @@ public partial class MainWindow : Window
         // Restore only the visible player state. Stream resolution and decoder
         // startup remain deferred until the user presses Play.
         _activePlaybackProvider = string.Equals(_restoredPlaybackSnapshot.Provider, "yandex", StringComparison.OrdinalIgnoreCase)
-            ? "yandex" : "vk";
+            ? "yandex"
+            : string.Equals(_restoredPlaybackSnapshot.Provider, "mornye", StringComparison.OrdinalIgnoreCase)
+                ? "mornye" : "vk";
         _currentYandexTrack = _activePlaybackProvider == "yandex" ? track : null;
         _currentVkTrack = _activePlaybackProvider == "vk" ? track : null;
+        _currentMornyeTrack = _activePlaybackProvider == "mornye" ? track : null;
         _vkCurrentTrackTitle = track.Title;
         _vkCurrentTrackArtist = track.Artist;
         _vkCurrentTrackDurationSeconds = Math.Max(0, track.Duration);
@@ -4095,6 +4117,12 @@ public partial class MainWindow : Window
     {
         string safeHost = Uri.TryCreate(url, UriKind.Absolute, out var streamUri) ? streamUri.Host : "invalid-url";
         VkTestLog("PLAYBACK_START host=" + safeHost);
+        if (!mornyeMusic && _currentMornyeTrack is not null)
+        {
+            _ = _mornyeStreamRelay?.CloseAsync("qobuz-web_" + _currentMornyeTrack.Id);
+            _currentMornyeTrack = null;
+            _currentMornyeStreamInfo = null;
+        }
         StopVkTestPlayback(clearTrack: false, preserveUiState: true);
         await Task.WhenAll(_asioStopTask, _standardPlayerStopTask);
         if (generation != _vkPendingTrackGeneration)
@@ -4527,6 +4555,7 @@ public partial class MainWindow : Window
         VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
             ? track.Title : track.Artist + " — " + track.Title;
         VkTestDownloadButton.Content = "Скачать";
+        VkTestDownloadButton.Visibility = Visibility.Visible;
         UpdateVkPlayerUi();
         StatusText.Text = "Воспроизведение прямого потока Яндекс Музыки";
         LogActivity("YANDEX_PLAYBACK_STARTED");
@@ -4583,6 +4612,9 @@ public partial class MainWindow : Window
             _currentMornyeStreamInfo = stream;
             _currentYandexTrack = null;
             _currentVkTrack = null;
+            _currentMornyeTrack = null;
+            _currentMornyeStreamInfo = null;
+            _vkCurrentPlaybackIsMornye = false;
             _restoredPlaybackSnapshot = null;
             _vkCurrentStreamUrl = localStreamUrl;
             ResetDownloadButton();
@@ -4710,6 +4742,11 @@ public partial class MainWindow : Window
                 if (_yandexMusicWorkspace is not null)
                     opened = await _yandexMusicWorkspace.OpenCurrentTrackAlbumAsync(_currentYandexTrack);
             }
+            else if (string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_mornyeMusicWorkspace is not null)
+                    opened = await _mornyeMusicWorkspace.OpenCurrentTrackAlbumAsync(_currentMornyeTrack);
+            }
             else if (_vkMusicWorkspace is not null)
             {
                 opened = await _vkMusicWorkspace.OpenCurrentTrackAlbumAsync();
@@ -4745,6 +4782,11 @@ public partial class MainWindow : Window
         if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
         {
             _yandexMusicWorkspace?.SelectRelative(direction);
+            return;
+        }
+        if (string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase))
+        {
+            _mornyeMusicWorkspace?.SelectRelative(direction);
             return;
         }
         if (_vkMusicWorkspace?.HasCurrentTrack == true)
@@ -4823,7 +4865,9 @@ public partial class MainWindow : Window
             VkTestPlayPauseButton.IsEnabled = hasTrack;
             VkPlayerStopButton.IsEnabled = hasTrack && !_vkPlaybackStopped;
             VkPlayerSeekSlider.IsEnabled = hasTrack && duration > 0 && !_vkPlaybackStopped;
-            VkTestDownloadButton.IsEnabled = hasStream && !_vkDownloadInProgress;
+            bool isMornyePlayback = string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase);
+            VkTestDownloadButton.Visibility = isMornyePlayback ? Visibility.Collapsed : Visibility.Visible;
+            VkTestDownloadButton.IsEnabled = hasStream && !_vkDownloadInProgress && !isMornyePlayback;
         }
         finally { _updatingVkPlayerUi = false; }
         SaveLastPlaybackSnapshot();
@@ -4832,7 +4876,9 @@ public partial class MainWindow : Window
             if (workspace is null) continue;
             bool ownsPlayback = ReferenceEquals(workspace, _yandexMusicWorkspace)
                 ? string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase)
-                : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
+                : ReferenceEquals(workspace, _mornyeMusicWorkspace)
+                    ? string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(_activePlaybackProvider, "vk", StringComparison.OrdinalIgnoreCase);
             if (ownsPlayback)
             {
                 workspace.SetPlaybackState(
@@ -4848,7 +4894,8 @@ public partial class MainWindow : Window
                     _vkPlaybackStopped || !hasTrack, _vkTestPaused, position, duration, _vkPlaybackVolume);
             }
             workspace.SetAudioInfo(VkTestFormatInfo.Text, VkTestOutputInfo.Text);
-            workspace.SetDownloadEnabled(ownsPlayback && hasStream && !_vkDownloadInProgress);
+            workspace.SetDownloadEnabled(ownsPlayback && hasStream && !_vkDownloadInProgress &&
+                !string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase));
         }
     }
 
@@ -4868,6 +4915,8 @@ public partial class MainWindow : Window
         _vkPlayerTimer?.Stop();
         if (string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase))
             _yandexMusicWorkspace?.PlayNextAfterEnd();
+        else if (string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase))
+            _mornyeMusicWorkspace?.PlayNextAfterEnd();
         else
             _vkMusicWorkspace?.PlayNextAfterEnd();
         UpdateVkPlayerUi();
@@ -4908,6 +4957,12 @@ public partial class MainWindow : Window
         long generation = _vkCurrentPlaybackGeneration;
         try
         {
+            if (string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase) &&
+                _currentMornyeTrack is { } mornyeTrack)
+            {
+                await PlayMornyeTrackAsync(mornyeTrack, 0);
+                return;
+            }
             bool restartYandex = string.Equals(_activePlaybackProvider, "yandex", StringComparison.OrdinalIgnoreCase);
             await StartVkTestPlaybackAsync(url, generation, yandexMusic: restartYandex,
                 yandexDurationSeconds: restartYandex ? duration : 0,
@@ -5014,9 +5069,9 @@ public partial class MainWindow : Window
             var player = _vkTestMediaPlayer;
             long length = player.Length;
             long targetMs;
-            if (_vkCurrentPlaybackIsYandex)
+            if (_vkCurrentPlaybackIsYandex || _vkCurrentPlaybackIsMornye)
             {
-                // The shared slider is based on the Yandex catalog duration.
+                // Catalog streams use the provider's track duration rather than LibVLC's independent length.
                 // Do not substitute LibVLC's independently reported stream length:
                 // that can differ from the duration used to calculate the slider.
                 targetMs = Math.Max(0, (long)(duration * ratio * 1000d));
@@ -5032,7 +5087,7 @@ public partial class MainWindow : Window
             // Yandex requests bypass the UI seek throttle, so the latest slider
             // position is applied on the same input event rather than on a timer.
             player.Time = targetMs;
-            VkTestLog($"PLAYER_SEEK_APPLIED provider={(_vkCurrentPlaybackIsYandex ? "Yandex" : "VK")} targetMs={targetMs} elapsedMs={(Stopwatch.GetTimestamp() - seekStart) * 1000d / Stopwatch.Frequency:0.###} state={player.State}");
+            VkTestLog($"PLAYER_SEEK_APPLIED provider={(_vkCurrentPlaybackIsYandex ? "Yandex" : _vkCurrentPlaybackIsMornye ? "Qobuz" : "VK")} targetMs={targetMs} elapsedMs={(Stopwatch.GetTimestamp() - seekStart) * 1000d / Stopwatch.Frequency:0.###} state={player.State}");
         }
         EndAudioLatencyProbeCommand(probeId, "seek", targetSeconds, commandStart);
         _vkPlayerPositionSeconds = targetSeconds;
@@ -5056,6 +5111,9 @@ public partial class MainWindow : Window
     private void VkTestStop_Click(object sender, RoutedEventArgs e)
     {
         StopVkTestPlayback(clearTrack: false);
+        if (string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(_vkCurrentTrackId))
+            _ = _mornyeStreamRelay?.CloseAsync(_vkCurrentTrackId);
         StatusText.Text = "Воспроизведение остановлено";
     }
 
@@ -5074,6 +5132,8 @@ public partial class MainWindow : Window
             _vkCurrentStreamUrl = "";
         if (clearTrack)
         {
+            if (!string.IsNullOrWhiteSpace(_vkCurrentTrackId))
+                _ = _mornyeStreamRelay?.CloseAsync(_vkCurrentTrackId);
             _vkCurrentStreamUrl = "";
             _vkCurrentTrackId = "";
             _vkCurrentTrackTitle = "";
