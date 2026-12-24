@@ -50,8 +50,9 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
         EnsureListenerStarted();
         await CloseAsync(mediaId);
         string token = Guid.NewGuid().ToString("N");
-        _sessions[token] = new StreamSession(mediaId, streamUrl,
-            new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase), hostSet);
+        var headerCopy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var header in headers) headerCopy[header.Key] = header.Value;
+        _sessions[token] = new StreamSession(mediaId, streamUrl, headerCopy, hostSet);
         _mediaTokens[mediaId] = token;
         cancellationToken.ThrowIfCancellationRequested();
         return $"http://127.0.0.1:{_port}/stream/{token}/audio.flac";
@@ -182,7 +183,9 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
             using var request = new HttpRequestMessage(new HttpMethod(method), current);
             foreach (var header in session.Headers)
             {
-                if (IsHopByHopHeader(header.Key) || header.Key.Equals("Range", StringComparison.OrdinalIgnoreCase) ||
+                if (IsHopByHopHeader(header.Key) ||
+                    header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) ||
+                    header.Key.Equals("Range", StringComparison.OrdinalIgnoreCase) ||
                     header.Key.Equals("If-Range", StringComparison.OrdinalIgnoreCase))
                     continue;
                 request.Headers.TryAddWithoutValidation(header.Key, header.Value);
@@ -268,7 +271,6 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
         name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("Upgrade", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("Host", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("Date", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("Server", StringComparison.OrdinalIgnoreCase);
 
