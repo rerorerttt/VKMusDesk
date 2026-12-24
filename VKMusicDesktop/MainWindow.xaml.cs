@@ -5043,7 +5043,8 @@ public partial class MainWindow : Window
         if (_mornyeMusicWorkspace is not null)
         {
             _mornyeMusicWorkspace.Visibility = isMornye && _activeSection == 0 ? Visibility.Visible : Visibility.Collapsed;
-            _mornyeMusicWorkspace.IsHitTestVisible = isMornye && _activeSection == 0;
+            // Keep the copied workspace visual-only even after selecting its provider tab.
+            _mornyeMusicWorkspace.IsHitTestVisible = false;
             Panel.SetZIndex(_mornyeMusicWorkspace, isMornye && _activeSection == 0 ? 12 : 0);
         }
         if (_activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace)
