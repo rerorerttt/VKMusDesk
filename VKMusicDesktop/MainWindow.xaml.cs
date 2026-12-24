@@ -4526,6 +4526,94 @@ public partial class MainWindow : Window
         LogActivity("YANDEX_PLAYBACK_STARTED");
     }
 
+    private Task PlayMornyeTrackAsync(VkMusicTrack track) => PlayMornyeTrackAsync(track, 0);
+
+    private async Task PlayMornyeTrackAsync(VkMusicTrack track, double startPositionSeconds)
+    {
+        if (_mornyeBackend is null || _mornyeStreamRelay is null)
+            throw new InvalidOperationException("Система Mornye не инициализирована.");
+
+        string mediaId = "qobuz-web_" + MornyeNativeBackend.StripQobuzPrefix(track.Id);
+        long generation = ++_vkPendingTrackGeneration;
+        _vkPendingTrackId = mediaId;
+        _vkPendingTrackCompletion?.TrySetCanceled();
+
+        if (_currentMornyeTrack is not null)
+            await _mornyeStreamRelay.CloseAsync("qobuz-web_" + _currentMornyeTrack.Id);
+
+        try
+        {
+            StatusText.Text = "Получение полного потока Qobuz…";
+            MornyeNativeBackend.StreamInfo stream = await _mornyeBackend.ResolveStreamAsync(track);
+            if (generation != _vkPendingTrackGeneration) return;
+
+            string localStreamUrl = await _mornyeStreamRelay.OpenAsync(
+                mediaId,
+                stream.Url,
+                stream.Headers,
+                new[]
+                {
+                    "api.zarz.moe", "qobuz.com", "www.qobuz.com", "play.qobuz.com",
+                    "open.qobuz.com", "static.qobuz.com", "streaming.qobuz.com",
+                    "streaming-qobuz-std.akamaized.net"
+                });
+            if (generation != _vkPendingTrackGeneration)
+            {
+                await _mornyeStreamRelay.CloseAsync(mediaId);
+                return;
+            }
+
+            await StartVkTestPlaybackAsync(
+                localStreamUrl,
+                generation,
+                sourceDurationSeconds: track.Duration,
+                startPositionSeconds: startPositionSeconds,
+                mornyeMusic: true,
+                mornyeSourceCodec: "FLAC");
+
+            if (generation != _vkPendingTrackGeneration) return;
+            _activePlaybackProvider = "mornye";
+            _currentMornyeTrack = track with { StreamUrl = "" };
+            _currentMornyeStreamInfo = stream;
+            _currentYandexTrack = null;
+            _currentVkTrack = null;
+            _restoredPlaybackSnapshot = null;
+            _vkCurrentStreamUrl = localStreamUrl;
+            ResetDownloadButton();
+            _vkCurrentTrackId = mediaId;
+            _vkCurrentTrackTitle = track.Title;
+            _vkCurrentTrackArtist = track.Artist;
+            _vkCurrentTrackDurationSeconds = Math.Max(0, track.Duration);
+            _vkAutoAdvanceTriggered = false;
+            _vkPlaybackStopped = false;
+            _vkTestPaused = false;
+            _vkPlayerPositionSeconds = Math.Clamp(startPositionSeconds, 0, Math.Max(0, track.Duration));
+            _vkPlaybackClock.Restart();
+            _vkPlayerTimer?.Start();
+            VkTestNowPlaying.Text = string.IsNullOrWhiteSpace(track.Artist)
+                ? track.Title : track.Artist + " — " + track.Title;
+            VkTestDownloadButton.Visibility = Visibility.Collapsed;
+            VkTestDownloadButton.IsEnabled = false;
+            if (stream.BitDepth > 0 && stream.SampleRate > 0)
+                VkTestFormatInfo.Text = $"FLAC · {stream.BitDepth}-bit · {FormatSampleRate(stream.SampleRate)}";
+            UpdateVkPlayerUi();
+            StatusText.Text = "Воспроизведение полного потока Qobuz без сохранения аудиофайла";
+            LogActivity("MORNYE_QOBUZ_PLAYBACK_STARTED");
+        }
+        catch (Exception ex)
+        {
+            await _mornyeStreamRelay.CloseAsync(mediaId);
+            if (generation == _vkPendingTrackGeneration)
+            {
+                _currentMornyeStreamInfo = null;
+                _vkCurrentStreamUrl = "";
+                StatusText.Text = "Qobuz: " + ex.Message;
+                VkTestLog("MORNYE_QOBUZ_PLAYBACK_FAILED " + ex);
+            }
+            throw;
+        }
+    }
+
     private Task PlayLibraryTrackAsync(VkMusicTrack track) => PlayLibraryTrackAsync(track, 0);
 
     private async Task PlayLibraryTrackAsync(VkMusicTrack track, double startPositionSeconds)
