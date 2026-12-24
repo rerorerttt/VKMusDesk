@@ -20,6 +20,7 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
     <EmbeddedResource Include="Assets\VuFrames.zip" />
+    <Content Include="Assets\Mornye\qobuz-web.sflx" Link="Mornye\extensions\qobuz-web.sflx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\Spek Проверка Музыки\**\*" Link="Spek\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
