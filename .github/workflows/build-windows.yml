@@ -13,7 +13,7 @@ on:
       - ".github/workflows/build-windows.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -56,7 +56,12 @@ jobs:
       - name: Build Mornye native backend
         working-directory: _mornye_source/Mornye-main
         shell: pwsh
-        run: ./scripts/build_rust_backend_windows.ps1 -Target x86_64-pc-windows-msvc
+        run: |
+          ./scripts/build_rust_backend_windows.ps1 -Target x86_64-pc-windows-msvc
+          $native = "rust_backend/target/desktop/windows/x64/mornye_desktop.dll"
+          if (!(Test-Path $native)) { throw "Mornye native backend was not built: $native" }
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/VKMusicDesktop/Native" | Out-Null
+          Copy-Item -Force $native "$env:GITHUB_WORKSPACE/VKMusicDesktop/Native/mornye_desktop.dll"
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -68,6 +73,7 @@ jobs:
           $required = @(
             "VKMusicDesktop/Assets/VuFrames.zip",
             "VKMusicDesktop/Assets/Mornye/qobuz-web.sflx",
+            "VKMusicDesktop/Native/mornye_desktop.dll",
             "Spek Проверка Музыки/spek.exe"
           )
           foreach ($path in $required) {
@@ -89,8 +95,8 @@ jobs:
       - name: Copy Mornye native backend
         shell: pwsh
         run: |
-          $native = "_mornye_source/Mornye-main/rust_backend/target/desktop/windows/x64/mornye_desktop.dll"
-          if (!(Test-Path $native)) { throw "Mornye native backend was not built: $native" }
+          $native = "VKMusicDesktop/Native/mornye_desktop.dll"
+          if (!(Test-Path $native)) { throw "Bundled Mornye native backend is missing: $native" }
           Copy-Item -Force $native "publish/mornye_desktop.dll"
 
       - name: Verify managed runtime, media engine and Mornye Qobuz assets
@@ -162,6 +168,19 @@ jobs:
             }
           }
           Write-Host "Mornye native backend loaded and all C ABI exports are present."
+
+      - name: Commit Mornye native backend to source branch
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f VKMusicDesktop/Native/mornye_desktop.dll
+          if (git diff --cached --quiet) {
+            Write-Host "Mornye native backend is already up to date."
+            exit 0
+          }
+          git commit -m "Bundle Mornye native backend [skip ci]"
+          git push origin "HEAD:$env:GITHUB_REF_NAME"
 
       - uses: actions/upload-artifact@v4
         with:
