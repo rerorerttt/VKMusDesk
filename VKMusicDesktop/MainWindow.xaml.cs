@@ -2890,8 +2890,8 @@ public partial class MainWindow : Window
                 providerName: "Mornye",
                 embeddedProvider: false)
             {
-                IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed,
+                IsHitTestVisible = true,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
                 Margin = new Thickness(0)
@@ -5030,11 +5030,21 @@ public partial class MainWindow : Window
         bool isMornye = string.Equals(provider, "mornye", StringComparison.OrdinalIgnoreCase);
         _selectedMusicProvider = isVk ? "vk" : isYandex ? "yandex" : "mornye";
         if (_vkMusicWorkspace is not null)
-            _vkMusicWorkspace.Visibility = isVk ? Visibility.Visible : Visibility.Collapsed;
+        {
+            _vkMusicWorkspace.Visibility = isVk && _activeSection == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(_vkMusicWorkspace, isVk && _activeSection == 0 ? 10 : 0);
+        }
         if (_yandexMusicWorkspace is not null)
-            _yandexMusicWorkspace.Visibility = isYandex ? Visibility.Visible : Visibility.Collapsed;
+        {
+            _yandexMusicWorkspace.Visibility = isYandex && _activeSection == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(_yandexMusicWorkspace, isYandex && _activeSection == 0 ? 11 : 0);
+        }
         if (_mornyeMusicWorkspace is not null)
-            _mornyeMusicWorkspace.Visibility = isMornye ? Visibility.Visible : Visibility.Collapsed;
+        {
+            _mornyeMusicWorkspace.Visibility = isMornye && _activeSection == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _mornyeMusicWorkspace.IsHitTestVisible = isMornye && _activeSection == 0;
+            Panel.SetZIndex(_mornyeMusicWorkspace, isMornye && _activeSection == 0 ? 12 : 0);
+        }
         if (_activeSection == 0 && ActiveMusicWorkspace is { } activeWorkspace)
         {
             // Detach the VU meter from the previous provider before attaching it to the newly selected one.
