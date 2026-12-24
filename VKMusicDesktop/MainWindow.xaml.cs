@@ -4574,6 +4574,7 @@ public partial class MainWindow : Window
         StopVkTestPlayback(clearTrack: true);
         _vkPendingTrackId = mediaId;
         _activePlaybackProvider = "mornye";
+        UpdateVkPlayerUi();
 
         try
         {
