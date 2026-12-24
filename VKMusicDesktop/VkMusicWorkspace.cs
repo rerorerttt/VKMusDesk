@@ -182,6 +182,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _playlistCatalogItems.Clear();
         _playlistRenderedCount = 0;
     }
+    private int _mornyeHoverStreamWarmupInProgress;
     private Task _trackRenderTask = Task.CompletedTask;
     private Task _playlistRenderTask = Task.CompletedTask;
     private readonly TextBlock _formatInfo = new();
@@ -1372,6 +1373,16 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     {
         try { await _prepareTrackStream!(track); }
         catch { /* Stream prefetch is optional; playback retries on demand. */ }
+    }
+
+    private async Task ObserveHoveredTrackStreamAsync(VkMusicTrack track)
+    {
+        if (_prepareTrackStream is null ||
+            Interlocked.CompareExchange(ref _mornyeHoverStreamWarmupInProgress, 1, 0) != 0)
+            return;
+        try { await _prepareTrackStream(track); }
+        catch { /* Hover prefetch is optional; playback retries on demand. */ }
+        finally { Interlocked.Exchange(ref _mornyeHoverStreamWarmupInProgress, 0); }
     }
 
     private async Task StartSimilarTracksAsync(VkMusicTrack sourceTrack)
@@ -4007,6 +4018,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             Background = Brush(active ? "#292929" : "#141414"), Cursor = Cursors.Hand,
             SnapsToDevicePixels = true
         };
+        if (string.Equals(_providerName, "Mornye", StringComparison.Ordinal) && _prepareTrackStream is not null)
+            row.MouseEnter += (_, _) => _ = ObserveHoveredTrackStreamAsync(track);
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
