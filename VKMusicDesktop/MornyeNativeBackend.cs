@@ -20,6 +20,8 @@ internal sealed class MornyeNativeBackend
     private readonly string _baseDirectory;
     private readonly Func<string, Task<bool>> _showVerification;
     private readonly SemaphoreSlim _initializationGate = new(1, 1);
+    private readonly SemaphoreSlim _verificationGate = new(1, 1);
+    private DateTime _lastVerificationCompletedUtc = DateTime.MinValue;
     private Task? _initializationTask;
     private string _supportDirectory = "";
     private string _extensionsDirectory = "";
@@ -330,11 +332,13 @@ internal sealed class MornyeNativeBackend
         JsonElement queued = await CallValueAsync("queueExtensionCallbackUrl", new { url = callbackUrl }, cancellationToken);
         if (queued.ValueKind != JsonValueKind.True) return false;
         await CallValueAsync("processPendingExtensionCallbacks", null, cancellationToken);
+        _lastVerificationCompletedUtc = DateTime.UtcNow;
         return true;
     }
 
     private async Task<bool> TryRunVerificationAsync(CancellationToken cancellationToken)
     {
+        await _verificationGate.WaitAsync(cancellationToken);
         try
         {
             JsonElement pending = await CallValueAsync("getExtensionPendingAuth",
@@ -344,16 +348,25 @@ internal sealed class MornyeNativeBackend
                 using JsonDocument nested = JsonDocument.Parse(pending.GetString() ?? "{}");
                 pending = nested.RootElement.Clone();
             }
-            if (pending.ValueKind != JsonValueKind.Object) return false;
+            if (pending.ValueKind != JsonValueKind.Object)
+                return DateTime.UtcNow - _lastVerificationCompletedUtc < TimeSpan.FromMinutes(2);
+
             string authUrl = ReadString(pending, "auth_url", "verification_url", "url");
             if (!Uri.TryCreate(authUrl, UriKind.Absolute, out Uri? uri) ||
                 (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-                return false;
-            return await _showVerification(uri.ToString());
+                return DateTime.UtcNow - _lastVerificationCompletedUtc < TimeSpan.FromMinutes(2);
+
+            bool completed = await _showVerification(uri.ToString());
+            if (completed) _lastVerificationCompletedUtc = DateTime.UtcNow;
+            return completed;
         }
         catch
         {
-            return false;
+            return DateTime.UtcNow - _lastVerificationCompletedUtc < TimeSpan.FromMinutes(2);
+        }
+        finally
+        {
+            _verificationGate.Release();
         }
     }
 
@@ -432,7 +445,7 @@ internal sealed class MornyeNativeBackend
         byte[] payload = Array.Empty<byte>();
         try
         {
-            if (data != IntPtr.Zero && length > 0 && length <= int.MaxValue)
+            if (data != IntPtr.Zero && length > 0 && length <= (nuint)int.MaxValue)
             {
                 payload = new byte[(int)length];
                 Marshal.Copy(data, payload, 0, payload.Length);
@@ -440,7 +453,7 @@ internal sealed class MornyeNativeBackend
         }
         finally
         {
-            if (data != IntPtr.Zero && length > 0)
+            if (data != IntPtr.Zero)
             {
                 try { NativeMethods.mornye_free(data, length); } catch { }
             }
