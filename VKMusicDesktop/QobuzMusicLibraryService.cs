@@ -1,0 +1,202 @@
+using System.Text.Json;
+
+namespace VKMusicDesktop;
+
+internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
+{
+    private readonly MornyeNativeBackend _backend;
+
+    public QobuzMusicLibraryService(MornyeNativeBackend backend)
+    {
+        _backend = backend;
+        SimilarPlaylistMaxTracks = 0;
+    }
+
+    public override async Task<IReadOnlyList<VkMusicTrack>> SearchTracksPreviewAsync(
+        string query, int count = 6, CancellationToken cancellationToken = default)
+    {
+        var items = await _backend.SearchAsync(query, "track", count, cancellationToken);
+        return items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
+    }
+
+    public override async Task<IReadOnlyList<VkMusicTrack>> SearchTracksAsync(
+        string query, int count = 1000, CancellationToken cancellationToken = default, bool searchOwn = false)
+    {
+        var items = await _backend.SearchAsync(query, "track", Math.Min(count, 50), cancellationToken);
+        return items.Select(MapTrack).Where(track => track is not null).Cast<VkMusicTrack>().ToArray();
+    }
+
+    public override async Task<IReadOnlyList<VkMusicPlaylist>> SearchAlbumsAsync(
+        string query, int count = 1000, CancellationToken cancellationToken = default, string artistQuery = "")
+    {
+        var items = await _backend.SearchAsync(query, "album", Math.Min(count, 50), cancellationToken);
+        return items.Select(MapAlbum).Where(album => album is not null).Cast<VkMusicPlaylist>().ToArray();
+    }
+
+    public override async Task<IReadOnlyList<VkMusicArtist>> SearchArtistsAsync(
+        string query, int count = 12, CancellationToken cancellationToken = default)
+    {
+        var items = await _backend.SearchAsync(query, "artist", Math.Min(count, 50), cancellationToken);
+        return items.Select(MapArtist).Where(artist => artist is not null).Cast<VkMusicArtist>().ToArray();
+    }
+
+    public override async Task<IReadOnlyList<VkMusicPlaylist>> GetAlbumsByArtistAsync(
+        string artistId, string artistName, string context = "", int count = 500,
+        CancellationToken cancellationToken = default)
+    {
+        JsonElement artist = await _backend.GetProviderMetadataAsync("artist", artistId, cancellationToken);
+        JsonElement albums = FindCollection(artist, "albums", "releases", "items");
+        if (albums.ValueKind != JsonValueKind.Array)
+        {
+            var fallback = await _backend.SearchAsync(artistName, "album", Math.Min(count, 50), cancellationToken);
+            return fallback.Select(MapAlbum).Where(album => album is not null).Cast<VkMusicPlaylist>()
+                .Where(album => album.Artist.Contains(artistName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
+
+        return albums.EnumerateArray().Select(MapAlbum).Where(album => album is not null)
+            .Cast<VkMusicPlaylist>().Take(Math.Max(0, count)).ToArray();
+    }
+
+    public override async Task<IReadOnlyList<VkMusicTrack>> GetPlaylistTracksAsync(
+        VkMusicPlaylist playlist, int offset = 0, int count = 200,
+        CancellationToken cancellationToken = default)
+    {
+        JsonElement album = await _backend.GetProviderMetadataAsync("album", playlist.Id, cancellationToken);
+        JsonElement tracks = FindCollection(album, "tracks", "items");
+        if (tracks.ValueKind != JsonValueKind.Array) return Array.Empty<VkMusicTrack>();
+
+        return tracks.EnumerateArray()
+            .Select(MapTrack)
+            .Where(track => track is not null)
+            .Cast<VkMusicTrack>()
+            .Select(track => track with
+            {
+                ContextId = playlist.Id,
+                ContextOwnerId = "qobuz-web",
+                ContextTitle = playlist.Title,
+                ContextIsAlbum = true,
+                CoverUrl = string.IsNullOrWhiteSpace(track.CoverUrl) ? playlist.CoverUrl : track.CoverUrl,
+                FullCoverUrl = string.IsNullOrWhiteSpace(track.FullCoverUrl) ? playlist.FullCoverUrl : track.FullCoverUrl
+            })
+            .Skip(Math.Max(0, offset))
+            .Take(Math.Clamp(count, 1, 500))
+            .ToArray();
+    }
+
+    public override async Task<VkMusicTrack> ResolveTrackAsync(
+        VkMusicTrack track, CancellationToken cancellationToken = default)
+    {
+        JsonElement metadata = await _backend.GetProviderMetadataAsync("track", track.Id, cancellationToken);
+        VkMusicTrack? resolved = MapTrack(metadata);
+        if (resolved is null) return track;
+        return resolved with
+        {
+            ContextId = string.IsNullOrWhiteSpace(resolved.ContextId) ? track.ContextId : resolved.ContextId,
+            ContextOwnerId = "qobuz-web",
+            ContextTitle = string.IsNullOrWhiteSpace(resolved.ContextTitle) ? track.ContextTitle : resolved.ContextTitle,
+            CoverUrl = string.IsNullOrWhiteSpace(resolved.CoverUrl) ? track.CoverUrl : resolved.CoverUrl,
+            FullCoverUrl = string.IsNullOrWhiteSpace(resolved.FullCoverUrl) ? track.FullCoverUrl : resolved.FullCoverUrl
+        };
+    }
+
+    private static VkMusicTrack? MapTrack(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return null;
+        string id = MornyeNativeBackend.StripQobuzPrefix(
+            MornyeNativeBackend.ReadString(item, "id", "qobuz_id", "track_id"));
+        string title = MornyeNativeBackend.ReadString(item, "name", "title");
+        if (id.Length == 0 || title.Length == 0) return null;
+
+        string artist = ReadArtistNames(item);
+        double duration = ReadDurationSeconds(item);
+        string cover = MornyeNativeBackend.ReadString(item, "cover_url", "image_url", "thumbnail_url");
+        string fullCover = MornyeNativeBackend.ReadString(item, "original_cover_url", "full_cover_url", "cover_url");
+        string albumId = "";
+        string albumTitle = "";
+        string albumCover = "";
+        if (item.TryGetProperty("album", out JsonElement album) && album.ValueKind == JsonValueKind.Object)
+        {
+            albumId = MornyeNativeBackend.StripQobuzPrefix(MornyeNativeBackend.ReadString(album, "id", "album_id"));
+            albumTitle = MornyeNativeBackend.ReadString(album, "name", "title");
+            albumCover = MornyeNativeBackend.ReadString(album, "cover_url", "image_url");
+        }
+        if (albumId.Length == 0)
+            albumId = MornyeNativeBackend.StripQobuzPrefix(MornyeNativeBackend.ReadString(item, "album_id"));
+        if (albumTitle.Length == 0)
+            albumTitle = MornyeNativeBackend.ReadString(item, "album_name");
+        if (cover.Length == 0) cover = albumCover;
+
+        string codec = MornyeNativeBackend.ReadString(item, "audio_quality", "quality_label", "format");
+        return new VkMusicTrack(
+            id, "qobuz-web", title, artist, duration,
+            cover, "", "", albumId, albumId.Length > 0 ? "qobuz-web" : "",
+            albumTitle, "", true, codec, "",
+            fullCover.Length > 0 ? fullCover : cover, 0);
+    }
+
+    private static VkMusicPlaylist? MapAlbum(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return null;
+        string id = MornyeNativeBackend.StripQobuzPrefix(MornyeNativeBackend.ReadString(item, "id", "album_id"));
+        string title = MornyeNativeBackend.ReadString(item, "name", "title");
+        if (id.Length == 0 || title.Length == 0) return null;
+        string cover = MornyeNativeBackend.ReadString(item, "cover_url", "image_url", "thumbnail_url");
+        string artist = ReadArtistNames(item);
+        int trackCount = MornyeNativeBackend.ReadInt(item, "total_tracks", "tracks_count", "track_count");
+        return new VkMusicPlaylist(id, "qobuz-web", title,
+            MornyeNativeBackend.ReadString(item, "description", "release_date"),
+            cover, trackCount, "", true,
+            MornyeNativeBackend.ReadString(item, "original_cover_url", "full_cover_url") is { Length: > 0 } full ? full : cover,
+            artist);
+    }
+
+    private static VkMusicArtist? MapArtist(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return null;
+        string id = MornyeNativeBackend.StripQobuzPrefix(MornyeNativeBackend.ReadString(item, "id", "artist_id"));
+        string name = MornyeNativeBackend.ReadString(item, "name", "title");
+        if (id.Length == 0 || name.Length == 0) return null;
+        return new VkMusicArtist(id, name,
+            MornyeNativeBackend.ReadString(item, "image_url", "cover_url", "header_image"),
+            "qobuz-web");
+    }
+
+    private static string ReadArtistNames(JsonElement item)
+    {
+        string direct = MornyeNativeBackend.ReadString(item, "artists", "artist", "artist_name");
+        if (direct.Length > 0) return direct;
+        if (!item.TryGetProperty("artists", out JsonElement artists) ||
+            artists.ValueKind != JsonValueKind.Array) return "";
+        return string.Join(", ", artists.EnumerateArray()
+            .Select(value => value.ValueKind == JsonValueKind.Object
+                ? MornyeNativeBackend.ReadString(value, "name", "artist")
+                : value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "")
+            .Where(value => value.Length > 0));
+    }
+
+    private static double ReadDurationSeconds(JsonElement item)
+    {
+        int milliseconds = MornyeNativeBackend.ReadInt(item, "duration_ms", "duration_milliseconds");
+        if (milliseconds > 0) return milliseconds / 1000d;
+        string raw = MornyeNativeBackend.ReadString(item, "duration", "length");
+        return double.TryParse(raw, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out double seconds) ? seconds : 0;
+    }
+
+    private static JsonElement FindCollection(JsonElement root, params string[] names)
+    {
+        foreach (string name in names)
+        {
+            if (!root.TryGetProperty(name, out JsonElement value)) continue;
+            if (value.ValueKind == JsonValueKind.Array) return value;
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                foreach (string nestedName in new[] { "items", "tracks", "albums" })
+                    if (value.TryGetProperty(nestedName, out JsonElement nested) &&
+                        nested.ValueKind == JsonValueKind.Array)
+                        return nested;
+            }
+        }
+        return default;
+    }
+}
