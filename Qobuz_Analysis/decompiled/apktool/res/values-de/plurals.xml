@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="albums">
+        <item quantity="other">%dAlben</item>
+        <item quantity="one">%dAlbum</item>
+    </plurals>
+    <plurals name="awards">
+        <item quantity="other">%d auszeichnungen</item>
+        <item quantity="one">%d auszeichnung</item>
+    </plurals>
+    <plurals name="club_likes">
+        <item quantity="other">%d Likes</item>
+        <item quantity="one">%d Like</item>
+    </plurals>
+    <plurals name="club_playlists_count">
+        <item quantity="other">%d Playlists</item>
+        <item quantity="one">%d Playlist</item>
+    </plurals>
+    <plurals name="club_posts">
+        <item quantity="other">%d Posts</item>
+        <item quantity="one">%d Post</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_artists">
+        <item quantity="other">%d Künstler:innen</item>
+        <item quantity="one">%dKünstler</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_playlists">
+        <item quantity="other">%dPlaylists</item>
+        <item quantity="one">%dPlaylist</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_tracks">
+        <item quantity="other">%dTracks</item>
+        <item quantity="one">%dTrack</item>
+    </plurals>
+    <plurals name="genre_selection_button">
+        <item quantity="other">Mit %d Genres fortfahren</item>
+        <item quantity="one">Mit %d Genre fortfahren</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_days_ago">
+        <item quantity="other">Vor %d Tagen</item>
+        <item quantity="one">Vor %d Tag</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_hours_ago">
+        <item quantity="other">Vor %d Stunden</item>
+        <item quantity="one">Vor %d Stunde</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_minutes_ago">
+        <item quantity="other">Vor %d Minuten</item>
+        <item quantity="one">Vor %d Minute</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%d ergebnisse</item>
+        <item quantity="one">%d ergebnisse</item>
+    </plurals>
+    <plurals name="labels">
+        <item quantity="other">%d labels</item>
+        <item quantity="one">%d label</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_days">
+        <item quantity="other">Vor %d Tagen</item>
+        <item quantity="one">Vor %d Tag</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_hours">
+        <item quantity="other">Vor %d Std.</item>
+        <item quantity="one">Vor %d Std.</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_minutes">
+        <item quantity="other">Vor %d Min.</item>
+        <item quantity="one">Vor %d Min.</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_weeks">
+        <item quantity="other">Vor %d Wochen</item>
+        <item quantity="one">Vor %d Woche</item>
+    </plurals>
+    <plurals name="mtrl_badge_content_description">
+        <item quantity="other">%d neue Benachrichtigungen</item>
+        <item quantity="one">%d neue Benachrichtigung</item>
+    </plurals>
+    <plurals name="notification_download_failed_tracks">
+        <item quantity="other">%d Tracks konnten nicht heruntergeladen werden</item>
+        <item quantity="one">%d Track konnte nicht heruntergeladen werden</item>
+    </plurals>
+    <plurals name="notify_sleep_timer_minutes">
+        <item quantity="other">Die Wiedergabe stoppt in %d Minuten.</item>
+        <item quantity="one">Die Wiedergabe stoppt in %d Minute.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_hint_remaining">
+        <item quantity="other">Noch %d Min.</item>
+        <item quantity="one">Noch %d Min.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_minutes">
+        <item quantity="other">%d Minuten</item>
+        <item quantity="one">%d Minute</item>
+    </plurals>
+    <plurals name="tracks">
+        <item quantity="other">%d Tracks</item>
+        <item quantity="one">%d Track</item>
+    </plurals>
+</resources>

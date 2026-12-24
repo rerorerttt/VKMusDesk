@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mainLayout"
+    android:background="@color/widget_background9"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    style="@style/Widget.Qobuzmusicandroid.AppWidget.Container">
+    <ListView
+        android:id="@+id/listView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:divider="@null"
+        android:dividerHeight="0dp"/>
+    <TextView
+        android:gravity="center"
+        android:id="@+id/emptyView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:text="@string/widget_loading_state"/>
+</FrameLayout>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:height="24dp"
+    android:width="24dp"
+    android:viewportWidth="185.4"
+    android:viewportHeight="186.12">
+    <path
+        android:fillColor="#ff000000"
+        android:pathData="M181.76,162l-16,-16q1.81,-2.49 3.44,-5a91.52,91.52 0,1 0,-24 25.44l16.09,16.1 3.64,3.64 3.64,-3.64 13.22,-13.21 3.64,-3.64Z"/>
+    <path
+        android:fillColor="#fff"
+        android:pathData="M91.74,176.31a84.56,84.56 0,1 1,71.45 -39.24A84.31,84.31 0,0 1,91.74 176.31ZM91.9,23.42a68.34,68.34 0,1 0,36.56 10.66A68.09,68.09 0,0 0,91.9 23.42Z"/>
+    <path
+        android:fillColor="#fff"
+        android:pathData="M103.76,63.8a30.39,30.39 0,1 1,-39.88 16,30.4 30.4,0 0,1 39.88,-16"/>
+    <path
+        android:fillColor="#ff000000"
+        android:pathData="M94.28,86a6.24,6.24 0,1 1,-8.19 3.29A6.25,6.25 0,0 1,94.28 86"/>
+    <path
+        android:fillColor="#ff000000"
+        android:pathData="M91.82,123.91a32.15,32.15 0,1 1,29.57 -19.54A32,32 0,0 1,91.82 123.91ZM91.82,65.38a26.38,26.38 0,1 0,10.34 2.12A26.35,26.35 0,0 0,91.83 65.38Z"/>
+    <path
+        android:fillColor="@drawable/_ic_logo_qobuz_widget__0_res_0x7f080009"
+        android:pathData="M91.76,160.1a68.13,68.13 0,0 1,-44.09 -16.22L36.16,155.4a84.6,84.6 0,0 0,110.17 1l-11.51,-11.52A68.17,68.17 0,0 1,91.76 160.1Z"/>
+    <path
+        android:fillColor="#fff"
+        android:pathData="M129.18,119.53a7.3,7.3 0,0 0,-10.32 10.34l46.05,46.06 10.34,-10.33Z"/>
+</vector>

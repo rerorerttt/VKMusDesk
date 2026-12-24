@@ -1,0 +1,281 @@
+.class public final Ll5k;
+.super Looj;
+.source "r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068"
+
+
+# static fields
+.field private static final zze:Ll5k;
+
+.field private static volatile zzf:Lxpj;
+
+
+# instance fields
+.field private zzb:Lcpj;
+
+
+# direct methods
+.method static constructor <clinit>()V
+    .locals 2
+
+    .line 1
+    new-instance v0, Ll5k;
+
+    .line 2
+    .line 3
+    invoke-direct {v0}, Ll5k;-><init>()V
+
+    .line 4
+    .line 5
+    .line 6
+    sput-object v0, Ll5k;->zze:Ll5k;
+
+    .line 7
+    .line 8
+    const-class v1, Ll5k;
+
+    .line 9
+    .line 10
+    invoke-static {v1, v0}, Looj;->o(Ljava/lang/Class;Looj;)V
+
+    .line 11
+    .line 12
+    .line 13
+    return-void
+.end method
+
+.method public constructor <init>()V
+    .locals 1
+
+    .line 1
+    invoke-direct {p0}, Looj;-><init>()V
+
+    .line 2
+    .line 3
+    .line 4
+    sget-object v0, Laqj;->e:Laqj;
+
+    .line 5
+    .line 6
+    iput-object v0, p0, Ll5k;->zzb:Lcpj;
+
+    .line 7
+    .line 8
+    return-void
+.end method
+
+
+# virtual methods
+.method public final s(I)Ljava/lang/Object;
+    .locals 2
+
+    .line 1
+    add-int/lit8 p1, p1, -0x1
+
+    .line 2
+    .line 3
+    const/4 p0, 0x1
+
+    .line 4
+    if-eqz p1, :cond_7
+
+    .line 5
+    .line 6
+    const/4 v0, 0x2
+
+    .line 7
+    if-eq p1, v0, :cond_6
+
+    .line 8
+    .line 9
+    const/4 p0, 0x3
+
+    .line 10
+    if-eq p1, p0, :cond_5
+
+    .line 11
+    .line 12
+    const/4 p0, 0x4
+
+    .line 13
+    if-eq p1, p0, :cond_4
+
+    .line 14
+    .line 15
+    const/4 p0, 0x5
+
+    .line 16
+    if-eq p1, p0, :cond_3
+
+    .line 17
+    .line 18
+    const/4 p0, 0x6
+
+    .line 19
+    if-ne p1, p0, :cond_2
+
+    .line 20
+    .line 21
+    sget-object p0, Ll5k;->zzf:Lxpj;
+
+    .line 22
+    .line 23
+    if-nez p0, :cond_1
+
+    .line 24
+    .line 25
+    const-class p1, Ll5k;
+
+    .line 26
+    .line 27
+    monitor-enter p1
+
+    .line 28
+    :try_start_0
+    sget-object p0, Ll5k;->zzf:Lxpj;
+
+    .line 29
+    .line 30
+    if-nez p0, :cond_0
+
+    .line 31
+    .line 32
+    new-instance p0, Lnoj;
+
+    .line 33
+    .line 34
+    sget-object v0, Ll5k;->zze:Ll5k;
+
+    .line 35
+    .line 36
+    invoke-direct {p0, v0}, Lnoj;-><init>(Looj;)V
+
+    .line 37
+    .line 38
+    .line 39
+    sput-object p0, Ll5k;->zzf:Lxpj;
+
+    .line 40
+    .line 41
+    goto :goto_0
+
+    .line 42
+    :catchall_0
+    move-exception p0
+
+    .line 43
+    goto :goto_1
+
+    .line 44
+    :cond_0
+    :goto_0
+    monitor-exit p1
+
+    .line 45
+    return-object p0
+
+    .line 46
+    :goto_1
+    monitor-exit p1
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    .line 47
+    throw p0
+
+    .line 48
+    :cond_1
+    return-object p0
+
+    .line 49
+    :cond_2
+    const/4 p0, 0x0
+
+    .line 50
+    throw p0
+
+    .line 51
+    :cond_3
+    sget-object p0, Ll5k;->zze:Ll5k;
+
+    .line 52
+    .line 53
+    return-object p0
+
+    .line 54
+    :cond_4
+    new-instance p0, Lc3k;
+
+    .line 55
+    .line 56
+    sget-object p1, Ll5k;->zze:Ll5k;
+
+    .line 57
+    .line 58
+    invoke-direct {p0, p1}, Lmoj;-><init>(Looj;)V
+
+    .line 59
+    .line 60
+    .line 61
+    return-object p0
+
+    .line 62
+    :cond_5
+    new-instance p0, Ll5k;
+
+    .line 63
+    .line 64
+    invoke-direct {p0}, Ll5k;-><init>()V
+
+    .line 65
+    .line 66
+    .line 67
+    return-object p0
+
+    .line 68
+    :cond_6
+    new-array p0, p0, [Ljava/lang/Object;
+
+    .line 69
+    .line 70
+    const-string p1, "zzb"
+
+    .line 71
+    .line 72
+    const/4 v0, 0x0
+
+    .line 73
+    aput-object p1, p0, v0
+
+    .line 74
+    .line 75
+    sget-object p1, Ll5k;->zze:Ll5k;
+
+    .line 76
+    .line 77
+    const-string v0, "\u0004\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0001\u0000\u0001\u001a"
+
+    .line 78
+    .line 79
+    new-instance v1, Lbqj;
+
+    .line 80
+    .line 81
+    invoke-direct {v1, p1, v0, p0}, Lbqj;-><init>(Lrnj;Ljava/lang/String;[Ljava/lang/Object;)V
+
+    .line 82
+    .line 83
+    .line 84
+    return-object v1
+
+    .line 85
+    :cond_7
+    invoke-static {p0}, Ljava/lang/Byte;->valueOf(B)Ljava/lang/Byte;
+
+    .line 86
+    .line 87
+    .line 88
+    move-result-object p0
+
+    .line 89
+    return-object p0
+.end method

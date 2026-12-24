@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.radiobutton.MaterialRadioButton android:layout_gravity="start" android:id="@id/allRadioButton" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="@string/widget_magazine_configuration_news" android:layoutDirection="rtl" android:paddingStart="16.0dip" android:paddingEnd="16.0dip" style="@style/WidgetConfig.RadioButton.TextColor9"
+  xmlns:android="http://schemas.android.com/apk/res/android" />

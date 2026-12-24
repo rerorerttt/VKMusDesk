@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:height="32dp"
+    android:width="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group
+        android:pivotX="6.505"
+        android:pivotY="6.505"
+        android:rotation="-0.79"
+        android:translateX="1.9592"
+        android:translateY="1.9692">
+        <path
+            android:fillColor="#b6bead"
+            android:pathData="M0,2C0,0.895 0.895,0 2,0H11.01C12.114,0 13.01,0.895 13.01,2V11.01C13.01,12.114 12.114,13.01 11.01,13.01H2C0.895,13.01 0,12.114 0,11.01V2Z"/>
+        <path
+            android:fillColor="#485d33"
+            android:pathData="M6.505,6.505m-4.059,0a4.059,4.059 0,1 1,8.118 0a4.059,4.059 0,1 1,-8.118 0"/>
+    </group>
+    <group
+        android:pivotX="6.505"
+        android:pivotY="6.505"
+        android:rotation="-0.79"
+        android:translateX="7.2192"
+        android:translateY="17.6692">
+        <path
+            android:fillColor="#baafaf"
+            android:pathData="M0,2C0,0.895 0.895,0 2,0H11.01C12.114,0 13.01,0.895 13.01,2V11.01C13.01,12.114 12.114,13.01 11.01,13.01H2C0.895,13.01 0,12.114 0,11.01V2Z"/>
+        <path
+            android:fillColor="#533838"
+            android:pathData="M6.279,3.57C6.38,3.397 6.63,3.397 6.73,3.57L9.795,8.88C9.895,9.053 9.77,9.27 9.57,9.27H3.44C3.239,9.27 3.114,9.053 3.214,8.88L6.279,3.57Z"/>
+    </group>
+    <group
+        android:pivotX="6.505"
+        android:pivotY="6.505"
+        android:rotation="-0.79"
+        android:translateX="17.6592"
+        android:translateY="8.2592">
+        <path
+            android:fillColor="#a3a8b1"
+            android:pathData="M0,2C0,0.895 0.895,0 2,0H11.01C12.114,0 13.01,0.895 13.01,2V11.01C13.01,12.114 12.114,13.01 11.01,13.01H2C0.895,13.01 0,12.114 0,11.01V2Z"/>
+        <path
+            android:fillColor="#1a263b"
+            android:pathData="M6.257,3.207C6.335,2.967 6.674,2.967 6.752,3.207L7.357,5.07C7.392,5.178 7.492,5.25 7.605,5.25H9.564C9.816,5.25 9.921,5.573 9.717,5.721L8.132,6.873C8.041,6.939 8.003,7.056 8.038,7.163L8.643,9.027C8.721,9.266 8.446,9.466 8.243,9.318L6.658,8.166C6.566,8.1 6.443,8.1 6.352,8.166L4.767,9.318C4.563,9.466 4.288,9.266 4.366,9.027L4.972,7.163C5.006,7.056 4.968,6.939 4.877,6.873L3.292,5.721C3.088,5.573 3.193,5.25 3.445,5.25H5.404C5.517,5.25 5.617,5.178 5.652,5.07L6.257,3.207Z"/>
+    </group>
+</vector>

@@ -1,0 +1,61 @@
+package defpackage;
+
+import android.graphics.drawable.Drawable;
+
+/* compiled from: r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068 */
+/* loaded from: classes3.dex */
+public final class p30 implements Drawable.Callback {
+    public final /* synthetic */ int a = 1;
+    public Object b;
+
+    public p30(s30 s30Var) {
+        this.b = s30Var;
+    }
+
+    @Override // android.graphics.drawable.Drawable.Callback
+    public final void invalidateDrawable(Drawable drawable) {
+        switch (this.a) {
+            case 0:
+                ((s30) this.b).invalidateSelf();
+                break;
+        }
+    }
+
+    @Override // android.graphics.drawable.Drawable.Callback
+    public final void scheduleDrawable(Drawable drawable, Runnable runnable, long j) {
+        switch (this.a) {
+            case 0:
+                ((s30) this.b).scheduleSelf(runnable, j);
+                break;
+            default:
+                Drawable.Callback callback = (Drawable.Callback) this.b;
+                if (callback != null) {
+                    callback.scheduleDrawable(drawable, runnable, j);
+                    break;
+                }
+                break;
+        }
+    }
+
+    @Override // android.graphics.drawable.Drawable.Callback
+    public final void unscheduleDrawable(Drawable drawable, Runnable runnable) {
+        switch (this.a) {
+            case 0:
+                ((s30) this.b).unscheduleSelf(runnable);
+                break;
+            default:
+                Drawable.Callback callback = (Drawable.Callback) this.b;
+                if (callback != null) {
+                    callback.unscheduleDrawable(drawable, runnable);
+                    break;
+                }
+                break;
+        }
+    }
+
+    public /* synthetic */ p30() {
+    }
+
+    private final void a(Drawable drawable) {
+    }
+}

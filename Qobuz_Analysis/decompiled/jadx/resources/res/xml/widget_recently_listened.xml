@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_recently_listened_description"
+    android:minWidth="250dp"
+    android:minHeight="115dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_recently_listened"
+    android:previewImage="@drawable/widget_recently_listened_preview"
+    android:resizeMode="vertical|horizontal"
+    android:initialKeyguardLayout="@layout/widget_recently_listened"
+    android:widgetCategory="home_screen"/>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="albums">
+        <item quantity="one">%d álbum</item>
+        <item quantity="many">%d álbuns</item>
+        <item quantity="other">%d álbuns</item>
+    </plurals>
+    <plurals name="awards">
+        <item quantity="one">%d prêmio</item>
+        <item quantity="many">%d prêmios</item>
+        <item quantity="other">%d prêmios</item>
+    </plurals>
+    <plurals name="club_likes">
+        <item quantity="one">%d like</item>
+        <item quantity="other">%d likes</item>
+    </plurals>
+    <plurals name="club_playlists_count">
+        <item quantity="one">%d playlist</item>
+        <item quantity="other">%d playlists</item>
+    </plurals>
+    <plurals name="club_posts">
+        <item quantity="one">%d publicação</item>
+        <item quantity="other">%d publicações</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_artists">
+        <item quantity="one">%d artista</item>
+        <item quantity="many">%d artistas</item>
+        <item quantity="other">%d artistas</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_playlists">
+        <item quantity="one">%d playlist</item>
+        <item quantity="many">%d playlists</item>
+        <item quantity="other">%d playlists</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_tracks">
+        <item quantity="one">%d título</item>
+        <item quantity="many">%d títulos</item>
+        <item quantity="other">%d títulos</item>
+    </plurals>
+    <plurals name="genre_selection_button">
+        <item quantity="one">Continuar com %d gênero</item>
+        <item quantity="other">Continuar com %d gêneros</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="one">%d iten</item>
+        <item quantity="many">%d itens</item>
+        <item quantity="other">%d itens</item>
+    </plurals>
+    <plurals name="labels">
+        <item quantity="one">%d selo</item>
+        <item quantity="many">%d selos</item>
+        <item quantity="other">%d selos</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_days">
+        <item quantity="one">Há %d dia</item>
+        <item quantity="many">Há %d dias</item>
+        <item quantity="other">Há %d dias</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_hours">
+        <item quantity="one">Há %d h</item>
+        <item quantity="many">Há %d h</item>
+        <item quantity="other">Há %d h</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_minutes">
+        <item quantity="one">Há %d min</item>
+        <item quantity="many">Há %d min</item>
+        <item quantity="other">Há %d min</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_weeks">
+        <item quantity="one">Há %d semana</item>
+        <item quantity="many">Há %d semanas</item>
+        <item quantity="other">Há %d semanas</item>
+    </plurals>
+    <plurals name="notification_download_failed_tracks">
+        <item quantity="one">Não foi possível fazer o download de %d título</item>
+        <item quantity="many">Não foi possível fazer o download de %d títulos</item>
+        <item quantity="other">Não foi possível fazer o download de %d títulos</item>
+    </plurals>
+    <plurals name="notify_sleep_timer_minutes">
+        <item quantity="one">A reprodução vai parar em %d minuto.</item>
+        <item quantity="many">A reprodução vai parar em %d minutos.</item>
+        <item quantity="other">A reprodução vai parar em %d minutos.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_hint_remaining">
+        <item quantity="one">Falta %d min.</item>
+        <item quantity="many">Faltam %d min.</item>
+        <item quantity="other">Faltam %d min.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_minutes">
+        <item quantity="one">%d minuto</item>
+        <item quantity="many">%d minutos</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
+    <plurals name="tracks">
+        <item quantity="one">%d título</item>
+        <item quantity="many">%d títulos</item>
+        <item quantity="other">%d títulos</item>
+    </plurals>
+</resources>

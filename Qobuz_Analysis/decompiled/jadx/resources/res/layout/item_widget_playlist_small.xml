@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="horizontal"
+    android:id="@+id/mainLayout"
+    android:paddingTop="@dimen/default_vertical_spacing_small"
+    android:paddingBottom="@dimen/default_vertical_spacing_small"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+    <include
+        android:layout_gravity="center_vertical"
+        android:layout_width="94dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="@dimen/default_horizontal_spacing"
+        layout="@layout/view_widget_image_list"/>
+    <LinearLayout
+        android:gravity="center_vertical"
+        android:layout_gravity="center_vertical"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginStart="@dimen/default_spacing_medium"
+        android:layout_marginEnd="@dimen/default_horizontal_spacing">
+        <TextView
+            android:id="@+id/titleTextView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            style="@style/PlaylistWidgetTitle.List"/>
+        <TextView
+            android:id="@+id/descriptionTextView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/default_spacing_tiny"
+            style="@style/PlaylistWidgetDescription.List"/>
+    </LinearLayout>
+</LinearLayout>

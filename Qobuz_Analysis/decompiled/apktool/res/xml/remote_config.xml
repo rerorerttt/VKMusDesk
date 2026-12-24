@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<defaultsMap>
+    <entry>
+        <key>soundiiz</key>
+        <value>0</value>
+    </entry>
+    <entry>
+        <key>google_login</key>
+        <value>true</value>
+    </entry>
+    <entry>
+        <key>discover_magazine_displayed</key>
+        <value>false</value>
+    </entry>
+    <entry>
+        <key>trial_banner</key>
+        <value>0</value>
+    </entry>
+</defaultsMap>

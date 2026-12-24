@@ -1,0 +1,75 @@
+.class public final Lio/didomi/sdk/wi;
+.super Lup8;
+.source "r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068"
+
+# interfaces
+.implements Lc17;
+
+
+# static fields
+.field public static final a:Lio/didomi/sdk/wi;
+
+
+# direct methods
+.method static constructor <clinit>()V
+    .locals 1
+
+    .line 1
+    new-instance v0, Lio/didomi/sdk/wi;
+
+    .line 2
+    .line 3
+    invoke-direct {v0}, Lio/didomi/sdk/wi;-><init>()V
+
+    .line 4
+    .line 5
+    .line 6
+    sput-object v0, Lio/didomi/sdk/wi;->a:Lio/didomi/sdk/wi;
+
+    .line 7
+    .line 8
+    return-void
+.end method
+
+.method public constructor <init>()V
+    .locals 1
+
+    .line 1
+    const/4 v0, 0x0
+
+    .line 2
+    invoke-direct {p0, v0}, Lup8;-><init>(I)V
+
+    .line 3
+    .line 4
+    .line 5
+    return-void
+.end method
+
+
+# virtual methods
+.method public final a()Lx64;
+    .locals 0
+
+    .line 1
+    sget-object p0, Lv64;->b:Lv64;
+
+    .line 2
+    .line 3
+    return-object p0
+.end method
+
+.method public bridge synthetic invoke()Ljava/lang/Object;
+    .locals 0
+
+    .line 1
+    invoke-virtual {p0}, Lio/didomi/sdk/wi;->a()Lx64;
+
+    .line 2
+    .line 3
+    .line 4
+    move-result-object p0
+
+    .line 5
+    return-object p0
+.end method

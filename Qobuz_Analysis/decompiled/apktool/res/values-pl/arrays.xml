@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="profile_creation_months">
+        <item>w styczniu</item>
+        <item>w lutym</item>
+        <item>w marcu</item>
+        <item>w kwietniu</item>
+        <item>w maju</item>
+        <item>w czerwcu</item>
+        <item>w lipcu</item>
+        <item>w sierpniu</item>
+        <item>we wrześniu</item>
+        <item>w październiku</item>
+        <item>w listopadzie</item>
+        <item>w grudniu</item>
+    </string-array>
+</resources>

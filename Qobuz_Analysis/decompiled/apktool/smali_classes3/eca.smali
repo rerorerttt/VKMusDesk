@@ -1,0 +1,769 @@
+.class public final Leca;
+.super Ltfa;
+.source "r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068"
+
+
+# instance fields
+.field public final t:Ljava/util/HashMap;
+
+.field public final u:Luba;
+
+
+# direct methods
+.method public constructor <init>(Landroid/content/Context;Luba;Lvhf;Landroid/os/Bundle;Landroid/os/Looper;Ld62;J)V
+    .locals 0
+
+    .line 1
+    invoke-direct/range {p0 .. p8}, Ltfa;-><init>(Landroid/content/Context;Laea;Lvhf;Landroid/os/Bundle;Landroid/os/Looper;Ld62;J)V
+
+    .line 2
+    .line 3
+    .line 4
+    new-instance p1, Ljava/util/HashMap;
+
+    .line 5
+    .line 6
+    invoke-direct {p1}, Ljava/util/HashMap;-><init>()V
+
+    .line 7
+    .line 8
+    .line 9
+    iput-object p1, p0, Leca;->t:Ljava/util/HashMap;
+
+    .line 10
+    .line 11
+    new-instance p1, Ljava/util/HashMap;
+
+    .line 12
+    .line 13
+    invoke-direct {p1}, Ljava/util/HashMap;-><init>()V
+
+    .line 14
+    .line 15
+    .line 16
+    iput-object p2, p0, Leca;->u:Luba;
+
+    .line 17
+    .line 18
+    return-void
+.end method
+
+
+# virtual methods
+.method public final I0()Lxef;
+    .locals 5
+
+    .line 1
+    iget-object v0, p0, Ltfa;->j:Lcca;
+
+    .line 2
+    .line 3
+    iget-object p0, p0, Ltfa;->p:Lct7;
+
+    .line 4
+    .line 5
+    if-eqz v0, :cond_2
+
+    .line 6
+    .line 7
+    iget-object p0, p0, Lct7;->b:Ljava/lang/Object;
+
+    .line 8
+    .line 9
+    check-cast p0, Lxef;
+
+    .line 10
+    .line 11
+    invoke-virtual {p0}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+
+    .line 12
+    .line 13
+    .line 14
+    new-instance v0, Ljava/util/HashSet;
+
+    .line 15
+    .line 16
+    iget-object p0, p0, Lxef;->a:Lyr7;
+
+    .line 17
+    .line 18
+    invoke-direct {v0, p0}, Ljava/util/HashSet;-><init>(Ljava/util/Collection;)V
+
+    .line 19
+    .line 20
+    .line 21
+    sget-object p0, Lwef;->f:Lxee;
+
+    .line 22
+    .line 23
+    const/4 v1, 0x0
+
+    .line 24
+    move v2, v1
+
+    .line 25
+    :goto_0
+    invoke-interface {p0}, Ljava/util/List;->size()I
+
+    .line 26
+    .line 27
+    .line 28
+    move-result v3
+
+    .line 29
+    if-ge v2, v3, :cond_0
+
+    .line 30
+    .line 31
+    new-instance v3, Lwef;
+
+    .line 32
+    .line 33
+    invoke-interface {p0, v2}, Ljava/util/List;->get(I)Ljava/lang/Object;
+
+    .line 34
+    .line 35
+    .line 36
+    move-result-object v4
+
+    .line 37
+    check-cast v4, Ljava/lang/Integer;
+
+    .line 38
+    .line 39
+    invoke-virtual {v4}, Ljava/lang/Integer;->intValue()I
+
+    .line 40
+    .line 41
+    .line 42
+    move-result v4
+
+    .line 43
+    invoke-direct {v3, v4}, Lwef;-><init>(I)V
+
+    .line 44
+    .line 45
+    .line 46
+    invoke-virtual {v0, v3}, Ljava/util/HashSet;->add(Ljava/lang/Object;)Z
+
+    .line 47
+    .line 48
+    .line 49
+    add-int/lit8 v2, v2, 0x1
+
+    .line 50
+    .line 51
+    goto :goto_0
+
+    .line 52
+    :cond_0
+    sget-object p0, Lwef;->g:Lxee;
+
+    .line 53
+    .line 54
+    :goto_1
+    invoke-interface {p0}, Ljava/util/List;->size()I
+
+    .line 55
+    .line 56
+    .line 57
+    move-result v2
+
+    .line 58
+    if-ge v1, v2, :cond_1
+
+    .line 59
+    .line 60
+    new-instance v2, Lwef;
+
+    .line 61
+    .line 62
+    invoke-interface {p0, v1}, Ljava/util/List;->get(I)Ljava/lang/Object;
+
+    .line 63
+    .line 64
+    .line 65
+    move-result-object v3
+
+    .line 66
+    check-cast v3, Ljava/lang/Integer;
+
+    .line 67
+    .line 68
+    invoke-virtual {v3}, Ljava/lang/Integer;->intValue()I
+
+    .line 69
+    .line 70
+    .line 71
+    move-result v3
+
+    .line 72
+    invoke-direct {v2, v3}, Lwef;-><init>(I)V
+
+    .line 73
+    .line 74
+    .line 75
+    invoke-virtual {v0, v2}, Ljava/util/HashSet;->add(Ljava/lang/Object;)Z
+
+    .line 76
+    .line 77
+    .line 78
+    add-int/lit8 v1, v1, 0x1
+
+    .line 79
+    .line 80
+    goto :goto_1
+
+    .line 81
+    :cond_1
+    new-instance p0, Lxef;
+
+    .line 82
+    .line 83
+    invoke-direct {p0, v0}, Lxef;-><init>(Ljava/util/HashSet;)V
+
+    .line 84
+    .line 85
+    .line 86
+    return-object p0
+
+    .line 87
+    :cond_2
+    iget-object p0, p0, Lct7;->b:Ljava/lang/Object;
+
+    .line 88
+    .line 89
+    check-cast p0, Lxef;
+
+    .line 90
+    .line 91
+    return-object p0
+.end method
+
+.method public final M0(Lwef;Landroid/os/Bundle;)Lcom/google/common/util/concurrent/ListenableFuture;
+    .locals 8
+
+    .line 1
+    iget-object v0, p0, Ltfa;->j:Lcca;
+
+    .line 2
+    .line 3
+    invoke-virtual {p0}, Leca;->I0()Lxef;
+
+    .line 4
+    .line 5
+    .line 6
+    move-result-object v1
+
+    .line 7
+    iget-object v1, v1, Lxef;->a:Lyr7;
+
+    .line 8
+    .line 9
+    invoke-virtual {v1, p1}, Lzq7;->contains(Ljava/lang/Object;)Z
+
+    .line 10
+    .line 11
+    .line 12
+    move-result v1
+
+    .line 13
+    if-eqz v1, :cond_0
+
+    .line 14
+    .line 15
+    invoke-super {p0, p1, p2}, Ltfa;->M0(Lwef;Landroid/os/Bundle;)Lcom/google/common/util/concurrent/ListenableFuture;
+
+    .line 16
+    .line 17
+    .line 18
+    move-result-object p0
+
+    .line 19
+    return-object p0
+
+    .line 20
+    :cond_0
+    if-eqz v0, :cond_4
+
+    .line 21
+    .line 22
+    new-instance v1, Lmif;
+
+    .line 23
+    .line 24
+    invoke-direct {v1}, Ljava/lang/Object;-><init>()V
+
+    .line 25
+    .line 26
+    .line 27
+    iget-object v2, p1, Lwef;->b:Ljava/lang/String;
+
+    .line 28
+    .line 29
+    new-instance v3, Lyo;
+
+    .line 30
+    .line 31
+    invoke-direct {v3, p0, p1, p2, v1}, Lyo;-><init>(Leca;Lwef;Landroid/os/Bundle;Lmif;)V
+
+    .line 32
+    .line 33
+    .line 34
+    invoke-static {v2}, Landroid/text/TextUtils;->isEmpty(Ljava/lang/CharSequence;)Z
+
+    .line 35
+    .line 36
+    .line 37
+    move-result p0
+
+    .line 38
+    if-nez p0, :cond_3
+
+    .line 39
+    .line 40
+    iget-object p0, v0, Lcca;->a:Lzba;
+
+    .line 41
+    .line 42
+    iget-object p1, p0, Lzba;->b:Landroid/media/browse/MediaBrowser;
+
+    .line 43
+    .line 44
+    invoke-virtual {p1}, Landroid/media/browse/MediaBrowser;->isConnected()Z
+
+    .line 45
+    .line 46
+    .line 47
+    move-result p1
+
+    .line 48
+    if-eqz p1, :cond_2
+
+    .line 49
+    .line 50
+    iget-object p1, p0, Lzba;->f:Lmw7;
+
+    .line 51
+    .line 52
+    if-nez p1, :cond_1
+
+    .line 53
+    .line 54
+    const-string p1, "MediaBrowserCompat"
+
+    .line 55
+    .line 56
+    const-string v0, "The connected service doesn\'t support sendCustomAction."
+
+    .line 57
+    .line 58
+    invoke-static {p1, v0}, Lng0;->p(Ljava/lang/String;Ljava/lang/String;)V
+
+    .line 59
+    .line 60
+    .line 61
+    iget-object p0, p0, Lzba;->d:Lvba;
+
+    .line 62
+    .line 63
+    new-instance p1, Lyba;
+
+    .line 64
+    .line 65
+    const/4 v0, 0x0
+
+    .line 66
+    invoke-direct {p1, v3, v2, p2, v0}, Lyba;-><init>(Lyo;Ljava/lang/String;Landroid/os/Bundle;I)V
+
+    .line 67
+    .line 68
+    .line 69
+    invoke-virtual {p0, p1}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
+
+    .line 70
+    .line 71
+    .line 72
+    return-object v1
+
+    .line 73
+    :cond_1
+    new-instance v0, Lxba;
+
+    .line 74
+    .line 75
+    iget-object v4, p0, Lzba;->d:Lvba;
+
+    .line 76
+    .line 77
+    invoke-direct {v0, v2, p2, v3, v4}, Lxba;-><init>(Ljava/lang/String;Landroid/os/Bundle;Lyo;Landroid/os/Handler;)V
+
+    .line 78
+    .line 79
+    .line 80
+    :try_start_0
+    iget-object v4, p0, Lzba;->g:Landroid/os/Messenger;
+
+    .line 81
+    .line 82
+    invoke-virtual {v4}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+
+    .line 83
+    .line 84
+    .line 85
+    new-instance v5, Landroid/os/Bundle;
+
+    .line 86
+    .line 87
+    invoke-direct {v5}, Landroid/os/Bundle;-><init>()V
+
+    .line 88
+    .line 89
+    .line 90
+    const-string v6, "data_custom_action"
+
+    .line 91
+    .line 92
+    invoke-virtual {v5, v6, v2}, Landroid/os/BaseBundle;->putString(Ljava/lang/String;Ljava/lang/String;)V
+
+    .line 93
+    .line 94
+    .line 95
+    const-string v6, "data_custom_action_extras"
+
+    .line 96
+    .line 97
+    invoke-virtual {v5, v6, p2}, Landroid/os/Bundle;->putBundle(Ljava/lang/String;Landroid/os/Bundle;)V
+
+    .line 98
+    .line 99
+    .line 100
+    const-string v6, "data_result_receiver"
+
+    .line 101
+    .line 102
+    sget-object v7, Llqe;->CREATOR:Landroid/os/Parcelable$Creator;
+
+    .line 103
+    .line 104
+    invoke-static {v0, v7}, Lggi;->D(Landroid/os/Parcelable;Landroid/os/Parcelable$Creator;)Landroid/os/Parcelable;
+
+    .line 105
+    .line 106
+    .line 107
+    move-result-object v0
+
+    .line 108
+    invoke-virtual {v5, v6, v0}, Landroid/os/Bundle;->putParcelable(Ljava/lang/String;Landroid/os/Parcelable;)V
+
+    .line 109
+    .line 110
+    .line 111
+    const/16 v0, 0x9
+
+    .line 112
+    .line 113
+    invoke-virtual {p1, v0, v5, v4}, Lmw7;->t(ILandroid/os/Bundle;Landroid/os/Messenger;)V
+    :try_end_0
+    .catch Landroid/os/RemoteException; {:try_start_0 .. :try_end_0} :catch_0
+
+    .line 114
+    .line 115
+    .line 116
+    return-object v1
+
+    .line 117
+    :catch_0
+    move-exception p1
+
+    .line 118
+    const-string v0, "MediaBrowserCompat"
+
+    .line 119
+    .line 120
+    new-instance v4, Ljava/lang/StringBuilder;
+
+    .line 121
+    .line 122
+    const-string v5, "Remote error sending a custom action: action="
+
+    .line 123
+    .line 124
+    invoke-direct {v4, v5}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+
+    .line 125
+    .line 126
+    .line 127
+    invoke-virtual {v4, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    .line 128
+    .line 129
+    .line 130
+    const-string v5, ", extras="
+
+    .line 131
+    .line 132
+    invoke-virtual {v4, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    .line 133
+    .line 134
+    .line 135
+    invoke-virtual {v4, p2}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
+
+    .line 136
+    .line 137
+    .line 138
+    invoke-virtual {v4}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+
+    .line 139
+    .line 140
+    .line 141
+    move-result-object v4
+
+    .line 142
+    sget-object v5, Lng0;->d:Ljava/lang/Object;
+
+    .line 143
+    .line 144
+    monitor-enter v5
+
+    .line 145
+    :try_start_1
+    invoke-static {v4, p1}, Lng0;->b(Ljava/lang/String;Ljava/lang/Throwable;)Ljava/lang/String;
+
+    .line 146
+    .line 147
+    .line 148
+    move-result-object p1
+
+    .line 149
+    invoke-static {v0, p1}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
+
+    .line 150
+    .line 151
+    .line 152
+    monitor-exit v5
+    :try_end_1
+    .catchall {:try_start_1 .. :try_end_1} :catchall_0
+
+    .line 153
+    iget-object p0, p0, Lzba;->d:Lvba;
+
+    .line 154
+    .line 155
+    new-instance p1, Lyba;
+
+    .line 156
+    .line 157
+    const/4 v0, 0x1
+
+    .line 158
+    invoke-direct {p1, v3, v2, p2, v0}, Lyba;-><init>(Lyo;Ljava/lang/String;Landroid/os/Bundle;I)V
+
+    .line 159
+    .line 160
+    .line 161
+    invoke-virtual {p0, p1}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
+
+    .line 162
+    .line 163
+    .line 164
+    return-object v1
+
+    .line 165
+    :catchall_0
+    move-exception p0
+
+    .line 166
+    :try_start_2
+    monitor-exit v5
+    :try_end_2
+    .catchall {:try_start_2 .. :try_end_2} :catchall_0
+
+    .line 167
+    throw p0
+
+    .line 168
+    :cond_2
+    new-instance p0, Ljava/lang/IllegalStateException;
+
+    .line 169
+    .line 170
+    new-instance p1, Ljava/lang/StringBuilder;
+
+    .line 171
+    .line 172
+    const-string v0, "Cannot send a custom action ("
+
+    .line 173
+    .line 174
+    invoke-direct {p1, v0}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+
+    .line 175
+    .line 176
+    .line 177
+    invoke-virtual {p1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    .line 178
+    .line 179
+    .line 180
+    const-string v0, ") with extras "
+
+    .line 181
+    .line 182
+    invoke-virtual {p1, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    .line 183
+    .line 184
+    .line 185
+    invoke-virtual {p1, p2}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
+
+    .line 186
+    .line 187
+    .line 188
+    const-string p2, " because the browser is not connected to the service."
+
+    .line 189
+    .line 190
+    invoke-virtual {p1, p2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    .line 191
+    .line 192
+    .line 193
+    invoke-virtual {p1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+
+    .line 194
+    .line 195
+    .line 196
+    move-result-object p1
+
+    .line 197
+    invoke-direct {p0, p1}, Ljava/lang/IllegalStateException;-><init>(Ljava/lang/String;)V
+
+    .line 198
+    .line 199
+    .line 200
+    throw p0
+
+    .line 201
+    :cond_3
+    const-string p0, "action cannot be empty"
+
+    .line 202
+    .line 203
+    invoke-static {p0}, Llg0;->h(Ljava/lang/String;)V
+
+    .line 204
+    .line 205
+    .line 206
+    const/4 p0, 0x0
+
+    .line 207
+    return-object p0
+
+    .line 208
+    :cond_4
+    new-instance p0, Lnhf;
+
+    .line 209
+    .line 210
+    const/4 p1, -0x4
+
+    .line 211
+    invoke-direct {p0, p1}, Lnhf;-><init>(I)V
+
+    .line 212
+    .line 213
+    .line 214
+    invoke-static {p0}, Lz27;->d(Ljava/lang/Object;)Lrq7;
+
+    .line 215
+    .line 216
+    .line 217
+    move-result-object p0
+
+    .line 218
+    return-object p0
+.end method
+
+.method public final S0()Laea;
+    .locals 0
+
+    .line 1
+    iget-object p0, p0, Leca;->u:Luba;
+
+    .line 2
+    .line 3
+    return-object p0
+.end method
+
+.method public final b()V
+    .locals 3
+
+    .line 1
+    iget-object v0, p0, Leca;->t:Ljava/util/HashMap;
+
+    .line 2
+    .line 3
+    invoke-virtual {v0}, Ljava/util/HashMap;->values()Ljava/util/Collection;
+
+    .line 4
+    .line 5
+    .line 6
+    move-result-object v1
+
+    .line 7
+    invoke-interface {v1}, Ljava/util/Collection;->iterator()Ljava/util/Iterator;
+
+    .line 8
+    .line 9
+    .line 10
+    move-result-object v1
+
+    .line 11
+    :goto_0
+    invoke-interface {v1}, Ljava/util/Iterator;->hasNext()Z
+
+    .line 12
+    .line 13
+    .line 14
+    move-result v2
+
+    .line 15
+    if-eqz v2, :cond_0
+
+    .line 16
+    .line 17
+    invoke-interface {v1}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+
+    .line 18
+    .line 19
+    .line 20
+    move-result-object v2
+
+    .line 21
+    check-cast v2, Lcca;
+
+    .line 22
+    .line 23
+    invoke-virtual {v2}, Lcca;->a()V
+
+    .line 24
+    .line 25
+    .line 26
+    goto :goto_0
+
+    .line 27
+    :cond_0
+    invoke-virtual {v0}, Ljava/util/HashMap;->clear()V
+
+    .line 28
+    .line 29
+    .line 30
+    invoke-super {p0}, Ltfa;->b()V
+
+    .line 31
+    .line 32
+    .line 33
+    return-void
+.end method

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="abc_action_bar_embed_tabs">true</bool>
+    <bool name="is_tablet">false</bool>
+    <bool name="widget_config_light_status_bar">true</bool>
+    <bool name="widget_is_tablet">false</bool>
+</resources>

@@ -1,0 +1,49 @@
+package defpackage;
+
+import android.util.Range;
+
+/* compiled from: r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068 */
+/* loaded from: classes3.dex */
+public final class qqh {
+    public long a;
+    public long b;
+    public double c;
+    public Range d;
+
+    public qqh() {
+        Range range = new Range(Double.valueOf(0.0d), Double.valueOf(1.0d));
+        this.d = range;
+        this.c = ((Double) range.getUpper()).doubleValue();
+        this.a = -9223372036854775807L;
+        this.b = -9223372036854775807L;
+    }
+
+    /* JADX WARN: Removed duplicated region for block: B:16:0x0031  */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    public final void a(long j, long j2) {
+        double dDoubleValue;
+        oa2.m(j != -9223372036854775807L);
+        oa2.m(j2 != -9223372036854775807L);
+        long j3 = this.a;
+        if (j3 != -9223372036854775807L) {
+            dDoubleValue = (this.b == -9223372036854775807L || j == j3) ? ((Double) this.d.getUpper()).doubleValue() : (j2 - r4) / (j - j3);
+        }
+        this.c = (((Double) this.d.clamp(Double.valueOf(dDoubleValue))).doubleValue() * 0.20000000298023224d) + (this.c * 0.800000011920929d);
+        this.a = j;
+        this.b = j2;
+    }
+
+    public final void b() {
+        this.c = ((Double) this.d.getUpper()).doubleValue();
+        this.a = -9223372036854775807L;
+        this.b = -9223372036854775807L;
+    }
+
+    public final void c(float f) {
+        oa2.m(f > 0.0f);
+        this.d = new Range(Double.valueOf(0.0d), Double.valueOf(1.0d / f));
+        b();
+    }
+}

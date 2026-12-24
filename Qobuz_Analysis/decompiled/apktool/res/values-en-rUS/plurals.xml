@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="albums">
+        <item quantity="other">%d releases</item>
+        <item quantity="one">%d album</item>
+    </plurals>
+    <plurals name="awards">
+        <item quantity="other">%d awards</item>
+        <item quantity="one">%d award</item>
+    </plurals>
+    <plurals name="club_likes">
+        <item quantity="other">%d likes</item>
+        <item quantity="one">%d like</item>
+    </plurals>
+    <plurals name="club_playlists_count">
+        <item quantity="other">%d playlists</item>
+        <item quantity="one">%d playlist</item>
+    </plurals>
+    <plurals name="club_posts">
+        <item quantity="other">%d posts</item>
+        <item quantity="one">%d post</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_artists">
+        <item quantity="other">%d artists</item>
+        <item quantity="one">%d artist</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_playlists">
+        <item quantity="other">%d playlists</item>
+        <item quantity="one">%d playlist</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_tracks">
+        <item quantity="other">%d tracks</item>
+        <item quantity="one">%d track</item>
+    </plurals>
+    <plurals name="genre_selection_button">
+        <item quantity="other">Continue with %d genres</item>
+        <item quantity="one">Continue with %d genre</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%d items</item>
+        <item quantity="one">%d item</item>
+    </plurals>
+    <plurals name="labels">
+        <item quantity="other">%d labels</item>
+        <item quantity="one">%d label</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_days">
+        <item quantity="other">%d days ago</item>
+        <item quantity="one">%d day ago</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_hours">
+        <item quantity="other">%d h ago</item>
+        <item quantity="one">%d h ago</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_minutes">
+        <item quantity="other">%d min ago</item>
+        <item quantity="one">%d min ago</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_weeks">
+        <item quantity="other">%d weeks ago</item>
+        <item quantity="one">%d week ago</item>
+    </plurals>
+    <plurals name="notification_download_failed_tracks">
+        <item quantity="other">%d tracks could not be downloaded</item>
+        <item quantity="one">%d track could not be downloaded</item>
+    </plurals>
+    <plurals name="notify_sleep_timer_minutes">
+        <item quantity="other">Playback will stop after %d minutes.</item>
+        <item quantity="one">Playback will stop after %d minute.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_hint_remaining">
+        <item quantity="other">%d min remaining.</item>
+        <item quantity="one">%d min remaining.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_minutes">
+        <item quantity="other">%d minutes</item>
+        <item quantity="one">%d minute</item>
+    </plurals>
+    <plurals name="tracks">
+        <item quantity="other">%d tracks</item>
+        <item quantity="one">%d track</item>
+    </plurals>
+</resources>

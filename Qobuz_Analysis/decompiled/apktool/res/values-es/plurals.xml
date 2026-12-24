@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="albums">
+        <item quantity="other">%d álbumes</item>
+        <item quantity="one">%d álbum</item>
+        <item quantity="many">%d álbumes</item>
+    </plurals>
+    <plurals name="awards">
+        <item quantity="other">%d premios</item>
+        <item quantity="one">%d premio</item>
+        <item quantity="many">%d premios</item>
+    </plurals>
+    <plurals name="club_likes">
+        <item quantity="other">%d me gusta</item>
+        <item quantity="one">%d me gusta</item>
+    </plurals>
+    <plurals name="club_playlists_count">
+        <item quantity="other">%d playlists</item>
+        <item quantity="one">%d playlist</item>
+    </plurals>
+    <plurals name="club_posts">
+        <item quantity="other">%d publicaciones</item>
+        <item quantity="one">%d publicación</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_artists">
+        <item quantity="other">%d artistas</item>
+        <item quantity="one">%d artista</item>
+        <item quantity="many">%d artistas</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_playlists">
+        <item quantity="other">%d playlists</item>
+        <item quantity="one">%d playlist</item>
+        <item quantity="many">%d playlists</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_tracks">
+        <item quantity="other">%d pistas</item>
+        <item quantity="one">%d pista</item>
+        <item quantity="many">%d pistas</item>
+    </plurals>
+    <plurals name="genre_selection_button">
+        <item quantity="other">Continuar con los géneros %d</item>
+        <item quantity="one">Continuar con el género %d</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_days_ago">
+        <item quantity="other">Hace %d días</item>
+        <item quantity="one">Hace %d día</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_hours_ago">
+        <item quantity="other">Hace %d horas</item>
+        <item quantity="one">Hace %d hora</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_minutes_ago">
+        <item quantity="other">Hace %d minutos</item>
+        <item quantity="one">Hace %d minuto</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">%d elementos</item>
+        <item quantity="one">%d elemento</item>
+        <item quantity="many">%d elementos</item>
+    </plurals>
+    <plurals name="labels">
+        <item quantity="other">%d sellos</item>
+        <item quantity="one">%d sello</item>
+        <item quantity="many">%d sellos</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_days">
+        <item quantity="other">Hace %d días</item>
+        <item quantity="one">Hace %d día</item>
+        <item quantity="many">Hace %d días</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_hours">
+        <item quantity="other">Hace %d h</item>
+        <item quantity="one">Hace %d h</item>
+        <item quantity="many">Hace %d h</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_minutes">
+        <item quantity="other">Hace %d min</item>
+        <item quantity="one">Hace %d min</item>
+        <item quantity="many">Hace %d min</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_weeks">
+        <item quantity="other">Hace %d semanas</item>
+        <item quantity="one">Hace %d semana</item>
+        <item quantity="many">Hace %d semanas</item>
+    </plurals>
+    <plurals name="mtrl_badge_content_description">
+        <item quantity="other">%d notificaciones nuevas</item>
+        <item quantity="one">%d notificación nueva</item>
+    </plurals>
+    <plurals name="notification_download_failed_tracks">
+        <item quantity="other">No se pudieron descargar %d pistas</item>
+        <item quantity="one">No se pudo descargar %d pista</item>
+        <item quantity="many">No se pudieron descargar %d pistas</item>
+    </plurals>
+    <plurals name="notify_sleep_timer_minutes">
+        <item quantity="other">La reproducción se detendrá dentro de %d minutos.</item>
+        <item quantity="one">La reproducción se detendrá dentro de %d minuto.</item>
+        <item quantity="many">La reproducción se detendrá dentro de %d minutos.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_hint_remaining">
+        <item quantity="other">Quedan %d min.</item>
+        <item quantity="one">Queda %d min.</item>
+        <item quantity="many">Quedan %d min.</item>
+    </plurals>
+    <plurals name="player_sleep_timer_minutes">
+        <item quantity="other">%d minutos</item>
+        <item quantity="one">%d minuto</item>
+        <item quantity="many">%d minutos</item>
+    </plurals>
+    <plurals name="tracks">
+        <item quantity="other">%dpistas</item>
+        <item quantity="one">%dpista</item>
+        <item quantity="many">%dpistas</item>
+    </plurals>
+</resources>

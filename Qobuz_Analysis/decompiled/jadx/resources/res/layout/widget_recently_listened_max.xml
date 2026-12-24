@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:background="@android:color/transparent"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    style="@style/Widget.Qobuzmusicandroid.AppWidget.Container">
+    <LinearLayout
+        android:layout_gravity="center_vertical"
+        android:orientation="vertical"
+        android:id="@+id/mainLayout"
+        android:background="@drawable/rounded_rectangle_widget"
+        android:layout_width="405dp"
+        android:layout_height="wrap_content"/>
+</FrameLayout>

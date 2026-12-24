@@ -1,0 +1,20 @@
+.class public final Lyo3;
+.super Lmf1;
+.source "r8-map-id-662b7f050a2466446c9e507b1107ef6544a3f09aab05a69a057920c207aef068"
+
+
+# static fields
+.field public static x:Lyo3;
+
+
+# virtual methods
+.method public final l()Ljava/lang/String;
+    .locals 0
+
+    .line 1
+    const-string p0, "firebase_performance_collection_deactivated"
+
+    .line 2
+    .line 3
+    return-object p0
+.end method

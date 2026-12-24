@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout android:background="?android:colorBackground" android:fitsSystemWindows="true" android:layout_width="fill_parent" android:layout_height="fill_parent"
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <com.google.android.material.appbar.AppBarLayout android:background="@color/widget_config_surface" android:layout_width="fill_parent" android:layout_height="wrap_content" app:elevation="0.0dip">
+        <com.google.android.material.appbar.MaterialToolbar android:id="@id/toolbar" android:background="@color/widget_config_surface" android:layout_width="fill_parent" android:layout_height="?actionBarSize" app:navigationIcon="@drawable/ic_arrow_left" app:navigationIconTint="@color/widget_config_text_primary" app:titleTextColor="@color/widget_config_text_primary" />
+        <View android:background="@color/widget_config_divider" android:layout_width="fill_parent" android:layout_height="1.0dip" />
+    </com.google.android.material.appbar.AppBarLayout>
+    <androidx.constraintlayout.widget.ConstraintLayout android:layout_width="fill_parent" android:layout_height="fill_parent" app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior">
+        <com.google.android.material.textview.MaterialTextView android:id="@id/titleTextView" android:layout_width="fill_parent" android:layout_marginTop="@dimen/default_section_vertical_spacing" android:text="@string/widget_magazine_configuration_select_topic" app:layout_constraintTop_toTopOf="parent" style="@style/WidgetConfig.SectionTitle" />
+        <RadioGroup android:id="@id/magazineTypeRadioGroup" android:layout_width="fill_parent" android:layout_height="wrap_content" app:layout_constraintTop_toBottomOf="@id/titleTextView" style="@style/WidgetConfig.RadioButtonLayout" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

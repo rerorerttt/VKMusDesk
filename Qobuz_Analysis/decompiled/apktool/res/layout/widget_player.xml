@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout android:orientation="vertical" android:background="@drawable/rounded_rectangle_widget" android:layout_width="fill_parent" android:layout_height="fill_parent" style="@style/Widget.Qobuzmusicandroid.AppWidget.Container"
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="14.0dip" android:layout_marginStart="14.0dip" android:layout_marginEnd="14.0dip">
+        <RelativeLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="14.0dip">
+            <ImageView android:id="@id/blankView" android:visibility="invisible" android:layout_width="wrap_content" android:layout_height="fill_parent" android:src="@drawable/rounded_square_skeleton_dark" android:adjustViewBounds="true" android:maxWidth="90.0dip" android:maxHeight="90.0dip" />
+            <ImageView android:id="@id/coverImageView" android:background="@drawable/rounded_rectangle_skeleton_dark" android:layout_width="wrap_content" android:layout_height="wrap_content" android:foreground="@drawable/fg_rounded_rectangle_transparent" android:src="@drawable/rounded_square_skeleton_dark" android:adjustViewBounds="true" android:maxWidth="90.0dip" android:maxHeight="90.0dip" android:layout_alignStart="@id/blankView" android:layout_alignEnd="@id/blankView" android:foregroundTint="@color/widget_background9" />
+        </RelativeLayout>
+        <LinearLayout android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="fill_parent" android:layout_marginStart="16.0dip">
+            <RelativeLayout android:layout_width="fill_parent" android:layout_height="0.0dip" android:layout_weight="1.0">
+                <TextView android:id="@id/titleTextView" android:layout_width="fill_parent" android:layout_height="wrap_content" android:maxLines="1" android:layout_marginEnd="6.0dip" android:layout_toStartOf="@id/homeImageView" style="@style/RecentlyPlayedWidgetTitle" />
+                <TextView android:id="@id/subTitleTextView" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="4.0dip" android:layout_below="@id/titleTextView" android:layout_marginEnd="6.0dip" android:layout_toStartOf="@id/homeImageView" style="@style/RecentlyPlayedWidgetSubtitle" />
+                <ImageView android:id="@id/homeImageView" android:layout_width="20.0dip" android:layout_height="20.0dip" android:src="@drawable/ic_logo_qobuz_widget" android:layout_alignParentEnd="true" />
+            </RelativeLayout>
+            <RelativeLayout android:layout_width="fill_parent" android:layout_height="0.0dip" android:layout_weight="1.0">
+                <ImageButton android:id="@id/playPauseBtn" android:background="@null" android:layout_width="34.0dip" android:layout_height="fill_parent" android:src="@drawable/ic_player_play" android:scaleType="fitCenter" android:tint="@color/widget_text_color6" android:layout_centerInParent="true" android:layout_marginStart="6.0dip" android:layout_marginEnd="6.0dip" app:tint="@color/widget_text_color6" />
+                <ImageButton android:id="@id/skipPreviousBtn" android:background="@null" android:layout_width="34.0dip" android:layout_height="fill_parent" android:src="@drawable/ic_player_skip_previous" android:scaleType="fitCenter" android:tint="@color/widget_text_color6" android:layout_centerVertical="true" android:layout_toStartOf="@id/playPauseBtn" app:tint="@color/widget_text_color6" />
+                <ImageButton android:id="@id/skipNextBtn" android:background="@null" android:layout_width="34.0dip" android:layout_height="fill_parent" android:src="@drawable/ic_player_skip_next" android:scaleType="fitCenter" android:tint="@color/widget_text_color6" android:layout_centerVertical="true" android:layout_toEndOf="@id/playPauseBtn" app:tint="@color/widget_text_color6" />
+                <FrameLayout android:layout_width="fill_parent" android:layout_height="fill_parent" android:layout_toStartOf="@id/skipPreviousBtn" android:layout_alignParentStart="true">
+                    <ImageButton android:id="@id/shuffleImageView" android:background="@null" android:layout_width="wrap_content" android:layout_height="fill_parent" android:src="@drawable/ic_player_shuffle" android:scaleType="fitCenter" android:tint="@color/widget_text_color6" android:layout_marginEnd="4.0dip" app:tint="@color/widget_text_color6" />
+                </FrameLayout>
+                <FrameLayout android:layout_width="fill_parent" android:layout_height="fill_parent" android:layout_toEndOf="@id/skipNextBtn" android:layout_alignParentEnd="true">
+                    <ImageButton android:layout_gravity="end" android:id="@id/repeatImage" android:background="@null" android:layout_width="wrap_content" android:layout_height="fill_parent" android:src="@drawable/ic_player_repeat" android:scaleType="fitCenter" android:tint="@color/widget_text_color6" android:layout_marginStart="4.0dip" app:tint="@color/widget_text_color6" />
+                </FrameLayout>
+            </RelativeLayout>
+        </LinearLayout>
+    </LinearLayout>
+    <FrameLayout android:id="@id/overlayLayout" android:background="@drawable/rounded_rectangle_widget_empty" android:focusable="true" android:clickable="true" android:layout_width="fill_parent" android:layout_height="fill_parent" />
+</FrameLayout>

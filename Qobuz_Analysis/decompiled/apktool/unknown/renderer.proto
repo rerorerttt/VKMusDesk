@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+package qconnect.renderer;
+
+import "common.proto";
+
+// ##########################################
+// #### Messages from renderer to server ####
+// ##########################################
+
+message JoinSessionMessage {
+    enum JoinSessionReason {
+        JOIN_SESSION_REASON_UNKNOWN            = 0;
+        JOIN_SESSION_REASON_CONTROLLER_REQUEST = 1;
+        JOIN_SESSION_REASON_RECONNECTION       = 2;
+    }
+
+    bytes                           session_uuid           = 1;
+    common.DeviceInfo               device_info            = 2;
+    JoinSessionReason               reason                 = 3;
+    optional RendererState          initial_state          = 4;
+    optional bool                   is_active              = 5;
+}
+
+message DeviceInfoUpdatedMessage {
+    common.DeviceInfo               device_info          = 1;
+}
+
+message StateUpdatedMessage {
+    RendererState state = 1;
+}
+
+// To be sent when a user do an action (except play/pause/stop)
+message RendererActionMessage {
+    enum ActionType {
+        ACTION_TYPE_UNKNOWN        = 0;
+
+        ACTION_TYPE_PREVIOUS       = 1;
+        ACTION_TYPE_NEXT           = 2;
+
+        ACTION_TYPE_REPEAT_OFF     = 3;
+        ACTION_TYPE_REPEAT_ONE     = 4;
+        ACTION_TYPE_REPEAT_ALL     = 5;
+
+        ACTION_TYPE_SHUFFLE_OFF    = 6;
+        ACTION_TYPE_SHUFFLE_ON     = 7;
+
+        ACTION_TYPE_SEEK           = 8;
+    }
+
+    optional uint32  seek_position = 1;
+    ActionType       action        = 2;
+}
+
+// In response of a SetVolumeMessage
+// needed because volume depends of the renderer
+// when setting delta=20, renderer can answer volume=100
+// or when the user changes the volume directly on the renderer
+message VolumeChangedMessage {
+    uint32                         volume              = 1; // from 0 to 100
+}
+
+// In response of a MuteVolumeMessage
+// or when the user mutes the volume directly on the renderer
+message VolumeMutedMessage {
+    bool                           value              = 1;
+}
+
+// In response of a SetMaxAudioQualityMessage
+// needed because max_audio_quality depends of the renderer
+// when setting maxSamplingRate=192000, renderer can answer maxSamplingRate=96000
+message MaxAudioQualityChangedMessage {
+    common.AudioQuality                max_audio_quality     = 1; // 44100 to ...
+    optional common.NetworkType        network_type          = 2; // usefull for renderer with different max_audio_quality depending on network type
+}
+
+// When audio file switches to another audio quality
+message FileAudioQualityChangedMessage {
+    uint32                         sampling_rate         = 1;
+    uint32                         bit_depth             = 2;
+    uint32                         nb_channels           = 3;
+    common.AudioQuality            audio_quality         = 4;
+}
+// When device switches to another audio quality
+message DeviceAudioQualityChangedMessage {
+    uint32                         sampling_rate         = 1;
+    uint32                         bit_depth             = 2;
+    uint32                         nb_channels           = 3;
+}
+
+// ##########################################
+// #### Messages from server to renderer ####
+// ##########################################
+
+message SetStateMessage {
+    optional common.PlayingState                playing_state        = 1;
+    optional uint32                             current_position     = 2;
+    optional common.QueueVersion                queue_version        = 3; // if current_track or next_track is set
+    optional common.QueueTrackWithContext       current_track        = 4;
+    optional common.QueueTrackWithContext       next_track           = 5;
+}
+
+message SetVolumeMessage {
+    oneof data {
+        uint32 volume       = 1; // from 0 to 100
+        int32  volume_delta = 2; // decrease -10, -20, ... or increase +10, +20, ...
+    }
+}
+
+message MuteVolumeMessage {
+    bool value           = 1;
+}
+
+message SetMaxAudioQualityMessage {
+    common.AudioQuality             max_audio_quality     = 1;
+}
+
+// just in order to set the display,
+// no need for confirmation message from renderer
+message SetLoopModeMessage {
+    common.LoopMode                 loop_mode            = 1;
+}
+
+// just in order to set the display,
+// no need for confirmation message from renderer
+message SetShuffleModeMessage {
+    bool                            shuffle_mode         = 1;
+}
+
+// no need for confirmation message from renderer
+// a StateUpdatedMessage will immediatly be sent by the newly active renderer
+message SetActiveMessage {
+    bool                            active              = 1;
+}
+
+// ###############
+// #### Types ####
+// ###############
+
+message RendererState {
+    common.PlayingState             playing_state          = 1;
+    common.BufferState              buffer_state           = 2;
+    common.PlaybackPosition         current_position       = 3;
+    uint32                          duration               = 4;
+    common.QueueVersion             queue_version          = 5;
+    int32                           current_queue_item_id  = 6; // -1 (none) | -2 (unknown)
+    int32                           next_queue_item_id     = 7; // -1 (none) | -2 (unknown)
+}

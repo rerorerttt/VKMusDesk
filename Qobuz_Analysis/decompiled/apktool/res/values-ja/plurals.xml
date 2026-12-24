@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="albums">
+        <item quantity="other">%dアルバム</item>
+        <item quantity="one">%dアルバム</item>
+    </plurals>
+    <plurals name="awards">
+        <item quantity="other">%d アワード</item>
+        <item quantity="one">%d アワード</item>
+    </plurals>
+    <plurals name="club_likes">
+        <item quantity="other">%d likes</item>
+    </plurals>
+    <plurals name="club_playlists_count">
+        <item quantity="other">%d プレイリスト</item>
+    </plurals>
+    <plurals name="club_posts">
+        <item quantity="other">%d 投稿</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_artists">
+        <item quantity="other">%dアーティスト</item>
+        <item quantity="one">%dアーティスト</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_playlists">
+        <item quantity="other">%dプレイリスト</item>
+        <item quantity="one">%dプレイリスト</item>
+    </plurals>
+    <plurals name="favorite_purchase_local_search_category_tracks">
+        <item quantity="other">%d曲</item>
+        <item quantity="one">%d曲</item>
+    </plurals>
+    <plurals name="genre_selection_button">
+        <item quantity="other">%dジャンルで継続</item>
+        <item quantity="one">%dジャンルで継続</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_days_ago">
+        <item quantity="other">%d日前</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_hours_ago">
+        <item quantity="other">%d時間前</item>
+    </plurals>
+    <plurals name="instabug_feature_rq_str_minutes_ago">
+        <item quantity="other">%d分前</item>
+    </plurals>
+    <plurals name="item_count">
+        <item quantity="other">項目</item>
+        <item quantity="one">項目</item>
+    </plurals>
+    <plurals name="labels">
+        <item quantity="other">%d レーベル</item>
+        <item quantity="one">%d レーベル</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_days">
+        <item quantity="other">%d日前</item>
+        <item quantity="one">%d日前</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_hours">
+        <item quantity="other">%d時間前</item>
+        <item quantity="one">%d時間前</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_minutes">
+        <item quantity="other">%d分前</item>
+        <item quantity="one">%d分前</item>
+    </plurals>
+    <plurals name="magazine_reading_list_kept_weeks">
+        <item quantity="other">%d週間前</item>
+        <item quantity="one">%d週間前</item>
+    </plurals>
+    <plurals name="mtrl_badge_content_description">
+        <item quantity="other">%d 件の新しい通知</item>
+        <item quantity="one">%d 件の新しい通知</item>
+    </plurals>
+    <plurals name="notification_download_failed_tracks">
+        <item quantity="other">%d曲をダウンロードできませんでした</item>
+    </plurals>
+    <plurals name="notify_sleep_timer_minutes">
+        <item quantity="other">%d分後に再生を停止します。</item>
+    </plurals>
+    <plurals name="player_sleep_timer_hint_remaining">
+        <item quantity="other">残り%d分。</item>
+    </plurals>
+    <plurals name="player_sleep_timer_minutes">
+        <item quantity="other">%d分</item>
+    </plurals>
+    <plurals name="tracks">
+        <item quantity="other">%d 曲</item>
+        <item quantity="one">%d 曲</item>
+    </plurals>
+</resources>

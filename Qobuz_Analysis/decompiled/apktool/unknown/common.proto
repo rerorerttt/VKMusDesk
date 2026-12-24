@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package qconnect.common;
+
+message ErrorMessage {
+    string code                 = 1;
+    string message              = 2;
+}
+
+message PlaybackErrorMessage {
+    enum ErrorType {
+        ERROR_TYPE_UNKNOWN                   = 0;
+
+        ERROR_TYPE_TRACK_NOT_FOUND           = 1; // track/get 404, track not even displayable
+        ERROR_TYPE_TRACK_NOT_STREAMABLE      = 2; // file/url 404 or track/get giving nor streamable neither sampleable
+        ERROR_TYPE_TRACK_MUSIC_DATA_INVALID  = 3; // errors while decoding or decrypting music data
+        ERROR_TYPE_SERVICE_ERROR             = 4; // unrecoverable service errors: 5XX from service, cannot download segment N
+        ERROR_TYPE_NETWORK_ERROR             = 5; // unrecoverable network errors: timeout, cannot connect to service
+        ERROR_TYPE_OTHER_ERRORS              = 100; // all other internal errors during track playback
+    }
+    QueueVersion   queue_version             = 1;
+    int32          queue_item_id             = 2;
+    ErrorType      error_type                = 3;
+}
+
+message AuthenticateMessage {
+    string token                = 1;
+}
+
+message Capabilities {
+    AudioQuality              min_audio_quality           = 1; // min_audio_quality = AUDIO_QUALITY_MP3 | AUDIO_QUALITY_CD
+    AudioQuality              max_audio_quality           = 2; // max_audio_quality >= min_audio_quality
+    VolumeRemoteControl       volume_remote_control       = 3;
+}
+
+message DeviceInfo {
+    bytes                  device_uuid      = 1; // binary representation of the device uuid (16 bytes)
+    string                 friendly_name    = 2;
+    string                 brand            = 3;
+    string                 model            = 4;
+    string                 serial_number    = 5;
+    DeviceType             type             = 6;
+    Capabilities           capabilities     = 7;
+    string                 software_version = 8; // sdk-1.2.3-b1234 / ios-1.2.3-b1234 / android-1.2.3-b1234 / desk-1.2.3-b1234
+}
+
+message PlaybackPosition {
+    fixed64       timestamp     = 1; // timestamp in ms corresponding to the moment the value was computed
+    uint32        value         = 2; // position in ms from the beginning of the track
+}
+
+message QueueVersion {
+    uint32  major               = 1;
+    uint32  minor               = 2;
+}
+
+message QueueTrack {
+    int32   queue_item_id       = 1; // -1 (none) | -2 (unknown)
+    fixed32 track_id            = 2; // -1 (none) | -2 (unknown)
+}
+
+message QueueTrackWithContext {
+    int32               queue_item_id       = 1; // -1 (none) | -2 (unknown)
+    fixed32             track_id            = 2; // -1 (none) | -2 (unknown)
+    optional bytes      context_uuid        = 3; // binary representation of the track context uuid (16 bytes), undefined if track_id is -1 or -2
+}
+
+enum BufferState {
+    BUFFER_STATE_UNKNOWN        = 0;
+    BUFFER_STATE_BUFFERING      = 1; // corresponds to isBuffering === true
+    BUFFER_STATE_OK             = 2; // corresponds to isBuffering === false
+    BUFFER_STATE_ERROR          = 3; // a PlaybackErrorMessage is sent when this state is reached
+    BUFFER_STATE_UNDERRUN       = 4; // corresponds to isBuffering === true + playback interruption
+}
+
+enum PlayingState {
+    PLAYING_STATE_UNKNOWN       = 0;
+    PLAYING_STATE_STOPPED       = 1;
+    PLAYING_STATE_PLAYING       = 2;
+    PLAYING_STATE_PAUSED        = 3;
+}
+
+enum LoopMode {
+    LOOP_MODE_UNKNOWN           = 0;
+    LOOP_MODE_OFF               = 1;
+    LOOP_MODE_REPEAT_ONE        = 2;
+    LOOP_MODE_REPEAT_ALL        = 3;
+}
+
+enum AudioQuality {
+    AUDIO_QUALITY_UNKNOWN       = 0;
+    AUDIO_QUALITY_MP3           = 1;  // MP3 320 kbps
+    AUDIO_QUALITY_CD            = 2;  // 16 bits - 44100  kHz
+    AUDIO_QUALITY_HIRES_LEVEL1  = 3;  // up to 24 bits - 96  kHz
+    AUDIO_QUALITY_HIRES_LEVEL2  = 4;  // up to 24 bits - 192 kHz
+    AUDIO_QUALITY_HIRES_LEVEL3  = 5;  // up to 24 bits - 384 kHz
+}
+
+enum DeviceType {
+    DEVICE_TYPE_UNKNOWN         = 0;
+    DEVICE_TYPE_SPEAKER         = 1;
+    DEVICE_TYPE_STREAMER        = 2;
+    DEVICE_TYPE_TV              = 3;
+    DEVICE_TYPE_SOUNDBAR        = 4;
+    DEVICE_TYPE_COMPUTER        = 5;
+    DEVICE_TYPE_MOBILE          = 6;
+    DEVICE_TYPE_CAST            = 7;
+    DEVICE_TYPE_HEADPHONES      = 8;
+    DEVICE_TYPE_TABLET          = 9;
+}
+
+enum VolumeRemoteControl {
+    VOLUME_REMOTE_CONTROL_UNKNOWN           = 0;
+    VOLUME_REMOTE_CONTROL_NOT_ALLOWED       = 1;
+    VOLUME_REMOTE_CONTROL_ALLOWED           = 2;
+}
+
+enum NetworkType {
+    NETWORK_TYPE_UNKNOWN                    = 0;
+    NETWORK_TYPE_WIFI                       = 1;
+    NETWORK_TYPE_CELLULAR                   = 2;
+}
