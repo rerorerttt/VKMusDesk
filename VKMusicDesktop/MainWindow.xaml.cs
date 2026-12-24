@@ -4612,9 +4612,6 @@ public partial class MainWindow : Window
             _currentMornyeStreamInfo = stream;
             _currentYandexTrack = null;
             _currentVkTrack = null;
-            _currentMornyeTrack = null;
-            _currentMornyeStreamInfo = null;
-            _vkCurrentPlaybackIsMornye = false;
             _restoredPlaybackSnapshot = null;
             _vkCurrentStreamUrl = localStreamUrl;
             ResetDownloadButton();
@@ -5141,6 +5138,9 @@ public partial class MainWindow : Window
             _vkCurrentTrackDurationSeconds = 0;
             _currentYandexTrack = null;
             _currentVkTrack = null;
+            _currentMornyeTrack = null;
+            _currentMornyeStreamInfo = null;
+            _vkCurrentPlaybackIsMornye = false;
             _restoredPlaybackSnapshot = null;
             if (VkTestDownloadButton is not null) VkTestDownloadButton.IsEnabled = false;
             if (VkTestNowPlaying is not null) VkTestNowPlaying.Text = "Выберите трек";
