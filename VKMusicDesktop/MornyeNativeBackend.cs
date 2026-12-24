@@ -41,10 +41,24 @@ internal sealed class MornyeNativeBackend
         _showVerification = showVerification;
     }
 
-    public Task EnsureInitializedAsync(CancellationToken cancellationToken = default)
+    public async Task EnsureInitializedAsync(CancellationToken cancellationToken = default)
     {
+        Task initialization;
         lock (NativeInitLock)
-            return _initializationTask ??= InitializeCoreAsync(cancellationToken);
+            initialization = _initializationTask ??= InitializeCoreAsync(cancellationToken);
+        try
+        {
+            await initialization;
+        }
+        catch
+        {
+            lock (NativeInitLock)
+            {
+                if (ReferenceEquals(_initializationTask, initialization))
+                    _initializationTask = null;
+            }
+            throw;
+        }
     }
 
     private async Task InitializeCoreAsync(CancellationToken cancellationToken)
