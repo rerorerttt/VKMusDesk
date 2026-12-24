@@ -177,10 +177,10 @@ internal sealed class MornyeNativeBackend
     {
         await EnsureInitializedAsync(cancellationToken);
         string options = JsonSerializer.Serialize(new { filter, limit = Math.Clamp(limit, 1, 50) });
-        string requestId = "qobuz-search-" + Guid.NewGuid().ToString("N");
 
         for (int attempt = 0; attempt < 2; attempt++)
         {
+            string requestId = "qobuz-search-" + Guid.NewGuid().ToString("N");
             string raw;
             try
             {
@@ -284,10 +284,10 @@ internal sealed class MornyeNativeBackend
             ["item_id"] = "mornye-stream-" + Guid.NewGuid().ToString("N"),
             ["network_concurrency_limit"] = 3
         };
-        string requestJson = JsonSerializer.Serialize(request);
-
         for (int attempt = 0; attempt < 2; attempt++)
         {
+            request["item_id"] = "mornye-stream-" + Guid.NewGuid().ToString("N");
+            string requestJson = JsonSerializer.Serialize(request);
             string raw;
             try
             {
