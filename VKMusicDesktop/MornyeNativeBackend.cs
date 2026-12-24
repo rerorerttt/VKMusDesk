@@ -1,4 +1,5 @@
 using Microsoft.Web.WebView2.Wpf;
+using System.Diagnostics;
 using System.IO;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
@@ -44,15 +45,19 @@ internal sealed class MornyeNativeBackend
 
     public async Task EnsureInitializedAsync(CancellationToken cancellationToken = default)
     {
+        var timer = Stopwatch.StartNew();
+        MornyeDiagnostics.Write("INITIALIZATION_REQUESTED", new { already_initialized = _nativeInitialized });
         Task initialization;
         lock (NativeInitLock)
             initialization = _initializationTask ??= InitializeCoreAsync(cancellationToken);
         try
         {
             await initialization;
+            MornyeDiagnostics.Write("INITIALIZATION_READY", new { elapsed_ms = timer.ElapsedMilliseconds, native_initialized = _nativeInitialized });
         }
-        catch
+        catch (Exception ex)
         {
+            MornyeDiagnostics.WriteException("INITIALIZATION_FAILED", ex, new { elapsed_ms = timer.ElapsedMilliseconds });
             lock (NativeInitLock)
             {
                 if (ReferenceEquals(_initializationTask, initialization))
@@ -89,6 +94,7 @@ internal sealed class MornyeNativeBackend
             File.Copy(bundledExtension, installedExtension, overwrite: true);
 
             InitializeNativeRuntime(_supportDirectory, documentsDirectory, temporaryDirectory);
+            MornyeDiagnostics.Write("NATIVE_RUNTIME_INITIALIZED");
 
             string masterKey = LoadOrCreateMasterKey(Path.Combine(root, "master-key.bin"));
             await CallValueAsync("initExtensionSystem", new
@@ -100,6 +106,7 @@ internal sealed class MornyeNativeBackend
             }, cancellationToken);
 
             await CallValueAsync("loadExtensionsFromDir", new { dir_path = _extensionsDirectory }, cancellationToken);
+            MornyeDiagnostics.Write("EXTENSIONS_DIRECTORY_LOADED");
             string installedJson = await CallStringAsync("getInstalledExtensions", null, cancellationToken);
             using JsonDocument installedDocument = JsonDocument.Parse(installedJson);
             JsonElement extension = installedDocument.RootElement.ValueKind == JsonValueKind.Array
@@ -108,6 +115,11 @@ internal sealed class MornyeNativeBackend
                 : default;
             if (extension.ValueKind == JsonValueKind.Undefined)
                 throw new InvalidOperationException("Mornye не загрузил расширение Qobuz. Проверьте пакет qobuz-web.sflx.");
+            MornyeDiagnostics.Write("QOBUZ_EXTENSION_FOUND", new
+            {
+                enabled = !extension.TryGetProperty("enabled", out JsonElement enabledState) ||
+                    enabledState.ValueKind != JsonValueKind.False
+            });
 
             if (extension.TryGetProperty("enabled", out JsonElement enabled) && enabled.ValueKind == JsonValueKind.False)
                 await CallValueAsync("setExtensionEnabled", new { extension_id = ExtensionId, enabled = true }, cancellationToken);
@@ -176,6 +188,8 @@ internal sealed class MornyeNativeBackend
     public async Task<IReadOnlyList<JsonElement>> SearchAsync(
         string query, string filter, int limit, CancellationToken cancellationToken = default)
     {
+        var timer = Stopwatch.StartNew();
+        MornyeDiagnostics.Write("SEARCH_BEGIN", new { filter, limit = Math.Clamp(limit, 1, 50), query_length = query?.Length ?? 0 });
         await EnsureInitializedAsync(cancellationToken);
         string options = JsonSerializer.Serialize(new { filter, limit = Math.Clamp(limit, 1, 50) });
 
@@ -193,8 +207,9 @@ internal sealed class MornyeNativeBackend
                     request_id = requestId
                 }, cancellationToken);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                MornyeDiagnostics.WriteException("SEARCH_NATIVE_CALL_FAILED", ex, new { filter, attempt });
                 if (attempt == 0 && await TryRunVerificationAsync(cancellationToken)) continue;
                 throw;
             }
@@ -207,11 +222,20 @@ internal sealed class MornyeNativeBackend
             }
 
             if (document.RootElement.ValueKind == JsonValueKind.Array)
-                return document.RootElement.EnumerateArray().Select(item => item.Clone()).ToArray();
+            {
+                JsonElement[] result = document.RootElement.EnumerateArray().Select(item => item.Clone()).ToArray();
+                MornyeDiagnostics.Write("SEARCH_COMPLETED", new { filter, result_count = result.Length, elapsed_ms = timer.ElapsedMilliseconds, attempt });
+                return result;
+            }
             if (document.RootElement.ValueKind == JsonValueKind.Object &&
                 document.RootElement.TryGetProperty("items", out JsonElement items) &&
                 items.ValueKind == JsonValueKind.Array)
-                return items.EnumerateArray().Select(item => item.Clone()).ToArray();
+            {
+                JsonElement[] result = items.EnumerateArray().Select(item => item.Clone()).ToArray();
+                MornyeDiagnostics.Write("SEARCH_COMPLETED", new { filter, result_count = result.Length, elapsed_ms = timer.ElapsedMilliseconds, attempt });
+                return result;
+            }
+            MornyeDiagnostics.Write("SEARCH_COMPLETED_UNEXPECTED_RESPONSE", new { filter, response_kind = document.RootElement.ValueKind.ToString(), elapsed_ms = timer.ElapsedMilliseconds });
             return Array.Empty<JsonElement>();
         }
 
@@ -253,6 +277,8 @@ internal sealed class MornyeNativeBackend
 
     public async Task<StreamInfo> ResolveStreamAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
+        var timer = Stopwatch.StartNew();
+        MornyeDiagnostics.Write("STREAM_RESOLUTION_BEGIN", new { duration_seconds = Math.Max(0, track.Duration) });
         await EnsureInitializedAsync(cancellationToken);
         string trackId = StripQobuzPrefix(track.Id);
         var request = new Dictionary<string, object?>
@@ -324,8 +350,14 @@ internal sealed class MornyeNativeBackend
                     }
                 }
 
-                return new StreamInfo(uri, headers,
-                    ReadInt(root, "bit_depth"), ReadInt(root, "sample_rate"));
+                int bitDepth = ReadInt(root, "bit_depth");
+                int sampleRate = ReadInt(root, "sample_rate");
+                MornyeDiagnostics.Write("STREAM_RESOLUTION_COMPLETED", new
+                {
+                    elapsed_ms = timer.ElapsedMilliseconds, header_count = headers.Count,
+                    bit_depth = bitDepth, sample_rate = sampleRate, stream_only = true
+                });
+                return new StreamInfo(uri, headers, bitDepth, sampleRate);
             }
 
             if (IsVerificationFailure(root) && attempt == 0 &&
@@ -371,12 +403,15 @@ internal sealed class MornyeNativeBackend
                 (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
                 return DateTime.UtcNow - _lastVerificationCompletedUtc < TimeSpan.FromMinutes(2);
 
+            MornyeDiagnostics.Write("VERIFICATION_WINDOW_OPENED");
             bool completed = await _showVerification(uri.ToString());
             if (completed) _lastVerificationCompletedUtc = DateTime.UtcNow;
+            MornyeDiagnostics.Write("VERIFICATION_WINDOW_CLOSED", new { completed });
             return completed;
         }
-        catch
+        catch (Exception ex)
         {
+            MornyeDiagnostics.WriteException("VERIFICATION_FAILED", ex);
             return DateTime.UtcNow - _lastVerificationCompletedUtc < TimeSpan.FromMinutes(2);
         }
         finally
