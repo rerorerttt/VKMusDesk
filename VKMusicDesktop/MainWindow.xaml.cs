@@ -4570,11 +4570,10 @@ public partial class MainWindow : Window
 
         string mediaId = "qobuz-web_" + MornyeNativeBackend.StripQobuzPrefix(track.Id);
         long generation = ++_vkPendingTrackGeneration;
-        _vkPendingTrackId = mediaId;
         _vkPendingTrackCompletion?.TrySetCanceled();
-
-        if (_currentMornyeTrack is not null)
-            await _mornyeStreamRelay.CloseAsync("qobuz-web_" + _currentMornyeTrack.Id);
+        StopVkTestPlayback(clearTrack: true);
+        _vkPendingTrackId = mediaId;
+        _activePlaybackProvider = "mornye";
 
         try
         {
@@ -4606,8 +4605,11 @@ public partial class MainWindow : Window
                 mornyeMusic: true,
                 mornyeSourceCodec: "FLAC");
 
-            if (generation != _vkPendingTrackGeneration) return;
-            _activePlaybackProvider = "mornye";
+            if (generation != _vkPendingTrackGeneration)
+            {
+                await _mornyeStreamRelay.CloseAsync(mediaId);
+                return;
+            }
             _currentMornyeTrack = track with { StreamUrl = "" };
             _currentMornyeStreamInfo = stream;
             _currentYandexTrack = null;
@@ -4640,8 +4642,7 @@ public partial class MainWindow : Window
             await _mornyeStreamRelay.CloseAsync(mediaId);
             if (generation == _vkPendingTrackGeneration)
             {
-                _currentMornyeStreamInfo = null;
-                _vkCurrentStreamUrl = "";
+                StopVkTestPlayback(clearTrack: true);
                 StatusText.Text = "Qobuz: " + ex.Message;
                 VkTestLog("MORNYE_QOBUZ_PLAYBACK_FAILED");
             }
