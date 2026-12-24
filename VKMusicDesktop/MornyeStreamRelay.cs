@@ -58,6 +58,7 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
         _sessions[token] = new StreamSession(mediaId, streamUrl, headerCopy, hostSet);
         _mediaTokens[mediaId] = token;
         cancellationToken.ThrowIfCancellationRequested();
+        MornyeDiagnostics.Write("RELAY_SESSION_OPENED", new { port = _port, provider_header_count = headerCopy.Count, allowed_host_count = hostSet.Count });
         return $"http://127.0.0.1:{_port}/stream/{token}/audio.flac";
     }
 
@@ -157,15 +158,25 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
                     return;
                 }
 
+                bool hasRange = requestHeaders.ContainsKey("Range");
+                MornyeDiagnostics.Write("RELAY_CLIENT_REQUEST", new { method = requestParts[0], has_range = hasRange });
                 using HttpResponseMessage response = await SendUpstreamAsync(
                     session, requestParts[0], requestHeaders, cancellationToken);
+                MornyeDiagnostics.Write("RELAY_UPSTREAM_RESPONSE", new
+                {
+                    status_code = (int)response.StatusCode,
+                    has_content_length = response.Content.Headers.ContentLength.HasValue,
+                    has_content_range = response.Content.Headers.ContentRange is not null,
+                    has_accept_ranges = response.Headers.AcceptRanges.Any()
+                });
                 await WriteResponseAsync(stream, response, requestParts[0] == "HEAD", cancellationToken);
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
             catch (SocketException) { }
-            catch (Exception)
+            catch (Exception ex)
             {
+                MornyeDiagnostics.WriteException("RELAY_CLIENT_FAILED", ex);
                 try { await WriteErrorAsync(stream, 502, "Bad Gateway", CancellationToken.None); }
                 catch { }
             }
@@ -212,6 +223,11 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
             headerTimeout.CancelAfter(TimeSpan.FromSeconds(15));
             HttpResponseMessage response = await Http.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token);
+            MornyeDiagnostics.Write("RELAY_HTTP_RESPONSE", new
+            {
+                status_code = (int)response.StatusCode,
+                redirect = (int)response.StatusCode is 301 or 302 or 303 or 307 or 308
+            });
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
             {
                 Uri? location = response.Headers.Location;
