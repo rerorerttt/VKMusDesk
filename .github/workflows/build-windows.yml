@@ -86,6 +86,32 @@ jobs:
       - name: Build
         run: dotnet build VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --no-restore
 
+      - name: Verify Mornye native DLL is copied to local build output
+        shell: pwsh
+        run: |
+          $dll = "VKMusicDesktop/bin/Release/net8.0-windows10.0.17763.0/win-x64/mornye_desktop.dll"
+          if (!(Test-Path $dll)) { throw "Mornye DLL was not copied to the application output directory: $dll" }
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class MornyeBuildOutputSmokeTest {
+              [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+              public static extern IntPtr LoadLibrary(string fileName);
+              [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true, SetLastError = true)]
+              public static extern IntPtr GetProcAddress(IntPtr module, string name);
+          }
+          "@
+          $handle = [MornyeBuildOutputSmokeTest]::LoadLibrary((Resolve-Path $dll).Path)
+          if ($handle -eq [IntPtr]::Zero) {
+            throw "Mornye DLL in local build output cannot load. Win32 error: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+          }
+          foreach ($symbol in @("mornye_init", "mornye_call", "mornye_free", "mornye_cancel")) {
+            if ([MornyeBuildOutputSmokeTest]::GetProcAddress($handle, $symbol) -eq [IntPtr]::Zero) {
+              throw "Mornye DLL in local build output is missing export: $symbol"
+            }
+          }
+          Write-Host "Mornye DLL is present at the application root and loads successfully."
+
       - name: Smoke test VU meter assets and stereo rendering
         run: dotnet run --project tools/VuMeterSmokeTest/VuMeterSmokeTest.csproj -c Release -- VKMusicDesktop/bin/Release/net8.0-windows10.0.17763.0/win-x64/VKMusicDesktop.dll
 
