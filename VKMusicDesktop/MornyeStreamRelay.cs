@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -191,7 +192,7 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
                 request.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
 
-            foreach (string headerName in new[] { "Range", "If-Range", "Accept" })
+            foreach (string headerName in new[] { "Range", "If-Range" })
             {
                 if (clientHeaders.TryGetValue(headerName, out string? value) &&
                     !string.IsNullOrWhiteSpace(value))
@@ -203,8 +204,10 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
             request.Headers.Remove("Accept-Encoding");
             request.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
 
+            using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            headerTimeout.CancelAfter(TimeSpan.FromSeconds(15));
             HttpResponseMessage response = await Http.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                request, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token);
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
             {
                 Uri? location = response.Headers.Location;
@@ -231,16 +234,14 @@ internal sealed class MornyeStreamRelay : IAsyncDisposable
         string reason = string.IsNullOrWhiteSpace(response.ReasonPhrase) ? "OK" : response.ReasonPhrase;
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var header in response.Headers)
+        foreach (string name in new[] { "Content-Type", "Content-Range", "Accept-Ranges", "Content-Encoding", "Last-Modified", "ETag" })
         {
-            if (IsHopByHopHeader(header.Key)) continue;
-            headers[header.Key] = string.Join(", ", header.Value);
+            if (response.Content.Headers.TryGetValues(name, out IEnumerable<string>? values) ||
+                response.Headers.TryGetValues(name, out values))
+                headers[name] = string.Join(", ", values);
         }
-        foreach (var header in response.Content.Headers)
-        {
-            if (IsHopByHopHeader(header.Key)) continue;
-            headers[header.Key] = string.Join(", ", header.Value);
-        }
+        if (response.Content.Headers.ContentLength is long contentLength)
+            headers["Content-Length"] = contentLength.ToString(CultureInfo.InvariantCulture);
 
         headers["Connection"] = "close";
         headers["Cache-Control"] = "no-store";
