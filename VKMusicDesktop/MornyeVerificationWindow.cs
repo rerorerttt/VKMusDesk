@@ -65,7 +65,6 @@ internal sealed class MornyeVerificationWindow : Window
         header.Children.Add(close);
         root.Children.Add(header);
 
-        _browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(17, 17, 17);
         Grid.SetRow(_browser, 1);
         root.Children.Add(_browser);
         Content = root;
