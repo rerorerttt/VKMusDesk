@@ -10,6 +10,7 @@ on:
       - "VKMusicDesktop/**"
       - "Spek Проверка Музыки/**"
       - "tools/VuMeterSmokeTest/**"
+      - "tools/BuildOptimizedQobuzExtension.py"
       - ".github/workflows/build-windows.yml"
 
 permissions:
@@ -28,6 +29,13 @@ jobs:
           repository: rerorerttt/Player
           ref: 333c09c606cef8c0d1d2906545f9dccc4f620dfd
           path: _mornye_source
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Build optimized Qobuz extension package
+        run: python tools/BuildOptimizedQobuzExtension.py _mornye_source/Mornye-Extension-main/Mornye-Extension-main
 
       - name: Activate pinned Rust toolchain
         working-directory: _mornye_source/Mornye-main/rust_backend
@@ -203,11 +211,12 @@ jobs:
           git fetch origin "$env:GITHUB_REF_NAME"
           git reset --mixed "origin/$env:GITHUB_REF_NAME"
           git add -f VKMusicDesktop/Native/mornye_desktop.dll
+          git add -f VKMusicDesktop/Assets/Mornye/qobuz-web.sflx
           if (git diff --cached --quiet) {
             Write-Host "Mornye native backend is already up to date."
             exit 0
           }
-          git commit -m "Bundle Mornye native backend [skip ci]"
+          git commit -m "Bundle optimized Qobuz extension and Mornye runtime [skip ci]"
           git push origin "HEAD:$env:GITHUB_REF_NAME"
 
       - uses: actions/upload-artifact@v4
