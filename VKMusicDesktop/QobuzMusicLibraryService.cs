@@ -167,7 +167,7 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
 
     private void PrewarmTrackStreams(IEnumerable<VkMusicTrack> tracks)
     {
-        VkMusicTrack[] candidates = tracks.Take(2).ToArray();
+        VkMusicTrack[] candidates = tracks.Take(1).ToArray();
         if (candidates.Length == 0) return;
         MornyeDiagnostics.Write("STREAM_PREWARM_QUEUED", new { count = candidates.Length });
         foreach (VkMusicTrack track in candidates)
