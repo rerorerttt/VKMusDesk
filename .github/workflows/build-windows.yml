@@ -17,9 +17,46 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+
+      - name: Checkout pinned Mornye runtime
+        uses: actions/checkout@v4
+        with:
+          repository: rerorerttt/Player
+          ref: 333c09c606cef8c0d1d2906545f9dccc4f620dfd
+          path: _mornye_source
+
+      - name: Activate pinned Rust toolchain
+        working-directory: _mornye_source/Mornye-main/rust_backend
+        shell: pwsh
+        run: |
+          rustup show
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "Rust Windows target setup failed." }
+
+      - name: Cache Mornye Cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\\.cargo\\registry\\index
+            ~\\.cargo\\registry\\cache
+            ~\\.cargo\\git\\db
+            _mornye_source/Mornye-main/rust_backend/target
+          key: cargo-${{ runner.os }}-x64-mornye-${{ hashFiles('_mornye_source/Mornye-main/rust_backend/rust-toolchain.toml') }}-${{ hashFiles('_mornye_source/Mornye-main/rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-x64-mornye-
+
+      - name: Test Mornye extension runtime
+        working-directory: _mornye_source/Mornye-main/rust_backend
+        shell: pwsh
+        run: cargo test -p mornye-extensions -p mornye-core --target x86_64-pc-windows-msvc
+
+      - name: Build Mornye native backend
+        working-directory: _mornye_source/Mornye-main
+        shell: pwsh
+        run: ./scripts/build_rust_backend_windows.ps1 -Target x86_64-pc-windows-msvc
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -48,7 +85,14 @@ jobs:
       - name: Publish self-contained folder
         run: dotnet publish VKMusicDesktop/VKMusicDesktop.csproj -c Release -r win-x64 --self-contained true --no-restore -p:UseAppHost=true -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -p:CopyLocalLockFileAssemblies=true -o publish
 
-      - name: Verify managed runtime and native media engine
+      - name: Copy Mornye native backend
+        shell: pwsh
+        run: |
+          $native = "_mornye_source/Mornye-main/rust_backend/target/desktop/windows/x64/mornye_desktop.dll"
+          if (!(Test-Path $native)) { throw "Mornye native backend was not built: $native" }
+          Copy-Item -Force $native "publish/mornye_desktop.dll"
+
+      - name: Verify managed runtime, media engine and Mornye Qobuz assets
         shell: pwsh
         run: |
           $required = @(
@@ -59,7 +103,9 @@ jobs:
             "publish/hostfxr.dll",
             "publish/libvlc/win-x64/libvlc.dll",
             "publish/libvlc/win-x64/libvlccore.dll",
-            "publish/Spek/spek.exe"
+            "publish/Spek/spek.exe",
+            "publish/mornye_desktop.dll",
+            "publish/Mornye/extensions/qobuz-web.sflx"
           )
           foreach ($path in $required) {
             if (!(Test-Path $path)) { throw "Published dependency is missing: $path" }
