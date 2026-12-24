@@ -275,6 +275,32 @@ internal sealed class MornyeNativeBackend
         throw new InvalidOperationException("Qobuz не завершил проверку сессии.");
     }
 
+    private static string SelectPreferredQobuzQuality(string qualityLabel)
+    {
+        // Qobuz search metadata already reports the maximum available audio
+        // quality (for example 16bit/44.1kHz or 24bit/192kHz). Request that
+        // tier directly instead of making the resolver probe unavailable
+        // higher tiers one by one. Unknown labels still start at the maximum.
+        string label = qualityLabel ?? "";
+        if (label.Contains("16bit", StringComparison.OrdinalIgnoreCase))
+            return "LOSSLESS";
+
+        if (label.Contains("24bit", StringComparison.OrdinalIgnoreCase))
+        {
+            int slash = label.IndexOf('/');
+            if (slash >= 0)
+            {
+                string rateText = new(label[(slash + 1)..].TakeWhile(char.IsDigit).ToArray());
+                if (double.TryParse(rateText, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out double rateKHz) && rateKHz > 96)
+                    return "HI_RES_LOSSLESS";
+            }
+            return "HI_RES";
+        }
+
+        return "HI_RES_LOSSLESS";
+    }
+
     public async Task<StreamInfo> ResolveStreamAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         var timer = Stopwatch.StartNew();
@@ -294,7 +320,7 @@ internal sealed class MornyeNativeBackend
             ["cover_url"] = track.CoverUrl,
             ["output_dir"] = "",
             ["filename_format"] = "{artist} - {title}",
-            ["quality"] = "HI_RES_LOSSLESS",
+            ["quality"] = SelectPreferredQobuzQuality(track.Codec),
             ["embed_metadata"] = false,
             ["embed_lyrics"] = false,
             ["track_number"] = 0,
