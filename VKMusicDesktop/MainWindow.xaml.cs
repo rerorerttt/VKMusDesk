@@ -2479,6 +2479,7 @@ public partial class MainWindow : Window
         };
         ContentHost.Children.Add(_mornyeMusicWorkspace);
         Panel.SetZIndex(_mornyeMusicWorkspace, 12);
+        _mornyeMusicWorkspace.AttachVuMeterHost(VuMeterHost);
         _mornyeMusicWorkspace.CoverFullScreenChanged += enabled =>
         {
             if (enabled) SetYouTubeFullscreen(true);
