@@ -304,12 +304,12 @@ internal sealed class MornyeNativeBackend
     public async Task<StreamInfo> ResolveStreamAsync(VkMusicTrack track, CancellationToken cancellationToken = default)
     {
         var timer = Stopwatch.StartNew();
-        string preferredQuality = SelectPreferredQobuzQuality(track.Codec);
+        string preferredQuality = SelectPreferredQobuzQuality(track.StreamCodec);
         MornyeDiagnostics.Write("STREAM_RESOLUTION_BEGIN", new
         {
             duration_seconds = Math.Max(0, track.Duration),
             requested_quality = preferredQuality,
-            catalog_quality = track.Codec
+            catalog_quality = track.StreamCodec
         });
         await EnsureInitializedAsync(cancellationToken);
         string trackId = StripQobuzPrefix(track.Id);
