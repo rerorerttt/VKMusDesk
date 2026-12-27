@@ -128,7 +128,7 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
             var candidate = new CachedStream(
                 DateTimeOffset.UtcNow,
                 new Lazy<Task<MornyeNativeBackend.StreamInfo>>(
-                    () => ResolveStreamCoreAsync(track),
+                    () => ResolveStreamCoreAsync(track, cancellationToken),
                     LazyThreadSafetyMode.ExecutionAndPublication));
             CachedStream selected = _streamCache.GetOrAdd(key, candidate);
             if (ReferenceEquals(selected, candidate))
@@ -157,12 +157,13 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         }
     }
 
-    private async Task<MornyeNativeBackend.StreamInfo> ResolveStreamCoreAsync(VkMusicTrack track)
+    private async Task<MornyeNativeBackend.StreamInfo> ResolveStreamCoreAsync(
+        VkMusicTrack track, CancellationToken cancellationToken)
     {
-        await _playbackResolutionGate.WaitAsync();
+        await _playbackResolutionGate.WaitAsync(cancellationToken);
         try
         {
-            return await _backend.ResolveStreamAsync(track, CancellationToken.None);
+            return await _backend.ResolveStreamAsync(track, cancellationToken);
         }
         finally
         {
