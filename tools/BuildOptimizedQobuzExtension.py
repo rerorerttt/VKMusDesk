@@ -288,6 +288,33 @@ downloads_code = downloads_code.replace(response_old, response_new, 1)
 rust_downloads_path.write_text(downloads_code, encoding="utf-8", newline="\n")
 
 
+
+# Bound stalled connection establishment in Mornye's shared HTTP pool.
+# Qobuz playback can otherwise spend the full 10 seconds on a dead/stalled
+# connection before the extension gets a chance to retry the request.
+pool_path = (
+    extension_root.parents[1]
+    / "Mornye-main"
+    / "rust_backend"
+    / "crates"
+    / "network"
+    / "src"
+    / "client"
+    / "pool.rs"
+)
+pool_code = pool_path.read_text(encoding="utf-8")
+pool_old_wrapper = "tokio::time::timeout(Duration::from_secs(10), future)"
+pool_new_wrapper = "tokio::time::timeout(Duration::from_secs(3), future)"
+if pool_code.count(pool_old_wrapper) != 1:
+    raise SystemExit("Expected exactly one Mornye connector wrapper timeout")
+pool_code = pool_code.replace(pool_old_wrapper, pool_new_wrapper, 1)
+pool_old_connect = "http.set_connect_timeout(Some(Duration::from_secs(10)));"
+pool_new_connect = "http.set_connect_timeout(Some(Duration::from_secs(3)));"
+if pool_code.count(pool_old_connect) != 1:
+    raise SystemExit("Expected exactly one Mornye HTTP connect timeout")
+pool_code = pool_code.replace(pool_old_connect, pool_new_connect, 1)
+pool_path.write_text(pool_code, encoding="utf-8", newline="\\n")
+
 # Use Mornye's own deterministic packager so the manifest, shared helpers and
 # archive layout remain compatible with the runtime.
 build_script = extension_root / "scripts" / "build_packages.py"
