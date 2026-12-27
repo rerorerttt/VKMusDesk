@@ -36,7 +36,8 @@ replacements = [
     (
         """      if (!ticketID) ticketID = signedTicket("qbz", "track", trackURL);
       var response = session.signedFetch(""",
-        """      var ticketStartedAt = Date.now();
+        """      var resolveStartedAt = 0;
+      var ticketStartedAt = Date.now();
       if (!ticketID) {
         ticketID = signedTicket("qbz", "track", trackURL);
         log.info("[QobuzWeb] STREAM_TIMING ticket_ms=" + Math.max(0, Date.now() - ticketStartedAt));
