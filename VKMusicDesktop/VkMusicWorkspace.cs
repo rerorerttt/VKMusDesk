@@ -789,6 +789,13 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
                     MornyeDiagnostics.Write("UI_SEARCH_CATEGORY_RESULT", new { category = category.ToString(), track_count = data.Tracks.Count, album_count = data.Playlists.Count });
                 if (token.IsCancellationRequested || generation != _searchPreviewGeneration ||
                     !_searchPreviewHosts.TryGetValue(category, out StackPanel? host)) return;
+
+                // Search-result track cards are their own visible page and do
+                // not pass through ShowTracks. Warm their stream URLs here so
+                // clicking a compact preview does not start a cold resolution.
+                if (data.Tracks.Count > 0)
+                    StartPageStreamPrefetch(data.Tracks.Take(6), replacePage: true);
+
                 host.Children.Clear();
                 if (data.Playlists.Count == 0 && data.Tracks.Count == 0)
                 {
