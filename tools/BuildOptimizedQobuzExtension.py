@@ -70,7 +70,8 @@ replacements = [
         log.info("[QobuzWeb] STREAM_TIMING resolve_failed_ms=" + Math.max(0, Date.now() - resolveStartedAt));
       }
       if (isVerificationRequiredError(e)) throw e;
-      lastError = e;"""
+      lastError = e;
+      var message = String(e && e.message ? e.message : e).toLowerCase();"""
     ),
     (
         "        var info = resolveDownloadInfo(trackID, quality, rejectedDownloadCandidates, strictHiRes);",
