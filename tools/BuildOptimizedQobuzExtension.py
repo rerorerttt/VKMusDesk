@@ -80,7 +80,7 @@ replacements = [
         log.info("[QobuzWeb] STREAM_TIMING total_ms=" + Math.max(0, Date.now() - streamResolveStartedAt));"""
     ),
     (
-        "      finalPath = downloadResult.path || actualOutputPath;\\n      qualityInfo = readDownloadedAudioQuality(finalPath);",
+        "      finalPath = downloadResult.path || actualOutputPath;\n      qualityInfo = readDownloadedAudioQuality(finalPath);",
         """      finalPath = downloadResult.path || actualOutputPath;
       // Stream-only playback must return the resolved URI without probing the remote audio.
       // Duration validation is deferred until after playback has started.
