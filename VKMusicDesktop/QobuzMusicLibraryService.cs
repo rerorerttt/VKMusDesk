@@ -8,6 +8,7 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
     private readonly MornyeNativeBackend _backend;
     private sealed record CachedStream(
         DateTimeOffset CreatedUtc,
+        CancellationToken ResolutionToken,
         Lazy<Task<MornyeNativeBackend.StreamInfo>> Stream);
     private readonly ConcurrentDictionary<string, CachedStream> _streamCache = new(StringComparer.Ordinal);
     private static readonly TimeSpan StreamCacheLifetime = TimeSpan.FromMinutes(3);
@@ -117,7 +118,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         {
             if (_streamCache.TryGetValue(key, out CachedStream? existing))
             {
-                if (DateTimeOffset.UtcNow - existing.CreatedUtc <= StreamCacheLifetime)
+                if (!existing.ResolutionToken.IsCancellationRequested &&
+                    DateTimeOffset.UtcNow - existing.CreatedUtc <= StreamCacheLifetime)
                 {
                     MornyeDiagnostics.Write("STREAM_CACHE_HIT");
                     return AwaitCachedStreamAsync(key, existing, cancellationToken);
@@ -127,13 +129,15 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
 
             var candidate = new CachedStream(
                 DateTimeOffset.UtcNow,
+                cancellationToken,
                 new Lazy<Task<MornyeNativeBackend.StreamInfo>>(
                     () => ResolveStreamCoreAsync(track, cancellationToken),
                     LazyThreadSafetyMode.ExecutionAndPublication));
             CachedStream selected = _streamCache.GetOrAdd(key, candidate);
             if (ReferenceEquals(selected, candidate))
                 MornyeDiagnostics.Write("STREAM_CACHE_MISS_RESOLUTION_STARTED");
-            if (DateTimeOffset.UtcNow - selected.CreatedUtc > StreamCacheLifetime)
+            if (selected.ResolutionToken.IsCancellationRequested ||
+                DateTimeOffset.UtcNow - selected.CreatedUtc > StreamCacheLifetime)
             {
                 _streamCache.TryRemove(key, out _);
                 continue;
