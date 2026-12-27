@@ -25,6 +25,18 @@ replacements = [
           throw e;
         }"""
     ),
+    (
+        """function isStrictHiRes(quality, options) {
+  return !!options && options.allowFallback === false && normalizeQualityCode(quality) !== "6";
+}""",
+        """function isStrictHiRes(quality, options) {
+  return !!options && (options.allowFallback === false || options.streamOnly === true) && normalizeQualityCode(quality) !== "6";
+}"""
+    ),
+    (
+        "    var lyricsLRC = tryFetchLyricsLRC(formattedTrack);",
+        """    var lyricsLRC = options && options.streamOnly === true ? "" : tryFetchLyricsLRC(formattedTrack);"""
+    ),
 ]
 for old, new in replacements:
     count = code.count(old)
@@ -32,7 +44,39 @@ for old, new in replacements:
         raise SystemExit(f"Expected exactly one occurrence of patch target, found {count}: {old[:80]!r}")
     code = code.replace(old, new, 1)
 
-index_path.write_text(code, encoding="utf-8", newline="\n")
+index_path.write_text(code, encoding="utf-8", newline="\\n")
+
+# Streaming already supplies all required track fields and must not wait for
+# the planner's optional metadata-provider enrichment request.
+rust_downloads_path = (
+    extension_root.parents[1]
+    / "Mornye-main"
+    / "rust_backend"
+    / "crates"
+    / "extensions"
+    / "src"
+    / "backend"
+    / "downloads.rs"
+)
+if not rust_downloads_path.is_file():
+    raise SystemExit(f"Pinned Mornye download planner not found: {rust_downloads_path}")
+rust_code = rust_downloads_path.read_text(encoding="utf-8")
+rust_old = """        if prepared != Some(true) {
+            self.enrich_download_source(&mut request, lease.clone())?;
+        }"""
+rust_new = """        // Stream-only playback already carries the selected track identity and
+        // does not need optional catalog metadata enrichment before URL resolution.
+        if prepared != Some(true) && !request.stream_only {
+            self.enrich_download_source(&mut request, lease.clone())?;
+        }"""
+rust_count = rust_code.count(rust_old)
+if rust_count != 1:
+    raise SystemExit(f"Expected exactly one stream enrichment patch target, found {rust_count}")
+rust_downloads_path.write_text(
+    rust_code.replace(rust_old, rust_new, 1),
+    encoding="utf-8",
+    newline="\\n",
+)
 
 # Use Mornye's own deterministic packager so the manifest, shared helpers and
 # archive layout remain compatible with the runtime.
