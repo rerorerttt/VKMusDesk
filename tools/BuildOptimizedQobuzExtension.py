@@ -44,7 +44,7 @@ for old, new in replacements:
         raise SystemExit(f"Expected exactly one occurrence of patch target, found {count}: {old[:80]!r}")
     code = code.replace(old, new, 1)
 
-index_path.write_text(code, encoding="utf-8", newline="\\n")
+index_path.write_text(code, encoding="utf-8", newline="\n")
 
 # Streaming already supplies all required track fields and must not wait for
 # the planner's optional metadata-provider enrichment request.
@@ -75,7 +75,7 @@ if rust_count != 1:
 rust_downloads_path.write_text(
     rust_code.replace(rust_old, rust_new, 1),
     encoding="utf-8",
-    newline="\\n",
+    newline="\n",
 )
 
 # Use Mornye's own deterministic packager so the manifest, shared helpers and
