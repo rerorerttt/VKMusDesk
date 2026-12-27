@@ -124,7 +124,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
                     MornyeDiagnostics.Write("STREAM_CACHE_HIT");
                     return AwaitCachedStreamAsync(key, existing, cancellationToken);
                 }
-                _streamCache.TryRemove(key, out _);
+                if (_streamCache.TryGetValue(key, out CachedStream? current) && ReferenceEquals(current, existing))
+                    _streamCache.TryRemove(key, out _);
             }
 
             var candidate = new CachedStream(
@@ -139,7 +140,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
             if (selected.ResolutionToken.IsCancellationRequested ||
                 DateTimeOffset.UtcNow - selected.CreatedUtc > StreamCacheLifetime)
             {
-                _streamCache.TryRemove(key, out _);
+                if (_streamCache.TryGetValue(key, out CachedStream? current) && ReferenceEquals(current, selected))
+                    _streamCache.TryRemove(key, out _);
                 continue;
             }
             return AwaitCachedStreamAsync(key, selected, cancellationToken);
