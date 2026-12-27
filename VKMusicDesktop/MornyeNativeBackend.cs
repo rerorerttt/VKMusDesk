@@ -336,7 +336,7 @@ internal sealed class MornyeNativeBackend
             ["source"] = ExtensionId,
             ["qobuz_id"] = trackId,
             ["use_extensions"] = true,
-            ["use_fallback"] = true,
+            ["use_fallback"] = false,
             ["stream_only"] = true,
             ["storage_mode"] = "app",
             ["output_ext"] = ".flac",
