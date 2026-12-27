@@ -285,7 +285,7 @@ response_new = '''                    if request.stream_only {
 if downloads_code.count(response_old) != 1:
     raise SystemExit("Expected one planner response timing target")
 downloads_code = downloads_code.replace(response_old, response_new, 1)
-rust_downloads_path.write_text(downloads_code, encoding="utf-8", newline="\\n")
+rust_downloads_path.write_text(downloads_code, encoding="utf-8", newline="\n")
 
 
 # Use Mornye's own deterministic packager so the manifest, shared helpers and
