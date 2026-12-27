@@ -4722,6 +4722,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RetireMornyePrefetchForCurrentTrack(string currentTrackId)
+    {
+        if (string.IsNullOrEmpty(currentTrackId) ||
+            !string.Equals(_mornyePrefetchedTrackId, currentTrackId, StringComparison.Ordinal))
+            return;
+
+        // The resolver has completed before this track can begin playback.
+        // Dispose the token source without cancelling it so the cached URL
+        // remains eligible for the normal Play request.
+        CancellationTokenSource? completed = _mornyeNextStreamPrefetchCts;
+        _mornyeNextStreamPrefetchCts = null;
+        _mornyePrefetchedTrackId = "";
+        completed?.Dispose();
+    }
+
     private void BeginMornyeNextTrackPrefetch(long generation)
     {
         if (generation != _vkCurrentPlaybackGeneration ||
@@ -4737,6 +4752,9 @@ public partial class MainWindow : Window
         VkMusicTrack? nextTrack = _mornyeMusicWorkspace.GetNextTrackForPrefetch();
         if (nextTrack is null) return;
 
+        string currentTrackId = MornyeNativeBackend.StripQobuzPrefix(_currentMornyeTrack?.Id ?? "");
+        RetireMornyePrefetchForCurrentTrack(currentTrackId);
+
         string nextTrackId = MornyeNativeBackend.StripQobuzPrefix(nextTrack.Id);
         if (nextTrackId.Length == 0 ||
             string.Equals(nextTrackId, MornyeNativeBackend.StripQobuzPrefix(_currentMornyeTrack?.Id ?? ""), StringComparison.Ordinal))
@@ -4751,11 +4769,11 @@ public partial class MainWindow : Window
         _mornyeNextStreamPrefetchCts = cancellation;
         _mornyePrefetchedTrackId = nextTrackId;
         MornyeDiagnostics.Write("NEXT_STREAM_PREFETCH_STARTED", new { generation });
-        _ = PrefetchMornyeNextTrackAsync(nextTrack, nextTrackId, cancellation);
+        _ = PrefetchMornyeNextTrackAsync(nextTrack, cancellation);
     }
 
     private async Task PrefetchMornyeNextTrackAsync(
-        VkMusicTrack track, string trackId, CancellationTokenSource cancellation)
+        VkMusicTrack track, CancellationTokenSource cancellation)
     {
         try
         {
