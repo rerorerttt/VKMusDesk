@@ -74,9 +74,9 @@ replacements = [
       var message = String(e && e.message ? e.message : e).toLowerCase();"""
     ),
     (
-        "        var info = resolveDownloadInfo(trackID, quality, rejectedDownloadCandidates, strictHiRes);",
+        "        downloadInfo = resolveDownloadInfo(trackID, quality, rejectedDownloadCandidates, strictHiRes);",
         """        var streamResolveStartedAt = Date.now();
-        var info = resolveDownloadInfo(trackID, quality, rejectedDownloadCandidates, strictHiRes);
+        downloadInfo = resolveDownloadInfo(trackID, quality, rejectedDownloadCandidates, strictHiRes);
         log.info("[QobuzWeb] STREAM_TIMING total_ms=" + Math.max(0, Date.now() - streamResolveStartedAt));"""
     ),
     (
