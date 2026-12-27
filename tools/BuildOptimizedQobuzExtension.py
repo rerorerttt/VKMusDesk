@@ -80,26 +80,6 @@ replacements = [
         log.info("[QobuzWeb] STREAM_TIMING total_ms=" + Math.max(0, Date.now() - streamResolveStartedAt));"""
     ),
     (
-        """function downloadDirectFile(downloadURL, outputPath, onProgress, progressStart, progressSpan) {
-  return file.download(downloadURL, outputPath, {
-    headers: {
-      "User-Agent": requestUserAgent(downloadURL)
-    },
-    onProgress: function(written, total) {""",
-        """function downloadDirectFile(downloadURL, outputPath, onProgress, progressStart, progressSpan, streamOnly) {
-  return file.download(downloadURL, outputPath, {
-    headers: {
-      "User-Agent": requestUserAgent(downloadURL)
-    },
-    // Mornye returns the remote stream URL instead of downloading the full track.
-    mornyeStreamOnly: streamOnly === true,
-    onProgress: function(written, total) {"""
-    ),
-    (
-        "var downloadResult = downloadDirectFile(downloadInfo.directURL, actualOutputPath, onProgress, 10, 82);",
-        "var downloadResult = downloadDirectFile(downloadInfo.directURL, actualOutputPath, onProgress, 10, 82, options && options.streamOnly === true);"
-    ),
-    (
         "      finalPath = downloadResult.path || actualOutputPath;\n      qualityInfo = readDownloadedAudioQuality(finalPath);",
         """      finalPath = downloadResult.path || actualOutputPath;
       // Stream-only playback must return the resolved URI without probing the remote audio.
