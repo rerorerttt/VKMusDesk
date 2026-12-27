@@ -12,8 +12,8 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         Lazy<Task<MornyeNativeBackend.StreamInfo>> Stream);
     private readonly ConcurrentDictionary<string, CachedStream> _streamCache = new(StringComparer.Ordinal);
     private static readonly TimeSpan StreamCacheLifetime = TimeSpan.FromMinutes(3);
-    // Resolve only the track explicitly selected by the user. No speculative
-    // background requests are issued for search results or album contents.
+    // Resolve the selected track on Play. The only speculative request is a
+    // single next-queue item, started after actual playback has begun.
     private readonly SemaphoreSlim _playbackResolutionGate = new(1, 1);
 
     public QobuzMusicLibraryService(MornyeNativeBackend backend)
