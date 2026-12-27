@@ -4606,6 +4606,8 @@ public partial class MainWindow : Window
             MornyeDiagnostics.Write("PLAYBACK_REQUESTED", new { duration_seconds = Math.Max(0, track.Duration) });
             // Resolve only after the user selects this track. No background prefetch is used.
             MornyeNativeBackend.StreamInfo stream = await _mornyeMusicLibrary.ResolveStreamAsync(track, resolutionCts.Token);
+            if (ReferenceEquals(_mornyeStreamResolutionCts, resolutionCts))
+                _mornyeStreamResolutionCts = null;
             MornyeDiagnostics.Write("PLAYBACK_STREAM_RESOLVED", new { header_count = stream.Headers.Count, bit_depth = stream.BitDepth, sample_rate = stream.SampleRate });
             if (generation != _vkPendingTrackGeneration) return;
 
