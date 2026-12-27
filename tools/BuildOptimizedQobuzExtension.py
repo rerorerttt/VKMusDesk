@@ -313,7 +313,7 @@ pool_new_connect = "http.set_connect_timeout(Some(Duration::from_secs(3)));"
 if pool_code.count(pool_old_connect) != 1:
     raise SystemExit("Expected exactly one Mornye HTTP connect timeout")
 pool_code = pool_code.replace(pool_old_connect, pool_new_connect, 1)
-pool_path.write_text(pool_code, encoding="utf-8", newline="\\n")
+pool_path.write_text(pool_code, encoding="utf-8", newline="\n")
 
 # Use Mornye's own deterministic packager so the manifest, shared helpers and
 # archive layout remain compatible with the runtime.
