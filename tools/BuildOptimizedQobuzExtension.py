@@ -194,8 +194,9 @@ rust_new = """        // Stream-only playback already carries the selected track
 rust_count = rust_code.count(rust_old)
 if rust_count != 1:
     raise SystemExit(f"Expected exactly one stream enrichment patch target, found {rust_count}")
+rust_code = rust_code.replace(rust_old, rust_new, 1)
 rust_downloads_path.write_text(
-    rust_code.replace(rust_old, rust_new, 1),
+    rust_code,
     encoding="utf-8",
     newline="\n",
 )
