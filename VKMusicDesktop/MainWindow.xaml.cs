@@ -114,6 +114,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _mornyeStreamResolutionCts;
     private CancellationTokenSource? _mornyeNextStreamPrefetchCts;
     private string _mornyePrefetchedTrackId = "";
+    private string _mornyeStartingTrackId = "";
     private long _mornyePrefetchStartedGeneration = -1;
     private VkMusicTrack? _currentYandexTrack;
     private VkMusicTrack? _currentVkTrack;
@@ -4602,6 +4603,7 @@ public partial class MainWindow : Window
 
         string normalizedTrackId = MornyeNativeBackend.StripQobuzPrefix(track.Id);
         CancelMornyeNextStreamPrefetch(normalizedTrackId);
+        _mornyeStartingTrackId = normalizedTrackId;
         string mediaId = "qobuz-web_" + normalizedTrackId;
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackCompletion?.TrySetCanceled();
@@ -4655,6 +4657,7 @@ public partial class MainWindow : Window
             }
             _currentMornyeTrack = track with { StreamUrl = "" };
             _currentMornyeStreamInfo = stream;
+            _mornyeStartingTrackId = "";
             _currentYandexTrack = null;
             _currentVkTrack = null;
             _restoredPlaybackSnapshot = null;
@@ -4687,6 +4690,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            _mornyeStartingTrackId = "";
             MornyeDiagnostics.WriteException("PLAYBACK_FAILED", ex);
             await _mornyeStreamRelay.CloseAsync(mediaId);
             if (generation == _vkPendingTrackGeneration)
@@ -4752,7 +4756,9 @@ public partial class MainWindow : Window
         VkMusicTrack? nextTrack = _mornyeMusicWorkspace.GetNextTrackForPrefetch();
         if (nextTrack is null) return;
 
-        string currentTrackId = MornyeNativeBackend.StripQobuzPrefix(_currentMornyeTrack?.Id ?? "");
+        string currentTrackId = !string.IsNullOrEmpty(_mornyeStartingTrackId)
+            ? _mornyeStartingTrackId
+            : MornyeNativeBackend.StripQobuzPrefix(_currentMornyeTrack?.Id ?? "");
         RetireMornyePrefetchForCurrentTrack(currentTrackId);
 
         string nextTrackId = MornyeNativeBackend.StripQobuzPrefix(nextTrack.Id);
