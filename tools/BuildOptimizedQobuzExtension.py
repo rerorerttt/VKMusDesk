@@ -164,7 +164,6 @@ signed_code = signed_code.replace("                self.wait(\n                 
 signed_code = signed_code.replace("Ok(protocol::response_value(response, self.registry.auth.now()))", "Ok(with_signed_timing(protocol::response_value(response, self.registry.auth.now()), signed_started, refresh_ms, request_ms, wait_ms, request_count, provider_retries, session_retries, request_auth_retry))");
 if "fn with_signed_timing(" not in signed_code:
  signed_code += "\n\nfn with_signed_timing(mut response: Value, started: Instant, refresh_ms: u64, request_ms: u64, wait_ms: u64, request_count: u32, provider_retries: u32, session_retries: u32, auth_retry: bool) -> Value {\n    if let Some(object) = response.as_object_mut() {\n        object.insert(\"_mornye_timing\".into(), json!({\n            \"signed_total_ms\": started.elapsed().as_millis() as u64,\n            \"refresh_ms\": refresh_ms,\n            \"http_request_ms\": request_ms,\n            \"retry_wait_ms\": wait_ms,\n            \"http_request_count\": request_count,\n            \"provider_retries\": provider_retries,\n            \"session_retries\": session_retries,\n            \"auth_retry\": auth_retry\n        }));\n    }\n    response\n}\n";
-}
 if "Ok(protocol::response_value(response, self.registry.auth.now()))" in signed_code:
     raise SystemExit("Signed timing patch missed a response return")
 signed_fetch_path.write_text(signed_code, encoding="utf-8", newline="\n")
