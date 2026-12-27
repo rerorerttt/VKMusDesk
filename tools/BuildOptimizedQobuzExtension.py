@@ -34,6 +34,49 @@ replacements = [
 }"""
     ),
     (
+        """      if (!ticketID) ticketID = signedTicket("qbz", "track", trackURL);
+      var response = session.signedFetch(""",
+        """      var ticketStartedAt = Date.now();
+      if (!ticketID) {
+        ticketID = signedTicket("qbz", "track", trackURL);
+        log.info("[QobuzWeb] STREAM_TIMING ticket_ms=" + Math.max(0, Date.now() - ticketStartedAt));
+      }
+      var resolveStartedAt = Date.now();
+      var response = session.signedFetch("""
+    ),
+    (
+        """      }, {
+        "X-Zarz-Ticket": ticketID
+      });
+      throwIfVerificationRequired(response);""",
+        """      }, {
+        "X-Zarz-Ticket": ticketID
+      });
+      log.info("[QobuzWeb] STREAM_TIMING resolve_ms=" + Math.max(0, Date.now() - resolveStartedAt) +
+        " status=" + Number(response && response.statusCode || 0));
+      throwIfVerificationRequired(response);"""
+    ),
+    (
+        """    } catch (e) {
+      if (isVerificationRequiredError(e)) throw e;
+      lastError = e;""",
+        """    } catch (e) {
+      if (typeof ticketStartedAt === "number" && ticketStartedAt > 0 && !ticketID) {
+        log.info("[QobuzWeb] STREAM_TIMING ticket_failed_ms=" + Math.max(0, Date.now() - ticketStartedAt));
+      }
+      if (typeof resolveStartedAt === "number" && resolveStartedAt > 0) {
+        log.info("[QobuzWeb] STREAM_TIMING resolve_failed_ms=" + Math.max(0, Date.now() - resolveStartedAt));
+      }
+      if (isVerificationRequiredError(e)) throw e;
+      lastError = e;"""
+    ),
+    (
+        "        var info = resolveDownloadInfo(trackID, quality, rejectedDownloadCandidates, strictHiRes);",
+        """        var streamResolveStartedAt = Date.now();
+        var info = resolveDownloadInfo(trackID, quality, rejectedDownloadCandidates, strictHiRes);
+        log.info("[QobuzWeb] STREAM_TIMING total_ms=" + Math.max(0, Date.now() - streamResolveStartedAt));"""
+    ),
+    (
         "    var lyricsLRC = tryFetchLyricsLRC(formattedTrack);",
         """    var lyricsLRC = options && options.streamOnly === true ? "" : tryFetchLyricsLRC(formattedTrack);"""
     ),
