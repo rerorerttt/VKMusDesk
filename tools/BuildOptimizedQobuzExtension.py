@@ -161,11 +161,6 @@ if (!signed_code.includes("fn with_signed_timing(")) {
 if (signed_code.includes("Ok(protocol::response_value(response, self.registry.auth.now()))")) throw new Error("Signed timing patch missed a response return");
 signed_fetch_path.write_text(signed_code, encoding="utf-8", newline="\n")
 
-# Time the download planner's preflight and extension VM call; expose only numeric diagnostics.
-downloads_code = rust_code
-
-index_path.write_text(code, encoding="utf-8", newline="\n")
-
 # Streaming already supplies all required track fields and must not wait for
 # the planner's optional metadata-provider enrichment request.
 rust_downloads_path = (
