@@ -4686,6 +4686,11 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (resolutionCts.IsCancellationRequested)
         {
+            if (generation == _vkPendingTrackGeneration)
+            {
+                _mornyeStartingTrackId = "";
+                CancelMornyeNextStreamPrefetch();
+            }
             await _mornyeStreamRelay.CloseAsync(mediaId);
         }
         catch (Exception ex)
