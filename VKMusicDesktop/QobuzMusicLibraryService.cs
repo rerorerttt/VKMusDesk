@@ -108,6 +108,14 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         VkMusicTrack track, CancellationToken cancellationToken = default) =>
         ResolveStreamCachedAsync(track, cancellationToken);
 
+    public async Task PrefetchStreamAsync(
+        VkMusicTrack track, CancellationToken cancellationToken = default)
+    {
+        // This is invoked only after LibVLC/ASIO confirms that the current
+        // Qobuz track has started. The same cache is consumed by normal Play.
+        await ResolveStreamCachedAsync(track, cancellationToken);
+    }
+
     private Task<MornyeNativeBackend.StreamInfo> ResolveStreamCachedAsync(
         VkMusicTrack track, CancellationToken cancellationToken)
     {
