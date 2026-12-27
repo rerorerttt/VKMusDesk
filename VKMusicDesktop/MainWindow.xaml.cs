@@ -111,6 +111,7 @@ public partial class MainWindow : Window
     private MornyeNativeBackend? _mornyeBackend;
     private MornyeStreamRelay? _mornyeStreamRelay;
     private MornyeNativeBackend.StreamInfo? _currentMornyeStreamInfo;
+    private CancellationTokenSource? _mornyeStreamResolutionCts;
     private VkMusicTrack? _currentYandexTrack;
     private VkMusicTrack? _currentVkTrack;
     private VkMusicTrack? _currentMornyeTrack;
@@ -2473,11 +2474,6 @@ public partial class MainWindow : Window
             (_, _) => Task.CompletedTask,
             _playbackSeekController.Request,
             ApplyVkPlayerVolume,
-            prepareTrackStream: async track =>
-            {
-                await _mornyeMusicLibrary!.ResolveStreamAsync(track);
-                return track;
-            },
             statusChanged: message => StatusText.Text = message,
             autoLoadOnLoaded: false,
             providerName: "Mornye",
@@ -4598,6 +4594,8 @@ public partial class MainWindow : Window
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackCompletion?.TrySetCanceled();
         StopVkTestPlayback(clearTrack: true);
+        var resolutionCts = new CancellationTokenSource();
+        _mornyeStreamResolutionCts = resolutionCts;
         _vkPendingTrackId = mediaId;
         _activePlaybackProvider = "mornye";
         UpdateVkPlayerUi();
@@ -4606,9 +4604,8 @@ public partial class MainWindow : Window
         {
             StatusText.Text = "Подключение к потоку Qobuz…";
             MornyeDiagnostics.Write("PLAYBACK_REQUESTED", new { duration_seconds = Math.Max(0, track.Duration) });
-            // Search results are pre-resolved in the background. A click reuses that
-            // signed stream URL instead of waiting for the extension to resolve it again.
-            MornyeNativeBackend.StreamInfo stream = await _mornyeMusicLibrary.ResolveStreamAsync(track);
+            // Resolve only after the user selects this track. No background prefetch is used.
+            MornyeNativeBackend.StreamInfo stream = await _mornyeMusicLibrary.ResolveStreamAsync(track, resolutionCts.Token);
             MornyeDiagnostics.Write("PLAYBACK_STREAM_RESOLVED", new { header_count = stream.Headers.Count, bit_depth = stream.BitDepth, sample_rate = stream.SampleRate });
             if (generation != _vkPendingTrackGeneration) return;
 
@@ -4670,6 +4667,10 @@ public partial class MainWindow : Window
             LogActivity("MORNYE_QOBUZ_PLAYBACK_STARTED");
             MornyeDiagnostics.Write("PLAYBACK_STARTED");
         }
+        catch (OperationCanceledException) when (resolutionCts.IsCancellationRequested)
+        {
+            await _mornyeStreamRelay.CloseAsync(mediaId);
+        }
         catch (Exception ex)
         {
             MornyeDiagnostics.WriteException("PLAYBACK_FAILED", ex);
@@ -4681,6 +4682,12 @@ public partial class MainWindow : Window
                 VkTestLog("MORNYE_QOBUZ_PLAYBACK_FAILED");
             }
             throw;
+        }
+        finally
+        {
+            if (ReferenceEquals(_mornyeStreamResolutionCts, resolutionCts))
+                _mornyeStreamResolutionCts = null;
+            resolutionCts.Dispose();
         }
     }
 
@@ -5152,6 +5159,8 @@ public partial class MainWindow : Window
     private void StopVkTestPlayback(bool clearTrack = true, bool preserveUiState = false)
     {
         _playbackSeekController?.CancelPending();
+        _mornyeStreamResolutionCts?.Cancel();
+        _mornyeStreamResolutionCts = null;
         // A user stop or a track replacement must not be mistaken for natural end.
         double preservedPosition = preserveUiState ? GetVkPlayerPositionSeconds() : 0;
         _vkAutoAdvanceTriggered = true;
