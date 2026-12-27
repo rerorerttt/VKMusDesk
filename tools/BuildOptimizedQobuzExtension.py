@@ -60,7 +60,8 @@ replacements = [
     (
         """    } catch (e) {
       if (isVerificationRequiredError(e)) throw e;
-      lastError = e;""",
+      lastError = e;
+      var message = String(e && e.message ? e.message : e).toLowerCase();""",
         """    } catch (e) {
       if (typeof ticketStartedAt === "number" && ticketStartedAt > 0 && !ticketID) {
         log.info("[QobuzWeb] STREAM_TIMING ticket_failed_ms=" + Math.max(0, Date.now() - ticketStartedAt));
