@@ -12,9 +12,9 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         Lazy<Task<MornyeNativeBackend.StreamInfo>> Stream);
     private readonly ConcurrentDictionary<string, CachedStream> _streamCache = new(StringComparer.Ordinal);
     private static readonly TimeSpan StreamCacheLifetime = TimeSpan.FromMinutes(3);
-    // Resolve the selected track on Play. The only speculative request is a
-    // single next-queue item, started after actual playback has begun.
-    private readonly SemaphoreSlim _playbackResolutionGate = new(1, 1);
+    // Page prefetch and playback share the same URL cache; keep up to three
+    // independent Qobuz resolutions in flight, matching the extension limit.
+    private readonly SemaphoreSlim _playbackResolutionGate = new(3, 3);
 
     public QobuzMusicLibraryService(MornyeNativeBackend backend)
     {
@@ -111,9 +111,66 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
     public async Task PrefetchStreamAsync(
         VkMusicTrack track, CancellationToken cancellationToken = default)
     {
-        // This is invoked only after LibVLC/ASIO confirms that the current
-        // Qobuz track has started. The same cache is consumed by normal Play.
+        // Retained for the playback-start next-track optimization.
         await ResolveStreamCachedAsync(track, cancellationToken);
+    }
+
+    public async Task PrefetchStreamsAsync(
+        IReadOnlyList<VkMusicTrack> tracks, CancellationToken cancellationToken = default)
+    {
+        VkMusicTrack[] uniqueTracks = tracks
+            .Where(track => MornyeNativeBackend.StripQobuzPrefix(track.Id).Length > 0)
+            .GroupBy(track => MornyeNativeBackend.StripQobuzPrefix(track.Id), StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToArray();
+        if (uniqueTracks.Length == 0) return;
+
+        int completed = 0;
+        int failed = 0;
+        MornyeDiagnostics.Write("PAGE_STREAM_PREFETCH_STARTED", new
+        {
+            track_count = uniqueTracks.Length,
+            max_concurrency = 3
+        });
+
+        try
+        {
+            await Parallel.ForEachAsync(
+                uniqueTracks,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = 3,
+                    CancellationToken = cancellationToken
+                },
+                async (track, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        // Leaving the page stops scheduling more tracks. A
+                        // started resolution finishes and warms the shared cache.
+                        await ResolveStreamCachedAsync(track, CancellationToken.None);
+                        Interlocked.Increment(ref completed);
+                    }
+                    catch (Exception ex)
+                    {
+                        Interlocked.Increment(ref failed);
+                        MornyeDiagnostics.WriteException("PAGE_STREAM_PREFETCH_FAILED", ex);
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            MornyeDiagnostics.Write("PAGE_STREAM_PREFETCH_CANCELLED");
+        }
+
+        MornyeDiagnostics.Write("PAGE_STREAM_PREFETCH_COMPLETED", new
+        {
+            requested = uniqueTracks.Length,
+            completed,
+            failed,
+            cancelled = cancellationToken.IsCancellationRequested
+        });
     }
 
     private Task<MornyeNativeBackend.StreamInfo> ResolveStreamCachedAsync(
@@ -165,7 +222,14 @@ internal sealed class QobuzMusicLibraryService : EmptyVkMusicLibraryService
         }
         catch
         {
-            if (_streamCache.TryGetValue(key, out CachedStream? current) && ReferenceEquals(current, cached))
+            // Cancelling one caller's wait must not discard a stream that is
+            // still resolving in the background for another caller.
+            bool resolutionFailed = cached.ResolutionToken.IsCancellationRequested ||
+                (cached.Stream.IsValueCreated &&
+                 (cached.Stream.Value.IsCanceled || cached.Stream.Value.IsFaulted));
+            if (resolutionFailed &&
+                _streamCache.TryGetValue(key, out CachedStream? current) &&
+                ReferenceEquals(current, cached))
                 _streamCache.TryRemove(key, out _);
             throw;
         }

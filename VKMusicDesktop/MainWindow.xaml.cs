@@ -2482,7 +2482,9 @@ public partial class MainWindow : Window
             autoLoadOnLoaded: false,
             providerName: "Mornye",
             embeddedProvider: false,
-            commitSeek: _playbackSeekController.Commit)
+            commitSeek: _playbackSeekController.Commit,
+            prefetchPageStreams: (tracks, cancellationToken) =>
+                _mornyeMusicLibrary!.PrefetchStreamsAsync(tracks, cancellationToken))
         {
             Visibility = Visibility.Collapsed,
             IsHitTestVisible = true,
@@ -4618,7 +4620,7 @@ public partial class MainWindow : Window
         {
             StatusText.Text = "Подключение к потоку Qobuz…";
             MornyeDiagnostics.Write("PLAYBACK_REQUESTED", new { duration_seconds = Math.Max(0, track.Duration) });
-            // Resolve only after the user selects this track. No background prefetch is used.
+            // Reuse a URL prepared when this track appeared on the current page; resolve on demand only on a cache miss.
             MornyeNativeBackend.StreamInfo stream = await _mornyeMusicLibrary.ResolveStreamAsync(track, resolutionCts.Token);
             if (ReferenceEquals(_mornyeStreamResolutionCts, resolutionCts))
                 _mornyeStreamResolutionCts = null;

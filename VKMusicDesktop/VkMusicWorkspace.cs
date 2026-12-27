@@ -29,6 +29,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private readonly Func<VkMusicTrack, int, int, string, Task<IReadOnlyList<VkMusicTrack>>>? _getSimilarTracks;
     private readonly Action<string>? _statusChanged;
     private readonly Func<VkMusicTrack, Task<VkMusicTrack>>? _prepareTrackStream;
+    private readonly Func<IReadOnlyList<VkMusicTrack>, CancellationToken, Task>? _prefetchPageStreams;
     private readonly Action _playPause;
     private readonly Action _stop;
     private readonly Action _download;
@@ -120,6 +121,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
     private string _activeSearchQuery = "";
     private DispatcherTimer? _searchPreviewTimer;
     private CancellationTokenSource? _searchPreviewCancellation;
+    private CancellationTokenSource? _pageStreamPrefetchCancellation;
     private int _searchPreviewGeneration;
     private readonly List<PlaybackHistoryEntry> _playbackHistoryEntries = new();
     private bool _playbackHistoryLoaded;
@@ -238,7 +240,8 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         string providerName = "VK",
         Func<VkMusicTrack, string, Task>? providerFeedback = null,
         bool embeddedProvider = false,
-        Action<double>? commitSeek = null)
+        Action<double>? commitSeek = null,
+        Func<IReadOnlyList<VkMusicTrack>, CancellationToken, Task>? prefetchPageStreams = null)
     {
         _library = library;
         _providerName = providerName;
@@ -257,6 +260,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         _getSimilarTracks = getSimilarTracks;
         _statusChanged = statusChanged;
         _prepareTrackStream = prepareTrackStream;
+        _prefetchPageStreams = prefetchPageStreams;
 
         Background = Brush("#090909");
         FontFamily = new FontFamily("Segoe UI");
@@ -672,6 +676,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private void ShowSearchCategories(string query)
     {
+        CancelPageStreamPrefetch();
         ++_renderGeneration;
         int generation = ++_searchPreviewGeneration;
         _activeSearchQuery = query;
@@ -3345,6 +3350,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
             int firstIndex = _visibleQueue.Count;
             _visibleQueue.AddRange(unseen);
             _trackRenderTask = AppendTrackRowsAsync(_trackRowsHost, unseen, 0, generation, firstIndex);
+            StartPageStreamPrefetch(unseen, replacePage: false);
             await _trackRenderTask;
             if (generation == _renderGeneration)
                 SetStatus(_queue.Count + " треков загружено");
@@ -3854,6 +3860,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private void NavigateBack()
     {
+        CancelPageStreamPrefetch();
         if (_catalogBackStack.Count == 0)
         {
             _backButton.Visibility = Visibility.Collapsed;
@@ -3936,11 +3943,55 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     private async Task RunLoadAsync(Func<Task> action, string loading)
     {
+        CancelPageStreamPrefetch();
         ++_renderGeneration;
         SetStatus(loading);
         _content.Children.Clear();
         try { await action(); }
         catch (Exception ex) { SetStatus(_providerName + ": " + ex.Message); }
+    }
+
+    private void CancelPageStreamPrefetch()
+    {
+        _pageStreamPrefetchCancellation?.Cancel();
+        _pageStreamPrefetchCancellation?.Dispose();
+        _pageStreamPrefetchCancellation = null;
+    }
+
+    private void StartPageStreamPrefetch(
+        IEnumerable<VkMusicTrack> tracks, bool replacePage)
+    {
+        if (_prefetchPageStreams is null ||
+            !string.Equals(_providerName, "Mornye", StringComparison.Ordinal))
+            return;
+
+        if (replacePage || _pageStreamPrefetchCancellation is null ||
+            _pageStreamPrefetchCancellation.IsCancellationRequested)
+        {
+            CancelPageStreamPrefetch();
+            _pageStreamPrefetchCancellation = new CancellationTokenSource();
+        }
+
+        VkMusicTrack[] snapshot = tracks.ToArray();
+        if (snapshot.Length == 0) return;
+        _ = PrefetchPageStreamsSafelyAsync(snapshot, _pageStreamPrefetchCancellation);
+    }
+
+    private async Task PrefetchPageStreamsSafelyAsync(
+        IReadOnlyList<VkMusicTrack> tracks, CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await _prefetchPageStreams!(tracks, cancellation.Token);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // Navigation to another page stops scheduling the remaining tracks.
+        }
+        catch (Exception ex)
+        {
+            MornyeDiagnostics.WriteException("PAGE_STREAM_PREFETCH_WORKSPACE_FAILED", ex);
+        }
     }
 
     private void ShowTracks(IEnumerable<VkMusicTrack> tracks, string title)
@@ -3950,6 +4001,7 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
         // The visible catalog and the active playback queue are independent.
         // Navigating to another page must not replace the queue currently playing.
         _visibleQueue = tracks.ToList();
+        StartPageStreamPrefetch(_visibleQueue, replacePage: true);
         if (!_isSimilarMode) _similarSeedTrack = null;
         _trackRowVisuals.Clear();
         _trackSaveButtons.Clear();
