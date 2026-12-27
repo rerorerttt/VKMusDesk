@@ -313,6 +313,8 @@ internal sealed class MornyeNativeBackend
         });
         await EnsureInitializedAsync(cancellationToken);
         string trackId = StripQobuzPrefix(track.Id);
+        string streamRequestId = Guid.NewGuid().ToString("N");
+        MornyeDiagnostics.Write("STREAM_REQUEST_CORRELATION", new { request_id = streamRequestId });
         var request = new Dictionary<string, object?>
         {
             ["contract_version"] = 1,
@@ -340,12 +342,12 @@ internal sealed class MornyeNativeBackend
             ["stream_only"] = true,
             ["storage_mode"] = "app",
             ["output_ext"] = ".flac",
-            ["item_id"] = "mornye-stream-" + Guid.NewGuid().ToString("N"),
+            ["item_id"] = "mornye-stream-" + streamRequestId,
             ["network_concurrency_limit"] = 3
         };
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            request["item_id"] = "mornye-stream-" + Guid.NewGuid().ToString("N");
+            request["item_id"] = "mornye-stream-" + streamRequestId;
             string requestJson = JsonSerializer.Serialize(request);
             string raw;
             try
@@ -384,6 +386,17 @@ internal sealed class MornyeNativeBackend
 
                 int bitDepth = ReadInt(root, "bit_depth");
                 int sampleRate = ReadInt(root, "sample_rate");
+                JsonElement streamTimings = root.TryGetProperty("stream_timings", out JsonElement streamTimingValue)
+                    ? streamTimingValue.Clone() : JsonDocument.Parse("{}").RootElement.Clone();
+                JsonElement nativeTimings = root.TryGetProperty("_mornye_native_timings", out JsonElement nativeTimingValue)
+                    ? nativeTimingValue.Clone() : JsonDocument.Parse("{}").RootElement.Clone();
+                MornyeDiagnostics.Write("STREAM_INTERNAL_TIMINGS", new
+                {
+                    request_id = streamRequestId,
+                    extension_call_ms = ReadInt(root, "extension_call_ms"),
+                    stream_timings = streamTimings,
+                    native_timings = nativeTimings
+                });
                 MornyeDiagnostics.Write("STREAM_RESOLUTION_COMPLETED", new
                 {
                     elapsed_ms = timer.ElapsedMilliseconds, header_count = headers.Count,
