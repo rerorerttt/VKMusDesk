@@ -122,6 +122,13 @@ extra_js_patches = [
         '      var info = parseDownloadInfo(payload);\n      info.streamTimings = streamTimings;\n      info.provider = provider.name;'
     ),
     (
+        '''      lyrics_lrc: lyricsLRC
+    }, formattedTrack);''',
+        '''      lyrics_lrc: lyricsLRC,
+      stream_timings: downloadInfo.streamTimings || {}
+    }, formattedTrack);'''
+    ),
+    (
         'var DEFAULT_DOWNLOAD_PROVIDERS = CONFIG.downloadProviders.slice();',
         'var DEFAULT_DOWNLOAD_PROVIDERS = CONFIG.downloadProviders.slice();\nvar LAST_SIGNED_TICKET_TIMING = null;'
     ),
