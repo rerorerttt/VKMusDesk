@@ -329,6 +329,25 @@ internal class VkMusicWorkspace : UserControl, IMusicWorkspaceSurface
 
     public void SelectRelative(int direction) => PlayRelative(direction);
 
+    public VkMusicTrack? GetNextTrackForPrefetch()
+    {
+        if (_isArtistMixMode)
+        {
+            int next = _artistMixQueueIndex + 1;
+            return next >= 0 && next < _artistMixQueue.Count ? _artistMixQueue[next] : null;
+        }
+
+        if (_isSimilarMode)
+        {
+            int next = _similarQueueIndex + 1;
+            return next >= 0 && next < _similarQueue.Count ? _similarQueue[next] : null;
+        }
+
+        if (_queue.Count == 0) return null;
+        int nextIndex = _queueIndex < 0 ? 0 : (_queueIndex + 1) % _queue.Count;
+        return _queue[nextIndex];
+    }
+
     public void AttachVuMeterHost(Border host)
     {
         _coverPreviewVuMeterHost = host;
