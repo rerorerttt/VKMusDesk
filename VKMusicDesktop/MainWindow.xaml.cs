@@ -112,6 +112,9 @@ public partial class MainWindow : Window
     private MornyeStreamRelay? _mornyeStreamRelay;
     private MornyeNativeBackend.StreamInfo? _currentMornyeStreamInfo;
     private CancellationTokenSource? _mornyeStreamResolutionCts;
+    private CancellationTokenSource? _mornyeNextStreamPrefetchCts;
+    private string _mornyePrefetchedTrackId = "";
+    private long _mornyePrefetchStartedGeneration = -1;
     private VkMusicTrack? _currentYandexTrack;
     private VkMusicTrack? _currentVkTrack;
     private VkMusicTrack? _currentMornyeTrack;
@@ -4037,6 +4040,11 @@ public partial class MainWindow : Window
             VkTestLog($"LIBVLC_EVENT Playing playerHash={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_vkTestMediaPlayer)} mode=standard");
             if (_vkCurrentPlaybackIsYandex)
                 Dispatcher.BeginInvoke(new Action(() => EnforceYandexPlayerVolume(_vkTestMediaPlayer)));
+            if (_vkCurrentPlaybackIsMornye)
+            {
+                long playingGeneration = _vkCurrentPlaybackGeneration;
+                Dispatcher.BeginInvoke(new Action(() => BeginMornyeNextTrackPrefetch(playingGeneration)));
+            }
         };
         _vkTestMediaPlayer.Buffering += (_, e) =>
             VkTestLog($"LIBVLC_EVENT Buffering cache={e.Cache.ToString("0.0", CultureInfo.InvariantCulture)} mode=standard");
@@ -4298,6 +4306,8 @@ public partial class MainWindow : Window
                     if (yandexMusic)
                         YandexAsioDiagnostics.Write("UI_FIRST_PCM_SIGNAL_RECEIVED", new { generation });
                     if (generation != _vkPendingTrackGeneration) return;
+                    if (mornyeMusic)
+                        BeginMornyeNextTrackPrefetch(generation);
                 }
                 catch (Exception ex)
                 {
@@ -4590,7 +4600,9 @@ public partial class MainWindow : Window
         if (_mornyeBackend is null || _mornyeMusicLibrary is null || _mornyeStreamRelay is null)
             throw new InvalidOperationException("Система Mornye не инициализирована.");
 
-        string mediaId = "qobuz-web_" + MornyeNativeBackend.StripQobuzPrefix(track.Id);
+        string normalizedTrackId = MornyeNativeBackend.StripQobuzPrefix(track.Id);
+        CancelMornyeNextStreamPrefetch(normalizedTrackId);
+        string mediaId = "qobuz-web_" + normalizedTrackId;
         long generation = ++_vkPendingTrackGeneration;
         _vkPendingTrackCompletion?.TrySetCanceled();
         StopVkTestPlayback(clearTrack: true);
@@ -4690,6 +4702,74 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_mornyeStreamResolutionCts, resolutionCts))
                 _mornyeStreamResolutionCts = null;
             resolutionCts.Dispose();
+        }
+    }
+
+
+    private void CancelMornyeNextStreamPrefetch(string exceptTrackId = "")
+    {
+        if (!string.IsNullOrEmpty(exceptTrackId) &&
+            string.Equals(_mornyePrefetchedTrackId, exceptTrackId, StringComparison.Ordinal))
+            return;
+
+        CancellationTokenSource? previous = _mornyeNextStreamPrefetchCts;
+        _mornyeNextStreamPrefetchCts = null;
+        _mornyePrefetchedTrackId = "";
+        if (previous is not null)
+        {
+            try { previous.Cancel(); } catch { }
+            previous.Dispose();
+        }
+    }
+
+    private void BeginMornyeNextTrackPrefetch(long generation)
+    {
+        if (generation != _vkCurrentPlaybackGeneration ||
+            generation != _vkPendingTrackGeneration ||
+            !_vkCurrentPlaybackIsMornye ||
+            _mornyeMusicLibrary is null ||
+            _mornyeMusicWorkspace is null)
+            return;
+
+        if (_mornyePrefetchStartedGeneration == generation) return;
+        _mornyePrefetchStartedGeneration = generation;
+
+        VkMusicTrack? nextTrack = _mornyeMusicWorkspace.GetNextTrackForPrefetch();
+        if (nextTrack is null) return;
+
+        string nextTrackId = MornyeNativeBackend.StripQobuzPrefix(nextTrack.Id);
+        if (nextTrackId.Length == 0 ||
+            string.Equals(nextTrackId, MornyeNativeBackend.StripQobuzPrefix(_currentMornyeTrack?.Id ?? ""), StringComparison.Ordinal))
+            return;
+
+        if (string.Equals(_mornyePrefetchedTrackId, nextTrackId, StringComparison.Ordinal) &&
+            _mornyeNextStreamPrefetchCts is { IsCancellationRequested: false })
+            return;
+
+        CancelMornyeNextStreamPrefetch();
+        var cancellation = new CancellationTokenSource();
+        _mornyeNextStreamPrefetchCts = cancellation;
+        _mornyePrefetchedTrackId = nextTrackId;
+        MornyeDiagnostics.Write("NEXT_STREAM_PREFETCH_STARTED", new { generation });
+        _ = PrefetchMornyeNextTrackAsync(nextTrack, nextTrackId, cancellation);
+    }
+
+    private async Task PrefetchMornyeNextTrackAsync(
+        VkMusicTrack track, string trackId, CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await _mornyeMusicLibrary!.PrefetchStreamAsync(track, cancellation.Token);
+            if (ReferenceEquals(_mornyeNextStreamPrefetchCts, cancellation))
+                MornyeDiagnostics.Write("NEXT_STREAM_PREFETCH_COMPLETED");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            MornyeDiagnostics.Write("NEXT_STREAM_PREFETCH_CANCELLED");
+        }
+        catch (Exception ex)
+        {
+            MornyeDiagnostics.WriteException("NEXT_STREAM_PREFETCH_FAILED", ex);
         }
     }
 
@@ -5151,6 +5231,7 @@ public partial class MainWindow : Window
 
     private void VkTestStop_Click(object sender, RoutedEventArgs e)
     {
+        CancelMornyeNextStreamPrefetch();
         StopVkTestPlayback(clearTrack: false);
         if (string.Equals(_activePlaybackProvider, "mornye", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(_vkCurrentTrackId))
@@ -5919,6 +6000,7 @@ public partial class MainWindow : Window
         _moduleIdleTimer = null;
         _performanceTimer?.Stop();
         _performanceTimer = null;
+        CancelMornyeNextStreamPrefetch();
         StopVkTestPlayback();
         try { _vkTestMediaPlayer?.Dispose(); } catch { }
         _vkTestMediaPlayer = null;
